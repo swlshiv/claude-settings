@@ -322,14 +322,21 @@ class OpenEntriesTests(RepoCase):
         got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
         self.assertEqual(got, ["open"], "open_entries returned %r, want only the open entry" % got)
 
-    def test_an_entry_whose_every_step_is_done_is_not_open(self):
+    def test_an_entry_whose_every_step_has_ended_is_not_open(self):
         repo = self.make_repo("all-done", store={
-            **fixture.ruling_files({"stepped": fixture.entry("stepped", steps=["step-one", "step-two"])}),
+            **fixture.ruling_files({
+                "stepped": fixture.entry("stepped", steps=["step-one", "step-two"]),
+                "dropped": fixture.entry("dropped", step="step-dropped"),
+                "done-and-dropped": fixture.entry("done-and-dropped", steps=["step-one", "step-dropped"]),
+                "folded": fixture.entry("folded", step="step-folded"),
+            }),
             **step_file("step-one", "done"),
             **step_file("step-two", "done"),
+            **step_file("step-dropped", "dropped"),
+            **step_file("step-folded", "folded"),
         })
         got = ids(ruled_store.open_entries(ruled_store.ruled_entries(repo), repo))
-        self.assertEqual(got, [], "open_entries kept an entry whose every step is done: %r" % got)
+        self.assertEqual(got, ["folded"], "a done or dropped step ends an entry and a folded step does not: %r" % got)
 
     def test_an_entry_with_one_step_done_and_one_todo_stays_open(self):
         repo = self.make_repo("mixed", store={
@@ -916,59 +923,19 @@ class CheckStoreTests(RepoCase):
         flagged = [line for line in ruled_store.check_store(repo) if "both supersede" in line]
         self.assertEqual(flagged, [], "a closed entry was counted as a second supersede: %r" % flagged)
 
-    def test_an_open_entry_on_a_done_step_is_flagged(self):
-        repo = self.store_with("done-step", {"stepped": fixture.entry("stepped", step="ruled-store-one-home")},
-                               steps=step_file("ruled-store-one-home", "done"))
-        want = "step ruled-store-one-home is done but entry stepped is still open"
-        got = ruled_store.check_store(repo)
-        self.assertTrue(any(want in line for line in got), "check_store did not flag the open entry: %r" % got)
-
-    def test_a_closed_entry_on_a_done_step_is_not_flagged(self):
-        repo = self.store_with("done-closed", {
-            "stepped": fixture.entry("stepped", step="ruled-store-one-home", status="closed")},
-            steps=step_file("ruled-store-one-home", "done"))
-        flagged = [line for line in ruled_store.check_store(repo) if "is done but entry" in line]
-        self.assertEqual(flagged, [], "a closed entry was flagged against its done step: %r" % flagged)
+    def test_an_open_entry_on_an_ended_step_is_no_problem(self):
+        steps = {}
+        for slug, status in (("step-one", "done"), ("step-two", "done"), ("step-dropped", "dropped")):
+            steps.update(step_file(slug, status))
+        entries = {rid: fixture.entry(rid, supersedes=[{"kind": "test", "ref": "lint/test_ruled_store.py::" + rid}], **named)
+                   for rid, named in (("solo", {"step": "step-one"}), ("listed", {"steps": ["step-one", "step-two"]}),
+                                      ("dropped", {"step": "step-dropped"}))}
+        got = ruled_store.check_store(self.store_with("ended-step", entries, steps=steps))
+        self.assertEqual(got, [], "check flagged an open entry whose steps have ended: %r" % got)
 
     def test_a_missing_step_file_is_no_problem(self):
         repo = self.store_with("no-step", {"stepped": fixture.entry("stepped", step="no-such-step")})
         self.assertEqual(ruled_store.check_store(repo), [], "an entry whose step file is missing was reported")
-
-    def test_a_steps_list_is_flagged_only_when_every_listed_step_is_done(self):
-        steps = {}
-        for slug, status in (("step-one", "done"), ("step-two", "done"), ("step-open", "in_progress")):
-            steps.update(step_file(slug, status))
-        repo = self.store_with("steps-list", {
-            "stepped-all": fixture.entry("stepped-all", steps=["step-one", "step-two"],
-                                         supersedes=[{"kind": "test", "ref": "lint/test_ruled_store.py::stepped-all"}]),
-            "stepped-mixed": fixture.entry("stepped-mixed", steps=["step-one", "step-open"],
-                                           supersedes=[{"kind": "test",
-                                                        "ref": "lint/test_ruled_store.py::stepped-mixed"}]),
-        }, steps=steps)
-        got = ruled_store.check_store(repo)
-        self.assertTrue(any("stepped-all" in line and "done" in line for line in got),
-                        "check_store did not flag an entry whose every listed step is done: %r" % got)
-        mixed = [line for line in got if "stepped-mixed" in line and "done" in line]
-        self.assertEqual(mixed, [], "an entry with a step still open was flagged as done: %r" % mixed)
-
-    def test_a_single_step_keeps_its_one_line(self):
-        repo = self.store_with("single-step", {"solo": fixture.entry("solo", step="step-one")},
-                               steps=step_file("step-one", "done"))
-        got = ruled_store.check_store(repo)
-        self.assertTrue(any("step step-one is done but entry solo is still open" in line for line in got),
-                        "control: a single done step was not flagged: %r" % got)
-
-    def test_an_entry_landed_on_main_whose_step_is_done_is_quiet(self):
-        # The entry's text is on origin/main, so open_entries takes it as closed by lands_in. check reads it as main
-        # does: no problem. A "step is done but entry is still open" line here would tell triage to close a ruling
-        # that main has already closed.
-        repo = self.make_repo("landed-done", store={
-            **fixture.ruling_files({"landed": fixture.entry(
-                "landed", step="step-one", lands_in={"path": "docs/rules.md", "contains": RULING_LAND})}),
-            **step_file("step-one", "done"),
-        }, main={"docs/rules.md": RULING_LAND + "\n"})
-        got = ruled_store.check_store(repo)
-        self.assertEqual(got, [], "check flagged an entry already on main, whose step is done: %r" % got)
 
     def test_an_unparseable_store_file_is_flagged_and_skipped(self):
         repo = self.store_with("broken-file", {"ok": fixture.entry("ok"), "broken": "{not json"})
@@ -985,14 +952,12 @@ class CheckStoreTests(RepoCase):
         self.assertTrue(any("entry non-kebab: guard-rule ref names no rule id" in line for line in got),
                         "check_store did not flag a guard-rule ref with no rule id: %r" % got)
 
-    def test_check_cli_refuses_an_open_entry_on_a_done_step(self):
+    def test_check_cli_passes_an_open_entry_on_a_done_step(self):
         repo = self.store_with("cli-step", {"stepped": fixture.entry("stepped", step="ruled-store-one-home")},
                                steps=step_file("ruled-store-one-home", "done"))
         proc = subprocess.run([sys.executable, MODULE, "check", repo], capture_output=True, text=True, timeout=60)
-        self.assertEqual(proc.returncode, 1, "check exited %d on an open entry whose step is done, want 1: %s"
-                         % (proc.returncode, proc.stderr))
-        self.assertIn("step ruled-store-one-home is done but entry stepped is still open", proc.stdout + proc.stderr,
-                      "check did not name the open entry on a done step")
+        self.assertEqual(proc.returncode, 0, "check exited %d on an open entry whose step is done, want 0: %s"
+                         % (proc.returncode, proc.stdout + proc.stderr))
 
     def check_ref(self, name, targets, ref, rid="chk", at=AFTER_CUTOFF):
         """check_store of `targets` plus one checking entry `rid`, dated `at`, whose only supersedes is `ref`."""

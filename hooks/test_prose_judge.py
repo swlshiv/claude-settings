@@ -94,9 +94,11 @@ WRITE_RULE = (
     "Rule: rulings-declare-kind (refuse a decision record that has no "
     "`Kind: build` with `Plan: <path>#<slug> (<platform>)` lines, or `Kind: process` with a `Home:` line). "
 )
-# A one-time yes never goes in a decision record. The prompt names the rule and both of its homes.
+# A one-time yes never goes in a decision record. The prompt names the rule, both of its homes, what it allows and
+# that only new text is refused.
 ONE_TIME = (("the one-time yes rule", "one-time yes"), ("the rulings home", "roadmap/rulings/"),
-            ("the session's own home", "once:"))
+            ("the session's own home", "once:"),
+            ("the allow list", "allow:"), ("the refusal of new text only", "refuse only new text"))
 OLD, NEW, BODY = "OLDTEXT-3c1f", "NEWTEXT-9b7d", "BODYTEXT-52ea"
 REASON = "speak-rewrite-superseded-in-place: rewrite the ruling in place."
 
@@ -773,6 +775,23 @@ def case_k_a_skipped_path_reads_no_table():
 LABELLED = os.path.join(HERE, "test_prose_judge_labelled.json")
 
 
+def case_l_the_labelled_set_reads_and_holds_both_labels():
+    """The set of the trial by hand is read offline here, so a broken file or a set with one label only fails in CI."""
+    with open(LABELLED, encoding="utf-8") as f:
+        cases = json.load(f)
+    check("l: the set is a non-empty list of objects",
+          isinstance(cases, list) and bool(cases) and all(isinstance(c, dict) for c in cases), type(cases))
+    for case in cases:
+        text = ("content",) if case.get("tool") == "Write" else ("old_string", "new_string")
+        missing = [k for k in ("id", "label", "kind", "tool", "path") + text if not isinstance(case.get(k), str)]
+        check("l: %s has each field as text" % case.get("id"), missing == [], missing)
+        check("l: %s: tool is Edit or Write" % case.get("id"), case.get("tool") in ("Edit", "Write"), case.get("tool"))
+    ids = [c.get("id") for c in cases]
+    check("l: no id is used twice", len(ids) == len(set(ids)), ids)
+    labels = {c.get("label") for c in cases}
+    check("l: both labels are present and no other", labels == {"refuse", "allow"}, labels)
+
+
 def live():
     """Print one line per case and the totals. A failed call is `unknown`, never a pass. Exit 0 when every case matches."""
     import decision_watch
@@ -830,7 +849,8 @@ def main():
                  case_i_the_row_model_and_effort_reach_the_model_call,
                  case_j_an_unreadable_table_falls_back_and_says_so,
                  case_j_a_pointer_with_no_record_reads_the_clone_row,
-                 case_k_a_skipped_path_reads_no_table):
+                 case_k_a_skipped_path_reads_no_table,
+                 case_l_the_labelled_set_reads_and_holds_both_labels):
         try:
             case()
         except Exception as exc:
