@@ -6,4 +6,6 @@
 
 **Decision.** `machine-load-brake` (the machine-load brake).
 
+**Reuse.** Decision `worktree-reuse` has `create` claim a finished agent's tree instead of adding one, so fewer files are written. Defender CPU before and after is unmeasured, so this debt stays open.
+
 **Retire.** A measured cut in Defender CPU during a lane, before and after a change that writes or starts less (such as reusing worktrees or a sparse checkout), recorded in `machine-load-brake`. Or a Dev Drive with Defender's performance mode, set up by IT, measured the same way.

@@ -23,9 +23,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "lint"))
+sys.path.insert(0, os.path.join(ROOT, "janitor"))
 import _nowindow  # noqa: E402
 import _test_git  # noqa: E402,F401  no commit signing in fixture repos
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run
+import sweep  # noqa: E402  the reaper's own reads: a reusable tree is one it would remove
 
 SCRIPT = os.path.join(HERE, "session_setup.py")
 RUN = _test_temp.run_folder()
@@ -706,8 +708,8 @@ class Runner(Case):
 
 
 class Create(Case):
-    def create(self, name, cwd=None, **kwargs):
-        return self.cmd("create", payload={"cwd": cwd or self.main, "name": name}, **kwargs)
+    def create(self, name, cwd=None, args=(), **kwargs):
+        return self.cmd("create", *args, payload={"cwd": cwd or self.main, "name": name}, **kwargs)
 
     def made(self, name, **kwargs):
         rc, out, err = self.create(name, **kwargs)
@@ -922,6 +924,185 @@ class Create(Case):
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(os.stat(os.path.join(path, ".env")).st_mode), 0o640, "the file's mode was lost")
         self.assertNotIn("S3CRET", out + err, "a copied file's content was printed")
+
+
+    # ---------------------------------------------------------------- reuse of a finished agent tree
+
+    LONG_AGO = 1_000_000_000  # epoch seconds: a stamp no real write can carry
+    FILES = 60
+
+    def agent_repo(self):
+        return self.repo([], files={"src/f%02d" % i: "v0 %d\n" % i for i in range(self.FILES)})
+
+    def agent_tree(self, name, idle=True):
+        """An agent tree `<main>/.claude/worktrees/<name>` at main's HEAD. `idle`: its git activity and each of its files
+        carry LONG_AGO, so it is past the 30 minutes and a rewrite of a file shows."""
+        path = os.path.join(self.main, ".claude", "worktrees", name)
+        git(self.main, "worktree", "add", "-q", "--no-track", "-b", "b-" + name, path)
+        for rel in self.tree_files(path):
+            os.utime(os.path.join(path, rel), (self.LONG_AGO, self.LONG_AGO))
+        if idle:
+            self.make_idle(path)
+        return path
+
+    def make_idle(self, path):
+        admin = git_dir(path)
+        for rel in ("HEAD", "index", os.path.join("logs", "HEAD")):
+            os.utime(os.path.join(admin, rel), (self.LONG_AGO, self.LONG_AGO))
+
+    def tree_files(self, path):
+        out = []
+        for folder, dirs, names in os.walk(path):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            out += [os.path.relpath(os.path.join(folder, n), path).replace(os.sep, "/") for n in names if n != ".git"]
+        return sorted(out)
+
+    def rewritten(self, path):
+        """The files of the tree whose stamp is no longer LONG_AGO."""
+        return [rel for rel in self.tree_files(path)
+                if os.stat(os.path.join(path, rel)).st_mtime_ns != self.LONG_AGO * 10 ** 9]
+
+    def agent_entry(self, path):
+        want = os.path.normcase(os.path.realpath(path))
+        for entry in sweep.parse_worktree_list(self.main):
+            if os.path.normcase(os.path.realpath(entry["path"])) == want:
+                return entry
+        self.fail("git does not list " + path)
+
+    def assert_reaper_would_remove(self, path):
+        """The fixture's own control: the reaper's agent-end decision clears this tree, so only the claim is on trial."""
+        self.assertTrue(sweep._is_agent_worktree(self.main, path))
+        decision = sweep.decide_agent_end_worktree(self.main, self.agent_entry(path), sweep.AGENT_END_IDLE_SECONDS)
+        self.assertEqual(decision["action"], "reap", "the fixture tree is not reapable: %s" % decision.get("reason"))
+
+    def push_three_changes(self):
+        """origin's default branch moves: three files change. The new tree's base is that tip."""
+        for i in (1, 2, 3):
+            write(os.path.join(self.seed, "src", "f%02d" % i), "v1 %d\n" % i)
+        git(self.seed, "add", "-A")
+        git(self.seed, "commit", "-qm", "three files")
+        git(self.seed, "push", "-q", "origin", "main")
+        return git(self.seed, "rev-parse", "HEAD")
+
+    def lock_reason(self, path):
+        """The reason git holds for the lock on the worktree at `path`; None when it is not locked."""
+        want, found, reason = os.path.normcase(os.path.realpath(path)), False, None
+        for line in git(self.main, "worktree", "list", "--porcelain").splitlines():
+            if line.startswith("worktree "):
+                found = os.path.normcase(os.path.realpath(line[len("worktree "):])) == want
+            elif found and line.startswith("locked"):
+                reason = line[len("locked"):].strip()
+        return reason
+
+    def assert_host_lock(self, path):
+        reason = self.lock_reason(path)
+        self.assertIsNotNone(reason, "the tree handed out is not locked")
+        found = sweep.AGENT_LOCK_RE.match(reason)
+        self.assertIsNotNone(found, "the lock is not in the form the reaper reads: %r" % reason)
+        self.assertTrue(_test_temp.pid_alive(int(found.group(1))), "the lock names a pid that is not running: %r" % reason)
+        self.assertIs(sweep.stale_agent_lock_verdict(reason), False, "the reaper reads the lock as stale: %r" % reason)
+
+    def assert_claimed_instead_of(self, refused, claimed, name):
+        """`create` left the `refused` tree as it was, and made `name` out of the `claimed` one."""
+        self.assertTrue(os.path.isdir(refused), "the tree that must be refused was taken")
+        self.assertEqual(git(refused, "symbolic-ref", "--short", "HEAD"), "b-" + os.path.basename(refused),
+                         "the tree that must be refused was switched")
+        self.assertFalse(os.path.exists(claimed), "the reapable tree was not claimed")
+        self.assertEqual(self.lock_reason(refused) is None, self.was_unlocked, "the refused tree's lock changed")
+
+    def test_a_reapable_agent_tree_is_claimed_and_only_the_changed_files_are_rewritten(self):
+        self.agent_repo()
+        old = self.agent_tree("agent-old")
+        index = os.path.join(git_dir(old), "index")
+        self.assert_reaper_would_remove(old)
+        tip = self.push_three_changes()
+        path, _ = self.made("agent-new")
+        self.assertEqual(git(path, "rev-parse", "HEAD"), tip, "the tree is not at the base")
+        self.assertFalse(os.path.exists(old), "the reapable tree was not claimed")
+        self.assertEqual(self.rewritten(path), ["src/f01", "src/f02", "src/f03"], "files that did not differ were rewritten")
+        self.assertGreater(os.stat(index).st_mtime_ns, self.LONG_AGO * 10 ** 9, "the index was not updated")
+        self.assert_no_upstream("agent-new")
+
+    def test_a_tree_made_new_is_locked_for_the_host(self):
+        self.agent_repo()
+        path, _ = self.made("agent-fresh")
+        self.assert_host_lock(path)
+
+    def test_a_claimed_tree_is_locked_for_the_host(self):
+        self.agent_repo()
+        old = self.agent_tree("agent-old")
+        path, _ = self.made("agent-new")
+        self.assertFalse(os.path.exists(old), "the reapable tree was not claimed")
+        self.assert_host_lock(path)
+
+    def test_a_stale_agent_lock_is_lifted_when_the_tree_is_claimed(self):
+        self.agent_repo()
+        old = self.agent_tree("agent-old")
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        git(self.main, "worktree", "lock", "--reason",
+            "claude agent agent-old (pid %d start Mon Jan 01 00:00:00 2024)" % gone.pid, old)
+        self.assert_reaper_would_remove(old)
+        path, _ = self.made("agent-new")
+        self.assertFalse(os.path.exists(old), "the tree with the stale agent lock was not claimed")
+        self.assertNotIn(str(gone.pid), self.lock_reason(path) or "", "the dead host's lock is still on the tree")
+
+    def refuse(self, spoil, why):
+        """One tree that `spoil` makes unclaimable, and one reapable tree beside it. `create` must take the second."""
+        self.agent_repo()
+        good = self.agent_tree("agent-good")
+        bad = self.agent_tree("agent-bad", idle=False)
+        spoil(bad)
+        self.make_idle(bad) if why != "idle" else None
+        self.assert_reaper_would_remove(good)
+        before = (git(bad, "rev-parse", "HEAD"), self.lock_reason(bad))
+        path, _ = self.made("agent-new")
+        self.assertFalse(os.path.exists(good), "the reapable tree was not claimed")
+        self.assertTrue(os.path.isdir(bad), "a tree that must be refused (%s) was claimed" % why)
+        self.assertEqual((git(bad, "rev-parse", "HEAD"), self.lock_reason(bad)), before, "the refused tree changed")
+        self.assertEqual(git(bad, "symbolic-ref", "--short", "HEAD"), "b-agent-bad", "the refused tree was switched")
+
+    def test_a_dirty_agent_tree_is_not_claimed(self):
+        self.refuse(lambda bad: write(os.path.join(bad, "src", "f00"), "changed\n"), "dirty")
+
+    def test_an_agent_tree_with_a_live_agent_lock_is_not_claimed(self):
+        start = time.strftime(sweep.LOCK_DATE_FORMAT, time.gmtime(sweep.git_reads._process_start_ms(os.getpid()) / 1000))
+        self.refuse(lambda bad: git(self.main, "worktree", "lock", "--reason",
+                                    "claude agent agent-bad (pid %d start %s)" % (os.getpid(), start), bad), "live lock")
+
+    def test_an_agent_tree_with_another_lock_is_not_claimed(self):
+        self.refuse(lambda bad: git(self.main, "worktree", "lock", "--reason", "held by a person", bad), "other lock")
+
+    def test_an_agent_tree_idle_under_thirty_minutes_is_not_claimed(self):
+        self.refuse(lambda bad: None, "idle")
+
+    def test_an_agent_tree_with_a_kept_ignored_entry_is_not_claimed(self):
+        def spoil(bad):
+            write(os.path.join(bad, "other.log"), "x\n")
+            self.assertIsNotNone(sweep._ignored_keep(self.main, bad), "the fixture entry is throwaway, so it keeps nothing")
+        self.refuse(spoil, "ignored entry")
+
+    def test_an_agent_tree_whose_status_cannot_be_read_is_not_claimed(self):
+        self.refuse(lambda bad: write(os.path.join(git_dir(bad), "index"), "not an index\n"), "failed read")
+
+    def test_create_with_base_head_cuts_the_branch_from_the_callers_head(self):
+        self.agent_repo()
+        caller = self.worktree()
+        write(os.path.join(caller, "caller-only"), "c")
+        git(caller, "add", "-A")
+        git(caller, "commit", "-qm", "caller")
+        origin_tip = self.advance_origin()
+        path, _ = self.made("agent-h", cwd=caller, args=("--base", "head"))
+        self.assertNotEqual(git(caller, "rev-parse", "HEAD"), origin_tip)
+        self.assertEqual(git(path, "rev-parse", "HEAD"), git(caller, "rev-parse", "HEAD"),
+                         "the branch is not at the HEAD of the checkout the payload names")
+
+    def test_the_repos_settings_call_create_with_base_head_on_worktree_create(self):
+        with open(os.path.join(ROOT, ".claude", "settings.json"), encoding="utf-8") as f:
+            entries = json.load(f).get("hooks", {}).get("WorktreeCreate", [])
+        commands = [h.get("command", "") for e in entries for h in e.get("hooks", [])]
+        self.assertTrue(any("session_setup" in c and " create" in c and "--base head" in c for c in commands),
+                        "no WorktreeCreate command calls session-setup create --base head: %r" % commands)
 
 
 if __name__ == "__main__":
