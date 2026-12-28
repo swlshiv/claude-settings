@@ -8,11 +8,14 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.join(HERE, "guard.py")
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+sys.path.insert(0, HERE)
+import guard_core  # noqa: E402  the tokenizer under test
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 import tracked_tree  # noqa: E402  the one tree remover (testing/tracked_tree.py)
@@ -112,6 +115,29 @@ class AmendPushedCase(unittest.TestCase):
         for command in ("git commit -m new", "git commit -m --amend", "git commit --allow-empty -m 'x --amend'",
                         "git commit --amend --dry-run", "git commit -m x -- --amend", "git log --grep=--amend"):
             self.check(command, "pushed", "allow")
+
+
+class WindowsDrivePathTokens(unittest.TestCase):
+    """`segment_tokens` on Windows (os.name patched, so Linux CI runs it too) reads a drive path whole and alters nothing else."""
+
+    def tokens(self, command, name="nt"):
+        with mock.patch.object(guard_core.os, "name", name):
+            return list(guard_core.segment_tokens(command))
+
+    def test_unquoted_drive_path_keeps_its_backslashes(self):
+        self.assertEqual(self.tokens("cd C:\\Users\\x"), ["cd", "C:\\Users\\x"])
+
+    def test_single_quoted_message_stays_byte_identical(self):
+        self.assertEqual(self.tokens("git commit -m 'see C:\\temp'"), ["git", "commit", "-m", "see C:\\temp"])
+
+    def test_double_quoted_message_stays_as_shlex_gives_it(self):
+        self.assertEqual(self.tokens('git commit -m "see C:\\temp"'), ["git", "commit", "-m", "see C:\\temp"])
+
+    def test_already_doubled_path_is_not_doubled_again(self):
+        self.assertEqual(self.tokens("git -C C:\\\\Users\\\\x commit"), ["git", "-C", "C:\\Users\\x", "commit"])
+
+    def test_posix_path_is_untouched(self):
+        self.assertEqual(self.tokens("cd /usr/x"), ["cd", "/usr/x"])
 
 
 if __name__ == "__main__":
