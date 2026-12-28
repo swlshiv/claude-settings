@@ -706,7 +706,7 @@ class ScreenCheck(unittest.TestCase):
         self.assertEqual(len(case.pictures(out) or []), 1, "the picture was not kept:\n" + out)
 
         # A slow Mac, at 100 s of the synthetic clock a screenshot: the picture still has all its takes. No time limit
-        # ends them (owner, 2026-11-23: "no arbitrary time limits, only hangs").
+        # ends them (owner: "no arbitrary time limits, only hangs").
         case = Case("spinner-slow")
         code, out = case.run("--pose", "pro", "--theme", "light", "--screen", "bravo", FAKE_CLOCK="100",
                              FAKE_TAKES=json.dumps({BRAVO_KEY + "|pro|light": ["frame%d" % n for n in range(takes)]}))
@@ -758,7 +758,7 @@ class ScreenCheck(unittest.TestCase):
                 self.assertRegex(out, r"(?i)(restor|left|still)[^\n]*(%s)|(%s)[^\n]*(restor|left|still)" % (state, state))
 
     def test_a_long_or_slow_run_takes_every_picture_with_no_time_limit(self):
-        # The run ends when its pictures are taken, however long that is (owner, 2026-11-23: "no arbitrary time limits,
+        # The run ends when its pictures are taken, however long that is (owner: "no arbitrary time limits,
         # only hangs").
         # 30 screens get as far as the build, which fails here so that no picture is taken.
         case = Case("long-30", screens=["s%d" % n for n in range(30)],

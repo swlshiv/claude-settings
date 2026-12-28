@@ -23,7 +23,7 @@
 #    prints one stderr line saying no lease, and exits 1.
 #  - --hold: no xcodebuild. It takes the lock and a device as above, prints `sim-test: holding <UDID> as pid <PID>`
 #    on stdout, and exports SIM_TEST_UDID. With `-- CMD ARGS`, CMD runs as its child, the hold ends when CMD ends, with no
-#    total time limit (owner, 2026-11-23: "no arbitrary time limits, only hangs"), and the exit code is CMD's. With no
+#    total time limit (owner: "no arbitrary time limits, only hangs"), and the exit code is CMD's. With no
 #    CMD, it waits until S passes (exit 0) or INT, TERM or HUP arrives (exit 130), and the holding line ends `for <S>s`.
 #    Then it cleans up as a test run does: it shuts down what it booted, gives the lease, and frees the lock.
 #  - --for S: only with --hold. Default 300, max 900. Out of range or not an integer: exit 2, no lock, no boot. With a CMD
