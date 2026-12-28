@@ -3,10 +3,10 @@
  "phase": "next",
  "blockedBy": [],
  "status": "todo",
- "updatedAt": "2026-12-28T00:58:00-06:00",
+ "updatedAt": "2026-12-28T01:21:00-06:00",
  "id": "card-answers-into-records",
  "title": "Two card rulings are written into their decision records",
  "why": "A ruling that lives only in the ruled store is missed by a session that reads the decision record.",
  "source": "Waiting page cards 1443 and 1444, saved 00:52 CST Dec 28",
- "note": "own-brake-reset-shows-for-saved goes into docs/decisions/usage-brake.md (replace the session pick wording; session a045c377 was mailed). own-guard-lets-cd-writes-stay goes into docs/decisions/env-file-stays-unread.md or owner-override.md, wherever frozen-path is decided."
+ "note": "own-brake-reset-shows-for-saved goes into docs/decisions/usage-brake.md (replace the session pick wording; session a045c377 was mailed). own-guard-lets-cd-writes-stay goes into docs/decisions/env-file-stays-unread.md or owner-override.md, wherever frozen-path is decided. 01:19 CST: the guard already refuses writes after cd (mail bfc858bd46f3); session 1fdd9747 corrects draft PR 6058 to match. The brake half is in PR 6056."
 }
