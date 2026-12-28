@@ -960,7 +960,15 @@ class MailMode(SW.MailSide):
     def seed(self):
         docs = super().seed()
         docs["items/" + MAIL_ITEM] = SW.item(3, kind="decision", options=options("ab"))
+        docs["meta/page"]["hosted"] = True  # the repo has switched to the hosted page
         return docs
+
+    def remark(self, **mark):
+        """The store's page mark with `hosted` as given, or with no such key."""
+        page = {k: v for k, v in self.doc("meta/page").items() if k != "hosted"}
+        self.git(self.seeder, "pull", "-q", "--ff-only", "origin", SW.STORE)
+        self.elsewhere("meta/page", dict(page, **mark), "write waiting")
+        self.git(self.seeder, "push", "-q", "origin", SW.STORE)
 
     def setUp(self):
         super().setUp()
@@ -1008,14 +1016,14 @@ class MailMode(SW.MailSide):
         self.assertEqual(done.returncode, 0, "setup: git %s: %s" % (" ".join(args), done.stderr))
         return done.stdout.strip()
 
-    def check(self, pick="a", bot=SHIPPED, **env):
-        """One `--mail` run. The extras file names the fixture's store as the record branch, as after cutover, and is
+    def check(self, pick="a", bot=SHIPPED, url=PAGE_URL, **env):
+        """One `--mail` run, with no --page-url when `url` is None. The extras file names the fixture's store as the record branch, as after cutover, and is
         removed again, because capture refuses the record branch."""
         extras = os.path.join(self.clone, EXTRAS)
         write_text(extras, json.dumps({"kinds": {}, "artifacts": registry(), "record-branch": SW.STORE}))
         try:
             return subprocess.run([sys.executable, "-c", RUN_PATCHED, CMD, bot, "--mail", "--root", self.clone,
-                                   "--page-url", PAGE_URL, "--item", MAIL_ITEM, "--pick", pick],
+                                   *(["--page-url", url] if url else []), "--item", MAIL_ITEM, "--pick", pick],
                                   cwd=self.base, env=dict(self.env, PYTHONDONTWRITEBYTECODE="1", **env),
                                   capture_output=True, text=True, timeout=60)
         finally:
@@ -1041,12 +1049,31 @@ class MailMode(SW.MailSide):
         self.mailbox.drop(SW.PAGE_ADDR, "ans-1")
         self.assertRefused(self.check(), "done")
 
-    def test_mail_answer_captured_and_taken_counted_and_said_to_be_no_grant_yet(self):
+    def test_mail_answer_captured_and_taken_counted_with_no_line_after_it(self):
         self.captured("ans-1", saved())
         r = self.check()
         self.assertMailCounted(r)
-        self.assertIn("no grant", r.stdout.lower(), "a counted mail answer does not say it is no grant yet")
-        self.assertIn("Relayed Grant", r.stdout, "the output does not name the entry the owner has to reword")
+        self.assertEqual(r.stdout.splitlines(), [mail_verdict()], "a counted mail answer prints more than its line")
+
+    def test_mail_check_needs_no_page_url_and_still_judges_one_it_is_given(self):
+        self.captured("ans-1", saved())
+        self.assertMailCounted(self.check(url=None))  # the command the Relayed Grant entry quotes names none
+        self.assertRefused(self.check(url="https://claude.ai/artifact/AnotherPageOfNobody123"), "page url")
+        fetched = subprocess.run([sys.executable, CMD, "--root", self.clone, "--item", MAIL_ITEM, "--fetched", self.base],
+                                 capture_output=True, text=True, timeout=60)
+        self.assertEqual((fetched.returncode, fetched.stdout), (2, ""), "only --mail may leave out --page-url")
+        self.assertIn("the check needs --page-url", fetched.stderr)
+
+    def test_mail_answer_counts_only_while_the_page_mark_holds_hosted(self):
+        self.captured("ans-1", saved())
+        for mark, counts in (({}, False), ({"hosted": True}, True), ({"hosted": False}, True), ({"hosted": "yes"}, False)):
+            with self.subTest(mark=mark):
+                self.remark(**mark)
+                r = self.check()
+                if counts:  # false is the way back: mail he sent before it still counts
+                    self.assertMailCounted(r)
+                else:
+                    self.assertRefused(r, "hosted")
 
     def test_mail_answer_with_no_done_file_not_counted(self):
         self.captured_not_taken("ans-1", saved())

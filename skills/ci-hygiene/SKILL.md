@@ -145,9 +145,10 @@ lint is owed.
    `.github/zizmor.yml` allows `swlshiv/claude-settings/*: ref-pin`, or its zizmor step is red. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor`
    only (decision `action-pins-follow-sessions`), so it reads no `@stable` pin.
    Third-party actions keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
-   State each tool's version once, in the root `.tool-versions`. CI and the machines match it. Python is the newest
-   that passes, unless the repo records why (decisions `tool-pins` and `ci-pins-newest-interpreter`). No CI job checks
-   this yet. Check each interpreter and tool a script needs against the runner image you name. Pin a downloaded
+   State each tool's version once, in the root `.tool-versions`, `.python-version`, `.nvmrc` or `.node-version`. CI and the machines
+   match it. Python is the newest that passes, unless a comment `pinned: <reason>` says why (decisions `tool-pins` and
+   `ci-pins-newest-interpreter`). The strict run's `tool-versions` group reads a child's homes and workflows. No CI job
+   compares the machine's tools yet. Check each interpreter and tool a script needs against the runner image you name. Pin a downloaded
    program by version and SHA-256, and check it before you unpack it.
 8. **Batch lanes.** Every repo runs the per-lane flow (decision `all-repos-switch-together`): each PR merges alone
    through the merge tool, on its own proof and the review its risk needs, or joins a batch by the situation (rule
