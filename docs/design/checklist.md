@@ -15,17 +15,17 @@ Screen: ____ Size: ____ Theme: ____
 - [ ] ux-no-dead-end (guidance): Does each refusal, error and end page have a control that leads on?
 - [ ] ux-keep-what-was-made: Is typed input still there after close, back, a tab change and a return?
 - [ ] ux-control-earns-place: Does each control change something, and does each disabled one say why?
-- [ ] ux-press-reads-as-press (guidance): Does each press look like a press at rest, and does each off press look off with its reason beside it?
+- [ ] ux-press-reads-as-press (guidance): Does each press look like a press at rest, and does each off press look off and give its reason as ux-control-earns-place says?
 - [ ] ux-one-plain-name: Do the nav label and page title match? Does each act keep one name, each icon one meaning, and each enum value a label?
-- [ ] ux-icon-reads-at-once: Does a reviewer who has not read the code name the act of each icon-only press, and does each press that spends money or cannot be undone show a word?
-- [ ] ux-label-once: Does each label, status word and count show once, with shape or colour in each other place? Does `label_once.py` print nothing, or only hits that are data? Does any count, stop or act name show twice on the screen?
-- [ ] ux-fewest-words: Does a reviewer find no sentence that a shorter one would carry, no word split across lines, and no text block of two or more lines that ends on one word?
-- [ ] ux-estimate-tilde: Does each estimate start with "~", and does no screen put the word "about" before a number?
+- [ ] ux-icon-reads-at-once: Does a reviewer who has not read the code name the act of each icon-only press? Does each risky press (spends money or cannot be undone) whose icon does not read at once show a word?
+- [ ] ux-label-once: Does each label, status word and count show once, with shape or colour in each other place? Does `label_once.py` print nothing, or only hits that are data? Does any one fact (a count, a stop or a status word) show twice on the screen? Per-row acts and states, and equal numbers for different facts, pass.
+- [ ] ux-fewest-words: Does a reviewer find no sentence that a shorter one would carry, no word split across lines, and no label, button or heading that wraps awkwardly?
+- [ ] ux-estimate-tilde: Does each estimate in an interface's figures start with "~", and does no figure put the word "about" before a number?
 - [ ] ux-a11y-floor (guidance): Is each `a11y.md` CI check that the repo runs green (for native iOS, the XCUITest audit runs only where the repo turns it on), and do its hand checks pass? Is contrast measured on the ground as drawn, a tint over a tint and opacity included?
 - [ ] ux-a11y-floor (touch size) (guidance): Are touch targets 44 by 44 CSS px on touch screens and 24 by 24 CSS px for a mouse? The axe check covers only 24 px, so 44 px on touch is a hand check.
 - [ ] ux-answer-at-press: Does the answer to each press show at the control that was pressed, or beside it?
-- [ ] ux-opens-where-pressed: Does each details part open where its press is, and does each form or tool sit in the page or in a centred window, with no panel from the side?
-- [ ] ux-error-beside-what-failed: With each error forced, does it sit beside the failed item and cover nothing the person can still use?
+- [ ] ux-opens-where-pressed: Does each opened part open where it was pressed, or as a bottom sheet, a menu, a screen or a centred window, with no panel from the side?
+- [ ] ux-error-beside-what-failed: With each error forced, does a failed item's error sit beside that item, and does no banner cover usable work? A page-wide failure may use a banner that covers nothing usable.
 - [ ] ux-long-run-stops: For each run that takes more than a few seconds, is there a Stop control that ends it?
 - [ ] ux-all-is-well: Does a status summary name only what is not normal, or say "All is well." when nothing is?
 - [ ] ux-thumb-zone: On each phone layout, can a thumb reach the main input and the main action? (Phone layouts only.)
@@ -41,7 +41,8 @@ Screen: ____ Size: ____ Theme: ____
 - [ ] ux-feature-baseline-or-fallback: Does each new feature that the browser target does not cover sit behind a feature test, with a fallback seen working?
 - [ ] ux-text-zooms (guidance): At 200% zoom and a larger browser default font size, does web text grow and lose no content?
 - [ ] ux-gap-on-parent: Does each flex or grid parent space its children with `gap`, with no child margin between siblings? Are the gaps between rows of one group equal, and does each larger gap sit only between groups? A `margin-inline: auto` or other one-item offset passes. Prose and flow margins outside flex or grid pass.
-- [ ] ux-row-edges-line-up: Do the controls in each row share one height and one text line, and do the end marks of the rows in one list share one edge?
+- [ ] ux-row-edges-line-up: Do the end marks of the rows in one list share one edge, with no end mark wrapping?
+- [ ] ux-row-controls-share-height (guidance): Do the controls in each row share one height and one text line? A text area beside a button, or a phone label that wraps, passes.
 - [ ] ux-control-beside-area (guidance): Does each control sit next to the area it changes? Is each element between them the same in every state of the control?
 - [ ] ux-layout-primitives: Is each page region built from a named layout primitive (stack, cluster, sidebar, grid, center)?
 - [ ] ux-component-reads-its-box (box): Does each shared component that this change touches change shape from a container query, not the screen width?

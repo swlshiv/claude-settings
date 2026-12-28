@@ -30,18 +30,28 @@ stack with the larger gap. Do not give that item a margin.
 Source: mailaudit record spacing-on-4px-grid (claim 14 reads margin, padding and gap). q_max
 `src/index.css` `.aq-stack` spaces its children with `margin-top` and a larger margin before
 `.aq-section-divided`. That is the pattern this rule replaces. Do not migrate it on sight: move it
-when a lane changes that screen. Owner, 2026-12-27 15:37 CST, pictures 2 and 4: the card and filter
-rows had gaps of several sizes, which he called persistently wrong whitespacing.
+when a lane changes that screen. Owner, 2026-12-27 15:37 CST, pictures 2 and 4: he called the
+whitespacing persistently wrong. The gap sizes named in the review are the design record's reading.
 
 ## ux-row-edges-line-up
 
-The controls in one row share one height and one text line. Each end mark (a count, an arrow, a
-cross) ends on one line, and the end marks of the rows in one list line up in one column.
+The end marks (a count, an arrow, a cross) of the rows in one list share one edge, and each end mark
+ends on one line.
+Check: measure each end mark's edge against the rows above it in the browser's layout boxes. Pass
+when the edges share one x position and no end mark wraps. A visual ruler is a hand check.
+Source: owner, 2026-12-27 15:37 CST, picture 4: a filter list whose counts stood at different places.
+The reading that the counts sit under no mark above is the design record's reading.
+
+## ux-row-controls-share-height
+
+Guidance, not a house rule: a miss is advice, not a finding (record ux-house-rules). The controls in
+one row share one height and one text line. A text area beside a button passes, and so does a phone
+label that wraps.
 Check: measure each row's controls in the browser's layout boxes. Pass when their heights match and
-each text sits on one line. Measure each end mark's edge against the rows above it. Pass when the
-edges share one x position. A visual ruler is a hand check.
-Source: owner, 2026-12-27 15:37 CST, pictures 2 and 4: uneven spacing in a card, and a filter list
-whose counts stood at different places.
+each control's text sits on one line, or the row is a text area beside a button or a phone label
+that wraps.
+Source: the design record's reading of the owner's pictures 2 and 4 (2026-12-27 15:37 CST), not his
+words.
 
 ## ux-layout-primitives
 

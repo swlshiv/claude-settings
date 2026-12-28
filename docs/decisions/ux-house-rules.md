@@ -38,17 +38,17 @@ The owner's grant (owner, 2026-12-27 19:01 CST), exact words: "let me know if an
   - `ux-keep-what-was-made` (P): input no server can return survives leaving and coming back.
   - `ux-control-earns-place` (P): a control that changes nothing is absent; an off one says why.
   - `ux-one-plain-name` (P): one name per screen and act, one meaning per icon.
-  - `ux-icon-reads-at-once` (P): an icon stands alone only when it reads at once; a press that spends money or cannot be undone carries a word.
+  - `ux-icon-reads-at-once` (P): an icon stands alone only when it reads at once; a risky press (spends money or cannot be undone) whose icon does not read at once carries a word.
   - `ux-fewest-words` (P): each label and sentence uses the fewest words that say the thing, and no word wraps awkwardly.
   - `ux-estimate-tilde` (P): an estimate before a number is "~", never the word "about".
   - `ux-gap-on-parent` (L): the parent spaces its children with `gap`; the rows of one group share one gap.
-  - `ux-row-edges-line-up` (L): controls in one row share one height and text line; end marks share one edge.
+  - `ux-row-edges-line-up` (L): the end marks of the rows in one list share one edge.
   - `ux-layout-primitives` (L): a page is built from named layout primitives.
   - `ux-component-reads-its-box` (L): a shared component picks its shape from its own width.
   - `ux-variant-extends-home` (L): a variant extends its shared component, never copies it.
   - `ux-fluid-tokens` (L): sizes that grow with the box come from tokens.
 - Guidance, not house rules: `ux-order-holds-still`, `ux-statements-are-true`, `ux-no-dead-end`,
-  `ux-machine-text-hidden`, `ux-a11y-floor`, `ux-press-reads-as-press`, `ux-text-zooms` (P) and `ux-control-beside-area` (L). Each entry says
+  `ux-machine-text-hidden`, `ux-a11y-floor`, `ux-press-reads-as-press`, `ux-text-zooms` (P), `ux-control-beside-area` (L) and `ux-row-controls-share-height` (L). Each entry says
   "Guidance", and a miss is advice, not a finding.
 - Not adopted: `ux-press-moves-nothing` (P), item 183 option b (owner, 2026-11-06 13:11 CST). A lane checks
   `ux-swift-same-intent` (L), roadmap step ux-swift-same-intent-check.

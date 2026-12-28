@@ -28,9 +28,11 @@ after round 1 gets a second design read (decision `design-agents`).
 
 1. **List the changed pages and their opened states.** Name each changed page and route. Then list
    every state that a press opens on those pages: window, menu, filter, message, error, empty and busy.
-   Picture each page and each opened state at every size and theme it ships in, real or real-sized
-   data first, in the theme and window size that the owner uses (the repo's design record names
-   them). A state with no picture is `unknown`. Use a headless or isolated browser
+   Picture each state that the change touches at every size and theme it ships in. Picture each other
+   opened state once, at the owner's size and theme. Reach each state with the shoot tool's steps
+   (`.claude/shoot.json`) or a repo fixture, with real or real-sized data first. From the design
+   records, read only the owner's window size and theme, and nothing else before step 4. A state with
+   no picture is `unknown`. Use a headless or isolated browser
    (`verification-browser-login-only-needed`, `verification-announce-own-screen`). For a text-only change,
    also picture the same pages and states on main at every size and theme. `bin/shoot` also writes
    each rendered page as `.html`. Run `python3 ~/.claude/lint/label_once.py` on those files, and
@@ -44,8 +46,9 @@ after round 1 gets a second design read (decision `design-agents`).
      against them. Its brief also asks for the house checklist: it marks each changed screen and
      opened state pass or fail per rule id in `~/.claude/docs/design/checklist.md`. It also names, by
      the act or the figure, each gap or edge that is off, each text that wraps badly, each fact or
-     number shown twice, and each icon that does not read at once. The checklist holds house rules,
-     not the repo's design, so the blind rule still holds.
+     number shown twice, and each icon that does not read at once. It marks `unknown` each rule that
+     a picture cannot show. The checklist holds house rules, not the repo's design, so the blind rule
+     still holds.
    - Reviewer B is spawned with agentType `reviewer`. It runs `/impeccable audit` and
      `/impeccable critique` only. It never runs impeccable's build commands. Guard rule `impeccable-review-only` refuses them on the Skill
      tool. impeccable's Setup loads the repo's design spec, and its fallback reads PRODUCT.md
@@ -80,9 +83,9 @@ after round 1 gets a second design read (decision `design-agents`).
    - A text-only change that edits more than copy: send the lane to a designer, then the builder.
 6. **Send the owner one list per repo.** Give each clash three parts: what the skill wants,
    what the repo has, and a recommendation.
-7. **Verdict.** Give a verdict per opened state at each size and theme, for each screen and each
-   state that a press opens on it (verification-screens-verdict: a verdict, never a description). A
-   state that did not render, or has no picture, gets `unknown`, never pass or fail
+7. **Verdict.** Give a verdict per opened state: each state the change touches at every size and theme,
+   and each other state at the owner's size and theme (verification-screens-verdict: a verdict, never
+   a description). A state that did not render, or has no picture, gets `unknown`, never pass or fail
    (`verification-report-unknown-reads`). In an iOS repo (skill `ios-apps`, section Mockups), the design
    reviewer also gives one line per screen, built or mockup: `native` or `web-like`, with the reason.
    A `web-like` screen is a finding for the builder or the designer.

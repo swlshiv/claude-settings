@@ -96,10 +96,11 @@ button is absent, not disabled, until its preflight answers).
 ## ux-press-reads-as-press
 
 Guidance, not a house rule: a miss is advice, not a finding (record ux-house-rules). A press looks
-like a press at rest, and a press that is off looks off. Its reason sits beside it (ux-control-earns-place).
+like a press at rest, and a press that is off looks off. Its reason shows as ux-control-earns-place
+says.
 Check: at rest, each press shows an edge or a fill, and its words or icon. No press looks like a
-plain label or a dull block. Each off press is flat and quiet, and its reason sits beside it. Pass
-when so.
+plain label or a dull block. Each off press is flat and quiet, and gives its reason as
+ux-control-earns-place says. Pass when so.
 Source: the design record's reading of the owner's picture 1 (2026-12-27 15:37 CST): a wide, dark
 press with only a dollar sign, which looked off. Not his words.
 
@@ -114,14 +115,16 @@ banchi `docs/DESIGN.md` UX-118 (one icon, one meaning) and `CLAUDE.md` "Register
 
 ## ux-icon-reads-at-once
 
-An icon stands alone only when the person reads its act at once. A press that spends money or
-cannot be undone carries a word beside its icon.
+An icon stands alone only when the person reads its act at once. A risky press whose icon does not
+read at once carries a word beside it. A risky press is one that spends money or cannot be undone.
 Check: a reviewer who has not read the code names the act of each icon-only press, with no tooltip
-shown. Pass when the reviewer names each act, and each press that spends money or cannot be undone
-shows a word. Judge icon by icon: a clear icon stays alone.
-Source: owner, 2026-12-27 15:37 CST, picture 1: three bare icons stood side by side and one did not
-say its act. Owner, 2026-12-27 16:18-16:22 CST: a word on the risky presses, and each icon judged on
-its own.
+shown. Pass when the reviewer names each act, or the press is not risky, or the risky press shows a
+word. Judge icon by icon: a clear icon stays alone, even on a risky press, such as a sale mark or a
+trash icon that reads at once.
+Source: owner, 2026-12-27 16:18-16:22 CST: a word on the risky presses, and each icon judged on its
+own; he said the sale mark looks right, and the trash icon is pretty good for delete. Owner, 2026-12-27 15:37 CST,
+picture 1: three bare icons stood side by side. The count of three and the reading that one did not
+say its act are the design record's reading, not his words.
 
 ## ux-label-once
 
@@ -130,27 +133,32 @@ Check: run `python3 ~/.claude/lint/label_once.py` on the `.html` files that `bin
 second showing is a hit. Pass
 when it prints nothing, or when each hit it names is data, not a label. A word in a sentence passes.
 The script reads words only, so a count or a stop that shows twice is a hand check: the reviewer
-names each one. Pass when no count, status word or act name shows twice on one screen.
+names each one. Pass when no one fact (a count, a stop, a status word) shows twice on one screen.
+Per-row acts and per-row states pass, and two equal numbers for different facts pass.
 Source: owner, Oct 26 20:40 CDT, on the waiting page ("Blocking", "Upcoming" and "Whenever" three
 times or more: too much verbiage). Owner, 2026-12-27 15:37 CST, pictures 1 and 6: a count said
-twice in one order row, an act name on three places, and a stop said twice.
+twice, and a stop said twice. The count's row and the act name on three places are the design
+record's reading of picture 1, not his words.
 
 ## ux-fewest-words
 
-Each label and sentence uses the fewest words that still say the thing, and its text wraps with no
-word split across lines and no single word alone on a last line.
+Each label and sentence uses the fewest words that still say the thing, and no word splits across
+lines and no label, button or heading wraps awkwardly.
 Check: at each changed size, read each label and sentence on the screen. Pass when a reviewer names
-no sentence that a shorter one would carry, no word breaks mid-word, and no text block of two or more
-lines ends on one word.
+no sentence that a shorter one would carry, no word breaks mid-word, and no label, button or heading
+wraps awkwardly.
 Source: owner, 2026-12-27 15:37 CST: brevity and awkward text wrapping, in his words. Owner,
 2026-12-27 16:18-16:22 CST: yes to "fewest words".
 
 ## ux-estimate-tilde
 
-An estimate before a number starts with "~", never with the word "about".
-Check: search each changed screen's text for "about" before a number. Pass when none stands there,
-and each estimate starts with "~", for example "~$4.50" or "~20 min".
-Source: owner, 2026-12-27 19:01 CST: in his design language, use ~ in place of the word about.
+An estimate in an interface's figures starts with "~", never with the word "about", because a screen
+reader reads "about" aloud. This covers figures, not prose.
+Check: search each changed screen's figures, such as its money, times and counts, for "about" before
+a number. Pass when none stands there, and each estimate starts with "~", for example "~$4.50" or
+"~20 min".
+Source: owner, 2026-12-27 19:01 CST: in his design language, use ~ in place of the word about. The
+screen-reader reason is the design record's reading, not his words.
 
 ## ux-a11y-floor
 
@@ -175,25 +183,26 @@ Source: banchi D118 and UX-058, q_max D-640.
 
 ## ux-opens-where-pressed
 
-Nothing opens as a panel from the side of the page. Details open where the person pressed. A form
-or a tool opens in the page or as a centred window.
+Nothing opens as a side panel. Details open where the person pressed. A form or a tool opens in the
+page, as a screen, or as a centred window.
 Check: press each control that opens something: a card, a row's details, a form, a tool, a list of
-choices. Pass when no panel slides in from a side edge over the page, each details part opens under
-or beside its press, and each form or tool sits in the page or in a centred window. A sheet from the
-side fails.
+choices. Pass when each opens where it was pressed, or as a phone's bottom sheet, a navigation menu,
+a screen pushed in, or a centred window. A panel that slides in from a side edge over the page fails.
 Source: owner, 2026-12-27 15:37 CST, picture 3: a plus opened a side shelf over a third of the
 window, and he dislikes that shelf throughout the app. Owner, 2026-12-27 16:18-16:22 CST: yes to
-"nothing comes in from the side", forms and tools too.
+nothing coming in from the side, forms and tools too. The centred window is the design record's
+reading, not his words. The window's share of the screen is the design record's reading of picture 3.
 
 ## ux-error-beside-what-failed
 
-An error shows beside the thing that failed, and never covers a control, a field or content that the
-person can still use.
-Check: force each error state on each changed screen. Pass when the error sits beside the failed
-row, field, card or control, and covers nothing in view that the person can still use. A banner
-across the page fails.
-Source: owner, 2026-12-27 15:37 CST, picture 6: a stopped capture showed an overlarge banner error
-that covered the tiles and the last capture, and he finds that unwelcome.
+An error shows beside the thing that failed. A banner that covers usable work fails. When one item
+failed, its error stands beside that item. Only a failure of the whole page may use a banner, and
+that banner covers nothing usable.
+Check: force each error state on each changed screen. Pass when a failed item's error sits beside
+that item, and no banner covers a control, a field or content that the person can still use. A
+page-wide failure passes with a banner that covers nothing usable.
+Source: owner, 2026-12-27 15:37 CST, picture 6: he finds an overtly large banner error unwelcome.
+The banner's covering of the tiles and the last capture is the design record's reading of picture 6.
 
 ## ux-long-run-stops
 
@@ -310,7 +319,7 @@ Check: record a lab trace of the changed route on a mobile profile. Pass when LC
 Blocking Time in the lab) and CLS meet web.dev's "good" lines. Where field data at the 75th percentile
 exists, it must also pass. Field data is in CrUX through PageSpeed Insights, or the repo's own field log.
 A load that finishes late moves no content the person is reading or about to press, and a loading area
-keeps its loaded size. A control keeps the box of its widest label or icon.
+keeps its loaded size.
 Source: [web.dev, Web Vitals](https://web.dev/articles/vitals) (the "good" lines, and the 75th
 percentile for field data) and [web.dev, Total Blocking Time](https://web.dev/articles/tbt) (the lab
 TBT line); impeccable `optimize` gives the lines as advice with no check. The late-load part is the
