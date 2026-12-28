@@ -627,7 +627,8 @@ def ready_checks_while_waiting(root, checks, n, info, base, default, host=None, 
 
 def lint_ran_ready_checks(root, host, n, info):
     """True when the repo owes the ready line (ready_line_owed) and the newest counted lane-lint comment on the live head info["head"] is a PASS.
-    Where the line is owed and no lane-lint PASS names the head or carries to it, one line says so before any row runs: a draft lint runs no row, and a lint after the ready mark runs them all again.
+    Where the line is owed and no lane-lint PASS names the head or carries to it (none or FAIL), it is a Stop with that one remedy, before any row runs: a draft lint runs no row, and a lint after the ready mark runs them all again.
+    A head's lint comment with no readable Result prints that line, and every row runs here.
     A config or comment read that fails prints one line and reads False, so every row runs here.
     Cost: one config read; the comment list only where the line is owed, and one lint_verdict read where no PASS with the line names the head."""
     try:
@@ -638,12 +639,17 @@ def lint_ran_ready_checks(root, host, n, info):
         if _m.lint_state(bodies, info["head"]) == "pass":
             return True
         lint = _m.lint_verdict(host, n, info, root, _m.DEFAULT_CONFIG, unsaid_counts=True)
-        if lint != "pass":
-            _m.say(f"merge: #{n}: {_m.LINT_NOT_READY[lint][1]} ({info['head'][:9]}). Run `merge --lane-lint {n}` first, while #{n} is a draft: "
-                   "that lint runs no ready row, and one after the ready mark runs them all again.")
     except _m.Stop as e:
         _m.say(f"merge: whether a lane-lint PASS ran the ready checks of {info['head'][:9]} could not be read ({' '.join(str(e).split())[:200]}); each runs here.")
-    return False
+        return False
+    if lint == "pass":
+        return False
+    told = (f"merge: #{n}: {_m.LINT_NOT_READY[lint][1]} ({info['head'][:9]}). Run `merge --lane-lint {n}` first, while #{n} is a draft: "
+            "that lint runs no ready row, and one after the ready mark runs them all again.")
+    if lint == "unknown":
+        _m.say(told)
+        return False
+    raise _m.Stop(f"{told} #{n} stays a draft and nothing was pushed. {READY_CHECKS_CITE}")
 
 def add_ready_line(root, host, n, info):
     """After every ready row passed on pull request `n`: where the repo owes the ready line (ready_line_owed), post the lane-lint PASS with that line for the live head,

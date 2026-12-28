@@ -207,7 +207,7 @@ PAGE_PUBLISH_VERBS = ("publish_files", "publish_version")
 
 # The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
 # a CI-wait check-in from it, and lint/_transcript.py reads the check-in that clears a queued desktop send.
-CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
+CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "update_trigger", "CronCreate", "ScheduleWakeup")
 # The desktop app's green check-in, in the order the remedy offers it: CronCreate (with recurring false) first, and
 # ScheduleWakeup where CronCreate is not there. The app has no send_later, and no create_trigger on macOS (measured).
 # hooks/stall_watch.py builds its desktop remedies from this tuple.
@@ -224,6 +224,12 @@ def checkin_tool(name: str) -> Optional[str]:
     prefix = REMOTE_SERVER + "__"
     short = name[len(prefix):] if name.startswith(prefix) else name
     return short if short in CI_CHECKIN_TOOLS else None
+
+
+def sets_wake(short: str, inp: dict) -> bool:
+    """True when a check-in call (its checkin_tool name `short`, its input `inp`) sets a wake. An update_trigger sets one only
+    when it gives a run_once_at and does not disable the trigger: one that only renames or disables sets none."""
+    return short != "update_trigger" or (isinstance(inp.get("run_once_at"), str) and inp.get("enabled") is not False)
 
 
 # The check-in calls whose text a later prompt is matched against, each with the input field that holds it

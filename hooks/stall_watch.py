@@ -281,7 +281,7 @@ except ImportError:  # without it a wrapped merge reads as the wrapper and close
         return 0 if tokens else None
 try:
     from shared_names import CI_CHECKIN_TOOLS, TASK_NOTIFICATION_TAG  # the one home of the notice tag and the check-in tools
-    from shared_names import DESKTOP_CHECKIN_TOOLS, CHECKIN_DELETE_TOOL, checkin_tool  # the one home of the desktop remedy's tool names, and of reading a call name as a check-in
+    from shared_names import DESKTOP_CHECKIN_TOOLS, CHECKIN_DELETE_TOOL, checkin_tool, sets_wake  # the one home of the desktop remedy's tool names, and of reading a call as a check-in
 except ImportError:  # without the tag no notice can close a job, so Stop prints nothing; without the tools no check-in can be seen, so no CI wait or long-running agent reads as open and Stop never refuses on its own failure
     CI_CHECKIN_TOOLS = ()
     TASK_NOTIFICATION_TAG = None
@@ -290,6 +290,9 @@ except ImportError:  # without the tag no notice can close a job, so Stop prints
 
     def checkin_tool(name):
         return None
+
+    def sets_wake(short, inp):
+        return False
 try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
 except ImportError:  # without the text no notice says waiting: an agent's notice closes it, as before
@@ -2527,7 +2530,10 @@ def ci_events(rec):
         repos[b.get("id")] = mcp_repo(inp)
         short = checkin_tool(name)
         if short is not None:
-            events.append(("checkin", b.get("id"), json.dumps(inp, ensure_ascii=False), short))
+            text = json.dumps(inp, ensure_ascii=False)
+            # A moved check-in counts only when its new time is after this call.
+            if short != "update_trigger" or (sets_wake(short, inp) and (checkin_minutes_ahead(parse_time(rec.get("timestamp")), text) or 0) > 0):
+                events.append(("checkin", b.get("id"), text, short))
         elif tool == "CronDelete":
             if inp.get("id"):
                 events.append(("delete", b.get("id"), str(inp["id"])))

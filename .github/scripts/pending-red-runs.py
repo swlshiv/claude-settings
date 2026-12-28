@@ -7,6 +7,8 @@ For each line that check_red_run.pending_runs keeps, it runs the file at that co
 It then runs the same file and words at the commit's parent, and refuses the line when that run is `assert` too: a test that fails
 without the new cases proves nothing about them, and the copy holds no git data, so a test that reads the repo through git can fail
 there on unchanged code. No other class at the parent refuses, since the commit may add the file or the named class.
+Where the runner prints case names (failed_cases), a parent run that is `assert` refuses the line only when no case is red now that
+was not red there; else the line passes and lists the cases that were red at the parent too.
 When later commits of the range change a path that is no test and no Markdown, the command must also be green with those commits in: a
 test that fails because of the copy or the runner is red either way, so it proves nothing.
 
@@ -16,6 +18,7 @@ and command: a line's commit, its parent, and HEAD when product commits follow. 
 mutate_shared.job_count() at once. All of a line's runs start, also when its first one refuses it. Stdlib and git only."""
 import importlib.util
 import os
+import re
 import signal
 import sys
 import threading
@@ -45,6 +48,28 @@ def load_selector():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+# A unittest block header, which a rule of `=` opens, so a line an assertion message quotes is no header.
+UNITTEST_HEADER = re.compile(r"^={60,}\r?\n(FAIL|ERROR): (\S+) \(([\w.]+)\)", re.M)
+UNITTEST_RAN = re.compile(r"^Ran \d+ tests? in ", re.M)
+PRINTED_CASE = re.compile(r"^FAIL (\S.*?)[ \t\r]*$", re.M)  # the line of a suite with its own runner (hooks/case_runner_test.py)
+
+
+def failed_cases(out, errors=False):
+    """The names of the cases `out` reports as failed, empty when it names none. A unittest case is `Class.method` (with `errors`,
+    one that raised counts too), and unittest output is read by its headers only. Other output is read by its `FAIL <name>` lines."""
+    heads = UNITTEST_HEADER.findall(out)
+    if not (heads or UNITTEST_RAN.search(out)):
+        return set(PRINTED_CASE.findall(out))
+    names = set()
+    for word, method, where in heads:
+        if word == "FAIL" or errors:
+            parts = where.split(".")
+            if parts[-1] == method:  # newer Pythons end the dotted name with the method
+                parts.pop()
+            names.add("%s.%s" % (parts[-1], method))
+    return names
 
 
 OUTPUT = threading.Lock()
@@ -108,11 +133,16 @@ def judge(refusal, runs):
         emit(out)
         return False, why_not_red(found)
     before, parent_out = runs[1].result()
+    listed = ""
     if before == "assert":
-        emit(parent_out)
-        return False, ("local: the run is already red at the parent commit, before these tests, so its red proves nothing. If an "
-                       "earlier pending commit's tests cause that red, revert this commit and commit the tests again with the new "
-                       "class or case on the ci-pending line. Else " + BY_HAND)
+        now, then = failed_cases(out), failed_cases(parent_out, errors=True)
+        if not (then and now - then):
+            emit(parent_out)
+            return False, ("local: the run is already red at the parent commit, before these tests, so its red proves nothing. If an "
+                           "earlier pending commit's tests cause that red, revert this commit and commit the tests again with the new "
+                           "class or case on the ci-pending line. Else " + BY_HAND)
+        if now & then:
+            listed = "; red at the parent too, so no proof: " + ", ".join(sorted(now & then))
     if len(runs) > 2:
         found, out = runs[2].result()
         if found != "pass":
@@ -120,7 +150,7 @@ def judge(refusal, runs):
             return False, ("not green at HEAD after the product commits (%s), so its red proves nothing. If the file or a named class "
                            "is renamed or gone at HEAD, put the old name back, or replace the branch with one whose test commit carries "
                            "%s from a run on your own computer" % (found, REAL_LINE))
-    return True, "assert"
+    return True, "assert" + listed
 
 
 def plan(selector, pending, rows, base, is_test_rel):
