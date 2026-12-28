@@ -3328,8 +3328,8 @@ MUTATIONS = [
      'if scoped_only and scope is None:',
      "override", 'override: frozen-path stays refused under a timed override'),
     ("frozen override: a lifted frozen write ends the judging, so a later rule never reads the call",
-     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
-     '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
+     '        continue_on_lift = continue_on_lift or narrow',
+     '        continue_on_lift = False if rule == "frozen-path" else continue_on_lift or narrow',
      "guard", 'override: a frozen-path grant lifts no other refusal in the same command'),
     # The take anchor follows take's call form, which passes the rule and the lifted set. Re-pointing a mutation
     # anchor to a changed call form is a test-only change (decision owner-override).
