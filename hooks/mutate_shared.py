@@ -873,7 +873,8 @@ def ast_mutants(source: str, limit=None, seed: int = 0, lines=None):
 
     `lines`, when given, keeps only the sites whose node starts on one of those 1-based lines; the
     sample is drawn from what is kept. A mutant is `source` with one edit (`_edit`); a site whose edit
-    does not parse to the wanted tree is reprinted alone. A mutant whose tree equals the source's is
+    does not parse to the wanted tree is reprinted alone, and one whose reprint does not either is left
+    out and named on stderr. A mutant whose tree equals the source's is
     equivalent and is left out. Raises SyntaxError when `source` does not parse: the caller reads
     that as UNKNOWN.
     """
@@ -896,6 +897,10 @@ def ast_mutants(source: str, limit=None, seed: int = 0, lines=None):
             continue
         if text is None or not _parses_to(text, mutated):
             text = _reprint_site(source, position)
+            if not _parses_to(text, mutated):
+                print("SITE LEFT OUT L%d %s: neither its edit nor its reprint parses to the wanted tree" % (line, what),
+                      file=sys.stderr, flush=True)
+                continue
         found.append(("L%d %s" % (line, what), text))
     return _sample(found, limit, seed)
 
