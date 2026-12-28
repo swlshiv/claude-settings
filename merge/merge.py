@@ -1072,7 +1072,7 @@ def cancel_replaced_runs(host):
         queue_runs_module().cancel_replaced(host, say, (Stop, OSError))
 
 def draft_idle(host):
-    """merge --draft-idle: draft each open non-draft pull request whose head is red and idle (idle_prs.sweep). -> the exit code. Reads the open list once, and writes only the draft calls and comments."""
+    """merge --draft-idle: draft each open non-draft pull request the owner opened whose head is red and idle (idle_prs.sweep). -> the exit code. Reads the open list once, and writes only the draft calls and comments."""
     return idle_prs_module().sweep(host, say, (Stop, OSError), DRAFT_ROUTES)
 
 DRAFT_SKIP_CHECK = REQUIRED_CHECK  # the one required check a draft run may skip (actions/all-jobs-passed; here only on a base with no merge queue): its skip means no run has proved the head, not green
@@ -1487,7 +1487,7 @@ def cross_measure(root, head, n, body, host, with_prs, base, fetched, head_clean
     host's open_pulls, GitHub REST through the merge tool's own host, the route a lane or a runner has in a cloud session (no `gh` flag, no GraphQL).
     A failed list read is a Stop, which the pre-ready run reads as unknown, never a pass. In scope "all" or "ready" a PR whose changed paths (changed_paths) meet none of
     this head's (paths_meet) is skipped before any merge-tree: with hundreds open, only an overlap can clash. A diff git cannot read does not skip.
-    `draft_idle` (scope "ready" only; the pre-ready run sets it, the read-only fast-checks run does not): a counted clash with a non-draft PR whose head is red and idle on GitHub's clock (idle_prs.draft_one) returns that PR to draft with one comment, then reads as a report line, not a fail. Any other read of it (keep, unknown, a cloud route that cannot draft, an unread GitHub clock) leaves the clash counted.
+    `draft_idle` (scope "ready" only; the pre-ready run sets it, the read-only fast-checks run does not): a counted clash with a non-draft PR the owner opened whose head is red and idle on GitHub's clock (idle_prs.draft_one) returns that PR to draft with one comment, then reads as a report line, not a fail. Any other read of it (keep, unknown, a cloud route that cannot draft, an unread GitHub clock) leaves the clash counted.
     Cost of that read per counted clash with a non-draft PR: head_state's 2 check page reads and 1 `actions/runs` read, plus the base's required names once a run (idle_prs.py); one draft call and one comment when it drafts.
     In scope "all" or "ready" a pair whose conflicted paths are all rebuilt is no clash, and one line names the skipped pages. A path is rebuilt when it is in GENERATED_PAGES (the records page and the catalog, which CI rebuilds whole). A concept page is not one: its conflict is a clash. A pair with any other conflicted path, or none named, is still a clash; a mixed one names only the paths that are not rebuilt. The lane scope skips nothing.
     A PR whose `draft` field is not true or false is an unknown in scope "ready", never a pass. So is a draft whose changed files cannot be read (its head, or this one, not in the clone).

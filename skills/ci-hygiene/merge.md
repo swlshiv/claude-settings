@@ -108,7 +108,7 @@ Each PR merges alone, on its own proof and the review its risk needs, or joins a
 - Each lane PR goes ready after its last review, and again after any return to draft.
 - Never push to a ready PR while its CI run can still go green. Once a job is red, push the fix at once. The push
   cancels the old run, and the new run is the re-run.
-- A ready PR that is red with no push for 2 hours may be returned to draft (decision `idle-red-pr-returns-to-draft`).
+- A ready PR that one of the owner's logins opened, red with no push for 2 hours, may be returned to draft (decision `idle-red-pr-returns-to-draft`).
   Fix it, push, and run `merge <pr> --ready`.
 - Lanes bring main in only on a conflict (owner, 2026-11-17 14:20 CST, page item 925 `main-in-once-before-lint`, pick d;
   rule d, decision `merge-needs-current-base`). The lint step pushes no merge of main into a lane's branch. It lints the
