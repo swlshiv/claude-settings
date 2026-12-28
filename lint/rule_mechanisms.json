@@ -1115,8 +1115,8 @@
     },
     "check_tool_pins": {
       "child": {
-        "open": [
-          "child-tool-versions"
+        "rows": [
+          "tool-versions"
         ]
       }
     },

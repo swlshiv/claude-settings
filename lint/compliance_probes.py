@@ -355,7 +355,7 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   One line per miss or unknown, then one per `n/a` and `ran` reading, then `strict: fail - ...` (exit 1, any miss),
   `strict: unknown - ...` (exit 2) or `strict: pass - ...` (exit 0), with the child and parent commits.
   It writes no file and no bytecode past its top imports. A hung git inside `words` stalls the command: lint/check_glossary.py `git` takes no hang stop.
-tool-versions: the versions a child states, against what its CI sets (debt child-tool-versions, decision tool-pins). Homes
+tool-versions: the versions a child states, against what its CI sets (decision tool-pins). Homes
   are the root `.tool-versions`, `.python-version`, `.nvmrc` and `.node-version`; a root package.json `engines.node` is a
   floor that must allow the node home. It reads `<tool>-version` and `<tool>-version-file` on each step's `with:` and each
   job's workflow call, in workflows and action files: a literal, a list, `matrix.K`, `env.K`, an input's `default:`; an
@@ -7169,7 +7169,7 @@ def tv_file_versions(root, files, tool, path, reads):
 
 
 def probe_tool_versions(root):
-    """The versions a child states against what its CI sets and the python claude-settings pins (debt child-tool-versions)."""
+    """The versions a child states against what its CI sets and the python claude-settings pins (decision tool-pins)."""
     files = tracked(root)
     listed = set(files)
     homes, faults = version_homes(root, listed)
