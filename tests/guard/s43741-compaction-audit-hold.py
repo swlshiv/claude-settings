@@ -858,7 +858,7 @@ def _ah_held_refusal_names_no_release_hour():
     if why:
         return False, "paused: " + why
     # The timed override above is still live in both config folders: each text is read on a session with no override.
-    texts = {}
+    texts, vetoed = {}, {}
     for state, name in (("held", "lift-words-held"), ("paused", "lift-words-paused")):
         tfolder, tcfg, twhere, tflag, why = ah_setup(name, [ah_spawn("t1", AH_RUNNING)] if state == "held" else None)
         if why:
@@ -874,6 +874,11 @@ def _ah_held_refusal_names_no_release_hour():
         if why:
             return False, "a Bash call while %s: %s" % (state, why)
         texts[state] = got[1]
+        got = ah_call(tfolder, tcfg, twhere, "Bash", {"command": "GIT_DIR=/tmp/x git commit -m y"})
+        why = ov_want(got[0], got[1], "deny", AH_RULE)
+        if why:
+            return False, "a call no override lifts, while %s: %s" % (state, why)
+        vetoed[state] = got[1]
     if re.search(r"\d{1,2}:\d{2}", texts["held"]):
         return False, "the held refusal names a clock hour the hold opens at, which no release by time keeps: %s" % texts["held"][:160]
     for state, never in (("held", ()), ("paused", ("no call runs",))):
@@ -883,6 +888,12 @@ def _ah_held_refusal_names_no_release_hour():
             return False, why
         if texts[state].count("`%s`" % AH_OVERRIDE) != 1:
             return False, "%s does not print the one-call override line exactly once: %s" % (what, texts[state][:600])
+    for state, text in vetoed.items():
+        if "No override lifts this refusal." not in text:
+            return False, "the %s refusal of a git location variable does not say no override lifts it: %s" % (state, text[:900])
+        if "the override below lets" in text.lower():
+            return False, ("the %s refusal promises an override below on a call no override lifts: %s"
+                           % (state, text[:900]))
     why = ah_lift_words(ah_stop_message(ah_stop(tfolder, tcfg, twhere)), "the Stop notice while paused")
     if why:
         return False, why
@@ -1042,7 +1053,8 @@ def _ah_failopen_rewrite_sets_no_read_flag():
 
 @ah_timed
 def _ah_held_refusal_says_alone():
-    """RED: the held refusal says the audit-brief command runs alone, in its own call: not chained."""
+    """RED: the held refusal says the audit-brief command runs alone, in its own call: not chained and not beside
+    another call."""
     folder, cfg, where, flag, why = ah_setup("held-brief", [ah_spawn("t1", AH_RUNNING)])
     if why:
         return False, why
@@ -1056,7 +1068,9 @@ def _ah_held_refusal_says_alone():
     if "in its own call: not chained" not in got[1]:
         return False, ("the held refusal does not say the audit-brief command runs alone, in its own call: not chained: %s"
                        % got[1][:120])
-    return True, "the held refusal says the audit-brief command runs alone, in its own call: not chained"
+    if "in parallel" not in got[1] and "beside another call" not in got[1]:
+        return False, "the held refusal does not say the audit-brief command runs beside no other call: %s" % got[1][:900]
+    return True, "the held refusal says the audit-brief command runs alone: not chained, not beside another call"
 
 
 def ah_unwritable_flag_holds(folder, cfg, where, flag):
