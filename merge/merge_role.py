@@ -20,7 +20,7 @@ def role_path():
 def read_merge_record(repo_dir=None):
     """This session's merge record, a dict with "role" (and "step" for a lane), or None. A standing session's role is the hat lease it holds
     (hat_lease_record, ruling 992a), read once per run. The role file proves a lane only, and only in a session with a cloud id: a file that names another
-    role, another session's file, an unreadable or malformed file and a lane with no step are each None. A cloud session with no id has no role, whatever is on disk.
+    role, another session's file, an unreadable or malformed file and a lane with no step each prove none, and the checkout's `lane/<slug>` branch then does (lane_record). A cloud session with no id has no role, whatever is on disk.
     Every failure is None, so the check fails closed. An absent id never equals an absent record. `repo_dir` is the checkout the lease is read in."""
     sid = _m.os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if not sid and _m.is_cloud():
