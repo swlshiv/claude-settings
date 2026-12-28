@@ -9936,6 +9936,17 @@ for (const [kind, make] of [
   });
 }
 
+// A card a session posts to answer an ask names that ask's id in `ref`: what he does on the card counts for the ask.
+test("replies strip: an ask reply with no about leaves once he answers the card that names the ask", async (t) => {
+  const ask = { ...STRIP_ASK, id: "ask-carded", reply: "I posted it as a card." };
+  for (const [ref, when, rows] of [["your ask ask-carded", AFTER_ASK, 0], ["your ask ask-carded", BEFORE_ASK, 1], ["your ask ask-carded2", AFTER_ASK, 1]]) {
+    const card = mk("from-ask", 8, { added: at(5), ref });
+    const page = await open(t, { items: [TASK, card], answers: answerOf(card, "a", { at: when }), dbExtra: { asks: { [ask.id]: ask } } }); if (!page) return;
+    await page.locator("#tier-answered").first().waitFor({ state: "attached" });
+    assert.ok(await holds(page, ([words, n]) => !!document.querySelector("#asks li") && [...document.querySelectorAll(".rstrip li.rs-row")].filter((li) => li.textContent.includes(words)).length === n, [ask.reply, rows]), `ref "${ref}", answered ${when}: not ${rows} rows`);
+  }
+});
+
 test("replies strip: an item reply leaves once he replies in a thread about the item, though his later ask carries no about", async (t) => {
   const root = { id: "ask-root", text: "What is grey here?", about: STRIP_ITEM.n, at: "2026-10-27T00:00:00Z", answered: "2026-10-27T01:00:00Z", reply: "The old state." };
   const later = { id: "ask-follow", text: "And now?", re: root.id, at: "2026-10-29T00:00:00Z" };
