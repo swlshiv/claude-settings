@@ -992,15 +992,16 @@ def shard_entries(runner, shards, commands=None):
 
 def linux_entries(files, commands):
     """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map. A pick that holds a
-    file with a shard switch is split (switch_split) and balanced by the table's `files` rows (a file with no row counts
-    `windows_unlisted_s`). The `windows_units` rows are Windows times, so they are not read."""
+    file with a shard switch is split (switch_split) and balanced by the table's `files` rows. A file with no row counts the
+    `linux_s` of its `windows_units` row, else `windows_unlisted_s`; a `windows_units` row's `s` is a Windows time, never read here."""
     ordered = sorted(files)
     items, switched = {}, {}
     if ordered:
         table = seconds_table("Linux")
         try:
             for path in ordered:
-                row = table["files"].get(path, {"s": table["windows_unlisted_s"]})
+                unit = table["windows_units"].get(path, {})
+                row = table["files"].get(path, {"s": unit.get("linux_s", table["windows_unlisted_s"])})
                 items[path] = (row_seconds(path, row, "Linux"), path)
                 var = row_switch(path, row, "Linux")
                 if var:
