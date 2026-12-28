@@ -800,6 +800,55 @@
       ],
       "title": "Approve the merge of the page-write allow entry (PR 5920)"
     },
+    "audit-test-medium-effort": {
+      "added": "2026-12-28T01:49:00Z",
+      "context": "Goal: a faster handoff audit, by a mechanical way\nProblem (rule): preparing its files and shortening its answer did not make it faster, so may I test the audit at medium effort, which your model table sets at high?\nBased on (notes): the audit speed session reports about 168 seconds of model time as it runs today and no gain from either change\nBased on (notes): the same session reports your model table sets audits to high effort\nDeparts from: main runs every audit at high effort \u2014 four test runs on an old record use medium, and real audits stay at high\nWaiting on: your answer; the audit speed session runs the test or closes the step",
+      "home": "step handoff-audit-prepared-list",
+      "kind": "decision",
+      "n": 1436,
+      "options": [
+        {
+          "gain": "We learn whether the audit gets faster and still finds the same items.",
+          "how": "Four test runs on an old record use medium effort, and real audits stay at high.",
+          "id": "test-medium",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Four more runs are spent, and the answer may be no.",
+          "source": "unmeasured: checked docs/decisions/agent-model-cap.md; it holds no audit run at medium"
+        },
+        {
+          "gain": "Nothing more is spent.",
+          "how": "Nothing more is run, and the step closes with the trial numbers in its record.",
+          "id": "stop-here",
+          "key": "b",
+          "label": "No",
+          "lose": "The audit stays at about three minutes.",
+          "source": "(measured 2026-12-27, median 191 s over 11 audits)"
+        }
+      ],
+      "rank": 30,
+      "rankAt": "2026-12-28T01:49:00Z",
+      "rankWhy": "A session waits on this to go on.",
+      "recommended": "a",
+      "ref": "step handoff-audit-prepared-list, a faster handoff audit",
+      "repo": "swlshiv/claude-settings",
+      "short": "Test audit at medium?",
+      "shown": [
+        {
+          "id": "test-medium",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "stop-here",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "May I test the handoff audit at medium effort, one setting lower than today?",
+      "why": "The test is small and changes nothing for real audits."
+    },
     "behind-main-line-for-lanes": {
       "added": "2026-12-11T13:50:41-06:00",
       "context": "Goal: a lane that lived for days is told its checkout is far behind, without moving its work\nProblem (goal): the number of days before the line prints needs your word, since you have not named one.\nBased on (notes): the planning session reports that 2 refuters checked its plan and both kept the idea after fixes\nBased on (notes): on Dec 11, 3 of 33 checkouts on the Mac were over 1 day behind, the longest 46.5 hours\nBased on (ruling): you ruled out a count of 30 commits and building nothing\nDeparts from: main tells a lane only at start, resume, compact, clear and fork \u2014 it also tells a lane with its own work at a prompt, by age\nWaiting on: your number; the planning session builds after it\nThe line says how many days behind it is and tells the session to read other code from main. It never moves the checkout.\nIt tells once, until main is merged in. A cloud lane that never fetches can stay silent.\nPull requests open since Dec 13: half saw 14 or fewer other merges while open, 3 in 4 saw 22 or fewer, 9 in 10 saw 40 or fewer.",
