@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 5ecd95250e13377d1b13012cb2e7e975f63616a1
+Built from commit df8100080db2add14cec0d153f5575db89782e50
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -736,7 +736,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lane-builds-open-pr-twin` | Nothing compares a lane's planned files with the files of the open pull requests before the lane builds, so a lane can build what another session's open pull request already does. | [`docs/debts/lane-builds-open-pr-twin.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-builds-open-pr-twin.md) |
 | `lane-confirm-flags-unguarded` | Nothing refuses a lane's `merge --confirm` the flag `--base-red-ok`. | [`docs/debts/lane-confirm-flags-unguarded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-confirm-flags-unguarded.md) |
 | `lane-cycle-delete-order` | A cycle of lanes (A based on B, and B based on A) had no first lane to delete, so a failed delete could close a pull request whose base was gone. | [`docs/debts/lane-cycle-delete-order.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-cycle-delete-order.md) |
-| `lane-lease-never-given-back` | The `bin/lane-start` prompt takes the step lease (`lane_lease_line`, `hooks/shared_names.py`), but only the brief template (`skills/project-ops/templates/brief.md`, the `[lane]` give-back line) and the operating model's Lane bullet (`skills/project-ops/templates/operating-model.md`) ask for the give back. | [`docs/debts/lane-lease-never-given-back.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lease-never-given-back.md) |
+| `lane-lease-never-given-back` | The lane prompt and the lane brief ask for the give back (`lane_lease_line`, `hooks/shared_names.py`), and a merge gives back only a lease that code took (decision `lease`, "A merge updates the step lease"). | [`docs/debts/lane-lease-never-given-back.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lease-never-given-back.md) |
 | `lane-lint-hub-cost` | A change to a widely imported module makes lane lint pick most of the suites, and each picked CI step runs whole. | [`docs/debts/lane-lint-hub-cost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lint-hub-cost.md) |
 | `lane-model-recheck` | Lane sessions run Sonnet for now. | [`docs/debts/lane-model-recheck.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-model-recheck.md) |
 | `lane-mutate-output-dropped` | `mutate_run_check` in the merge tool runs each mutation shard and keeps only the counts it parses from the output. | [`docs/debts/lane-mutate-output-dropped.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-mutate-output-dropped.md) |
