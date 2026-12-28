@@ -3017,24 +3017,24 @@ MAILED_TO_TRIAGE = object()
 
 
 def _triage_addr(root):
-    """The triage role address of the checkout `root`, or None with no checkout or no origin. Cost: one read of the git
-    config; no process."""
+    """The triage role address of the checkout `root`, or None with no checkout, no origin or no readable address.
+    Cost: one read of the git config; no process."""
     if not root:
         return None
-    _hooks_on_path()
-    from mail import page_addr
-    page = page_addr(root)
+    # A raise here would drop the whole refusal at the caller, so an address that cannot be read is no address.
+    try:
+        _hooks_on_path()
+        from mail import page_addr
+        page = page_addr(root)
+    except Exception:
+        return None
     return "%s/%s" % (page, PAGE_WRITER_ROLE) if page else None
 
 
 def _mail_fact(root, parent=None):
-    """The words of a refusal that name the addresses where a `mail send` counts, or "" with no triage address, or none that
-    can be read. A parent that is not a cloud session has no `cloud/` address."""
-    # An address that cannot be read is left out: a raise here would drop the whole refusal at the caller.
-    try:
-        role = _triage_addr(root)
-    except Exception:
-        return ""
+    """The words of a refusal that name the addresses where a `mail send` counts, or "" with no triage address. A parent
+    that is not a cloud session has no `cloud/` address."""
+    role = _triage_addr(root)
     if not role:
         return ""
     cloud = ["cloud/" + parent] if parent and parent.startswith("session_") else []
