@@ -1189,86 +1189,6 @@
       "title": "How should a session waiting on you keep listening?",
       "why": "It removes the limit and the empty wakes, if the cloud test passes."
     },
-    "page-move-rewrite-notes": {
-      "added": "2026-12-28T06:12:00Z",
-      "alone": true,
-      "context": "Goal: a session that takes over the page move reads a true state\nProblem (rule): auto mode refused the write that replaces the session's notes file, so may it write the file again?\nBased on (notes): the session reports the refusal came at 21:00 CST Dec 27, when its text had one false line, that a plan was already copied to a git branch, and that the copy is made now\nDeparts from: main leaves a refused write refused \u2014 the session writes it again on your yes\nWaiting on: nothing stopped; the session goes on meanwhile\nYour yes counts only when typed in that session's chat: https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-28T06:25:26.678Z",
-            "choice": "a",
-            "note": ""
-          },
-          "replied": "2026-12-28T06:28:07Z",
-          "reply": "Noted. A yes here does not lift the refusal. Type yes in that session's chat: https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH . I told it you picked Yes here."
-        },
-        {
-          "answer": {
-            "at": "2026-12-28T06:31:54.144Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "Can you confirm that session still needs that I don't really find/see it?"
-          },
-          "replied": "2026-12-28T06:34:00Z",
-          "reply": "Confirmed: it still needs your yes, and it is not urgent; no build waits for it. In the chat Git Page And Mail (https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH) type: yes, write the handoff."
-        }
-      ],
-      "home": "page-moves-off-artifacts",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-28T06:43:00.728Z",
-        "choice": "a",
-        "commentOnly": true,
-        "note": ""
-      },
-      "n": 1440,
-      "options": [
-        {
-          "gain": "The next session starts from the true state.",
-          "how": "You type yes in that session's chat, and it writes its notes file again with the current state.",
-          "id": "rewrite",
-          "key": "a",
-          "label": "Yes",
-          "lose": "The old text is replaced, and no copy of it is kept in git.",
-          "source": "the lane's own notes file for the session"
-        },
-        {
-          "gain": "No write that auto mode refused is tried again.",
-          "how": "The file stays as it was at 20:54 CST Dec 27.",
-          "id": "leave",
-          "key": "b",
-          "label": "No",
-          "lose": "A takeover starts from an old state and must check each line.",
-          "source": "the lane's own notes file for the session"
-        }
-      ],
-      "port": false,
-      "rank": 28,
-      "rankAt": "2026-12-28T06:12:00Z",
-      "rankWhy": "Its work goes on meanwhile.",
-      "recommended": "a",
-      "ref": "step page-moves-off-artifacts, the waiting page leaves claude.ai",
-      "replied": "2026-12-28T06:44:56Z",
-      "reply": "Noted. A pick here cannot lift the refusal. It counts only when you type it in the chat Git Page And Mail: yes, write the handoff",
-      "repo": "swlshiv/claude-settings",
-      "short": "Rewrite its notes?",
-      "shown": [
-        {
-          "id": "rewrite",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "leave",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May the page-move session rewrite its own out-of-date notes file?",
-      "why": "The line that was false is now true, so the new text can be checked."
-    },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
       "alone": true,
@@ -1502,7 +1422,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-28T06:43:00.728Z",
+    "lastSend": "2026-12-28T06:51:07.844Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-27 on a new account",
       "identity": {
@@ -1524,9 +1444,6 @@
       "read": "2026-12-27T21:59:20Z"
     },
     "mail-waiter-listens-longer": {
-      "read": "2026-12-28T06:44:56Z"
-    },
-    "page-move-rewrite-notes": {
       "read": "2026-12-28T06:44:56Z"
     },
     "powershell-own-gh-login": {
