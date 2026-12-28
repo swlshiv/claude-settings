@@ -4143,10 +4143,15 @@ function unsentWords(r) {
   const raw = route === "about" ? repOf(r.it ? r.key : r.id).text : route === "add" ? state.add[r.it.id] : (state.draft[r.it.id] || {}).note;
   return String(raw || "").trim();
 }
-// The last time he replied or answered on a row's question: a saved or filed answer with its messages, or an ask about the item; on an ask, any ask of its thread.
+// The item number a thread is about: a later ask in the thread may carry no `about`.
+const threadAbout = (t) => (askMembers(t).find((a) => Number.isFinite(a.about)) || {}).about;
+// The last time he replied or answered on a row's question. An item's question holds its saved or filed answer with the messages, and each thread
+// about it. An ask's holds its thread, and the question of the item it is about, open or closed.
 function actedAt(r) {
-  const acts = r.it ? [...[state.answers[r.id], lastOf(r.it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]), ...(askKnown() ? askAll().filter((a) => a.about === r.it.n) : [])] : askMembers(r.t);
-  return Math.max(0, ...acts.map((a) => Date.parse(a.at)).filter(Number.isFinite));
+  const n = r.it ? r.it.n : threadAbout(r.t), it = r.it || (n == null ? null : feed.all.find((i) => i.n === n));
+  const said = it ? [state.answers[it.id], lastOf(it)].filter(Boolean).flatMap((a) => [a, ...messagesOf(a)]) : [];
+  const asked = n != null && askKnown() ? askThreads().filter((t) => threadAbout(t) === n).flatMap(askMembers) : [];
+  return Math.max(0, ...[...(r.it ? [] : askMembers(r.t)), ...said, ...asked].map((a) => Date.parse(a.at)).filter(Number.isFinite));
 }
 // True while the row's own ask is being saved or can be undone: its receipt and Undo are drawn in the row.
 const rowReceipt = (key) => receiptAt("@" + key);
@@ -5625,6 +5630,8 @@ function writeDismissed(k, to, opened, group) {
 function closeAsk(k) {
   const t = threadOf(k); if (!t) return;
   const newest = Math.max(...askStamps(t));
+  // It answers the thread, so a row he opened in New replies leaves too.
+  delete strip.open["a-" + k]; delete strip.kept["a-" + k];
   return writeDismissed(k, new Date(askWaitsIn(t) && Number.isFinite(newest) ? newest : Date.now()).toISOString(), false, askGroup(t));
 }
 // Off while a reply in the thread is being sent or can be undone, so its Undo stays in reach.
