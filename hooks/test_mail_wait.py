@@ -615,6 +615,59 @@ class CloseWakesNobody(WaitCase):
                 code, named, _, text = self.waiter(machine)
                 self.assertEqual((code, named), (0, [mid]), "%s did not wake the waiter: %r" % (label, text))
 
+    def test_a_line_separator_in_a_close_press_does_not_crash_the_mail_reader(self):
+        """JSON.stringify writes U+2028, U+2029 and U+0085 as they are, and a session's body may hold a lone CR. Two
+        separators leave a piece with no colon between them."""
+        odd, pick = "0a1b2c3d4f61", "0a1b2c3d4f62"
+        host = mock.patch("socket.gethostname", return_value=test_mail.PC_HOST)
+        host.start()
+        self.addCleanup(host.stop)
+        closes = [(name, "answer", "page/phone",
+                   page_body(item="q-two", n=4, choice="a", note="Kept%sThanks%sBye" % (char, char), at=AT, act="close"),
+                   [pick])
+                  for name, char in (("u2028", "\u2028"), ("u2029", "\u2029"), ("u0085", "\x85"))]
+        session = ("lone-cr", "inform", SENDER, 'The page sends "act":"close"\rand more', [odd, pick])
+        for name, kind, sender, body, woken in closes + [session]:
+            store = self.store(name)
+            store.seed(OTHER, "0a1b2c3d4e00", "inform", SENDER, "Body marker: elsewhere\n")
+            box = self.machine(name + "-box", store, session="cse_b", origin=ORIGIN)
+            local = {key: value for key, value in box.env.items() if key != "CLAUDE_CODE_REMOTE_SESSION_ID"}
+            self.waiter(box)  # the quiet baseline, so the mail below is new to the next start
+            self.press(store, odd, body, kind, sender)
+            self.press(store, pick, PICK)
+
+            def read_it(path, call):
+                try:
+                    return call()
+                except ValueError as error:  # an assert, so the red names the path that crashed
+                    self.fail("%s: %s crashed on the body: %s" % (name, path, error))
+
+            def peek():
+                with mock.patch.object(mail_mod, "_holds_role", lambda env, sid, cwd, hat: hat == "triage"):
+                    return mail_mod.peek(local, Peek.SID, box.checkout, 0.0)
+
+            def second_turn():
+                with at_clock(CLOCK):
+                    turn(box)
+                    return turn(box)
+
+            with self.subTest(body=name, path="mail read"):
+                done = run_cli(box, "read", "--addr", REPO_PAGE)
+                self.assertEqual(done.returncode, 0, "%s: mail read failed: %s" % (name, combined(done)))
+                self.assertIn(odd, done.stdout, "%s: mail read no longer lists the message" % name)
+            with self.subTest(body=name, path="mail wait"):
+                code, named, _, text = read_it("mail wait", lambda: self.waiter(box))
+                self.assertEqual((code, named), (0, woken), "%s: (exit, named ids) of mail wait: %r" % (name, text))
+            with self.subTest(body=name, path="mail peek"):
+                keys = read_it("mail peek", peek)["keys"]
+                self.assertEqual(keys, ["%s/%s" % (REPO_PAGE, mid) for mid in woken], "%s: keys of mail peek" % name)
+            with self.subTest(body=name, path="turn start"):
+                lines = second_turn()
+                self.assertFalse([line for line in lines if "mail unknown" in line],
+                                 "%s: the turn start could not read the mail: %r" % (name, lines))
+                self.assertEqual(len(page_lines(lines)), 1, "%s: the pick gave no turn-start line: %r" % (name, lines))
+                self.assertIn("1 page message", page_lines(lines)[0], "%s: the turn-start count: %r" % (name, lines))
+
     def test_control_mail_read_still_lists_a_close(self):
         store = self.store()
         box = self.machine("c", store, session="cse_C", origin=ORIGIN)
