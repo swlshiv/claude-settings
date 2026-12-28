@@ -55,7 +55,8 @@ layout: lint/layout.json through lint/layout.py, plus the child's extras file. I
   told, so they are unknown. In a child that is not rolled out these are preview lines too, with no grade: `strict`
   counts them in its one miss for the roll-out.
 design: screen readiness against docs/design/. The shoot config names the screens, sizes and themes. The
-  shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. One token
+  shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. A root
+  `.claude/screens-ios.json`, the iPhone picture list, is a gap when `bin/screen-check` would refuse it. One token
   file: a `tokens.*` file (the layout's tokens path is one), tests and generated files aside. ui copy:
   ste_lint reads the text of every app screen file (lint/ui_suffixes.py screen_files). Each item has its own grade.
   It reads the strings a text sink takes in plain .js and .ts, and grades a gap for each app screen file that an
@@ -461,7 +462,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 from ui_suffixes import SCREEN_SUFFIXES, SCRIPT_UI_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
-from shared_names import LOCK_FILES, SETTINGS_REPO, config_dir  # noqa: E402  the one home of the lock files, the repo name and the live config folder
+from shared_names import LOCK_FILES, SETTINGS_REPO, VERSION_HOME_FILES, config_dir  # noqa: E402  the one home of the lock and version files, the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
 from guard_core import WRAPPER_VALUE_FLAGS, _walk_wrappers, _wrapper_flags  # noqa: E402  the one home of a command wrapper's flags
@@ -1058,6 +1059,21 @@ def hidden_screen_copy(root, files):
     return hidden, unread
 
 
+def screen_list(root):
+    """(screen count, refusal) of the root's iPhone picture list by bin/screen-check's own reader, or None with no
+    list. A refusal gives no count. It reads this root alone and starts nothing."""
+    path = os.path.join(SHARED_TOOLS, "screen-check")
+    loader = importlib.machinery.SourceFileLoader("screen_check_for_design", path)
+    tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(tool)
+    if not os.path.exists(os.path.join(root, tool.CONFIG)):
+        return None
+    try:
+        return len(tool.read_config(root)["screens"]), ""
+    except tool.Stop as err:
+        return 0, one_line(str(err))
+
+
 def probe_design(root):
     files = tracked(root)
     screens = [f for f in files if os.path.splitext(f)[1].lower() in SCREEN_SUFFIXES]
@@ -1077,6 +1093,11 @@ def probe_design(root):
         item("screens named", "pass", "%d route(s) in %s" % (len(config["routes"]), SHOOT_CONFIG))
         for key in ("sizes", "themes"):
             item(key + " named", "pass", ("%s in %s" % (config[key], SHOOT_CONFIG)) if key in config else "shoot's default")
+    listed = screen_list(root)
+    if listed is not None:
+        count, why_not = listed
+        item("iphone pictures", "gap" if why_not else "pass",
+             why_not or "%d screen(s) in .claude/screens-ios.json" % count)
     own, lost = own_screenshot_command(root, files)
     beside = [name for name, text in own if takes_picture(text)] if config is not None else []
     if beside:
@@ -7977,7 +7998,7 @@ def probe_map(root):
 
 
 TV_ALIASES = {"nodejs": "node", "golang": "go"}
-TV_HOME_FILES = (".nvmrc", ".node-version", ".python-version", ".tool-versions")  # root files only
+TV_HOME_FILES = VERSION_HOME_FILES  # root files only
 TV_PLAIN_HOMES = {".nvmrc": "node", ".node-version": "node", ".python-version": "python"}
 TV_KNOWN = {"python", "node", "go"}  # read on any step, beside each tool a home or a setup action names
 TV_READS_TOOL_VERSIONS = {"python", "node"}  # setup-go reads a `golang` line there and no `go` line, so no edit tells it to

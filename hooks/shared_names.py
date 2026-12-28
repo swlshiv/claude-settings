@@ -52,6 +52,10 @@ SIM_BOOT_ACTIONS = ("launch", "attach")
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
+# The root files that state a tool's version. The tool-versions probe of lint/compliance_probes.py reads them, and
+# skills/ci-hygiene/pick_check.py names that probe as their check.
+VERSION_HOME_FILES = (".nvmrc", ".node-version", ".python-version", ".tool-versions")
+
 # The package managers' lock files. skills/ci-hygiene/pick_check.py asks no test of one, and lint/find_copies.py calls none a copy.
 LOCK_FILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "poetry.lock", "Cargo.lock",
               "Package.resolved")
