@@ -1,47 +1,46 @@
-# CLAUDE.md can load twice, once imported and once discovered
+# CLAUDE.md loads twice in a claude-settings checkout, under two paths
 
 ## Claim
 
-A session can load the same CLAUDE.md twice, once through an import and once through discovery,
-and the two copies can differ.
+A session in a claude-settings checkout loads the root CLAUDE.md twice: once from the live pin that
+`~/.claude/CLAUDE.md` imports, and once from the checkout. The two are different paths, so Claude
+Code does not merge them. One file that is both discovered and imported under the same path loads
+once.
 
 ## Claude Code version
 
-2.1.334 (`claude --version` on the same machine). The desktop app has its own version. That
-version is unknown.
+2.1.352 (`claude --version`, 2026-12-28). The first observation, on 2026-12-10, was on 2.1.334.
 
 ## How measured
 
-Observed on 2026-12-10 in a claude-settings lane session, from that session's loaded context. The
-loaded context listed the root CLAUDE.md twice. One copy came through the user-level
-`~/.claude/CLAUDE.md`, which imports a live pin of the file. The other came from the session's own
-checkout. The two copies differed at one rule line, rule `building-guard-needs-mistake-or-grant` (a guard
-needs an incident behind it).
+Measured on 2026-12-28 with `claude -p --model haiku --session-id <id>`. The list of loaded
+instruction files was read from the run's own transcript: the `instructions` attachment, which
+names each file and its length. No model answer was used.
 
-The exact steps and the surface that ran the session were not recorded. So this is one
-observation, not a repeatable measure.
+1. Same path, found twice: a folder `proj` with `CLAUDE.md` (marker line A) and `proj/sub/CLAUDE.md`
+   (marker line B plus `@../CLAUDE.md`). Run from `proj/sub`.
+2. Two paths, same text: run from a claude-settings worktree.
 
-The docs were read on 2026-12-10 at code.claude.com/docs/en/memory.md.
+The folders must sit outside a session scratchpad: Claude Code does not load a CLAUDE.md there (see
+entry `2026-12-10-claude-p-probe-memory`).
 
 ## Result
 
-- docs say: all discovered CLAUDE.md files are concatenated into context, and imports are
-  expanded into context.
-- docs say: an AGENTS.md already loaded is skipped when imported or symlinked.
-- docs silent: whether a CLAUDE.md gets that same skip.
-- docs silent: whether a file that is both imported and discovered loads once or twice.
-- measured (one observation, not a repeatable measure): the lane session's loaded context listed
-  the root CLAUDE.md twice, once through the import and once from the checkout, and the two copies
-  differed at one rule line, rule `building-guard-needs-mistake-or-grant`.
+- measured: case 1 lists `proj/CLAUDE.md` once and `proj/sub/CLAUDE.md` once. The request sent to
+  the model holds marker A once.
+- measured: case 2 lists `claude-settings-live/CLAUDE.md` (User, 18,946 characters) and the
+  worktree's `CLAUDE.md` (Project, 18,946 characters). Both load.
+- measured: on 2026-12-10 the two copies differed at one rule line, because the checkout was ahead
+  of the pin. They are equal when the checkout matches the pin.
+- docs silent: whether two paths with equal text are merged. Measured: they are not.
 
 ## Unknown
 
-- Whether the double load repeats. One observation so far. Untested.
-- Which copy of the differing line the model follows, or whether it reads both. Untested.
-- Whether the double load happens in the terminal, in the desktop app, or in both. Untested.
-- Whether it happens in other repos, or with a pin set up another way. Untested.
-- Whether the copies still differ after the pin is updated. Untested.
+- Which copy the model follows when the two differ. Untested.
+- Whether the desktop app loads the same list as `claude -p`. This session's own context, in the
+  desktop app on 2026-12-28, listed both paths too (read from its loaded instructions).
 
 ## Home
 
-None yet. No decision or record cites this entry as of 2026-12-10.
+The fix, a `claudeMdExcludes` entry in this repo's project settings, is not built. Entry
+`2026-12-10-claude-md-excludes` holds what the setting does.
