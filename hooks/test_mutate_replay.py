@@ -2079,13 +2079,13 @@ class TypescriptHomeTests(unittest.TestCase):
 
     def test_a_child_without_the_package_gets_one_install_of_the_tools_own_lockfile(self):
         repo, sha = ts_band()
-        python = py_fixture()
-        replay(python["repo"], python["sha"][1], PY_PROFILE)
-        self.assertEqual(npm_calls(self.log), [], "a Python-only change started npm")
         own = replay(repo, sha, JS_PROFILE)
         self.assertEqual((own["status"], npm_calls(self.log)), ("OK", []),
                          "a tool with its own node_modules must use it and install nothing: " + own["reason"])
         self.bare_tool()
+        python = py_fixture()
+        replay(python["repo"], python["sha"][1], PY_PROFILE)
+        self.assertEqual(npm_calls(self.log), [], "a Python-only change started npm")
         deps = fresh()
         counter = os.path.join(fresh(), "installs.txt")
         # The first child has an install that brings no typescript, the second has no install at all.
