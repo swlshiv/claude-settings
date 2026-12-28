@@ -26,6 +26,7 @@ sys.path.insert(0, HERE)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.append(os.path.join(REPO, "testing"))
 import slow_git  # noqa: E402  the short read window and the slow git (testing/slow_git.py)
+import lease_fixture  # noqa: E402  the lease record texts, one home (testing/lease_fixture.py)
 sys.path.insert(0, os.path.join(REPO, "hooks"))
 import shared_names  # noqa: E402  stdlib only
 from shared_names import LANE_BRIEF_LINE, lane_brief_first_line, step_lease_name  # noqa: E402  their one home; stdlib only
@@ -402,6 +403,43 @@ class LaneStartHelper(unittest.TestCase):
         self.assertEqual(run.returncode, 0, "bin/lane-start with --repo exits %d: %s" % (run.returncode, run.stderr))
         fields = json.loads(run.stdout)
         self.assertEqual(fields["source_url"], "https://github.com/shivinate7/other-repo")
+
+    def lease_checkout(self, origin, name):
+        """A checkout of OWNER_REPO, named by its layout extras, whose origin is the local path `origin`."""
+        where = self.checkout(origin=origin, name=name)
+        os.makedirs(os.path.join(where, ".claude"))
+        with open(os.path.join(where, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+            json.dump({"roadmap": {"github": OWNER_REPO}}, handle)
+        return where
+
+    def test_a_start_names_the_live_step_leases_on_stderr_and_stdout_stays_one_json_object(self):
+        bare = os.path.join(self.work, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True, timeout=60)
+        where = self.lease_checkout(bare, "leased")
+        lease_fixture.plant(bare, "step-given-back", lease_fixture.released_text("step-given-back"))
+        args = (SLUG, TOPIC, GRANT, self.brief("Do the task.\n"))
+        with self.subTest("control: no live step lease prints no list"):
+            run = self.run_helper(*args, cwd=where)
+            self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
+            self.assertEqual(run.stderr, "", "a start with no live step lease printed on stderr")
+        lease_fixture.plant(bare, "step-fan-motor",
+                            lease_fixture.step_text("step-fan-motor", "session_beta", "thermal-cutout", 3 * 86400 + 3600))
+        run = self.run_helper(*args, cwd=where)
+        self.assertEqual(run.returncode, 0, "bin/lane-start exits %d: %s" % (run.returncode, run.stderr))
+        rows = [line for line in run.stderr.splitlines() if "fan-motor" in line]
+        self.assertEqual(len(rows), 1, "stderr does not name the live step lease on one line: %r" % run.stderr)
+        for part in ("thermal-cutout", "session_beta"):
+            self.assertIn(part, rows[0], "the listed lease does not name %s" % part)
+        self.assertRegex(rows[0], r"\b3 ?d", "the listed lease does not give its age")
+        self.assertNotIn("given-back", run.stderr, "a given-back lease is listed")
+        self.assertEqual(json.loads(run.stdout)["source_url"], ORIGIN_URL, "stdout is not the one JSON object of the start")
+
+    def test_a_failed_lease_read_says_unknown_on_stderr_and_still_prints_the_start(self):
+        where = self.lease_checkout(os.path.join(self.work, "no-such-remote.git"), "unreadable")
+        run = self.run_helper(SLUG, TOPIC, GRANT, self.brief("Do the task.\n"), cwd=where)
+        self.assertEqual(run.returncode, 0, "a failed lease read changed the exit code: %s" % run.stderr)
+        self.assertEqual(json.loads(run.stdout)["source_url"], ORIGIN_URL, "stdout is not the one JSON object of the start")
+        self.assertIn("unknown", run.stderr.lower(), "a failed lease read printed no unknown line on stderr: %r" % run.stderr)
 
     def test_the_helper_writes_no_file(self):
         where = self.checkout()
