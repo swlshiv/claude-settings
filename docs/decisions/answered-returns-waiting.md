@@ -63,7 +63,7 @@ mockup, at 15:14: "this is exactly what i was looking for, perfect. good job". H
   made, never its options. "Change" opens the options; Send goes only with a different pick.
 - A kept pick counts as sent in the rail.
 - "That answers it" closes the item (`act: "close"`). "Reply" asks again.
-- The press saves the close and sends no comment, so the writer files it at its next wake (owner, page item 1429, option a, "Yes, no turn", 15:55 CST Dec 27, 2026).
+- The press saves the close and sends no comment, so the writer files it at its next wake (owner, page item 1429, option a, "Yes, no turn", 15:55 CST Dec 27, 2026). The hosted page still sends its mail on this press, which wakes the writer: that part is not built.
 - The writer keeps `answers/<id>` until the item closes. No remedy deletes it when a newer reply lands.
 - A follow-up's later message makes an earlier reply no answer to it, so the item waits again.
 - A record saved before the mark keeps its old reading: a pick with a note asks nothing.

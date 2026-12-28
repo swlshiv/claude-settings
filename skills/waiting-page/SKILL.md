@@ -416,7 +416,7 @@ timeout of 600000 ms: a shorter one stops the command before the review answers.
 
 ## Read the answers
 
-A save on the page sends a comment to Claude when the page allows it. The comment wakes the
+A save on the page, except a "That answers it" press, sends a comment to Claude when the page allows it. The comment wakes the
 sessions that watch the page. Only the page writer reads, routes and closes items. On a `lane` item, the park branch has it tell first. It reads
 the answers at each wake, and at the start of each turn while it has an item open (the writer also
 while `meta/page.parked` is not empty): `ArtifactData list answers`. The writer also runs `mail read --addr repo/<owner>-<repo>` at each turn start and before each doorbell start, since its doorbell (`mail wait --also repo/<owner>-<repo>`, or the session-board mod on a computer) only announces mail and only that read lists the page address's mail. That read is the fallback when no wake comes. A turn start also prints one `mail:` line for page mail to this repo that was already open at the session's previous turn start and is still open. It names no message: tell the triage holder, or take `lease/triage` if it is free. A peer session never
