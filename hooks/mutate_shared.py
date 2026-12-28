@@ -334,7 +334,7 @@ def control_verdict(code, red, seen=(), ran=None):
     reads as a kill. The exit code decides first: a crash leaves no FAIL line. A control that exits 0 but
     ran no case (`ran` is an empty list) is the other crash signature: the suite never reached its cases, so
     it proved nothing about the layout. `ran=None` means the caller has no case lines to read.
-    Report mode's `score_target` applies the same idea to its normalized clean source."""
+    Report mode's `score_target` applies the same idea to its clean source."""
     if code == TIMED_OUT:
         return "clean layout timed out", list(red) + list(seen)
     if code != 0:
@@ -702,9 +702,9 @@ def run_mutants(entries, run_one, controls=None, control_of=None, verdict_key=No
 # 1. A crash is not a kill. A mutant counts killed only when a suite prints a FAIL line (an assertion
 #    went red). A throw or an import error leaves no FAIL line and reads "crashed". A suite that reaches
 #    its time cap reads "timeout", its own verdict, never a kill or a survivor.
-# 2. A suite red on the clean source is not a killer. Every suite first runs on the NORMALIZED clean
-#    source (the same `ast.unparse` text every mutant carries, so a suite that reads source text fails
-#    here and not as a fake kill). A suite that is not green there is UNUSABLE for that file. A file
+# 2. A suite red on the clean source is not a killer. Every suite first runs on the file as it is, and a
+#    mutant is that text with one edit, so a suite that reads source text sees only the planted fault.
+#    A suite that is not green on the clean source is UNUSABLE for that file. A file
 #    with no usable suite, a parse error, or a missing target reads UNKNOWN, never green or killed.
 
 FAIL_LINE = re.compile(r"^FAIL(?::|\s|$)", re.M)
@@ -777,10 +777,86 @@ def _apply(tree, kind, node, index):
     return "return dropped"
 
 
-def normalize(source: str) -> str:
-    """The text every mutant of `source` is built from: parsed and unparsed, so the clean control run
-    and a mutant differ by the mutation alone. Raises SyntaxError on source that does not parse."""
-    return ast.unparse(ast.parse(source))
+_OPERATOR_WORDS = {ast.Eq: "==", ast.NotEq: "!=", ast.Lt: "<", ast.GtE: ">=", ast.Gt: ">", ast.LtE: "<=",
+                   ast.In: "in", ast.NotIn: "not in", ast.Is: "is", ast.IsNot: "is not"}
+# The operator between two operands. A comment matches first, so a word inside one is passed over; only parentheses,
+# space and comments stand beside the operator there, so no string can.
+_OPERATOR = re.compile(rb"#[^\r\n]*|(?P<op>\bis(?:[\s\\]+not)?\b|\bnot[\s\\]+in\b|\bin\b|[<>=!]=|<|>|\band\b|\bor\b)")
+
+
+def _edit(source: str, kind: str, node, index) -> str:
+    """`source` with the one mutation of the site (kind, node, index) made in its text. Every other character stays,
+    so a suite that reads source text sees only the planted fault. The result is not checked: `ast_mutants` does."""
+    raw = source.encode("utf-8")  # `ast` counts a column in UTF-8 bytes
+    starts = [0] + [end.end() for end in re.finditer(rb"\r\n|\r|\n", raw)]
+
+    def begin(part):
+        return starts[part.lineno - 1] + part.col_offset
+
+    def end(part):
+        return starts[part.end_lineno - 1] + part.end_col_offset
+
+    def operator(left, right, new):
+        found = next(m for m in _OPERATOR.finditer(raw, end(left), begin(right)) if m.group("op"))
+        return found.start("op"), found.end("op"), new
+
+    def wrap(part, opening="(", closing=")"):
+        return [(begin(part), begin(part), opening), (end(part), end(part), closing)]
+
+    if kind == "compare":
+        operands = [node.left] + node.comparators
+        edits = [operator(operands[index], operands[index + 1], _OPERATOR_WORDS[_SWAPS[type(node.ops[index])]])]
+    elif kind == "boolop":
+        # Parentheses keep the grouping: the other word binds tighter or looser than this one.
+        word = "or" if isinstance(node.op, ast.And) else "and"
+        edits = wrap(node) + [operator(left, right, word) for left, right in zip(node.values, node.values[1:])]
+        for value in node.values:
+            if isinstance(value, ast.BoolOp):
+                edits += wrap(value)
+    elif kind == "not":
+        edits = [(begin(node), begin(node) + len("not"), "("), (end(node), end(node), ")")]
+    elif kind == "const":
+        edits = [(begin(node), end(node), str(not node.value))]
+    elif kind == "negate":
+        edits = wrap(node.test, "(not (", "))")
+    elif kind == "retval":
+        start = begin(node.value)
+        # `return"a"` has no space, and `returnNone` is a name.
+        edits = [(start, end(node.value), " None" if raw[start - 1:start].isalnum() else "None")]
+    else:
+        edits = [(begin(node), end(node), "pass")]
+    for start, stop, new in sorted(edits, key=lambda edit: edit[:2], reverse=True):
+        raw = raw[:start] + new.encode("utf-8") + raw[stop:]
+    return raw.decode("utf-8")
+
+
+def _reprint_site(source: str, position: int) -> str:
+    """`source` with only the site at `position` reprinted: the `if` or `while` test, the returned value, else the node.
+    A site inside an f-string reprints the whole f-string, because Python below 3.12 places nothing inside one."""
+    tree = ast.parse(source)
+    kind, node, index = _sites(tree)[position]
+    outer = next((text for text in ast.walk(tree) if isinstance(text, ast.JoinedStr)
+                  and any(inner is node for inner in ast.walk(text))), None)
+    span = outer or (node.test if kind == "negate" else node.value if kind == "retval" else node)
+    raw = source.encode("utf-8")
+    starts = [0] + [end.end() for end in re.finditer(rb"\r\n|\r|\n", raw)]
+    start = starts[span.lineno - 1] + span.col_offset
+    stop = starts[span.end_lineno - 1] + span.end_col_offset
+    operand = node.operand if kind == "not" else None
+    _apply(tree, kind, node, index)
+    if outer is None and kind == "dropret":
+        new = "pass"
+    else:
+        part = outer or (node.test if kind == "negate" else node.value if kind == "retval" else operand or node)
+        new = "(%s)" % ast.unparse(ast.fix_missing_locations(part))
+    return (raw[:start] + new.encode("utf-8") + raw[stop:]).decode("utf-8")
+
+
+def _parses_to(text: str, wanted: str) -> bool:
+    try:
+        return ast.dump(ast.parse(text)) == wanted
+    except (SyntaxError, ValueError):
+        return False
 
 
 def _sample(found, limit, seed):
@@ -796,11 +872,12 @@ def ast_mutants(source: str, limit=None, seed: int = 0, lines=None):
     """Return up to `limit` [(label, mutated source)], one mutation each, repeatable for one seed.
 
     `lines`, when given, keeps only the sites whose node starts on one of those 1-based lines; the
-    sample is drawn from what is kept. A mutant whose text equals the normalized source is
+    sample is drawn from what is kept. A mutant is `source` with one edit (`_edit`); a site whose edit
+    does not parse to the wanted tree is reprinted alone. A mutant whose tree equals the source's is
     equivalent and is left out. Raises SyntaxError when `source` does not parse: the caller reads
     that as UNKNOWN.
     """
-    base = normalize(source)
+    base = ast.dump(ast.parse(source))
     wanted = None if lines is None else set(lines)
     found = []
     for position, (_kind, probe, _index) in enumerate(_sites(ast.parse(source))):
@@ -809,10 +886,17 @@ def ast_mutants(source: str, limit=None, seed: int = 0, lines=None):
         tree = ast.parse(source)  # a fresh tree per site, so each mutant holds exactly one change
         kind, node, index = _sites(tree)[position]
         line = getattr(node, "lineno", 0)
+        try:
+            text = _edit(source, kind, node, index)  # before `_apply`, which changes the node it reads
+        except (StopIteration, IndexError, ValueError):  # a position that does not hold what the edit looks for
+            text = None
         what = _apply(tree, kind, node, index)
-        text = ast.unparse(ast.fix_missing_locations(tree))
-        if text != base:
-            found.append(("L%d %s" % (line, what), text))
+        mutated = ast.dump(tree)
+        if mutated == base:
+            continue
+        if text is None or not _parses_to(text, mutated):
+            text = _reprint_site(source, position)
+        found.append(("L%d %s" % (line, what), text))
     return _sample(found, limit, seed)
 
 
@@ -1121,7 +1205,7 @@ def score_target(root: str, target: str, tests, limit: int = 10, timeout=None, j
     if not os.path.isfile(path):
         row["reason"] = "target file is missing"
         return row
-    with open(path, encoding="utf-8") as handle:
+    with open(path, encoding="utf-8", newline="") as handle:  # the line ends stay as the file holds them
         source = handle.read()
     try:
         mutants = ast_mutants(source, limit=limit, seed=seed)
@@ -1144,7 +1228,7 @@ def score_target(root: str, target: str, tests, limit: int = 10, timeout=None, j
     try:
         clean = os.path.join(work, "clean")
         _copy_scaffold(root, clean, repo_init)
-        _write(os.path.join(clean, target), normalize(source))
+        _write(os.path.join(clean, target), source)
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             control = list(pool.map(lambda rel: run_suite_file(clean, rel, timeout), present))
         usable = []
@@ -1727,7 +1811,7 @@ def _progress_name() -> str:
 def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, suite_timeout, jobs, deps,
                deadline=None, progress=None, select_all=False, wall_deadline=False):
     """The body of `replay_pr`, inside the temp folder `own`."""
-    clean = {}  # path -> the text a clean run holds: the source, or its normalized form for Python
+    clean = {}  # path -> the text a clean run holds: the file as the commit holds it
     found, parse_errors = [], {}
     typescript = None  # asked once, at the first non-Python file with a changed line
     for path in code:
@@ -1735,7 +1819,7 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
             text = _file_at(repo, sha, path).decode("utf-8")
             lines = changed_lines(repo, base, sha, path)
             if path.endswith(".py"):
-                clean[path] = normalize(text)
+                clean[path] = text
                 made = ast_mutants(text, lines=lines)
             else:
                 scratch = os.path.join(own, "src", path)
