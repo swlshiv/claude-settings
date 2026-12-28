@@ -6,6 +6,10 @@
     {
       "replied": "2026-12-28T06:28:07Z",
       "reply": "Not clearly. A workflow would split the check across several agents at once. It might finish sooner, but it would likely use more of your usage, and the stop check today accepts only the one audit agent. Nobody has measured it. Your No stands: it stays at high. I asked the session that ran the speed test whether it tried a workflow."
+    },
+    {
+      "replied": "2026-12-28T06:33:04Z",
+      "reply": "Passed to the session that ran the speed test, with both points: more ideas, and starting the preparation before the context reset. It builds nothing without your yes. I will bring its ideas here."
     }
   ],
   "home": "step handoff-audit-prepared-list",
@@ -53,8 +57,8 @@
   "rankWhy": "It follows the test you asked to hear about.",
   "recommended": "a",
   "ref": "step handoff-audit-prepared-list, the faster handoff check",
-  "replied": "2026-12-28T06:33:04Z",
-  "reply": "Passed to the session that ran the speed test, with both points: more ideas, and starting the preparation before the context reset. It builds nothing without your yes. I will bring its ideas here.",
+  "replied": "2026-12-28T06:44:56Z",
+  "reply": "The speed test tried no workflow and no split of the audit. Its ideas are on the new card about testing an earlier audit. Nothing is built.",
   "repo": "swlshiv/claude-settings",
   "short": "Faster audit for real?",
   "shown": [
