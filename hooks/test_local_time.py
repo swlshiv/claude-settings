@@ -1061,6 +1061,150 @@ SAME_CALL_DRIVER = (
 )
 
 
+def behind_git(folder, *args):
+    subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@t"] + list(args), check=True,
+                   capture_output=True, text=True, timeout=60)
+
+
+def behind_repo(landed, branch="lane/x", own=True):
+    """A checkout on `branch` whose origin/main holds `landed` commits it lacks. `own` gives the branch a commit of
+    its own. Returns (folder, a call that lands more on origin/main)."""
+    folder = tempfile.mkdtemp(prefix="behind_", dir=ROOT)
+    subprocess.run(["git", "init", "-q", "-b", "main", folder], check=True, capture_output=True, timeout=60)
+    behind_git(folder, "commit", "-q", "--allow-empty", "-m", "base")
+
+    def land(count):
+        behind_git(folder, "switch", "-q", "main")
+        for number in range(count):
+            behind_git(folder, "commit", "-q", "--allow-empty", "-m", "landed %d" % number)
+        behind_git(folder, "update-ref", "refs/remotes/origin/main", "main")
+        behind_git(folder, "switch", "-q", branch)
+
+    behind_git(folder, "switch", "-q", "-c", branch)
+    if own:
+        behind_git(folder, "commit", "-q", "--allow-empty", "-m", "own work")
+    land(landed)
+    return folder, land
+
+
+BEHIND_WORDS = "merged pull requests"
+
+
+def behind_said(cfg, folder, prompt="hello"):
+    run, why = cwd_run(cfg, folder, prompt)
+    if run is None or run.returncode != 0:
+        return "run failed: %s" % (why or run.stderr[-300:])
+    return "\n".join(line for line in run.stdout.splitlines() if BEHIND_WORDS in line)
+
+
+def case_behind_line_after_twenty_merges_once():
+    """Page card 1108 option F: told at 20 landed pull requests, and once until the lane takes main in."""
+    cfg = ov_cfg()
+    folder, land = behind_repo(19)
+    check("behind: 19 landed says nothing", behind_said(cfg, folder) == "", behind_said(cfg, folder))
+    land(1)
+    said = behind_said(cfg, folder)
+    check("behind: 20 landed says it", " 20 " + BEHIND_WORDS in said and "git show origin/main:" in said, repr(said))
+    land(25)
+    check("behind: told once", behind_said(cfg, folder) == "", behind_said(cfg, folder))
+    behind_git(folder, "merge", "-q", "--no-edit", "origin/main")
+    check("behind: main taken in says nothing", behind_said(cfg, folder) == "")
+    land(20)
+    check("behind: a new lag says it again", " 20 " + BEHIND_WORDS in behind_said(cfg, folder))
+
+
+def case_behind_line_on_an_agent_notice():
+    folder, _land = behind_repo(20)
+    said = behind_said(ov_cfg(), folder, TASK_NOTIFICATION_TAG + " done")
+    check("behind: a notice prompt says it", " 20 " + BEHIND_WORDS in said, repr(said))
+
+
+def case_behind_line_needs_own_work_off_main():
+    folder, _land = behind_repo(20, own=False)
+    cfg = ov_cfg()
+    check("behind: no own work says nothing", behind_said(cfg, folder, TASK_NOTIFICATION_TAG + " done") == "")
+    with open(os.path.join(folder, "draft.txt"), "w", encoding="utf-8") as handle:
+        handle.write("x")
+    check("behind: unsaved work says it", BEHIND_WORDS in behind_said(cfg, folder, TASK_NOTIFICATION_TAG + " done"))
+
+
+def behind_reads(base, *folders):
+    """The git reads that one behind_line call (hooks/clean_forward.py) on each folder starts, and the lines, run in
+    this process."""
+    sys.path.insert(0, os.path.dirname(MODULE_PATH))
+    import clean_forward
+    import git_reads
+    reads, real = [], git_reads._git
+
+    def counted(where, *args, **kwargs):
+        reads.append(args[0])
+        return real(where, *args, **kwargs)
+
+    with mock.patch.object(git_reads, "_git", counted):
+        lines = [clean_forward.behind_line({"cwd": folder}, base) for folder in folders]
+    return len(reads), "".join(lines)
+
+
+def case_behind_line_starts_no_git_while_tips_stand():
+    """outcomes-mechanize-rules: the stated cost. A judged pair of tips starts no git again, per checkout."""
+    base = os.path.join(ov_cfg(), "s")
+    one, _land = behind_repo(20)
+    two, _land = behind_repo(3)
+    on_main, land_main = behind_repo(0)
+    behind_git(on_main, "switch", "-q", "main")
+    behind_git(on_main, "reset", "-q", "--hard", "HEAD~0")
+    behind_git(on_main, "commit", "-q", "--allow-empty", "-m", "more")
+    behind_git(on_main, "update-ref", "refs/remotes/origin/main", "HEAD")
+    behind_git(on_main, "reset", "-q", "--hard", "HEAD~1")
+    first, _said = behind_reads(base, one, two, on_main)
+    again, said = behind_reads(base, one, two, on_main)
+    check("behind: cost, first judge reads git", 0 < first <= 10, str(first))
+    check("behind: cost, unchanged tips start no git", again == 0 and said == "", "%d %r" % (again, said))
+    ahead, _land = behind_repo(0)
+    count, said = behind_reads(base, ahead)
+    check("behind: cost, a lane on top of main starts no git", count == 0 and said == "", "%d %r" % (count, said))
+
+
+def case_behind_line_counts_one_per_merge():
+    folder, _land = behind_repo(0)
+    behind_git(folder, "switch", "-q", "-c", "side", "main")
+    for number in range(25):
+        behind_git(folder, "commit", "-q", "--allow-empty", "-m", "side %d" % number)
+    behind_git(folder, "switch", "-q", "main")
+    behind_git(folder, "merge", "-q", "--no-ff", "--no-edit", "side")
+    behind_git(folder, "update-ref", "refs/remotes/origin/main", "main")
+    behind_git(folder, "switch", "-q", "lane/x")
+    said = behind_said(ov_cfg(), folder)
+    check("behind: one merge of 25 commits is one landing", said == "", repr(said))
+
+
+def case_behind_line_silent_on_main_and_with_no_shared_commit():
+    folder, _land = behind_repo(20)
+    behind_git(folder, "switch", "-q", "main")
+    behind_git(folder, "reset", "-q", "--hard", "HEAD~20")
+    with open(os.path.join(folder, "draft.txt"), "w", encoding="utf-8") as handle:
+        handle.write("x")
+    said = behind_said(ov_cfg(), folder, TASK_NOTIFICATION_TAG + " done")
+    check("behind: the main branch says nothing", said == "", repr(said))
+    folder, _land = behind_repo(0)
+    behind_git(folder, "switch", "-q", "--orphan", "other")
+    for number in range(25):
+        behind_git(folder, "commit", "-q", "--allow-empty", "-m", "other %d" % number)
+    behind_git(folder, "update-ref", "refs/remotes/origin/main", "other")
+    behind_git(folder, "switch", "-q", "lane/x")
+    said = behind_said(ov_cfg(), folder)
+    check("behind: no shared commit says nothing", said == "", repr(said))
+
+
+def case_behind_line_is_told_per_branch():
+    folder, _land = behind_repo(20)
+    cfg = ov_cfg()
+    check("behind: first branch told", BEHIND_WORDS in behind_said(cfg, folder))
+    behind_git(folder, "switch", "-q", "-c", "lane/y", "main~20")
+    behind_git(folder, "commit", "-q", "--allow-empty", "-m", "own y")
+    check("behind: second branch told", BEHIND_WORDS in behind_said(cfg, folder))
+
+
 def guard_core_module():
     """guard_core, imported from this folder."""
     if HERE not in sys.path:
@@ -6792,6 +6936,13 @@ def suite_cases():
         case_system_exit_in_a_case_is_a_failed_case,
         case_mail_list_is_cut_to_the_stdout_cap,
         case_mail_list_of_three_and_none_print_whole,
+        case_behind_line_after_twenty_merges_once,
+        case_behind_line_on_an_agent_notice,
+        case_behind_line_needs_own_work_off_main,
+        case_behind_line_starts_no_git_while_tips_stand,
+        case_behind_line_counts_one_per_merge,
+        case_behind_line_silent_on_main_and_with_no_shared_commit,
+        case_behind_line_is_told_per_branch,
         case_cost_tests,
         case_zero_cases_exit_nonzero,
     ]
