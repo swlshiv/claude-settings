@@ -2396,7 +2396,7 @@ class GentleMacTest(GentleCase):
 class WindowsPriorityTest(unittest.TestCase):
     """run_cmd starts CMD with a priority class from the brake mode: light below normal, normal and turbo no class."""
 
-    def started_flags(self, mode, **env):
+    def started_flags(self, mode, cloud=False, **env):
         """The creationflags that run_cmd gave Popen for CMD under MODE. A stand-in Popen runs a real no-op child."""
         import guard_core
         import guard_load_brake
@@ -2411,7 +2411,7 @@ class WindowsPriorityTest(unittest.TestCase):
         base = {"PATH": os.environ.get("PATH", ""), "SystemRoot": os.environ.get("SystemRoot", "")}
         with mock.patch.dict(os.environ, {**base, **env}, clear=True), \
                 mock.patch.object(guard_load_brake, "brake_mode", lambda now=None: mode), \
-                mock.patch.object(guard_core, "is_cloud", lambda: False), \
+                mock.patch.object(guard_core, "is_cloud", lambda: cloud), \
                 mock.patch.object(subprocess, "Popen", recording):
             code = module.run_cmd([sys.executable, "-c", "pass"], None)
         self.assertEqual(code, 0, "control: the no-op child did not run clean")
@@ -2431,14 +2431,13 @@ class WindowsPriorityTest(unittest.TestCase):
                 self.assertFalse(flags & priority, "%s: creationflags %#x set a priority class" % (mode, flags))
 
     def test_ci_and_cloud_start_light_at_normal_priority(self):
-        import guard_core
         for what, env in (("CI", {"CI": "true"}), ("GITHUB_ACTIONS", {"GITHUB_ACTIONS": "true"})):
             with self.subTest(what):
                 flags = self.started_flags("light", **env)
                 self.assertFalse(flags & subprocess.BELOW_NORMAL_PRIORITY_CLASS, "%s: light still got BELOW_NORMAL" % what)
-        with self.subTest("cloud"), mock.patch.object(guard_core, "is_cloud", lambda: True):
-            module = load_queue_module()
-            self.assertIsNotNone(module)  # the cloud gate is patched inside started_flags too: see below
+        with self.subTest("cloud"):
+            flags = self.started_flags("light", cloud=True)
+            self.assertFalse(flags & subprocess.BELOW_NORMAL_PRIORITY_CLASS, "cloud: light still got BELOW_NORMAL")
 
 
 if __name__ == "__main__":
