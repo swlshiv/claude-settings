@@ -1,7 +1,7 @@
 {
   "added": "2026-12-28T06:46:00Z",
   "alone": true,
-  "context": "Goal: nothing changes your live settings without a pull request\nProblem (risk): after changing into the live copy the guard lets through edits and deletes of live files, so should it refuse them, although it then refuses more?\nBased on (notes): the asking session reports that on Dec 28 most of its test writes passed the guard after changing folder and were refused by full path, with no write run\nDeparts from: main lets a write to a live file through after changing into the live copy \u2014 it refuses it\nWaiting on: nothing stopped; a build session starts on your yes",
+  "context": "Goal: nothing changes your live settings without a pull request\nProblem (risk): this card asked whether the guard should refuse writes made after changing into the live copy, and it already does, so nothing needs deciding?\nBased on (notes): the session on your computer reports that both checks of the guard were not tested the first time, and the second one refuses these writes\nDeparts from: main refuses such a write already \u2014 nothing changes\nWaiting on: nothing",
   "earlier": [
     {
       "replied": "2026-12-28T06:54:39Z",
@@ -53,8 +53,8 @@
   "rankWhy": "It leaves your live rules open to an unreviewed change.",
   "recommended": "a",
   "ref": "step frozen-path-after-cd, the live settings guard",
-  "replied": "2026-12-28T06:59:12Z",
-  "reply": "Asked: a session on your computer is checking it, changing nothing. Its answer will show here.",
+  "replied": "2026-12-28T07:20:00Z",
+  "reply": "The question I put to you was wrong: there is no gap. The session on your computer checked, and the guard already refuses a write made after changing into that folder. For an emergency change you type override frozen-path in that session. Nothing sends a session there to work, though sessions do change into it on their own, mostly to read. Your No needs no new pick.",
   "repo": "swlshiv/claude-settings",
   "short": "Guard the live copy?",
   "shown": [

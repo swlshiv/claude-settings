@@ -1,7 +1,7 @@
 {
   "added": "2026-12-28T00:59:00Z",
   "alone": true,
-  "context": "Goal: the waiting page moves off claude.ai to somewhere longer lasting\nProblem (cannot undo): the switch goes one way and only your word starts it, so may it run at 05:00 CST on Dec 28?\nBased on (notes): the page-move session reports your Degen answer reached git from the new page at 18:45 CST with no failed request\nDeparts from: main takes your answers through the claude.ai page \u2014 they go through the new page, and the claude.ai page stops taking them\nWaiting on: the switch; the page-move session runs it on your yes\nYour yes counts only when typed in that session's chat: https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH",
+  "context": "Goal: the waiting page moves off claude.ai to somewhere longer lasting\nProblem (cannot undo): the switch goes one way and only your word starts it, so may it run at 05:00 CST on Dec 28?\nBased on (notes): the page-move session reports your Degen answer reached git from the new page at 18:45 CST with no failed request\nDeparts from: main takes your answers through the claude.ai page \u2014 they go through the new page, and the claude.ai page stops taking them\nWaiting on: the switch; the page-move session runs it on your yes\nYour yes counts only when typed in that session's chat: https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH\nBefore your yes: the Status tab fix is merged and needs one deploy that you paste yourself, asked in the page-move chat with the command: https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH . Then open the Status tab on the new page once.",
   "earlier": [
     {
       "answer": {
