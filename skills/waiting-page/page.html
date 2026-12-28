@@ -3155,9 +3155,10 @@ async function closeKept(it) {
   if ((state.draft[it.id] || {}).act === "close") { if (was) state.draft[it.id] = was; else delete state.draft[it.id]; }
   saveDraft(); render();
 }
-const closeBtn = (it, titled) => h("button", { class: "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": titled || "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it");
+// `cls`: outlined on a card with its own Send, so the press does not read as the way to finish the answer.
+const closeBtn = (it, titled, cls) => h("button", { class: cls || "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": titled || "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it");
 // Every open card that carries a session's reply takes the press.
-const closeRow = (it, titled) => (replyOf(it) && !isRuling(it) ? h("div", { class: "keptend" }, closeBtn(it, titled)) : null);
+const closeRow = (it, titled, cls) => (replyOf(it) && !isRuling(it) ? h("div", { class: "keptend" }, closeBtn(it, titled, cls)) : null);
 // The kept card that is back: what is open, a Reply that asks again, and the press that closes the question.
 function keptBackEls(it, rec) {
   const asking = !!state.replying[it.id] || !!typedAdd(it);
@@ -3476,7 +3477,7 @@ function buildCard(it) {
     main = h("button", { class: "btn dash donebtn", type: "button", id: "b-done-" + it.id, "aria-label": "Mark done on No. " + it.n, "aria-pressed": String(!!d.done), onclick: () => { edited(); setDraft(it, { done: !d.done, act: null }); repaint(it); } }, "Mark done");
   }
   if (changed) {
-    put(threadEl(it, false, [], [], changed), changeRow(it.kind === "task" ? main : null), closeRow(it));
+    put(threadEl(it, false, [], [], changed), changeRow(it.kind === "task" ? main : null), closeRow(it, null, "btn alt"));
     if (blocked(it)) card.querySelectorAll(".opts input, .mv, .donebtn").forEach((e) => { e.disabled = true; });
     return card;
   }
@@ -3498,7 +3499,7 @@ function buildCard(it) {
   });
   put(threadEl(it, false, [], [heldPick(it, d), sendBox(nb, (d.note || "").trim())].filter(Boolean)), row(main));
   if (fold) card.append(...foldEls(it, fold, ncmd));
-  card.append(closeRow(it) || "");
+  card.append(closeRow(it, null, "btn alt") || "");
   // Read only: an option takes no press, and a control that only starts an answer is gone. His own None of these stays, as it is his pick.
   if (moved()) {
     card.classList.add("ro");

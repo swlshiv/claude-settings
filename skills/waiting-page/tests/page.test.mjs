@@ -5197,6 +5197,8 @@ for (const [kind, over, answer, lineOpen] of [
     const press = page.locator(`#keptclose-${it.id}`);
     await need(press, `No. ${it.n}, ${kind} with a reply, has no That answers it button`);
     assert.equal(await press.textContent(), "That answers it");
+    // A card with its own Send draws the press outlined, so Send stays the way to finish an answer.
+    if (!answer) assert.equal(await press.getAttribute("class"), "btn alt", `No. ${it.n}, ${kind}, draws That answers it as solid as Send`);
     await press.click();
     assert.ok(await holds(page, (id) => (window.__answers()[id] || {}).act === "close", it.id), `That answers it on No. ${it.n} did not write act close`);
     assert.ok(await holds(page, (id) => !document.getElementById("item-" + id), it.id), `No. ${it.n} is still on the page after That answers it`);
