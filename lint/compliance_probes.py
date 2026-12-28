@@ -299,7 +299,8 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
 fixed-wait: a warning group: `strict` and `parent` print its findings and count none. Each file of the child's whole
   tree with a fixed wait, one item per file with the count per category and the first line. lint/find_time_pinned.py
   chooses the files and judges them, and the group grades what its `--check` fails on (CHECK_FAILS): a `sleep`, an
-  `elapsed-assert` or a `retry`; and a `ui-wait`, a UI wait with its own bound, which `--check` allows. A hang guard (`wait-cap`, `test-cap`) and a finding that `time-pinned-ok` keeps are
+  `elapsed-assert` or a `retry`; and a `ui-wait`, a UI wait whose bound is not `UIWait.hang` (the finder's docstring
+  says which waits are UI waits), which `--check` allows. A hang guard (`wait-cap`, `test-cap`) and a finding that `time-pinned-ok` keeps are
   no gap. A file it cannot read makes the group unknown unless a gap stands. A child where it reads no file is n/a.
 stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
   one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose

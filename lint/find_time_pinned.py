@@ -20,10 +20,11 @@ This tool lists the ones that do. It fixes none, and it writes nothing. Each fin
 - wait-cap: a fixed time bound on a wait for a condition or a child process, or the poll interval of such
   a capped wait loop (a hang guard).
   Kept apart because it may be fine. The plan decides case by case.
-- ui-wait: a UI wait with its own bound. In a Swift file whose code names `XCUI...`, a `waitForExistence(timeout:)`,
-  `waitForNonExistence(timeout:)`, `wait(for:timeout:)` or `fulfillment(of:timeout:)` whose bound is not exactly
-  `UIWait.hang`, the one shared hang bound. It is listed as ui-wait, not as wait-cap. The file UIWait.swift holds
-  none. `--check` does not fail on it.
+- ui-wait: a UI wait whose bound is not exactly `UIWait.hang`, the one shared hang bound. `waitForExistence(timeout:)`
+  and `waitForNonExistence(timeout:)` are UI waits in any Swift file. `wait(for:timeout:)`, `XCTWaiter().wait` and
+  `fulfillment(of:timeout:)` are UI waits in a file whose code names `XCUI...` or that lies under a folder whose name
+  ends `UITests`, else wait-cap. A bound that is a parameter of the enclosing `func` whose default is `UIWait.hang`
+  alone is none. A ui-wait is not listed as wait-cap. The file UIWait.swift holds none. `--check` does not fail on it.
 - retry: a rerun of a failed test (decision test-practices, P6). See "Test retries" below.
 - fixed-number: a number written in code, outside the tests, that is neither an outsider's limit nor the owner's
   (decision outsider-fixed-numbers). Only `--check --base REF` reads it. See "Fixed numbers" below.
@@ -92,8 +93,8 @@ or late sleep cannot change the verdict. A stand-in with neither reason is mende
 only that the reason is not blank; the reviewer judges it.
 
 Known limits: a wait inside program text that a test runs, such as `python3 -c "..."` or a here-document given to a
-shell, is not read. A UI wait in a Swift file that names no `XCUI`, such as a helper for a page object in its own
-file, is a wait-cap. A Swift task group that races a timer against the work has no one small pattern, so it stays listed
+shell, is not read. A call that passes its own number to a helper whose bound defaults to `UIWait.hang`, such as
+`appears(x, timeout: 5)`, is not seen. A Swift task group that races a timer against the work has no one small pattern, so it stays listed
 and takes a keep mark in its repo. A `Promise.race` whose timer is meant to win, such as a test that the work is still
 pending, reads as a cap, so its wait is a wait-cap. A Swift date held in a property that no `let` or `var` value fills from a clock, or
 appended to a list, is not known to hold a clock, so an interval on it is not listed. Nor is a
@@ -3210,12 +3211,53 @@ _SWIFT_XCUI = re.compile(r"(?<![\w$])XCUI")
 _SWIFT_TIMEOUT_ARG = re.compile(r"\s*timeout\s*:(.*)", re.S)
 
 
-def own_bound(body):
-    """True when the masked arguments `body` pass a `timeout:` that is not the shared hang bound."""
+_SWIFT_PARAM = re.compile(r"\s*(?:@\w+\s+)*(?:\w+\s+)?(\w+)\s*:[^=]*(?:=(.*))?", re.S)
+
+
+def is_hang(expr):
+    return "".join(expr.split()) == "UIWait.hang"
+
+
+def hang_defaults(m):
+    """(body start, body end, {parameter name: its default is the hang bound}) of each `func` of the masked m."""
+    found = []
+    for func in _SWIFT_FUNC.finditer(m):
+        open_idx = m.find("(", func.end())
+        close = find_close(m, open_idx) if open_idx >= 0 else -1
+        brace = header_brace(m, close + 1) if close >= 0 else -1
+        end = find_close(m, brace) if brace >= 0 else -1
+        if end < 0:
+            continue
+        params = {}
+        for a, b in split_args(m, open_idx + 1, close):
+            param = _SWIFT_PARAM.fullmatch(m, a, b)
+            if param:
+                params[param.group(1)] = is_hang(param.group(2) or "")
+        found.append((brace, end, params))
+    return found
+
+
+def forwards_hang(m, funcs, pos, name):
+    """True when `name` at pos is a parameter, with the hang bound as default, of the innermost `func` around pos
+    that declares it, and no local of that name hides it."""
+    around = [f for f in funcs if f[0] < pos < f[1] and name in f[2]]
+    if not around:
+        return False
+    brace, _, params = max(around)
+    locals_at = [x.start() for x in re.compile(r"(?<![\w$.])(?:let|var|for)\s+%s(?![\w$])" % re.escape(name)).finditer(
+        m, brace, pos)]
+    hidden = any(a <= pos <= b for a, b in block_ranges(m, locals_at).values())
+    return params[name] and not hidden
+
+
+def own_bound(body, forwarded):
+    """True when the masked arguments `body` pass a `timeout:` that is not the shared hang bound. `forwarded` tells
+    whether a bare name is a helper's parameter that defaults to it."""
     for a, b in split_args(body, 0, len(body)):
         arg = _SWIFT_TIMEOUT_ARG.fullmatch(body, a, b)
         if arg:
-            return "".join(arg.group(1).split()) != "UIWait.hang"
+            bound = arg.group(1).strip()
+            return not (is_hang(bound) or (bound.isidentifier() and forwarded(bound)))
     return False
 
 
@@ -3263,16 +3305,18 @@ def scan_swift(text, rel=""):
         if not declared(mm.start()):
             hits.add(mm.start(), "test-cap")
 
-    ui = _SWIFT_XCUI.search(m) is not None and os.path.basename(rel) != "UIWait.swift"
+    judged = os.path.basename(rel) != "UIWait.swift"
+    ui_file = _SWIFT_XCUI.search(m) is not None or any(p.endswith("UITests") for p in rel.split("/")[:-1])
+    funcs = hang_defaults(m)
     for mm in re.finditer(r"(?<![\w])(wait|fulfillment|waitForExpectations|waitForExistence|waitForNonExistence)\s*\(", m):
         name, body = mm.group(1), args_of(mm.end() - 1)
         if body is None or declared(mm.start()) or not re.search(r"(?<![\w])timeout\s*:", body):
             continue
-        if name == "waitForNonExistence" and not ui:  # only a UI file's waits of this name are read
-            continue
         label = {"wait": r"(?<![\w])for\s*:", "fulfillment": r"(?<![\w])of\s*:"}.get(name)
         if label is None or re.search(label, body):
-            own = ui and name != "waitForExpectations" and own_bound(body)
+            # XCUIElement alone has the two existence waits, so they are UI waits in any file
+            ui = name in ("waitForExistence", "waitForNonExistence") or (ui_file and name != "waitForExpectations")
+            own = judged and ui and own_bound(body, lambda word: forwards_hang(m, funcs, mm.start(), word))
             hits.add(mm.start(), UI_WAIT if own else "wait-cap")
     return hits.found, kept_lines(text, comments, KEEP_MARKER["swift"])
 
@@ -4163,7 +4207,7 @@ def report_new_only(root, added, findings, unread, counts, kept_total):
           f"(sleep {sum(f['category'] == 'sleep' for f in new)}, "
           f"elapsed-assert {sum(f['category'] == 'elapsed-assert' for f in new)}, "
           f"fixed-number {sum(f['category'] == FIXED for f in new)}{retry_count(new)}); {old} old (allowed until a change touches the line); "
-          f"hang guards {hang} (allowed); {len(unread)} unread{kept}")
+          f"hang guards {hang} (allowed){ui_count(findings)}; {len(unread)} unread{kept}")
     if new:
         return 1
     return 2 if touched else 0
