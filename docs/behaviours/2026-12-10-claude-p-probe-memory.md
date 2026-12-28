@@ -1,42 +1,37 @@
-# claude -p with a scratch CLAUDE.md: no marker line reported
+# A CLAUDE.md in a session scratchpad is not loaded
 
 ## Claim
 
-In two `claude -p` runs with Haiku and an empty plugin, the model reported no instruction line
-that held the probe marker, though `probe\CLAUDE.md` held one and the scratch folder's CLAUDE.md imported it.
+Claude Code does not load a CLAUDE.md that sits in a session's scratchpad folder, or in any folder
+laid out like one. That is why the probes of 2026-12-10, run in a scratch folder under the Windows
+temp folder, saw no marker line.
 
 ## Claude Code version
 
-2.1.334.
+2.1.352 (`claude --version`, 2026-12-28). The 2026-12-10 probes ran on 2.1.334.
 
 ## How measured
 
-Measured on 2026-12-10 under the Haiku measurement probes grant (owner, 2026-12-04 23:12 CST).
-
-1. Make a scratch folder under the Windows temp folder, `%TEMP%\<scratch folder>`.
-2. In `probe\`, write a CLAUDE.md with one marker line.
-3. In the scratch folder, write a CLAUDE.md that imports it: `@probe/CLAUDE.md`.
-4. Make an empty plugin folder.
-5. In the scratch folder, run `claude -p --model haiku --plugin-dir <empty plugin folder>`. Ask
-   the model to list every instruction line that contains the marker. End the run within 2
-   minutes.
-6. Repeat step 5 once more.
-
-Both runs answered `NONE` and `COUNT=0`. The exact prompt text was not recorded.
+Measured on 2026-12-28 with `claude -p --model haiku --debug-file <log>`, run from a folder inside
+this session's scratchpad (`%TEMP%\claude\s\<id>\scratchpad\...`). The debug log was read; no model
+answer was used.
 
 ## Result
 
-- measured: two `claude -p` runs with Haiku answered `NONE` and `COUNT=0`.
-- unknown: why. The file may not load under `-p`, may not load from a temp-folder path, or may
-  not load outside a git repo. None of these is tested.
+- measured: the debug log printed, for each CLAUDE.md in the scratchpad tree, `[CLAUDE.md] not
+  loading <path>: it, or what it links to, is in a session's scratchpad, a folder laid out like one
+  (claude/<project>/...`.
+- measured: the same files copied to a folder under the home folder loaded (entry
+  `2026-12-10-claude-md-double-load`).
+- measured: the debug log does not list the CLAUDE.md files that do load. The run's transcript does,
+  in its `instructions` attachment.
+- docs silent: the scratchpad skip.
 
 ## Unknown
 
-- The cause, as above. Untested.
-- Whether the same folder behaves the same outside a temp folder, or inside a git repo. Untested.
-- This entry draws no inference about deduplication or `claudeMdExcludes`. The answer shows only
-  that the model did not report the marker line.
+- Which folder layouts count as "laid out like" a scratchpad. Only the session scratchpad was tested.
 
 ## Home
 
-None yet.
+Entries `2026-12-10-claude-md-double-load` and `2026-12-10-claude-md-excludes` use the probe method
+this entry fixes.
