@@ -1,0 +1,1 @@
+- pillow-alert-no-fix: GitHub's Dependabot alert 3 (GHSA-rr9w-vmjp-9cg9, medium) flags Pillow in `actions/phone-install/requirements.txt`; on 2026-12-27 the advisory named no fixed release, so no re-pin clears it. Seen: 2026-12-27 x1

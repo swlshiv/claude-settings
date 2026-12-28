@@ -423,7 +423,10 @@ class RealRepo(unittest.TestCase):
                                 "the SessionStart startup|resume refresh must stay inline (F1 ruling)")
         self.assertTrue(os.path.isfile(INLINE_JSON), "lint/hook_catalog_inline.json does not exist")
         summaries = json.loads(read(INLINE_JSON))
-        rows = {r["Key"].strip("`"): r for r in page_rows(self.page()) if r["Kind"] == "hook"}
+        rows = {}  # key -> the text of each row under it: two commands of one event and matcher share a key
+        for r in page_rows(self.page()):
+            if r["Kind"] == "hook":
+                rows.setdefault(r["Key"].strip("`"), []).append(r["What it does"])
         problems, keys = [], set()
         for label, command in inline:
             key = sidecar_key(label, command)
@@ -434,11 +437,11 @@ class RealRepo(unittest.TestCase):
                 continue
             if "\n" in text or text != text.strip():
                 problems.append("%s: summary is not one trimmed line" % label)
-            row = rows.get("inline: " + label)
-            if row is None:
+            texts = rows.get("inline: " + label)
+            if texts is None:
                 problems.append("%s: no row keyed 'inline: %s'" % (label, label))
-            elif row["What it does"] != " ".join(text.split()):
-                problems.append("%s: row text %r is not the summary %r" % (label, row["What it does"], text))
+            elif " ".join(text.split()) not in texts:
+                problems.append("%s: no row text of %r is the summary %r" % (label, texts, text))
         for stray in sorted(set(summaries) - keys):
             problems.append("%s: sidecar key matches no inline command" % stray)
         self.assertFalse(problems, "\n".join(problems))

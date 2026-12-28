@@ -2928,6 +2928,7 @@ def is_move_into(tool: str, command: str, cwd: str, home: str) -> bool:
 # The `&` in `sh -c 'cmd &'` sits inside one quoted token, where no per-segment read above can see it.
 INLINE_SCRIPT_SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "sh.exe", "bash.exe"}
 _C_FLAG = re.compile(r"^-[A-Za-z]*c[A-Za-z]*$")
+_NAMED_OPTION = re.compile(r"[-+][A-Za-z]*[oO]")   # a shell flag cluster whose next word is an option's name
 
 
 def inline_script(tokens) -> str:
@@ -2937,8 +2938,9 @@ def inline_script(tokens) -> str:
         return ""
     has_c, rest = False, iter(tokens[index + 1:])
     for tok in rest:
-        if tok in ("-o", "+o", "-O", "+O"):
-            next(rest, None)   # a shell option's name (`bash -o pipefail -c`), never the script
+        if _NAMED_OPTION.fullmatch(tok):
+            has_c = has_c or bool(_C_FLAG.match(tok))
+            next(rest, None)   # a shell option's name (`bash -euo pipefail -c`), never the script
             continue
         if tok.startswith("-"):
             has_c = has_c or bool(_C_FLAG.match(tok))

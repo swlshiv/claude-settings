@@ -18,6 +18,7 @@ Not read (each is a known gap, not a ruling):
 
 - `/proc/<pid>/environ`, and a `PS_FORMAT` environment variable.
 - `pkill`, and a script that reads `cmdline` itself (`python` or `perl` run from a file).
+- The `Monitor` tool's command: its calls never reach the guard (`settings.json` matcher).
 - A leading redirect before the command (`2>/dev/null ps aux`), `$(which ps)`, `busybox ps`, and `subprocess` calls in a script.
 - A cmdline path built from a variable (`cd /proc/1 && cat cmdline`, `for p in /proc/[0-9]*; do cat $p/cmdline; done`), and `ls /proc/*/cmdline | xargs cat`.
 - A known false alarm: a PowerShell `Where-Object { $_.CommandLine -like ... }` that selects only ids is refused. The safe form is a quoted `-Filter "CommandLine like ..."`.

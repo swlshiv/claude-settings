@@ -521,6 +521,9 @@ Run these checks against `.github/workflows/*.yml` and the branch protection. An
 n/a where an item says so. A no is a finding. A read that cannot run is unknown, never yes or no (rule
 `verification-report-unknown-reads`, report a read that cannot run as unknown).
 
+The `ci` probe reads items 8 and 9 in every tracked workflow and action. Of item 14 it reads the
+pipe, and of item 16 only that a comment is there.
+
 1. Does a job named `all-jobs-passed` exist? Read `.github/workflows/*.yml`. <!-- hand:ci-rollup-job reads: .github -->
 2. Does that job list every other job in `needs:`, with `if:` holding `always()` and
    the draft guard? Read its job block. A job skipped by design may stay off `needs:` when its own
