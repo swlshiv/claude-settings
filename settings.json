@@ -686,7 +686,7 @@
   "pluginConfigs": {
     "session-board@claude-settings": {
       "options": {
-        "brake_lines": "82 85 88 92 96"
+        "brake_lines": "92 93 95 96 98"
       }
     }
   },

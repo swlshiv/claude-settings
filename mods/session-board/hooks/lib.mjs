@@ -501,11 +501,12 @@ export function parseLineEdit(text) {
   return row < 0 ? null : { row, n: Number(m[2]) }
 }
 // What is in force for a store value and the shared lines (null when the option is missing or bad): { lines, custom }.
-// custom: the saved lines differ from what applies without them. A missing, bad or out-of-order value never means no brake.
+// custom: saved lines are in force over shared ones, equal or not, or differ from the code defaults where nothing is shared.
+// A missing, bad or out-of-order value never means no brake.
 export function brakeLines(raw, shared) {
   const base = shared ?? BRAKE_DEFAULT_LINES
   const lines = raw && typeof raw === 'object' ? parseLines(raw.levels) : null
-  return lines ? { lines, custom: lines.some((n, i) => n !== base[i]) } : { lines: base.slice(), custom: false }
+  return lines ? { lines, custom: !!shared || lines.some((n, i) => n !== base[i]) } : { lines: base.slice(), custom: false }
 }
 // Where the lines in force come from, as the read-out and the pane head them.
 export const brakeSource = (custom, shared) => (custom ? 'saved with /brake' : shared ? 'shared setting' : 'default')

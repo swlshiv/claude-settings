@@ -1674,8 +1674,8 @@ const saveLines = ($, pick) => brakePress($, 'lines', async () => {
   return LINES_SAVED
 })
 
-// Deletes the saved lines, so the shared lines, else the defaults, apply. Only while the saved lines differ from those, so a
-// press from an older tree does nothing.
+// Deletes the saved lines, so the shared lines, else the defaults, apply. Only while brake.custom holds, so a press from an
+// older tree does nothing.
 const resetLines = $ => brakePress($, 'lines', async () => {
   if (!brake.custom) return KEEP
   try { await readLines($, true) } catch (err) { return unreadable(err) }
@@ -1757,7 +1757,7 @@ async function brakePaneTree($, surface, Box, Text, Button) {
     ...(brakeDraft && brakeDraft.sel === i ? { variant: 'primary' } : {}),
     onPress: () => openLine($, i),
   })))
-  // Drawn only while the saved lines differ from the shared lines, else the defaults.
+  // Drawn while a saved line holds over the shared lines, else only while it differs from the defaults.
   const reset = brake.custom ? Button({ key: 'reset-lines', label: 'Reset to defaults', onPress: () => resetLines($) }) : null
   const changed = !!brakeDraft && brakeDraft.lines.some((v, i) => v !== brake.lines[i])
   const edit = brakeDraft ? (() => {
