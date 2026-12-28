@@ -4,7 +4,7 @@
 
 1. The links in `~/.claude` point at one pinned checkout. It is a worktree of the clone that holds main's commit on a detached HEAD,
    and no branch. No lane, review or merge work runs in it. The frozen-path guard refuses a file write or a shell write (redirect,
-   `tee`, `sed -i`, `cp`, `mv`, `rm`) into the pin and into the stamped worktree the pin link points at. In any locked pin it also refuses the
+   `tee`, `sed -i`, `cp`, `mv`, `rm`) into the pin and into the stamped worktree the pin link points at, when the path is written in full. A write after a `cd` into one of them passes; decision `frozen-path-resolves-shell-vars` rules on that gap. In any locked pin it also refuses the
    git verbs that `pin_hit` reads, such as `commit`, `switch`, `reset` and `add`. Other verbs pass, for example `stage`, `bisect`,
    `update-ref`, `symbolic-ref`, `submodule` and `sparse-checkout`, and it cannot see a path a script builds in a variable.
    `merge/install_from_main.sh` runs inside the merge tool, not as an agent tool call, so that refusal does not touch it.
