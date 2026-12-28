@@ -745,7 +745,8 @@ class Homes:
             if not any(rel == h or rel.startswith(h + "/") for h in homes):
                 return ("%s [%s]: %s is not a tracked %s home. %s homes: %s. The handoff and memory are no home%s"
                         % (item_id, kind, rel, kind, kind.capitalize(), ", ".join(homes),
-                           ". A task may instead name `step:<slug>`" if kind == "task" else ""))
+                           ". A task may instead name `step:<slug>`" if kind == "task" else
+                           ". A one-time yes is a [note] `-> %s<act>`" % ONCE_HOME))
         return None
 
     def prefetch(self, blocks):

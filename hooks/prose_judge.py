@@ -55,13 +55,14 @@ COMMON = (
     "and no superseded ruling kept beside the new one). "
 )
 ONE_TIME = (
-    "Rule: questions-go-to-owner (a one-time yes, the owner's yes to one act that ends, such as one merge, build, edit, session or run, "
+    "Rule: questions-go-to-owner (a one-time yes, the owner's yes to one act that ends, such as one merge, edit, session or run, "
     "never goes in a decision record. Refuse only new text that adds one; its homes are an entry in "
     "roadmap/rulings/ that names its step, or `once:<act>` in the session's feedback log, and the reason names "
-    "both. Allow: a standing grant (what any session may do, again and again); a rule or choice about how things "
-    "work, with his quote and date; a quote that a live settings.json entry or limits.json row rests on; a line "
-    "that old_string already held, kept or moved; the trim of a used-up yes. You see only the change, so when "
-    "unsure, allow). "
+    "both. Allow: a standing grant (what any session may do, again and again), also one for all the sessions of "
+    "one named job, though it ends with that job; a rule or choice about how things work, with his quote and date; "
+    "his ask or yes to build a named guard, check or feature, in that thing's own record, and the whole line "
+    "that records it; a quote that a live settings.json entry or limits.json row rests on; a line that old_string "
+    "already held, kept or moved; the trim of a used-up yes. You see only the change, so when unsure, allow). "
 )
 TAIL = (
     "Block only on a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
@@ -75,6 +76,9 @@ RULES = {
         "line; you see only the changed text). "
     ) + TAIL,
     "Write": COMMON + ONE_TIME + (
+        "A Write shows no old text, so when the record may already have held the line, allow: a long record that "
+        "describes built work, with the line inside its older text, may have held it. A short record that is little "
+        "more than that yes did not. "
         "Rule: rulings-declare-kind (refuse a decision record that has no `Kind: build` with "
         "`Plan: <path>#<slug> (<platform>)` lines, or `Kind: process` with a `Home:` line). "
     ) + TAIL,
