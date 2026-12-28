@@ -1,0 +1,1 @@
+- merge-role-proof-edit-text: `merge-role-proof` (hooks/guard_merge.py) refused a file-edit script because of the wording inside it. Possible false alarm, not confirmed. Seen: 2026-12-27 x1

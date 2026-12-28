@@ -64,6 +64,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402  REPLAY_PROFILES, the banchi per-module runner among them
 import mutate_shared  # noqa: E402
+import select_words  # noqa: E402  what a profile's `select` words mean
 from test_mutate_js import git, unique_line  # noqa: E402  the one home of these two helpers
 
 RUN = ""  # this run's folder, made in setUpModule and removed in tearDownModule
@@ -1783,8 +1784,18 @@ class ChildProfileTests(unittest.TestCase):
             label = child_label(key, part)
             with self.subTest(profile=label):
                 select = child_profile(key, part).get("select")
-                self.assertTrue(isinstance(select, list) and "{path}" in select,
-                                "%s: select is not a list holding {path}" % label)
+                self.assertTrue(isinstance(select, list) and ("{path}" in select or "{paths}" in select),
+                                "%s: select is not a list holding {path} or {paths}" % label)
+
+    def test_the_q_max_and_degen_selects_take_many_paths(self):
+        degen = ["python3", "scripts/tests-for.py"]
+        rows = [("q_max", mutate_guard.REPLAY_PROFILES["q_max"], ["node", "harness/tests-for.mjs"])]
+        rows += [("degen " + name, part, degen) for name, part in mutate_guard.REPLAY_PROFILES["degen"]["parts"].items()]
+        for label, row, command in rows:
+            with self.subTest(profile=label):
+                self.assertEqual(select_words.select_argv(row["select"], "a.py", "b.py"), command + ["a.py", "b.py"],
+                                 "%s: select does not take many paths" % label)
+                self.assertTrue(select_words.takes_many(row["select"]), "%s: select is asked path by path" % label)
 
     def test_each_child_row_pins_the_four_fields(self):
         for key, part, _, _, pins in CHILD_ROWS:

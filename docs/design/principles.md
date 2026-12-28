@@ -125,7 +125,8 @@ ios-adblock `ios/App/AdBlockApp.swift` (Dynamic Type).
 
 The answer to a press shows where the press was.
 Check: press each control that gives an answer, such as a count, a message or a state change.
-Pass when each answer appears at the control that was pressed, or beside it.
+Pass when each answer appears at the control that was pressed, or beside it. The reason of a refused save passes in a
+notice that names the act (`ux-refused-save-returns`), since the person has moved on by then.
 Source: banchi D118 and UX-058, q_max D-640.
 
 ## ux-long-run-stops
@@ -157,6 +158,78 @@ stepper or toggle, gives a haptic on a change. Pass also when the screen's desig
 it does not. The design reviewer checks it.
 Source: owner, 2026-11-01 12:18 CST, in chat: "apps should consider integrating haptics on
 things like sliders to make it feel substantial".
+
+## Saves and speed
+
+The screen never waits for the server. Owner, 2026-12-27 19:42 CST: "assuming optimism" everywhere, since the save
+"should be in the back end while it feels zippy for me". [`saves.md`](saves.md) holds the test for these rules and the
+code to read first.
+
+## ux-act-shows-at-once
+
+An act shows its result at the press and saves behind the person, so the next act never waits for a save.
+Check: hold the save's answer, act, then act again. Pass when both results show before any answer. A
+press that is dropped or refused because a save is out fails. An act that `ux-wait-has-reason` lets wait passes.
+Source: degen record stored-write-queue (a tap changes the screen at once and a queue sends it); banchi
+`app/src/writeLine.ts` (a screen's line of saves).
+
+## ux-saves-keep-order
+
+Saves of one thing reach the server in the order of the presses, so the last press is what stays.
+Check: act twice on one thing while the first save is held. Pass when the second save goes out only after the first is
+answered. Two saves out at once can arrive in either order.
+Source: banchi `app/src/writeLine.ts` (one save at a time, in press order).
+
+## ux-refused-save-returns
+
+A refused save puts back what its act changed and says why, at that act or in a notice that names it, so the person can act
+on it. The other saves go on.
+Check: act on two things, then refuse the first save. Pass when the first act is undone on screen with its reason, and the
+second save still goes out and stands.
+Source: degen record stored-write-queue (a refusal undoes that one change); banchi `app/src/OrdersWalkPane.tsx` (the row
+goes back, with a toast).
+
+## ux-saved-means-saved
+
+No word or mark says that the server has an act before the server has answered, so the person can trust it.
+Check: hold the save and read the screen. Pass when no "saved", "sent" or "deleted" shows until the answer. A toggle whose
+own name is such a word, such as a bookmark that reads "Saved", may change at the press.
+Source: degen `ChatSaveModel.swift` (the toast says "Chat saved" only when that save no longer waits to be sent).
+
+## ux-undo-reaches-unsent
+
+Where an act offers Undo, the Undo works while the save is still out or not yet sent, so a wrong press costs nothing. An act
+that `ux-wait-has-reason` makes wait is not covered.
+Check: hold the save, act, then undo. Pass when the screen shows the undo at once, and after the answers the server
+counts the act as not done. A history may keep both.
+Source: banchi `docs/specs/undo.md` section 10 (a sale still in the line is cancelled, one in flight is reversed).
+
+## ux-wait-has-reason
+
+An act waits for the server only when the person would be misled if it did not. Five kinds of act wait: one that moves
+money, a paid run, a send to an outside service such as a shop, a delete with no way back, and an act whose result only
+the server can make, such as a sign-in, an import or a preview. The screen says at the press that the act runs, and every other act
+on the screen still works.
+Check: list each act that waits. Pass when each is one of the five, shows that it runs, and leaves every other act on the
+screen working. An act of the first four kinds
+that shows as done before the answer fails, with one exception: a delete may hide its row at once, and says "deleted" only
+after the answer.
+Source: degen records stored-copy-first (adding a source and the Telegram login wait) and stored-write-queue (a delete
+hides at once and goes out from the queue).
+
+## ux-route-trips-budgeted
+
+A route makes the same number of database trips however much data it reads, so a screen stays fast as the data grows.
+Check: a test runs each route that a screen reads at two data sizes. Pass when the count of trips does not grow. A repo with no database is n/a.
+Source: q_max D-716 (speed has two budgets) and `harness/query-budget.mjs`; banchi `harness/tests/t7/read_budget.py`.
+
+## ux-screen-requests-budgeted
+
+A screen asks for each thing once when it opens, and a request waits for another only when it uses its answer, so the
+screen opens as fast as its data allows.
+Check: a test opens each screen and lists its requests. Pass when no address, query included, shows twice, and a request that
+starts after another one uses its answer. The next page of a list and a read after a save pass.
+Source: q_max D-716 (speed has two budgets) and its `BUDGET-<screen>` checks in `harness/browser/verify.test.mjs`.
 
 ## Browser and 3D
 

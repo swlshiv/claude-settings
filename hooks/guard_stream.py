@@ -16,7 +16,7 @@ from guard_core import (
     _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, backgrounding_amp_spots, basename, bare_words, command_indexes, inline_script, inner_commands,
     is_powershell, plain_cmd_flag, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
-    wrapped_commands, SCRIPT_INTERPRETER, THROUGH_RUNNERS, uv_run_start,
+    wrapped_commands, SCRIPT_INTERPRETER, THROUGH_RUNNERS, uv_run_start, INLINE_SCRIPT_SHELLS, _NAMED_OPTION,
 )
 from guard_env import _substitutions
 from guard_paths import WORKFLOW_PYTEST_VALUE_FLAGS
@@ -160,6 +160,8 @@ def _script_operand(tokens, index: int) -> str:
         width = redirect_width(tokens, at)
         if width:
             at += width
+        elif basename(tokens[index]) in INLINE_SCRIPT_SHELLS and _NAMED_OPTION.fullmatch(tokens[at]):
+            at += 2   # `bash -euo pipefail x.sh`: the word after is an option's name
         elif tokens[at].startswith("-"):
             module, at = _flag_module(tokens, at)
             if module is not None:

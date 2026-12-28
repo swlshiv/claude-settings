@@ -89,7 +89,7 @@ def build_parser():
     p.add_argument("--session", default="", metavar="NAME", help="your session name; the lock shows it to waiting runs")
     p.add_argument("--config", default=_m.DEFAULT_CONFIG)
     p.add_argument("--idle-lanes", action="store_true", help="list the lanes to archive from the roadmap's live file; takes no lock, merges and posts nothing")
-    p.add_argument("--draft-idle", action="store_true", help="return to draft each open non-draft pull request whose head is red and whose newest pull_request run is 2 hours old or more (owner, 2026-11-23 10:54 CST), with one comment that says why and how to return; the janitor's daily job runs it; takes no lock, merges nothing")
+    p.add_argument("--draft-idle", action="store_true", help="return to draft each open non-draft pull request the owner's logins opened whose head is red and whose newest pull_request run is 2 hours old or more (owner, 2026-11-23 10:54 CST), with one comment that says why and how to return; the janitor's daily job runs it; takes no lock, merges nothing")
     p.add_argument("--live", default=None, metavar="FILE", help="the publisher's live-work file: with --idle-lanes its lanes to archive, with --reviewed the lost-work rows")
     p.add_argument("--reviewed", action="store_true", help="list the open pull requests with their review record state and live CI")
     p.add_argument("--json", action="store_true", help="with --reviewed: print {readAt, rows} as one JSON object, a row for each open pull request with its number, next act, owner, ageHours, red and blockedOn, in place of the lines")
