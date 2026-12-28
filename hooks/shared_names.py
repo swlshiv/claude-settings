@@ -43,6 +43,10 @@ def is_cloud(env: Optional[Mapping[str, str]] = None) -> bool:
 
 # The tools that run a shell command line. A rule that reads a command reads it from each of them.
 SHELL_TOOLS = ("Bash", "PowerShell")
+# The desktop app's terminal. guard.py judges its `command` as a background Bash command (decision agent-no-remote-tools).
+TERMINAL_RUN_TOOL = "mcp__terminal__run_in_terminal"
+# The iOS Simulator `control` actions that boot a device that is off. guard.py and sim_boot_record.py read them.
+SIM_BOOT_ACTIONS = ("launch", "attach")
 
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
@@ -84,6 +88,99 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
     "fire_trigger", "send_later", "watch_url", "unwatch_url", "subscribe_pr_activity",
     "unsubscribe_pr_activity", "add_repo", "register_repo_root", "confirm_repository_trust",
     "request_computer_folder"))
+
+# WHAT KIND OF MCP CALL AN AGENT MAY MAKE (rule agent-mcp-kind, hooks/guard_agent_tools.py). A read passes on any server:
+# its short name opens with a read verb and holds no `and` or `or`, or it is one of the exact names below.
+AGENT_READ_SHAPE = r"^(?:ha_(?:config_)?|teams_)?(?:get|list|search|read|describe)(?:_|$)"
+AGENT_READ_COMPOUND = r"_(?:and|or)(?:_|$)"
+AGENT_READ_NAMES = (
+    "outlook_email_search", "outlook_calendar_search", "chat_message_search", "sharepoint_search",
+    "sharepoint_folder_search", "find_meeting_availability", "outlook_find_available_time", "docs", "whoami",
+    "inspect", "find", "screenshot")
+# The acts an agent may make, by server. A tool that raises a card or waits on the person is never listed.
+_BROWSER_ACTS = (
+    "browser_batch", "computer", "find", "form_input", "get_page_text", "javascript_tool", "navigate",
+    "preview_click", "preview_console_logs", "preview_eval", "preview_fill", "preview_inspect", "preview_list",
+    "preview_logs", "preview_network", "preview_resize", "preview_screenshot", "preview_snapshot", "preview_start",
+    "preview_stop", "read_console_messages", "read_network_requests", "read_page", "resize_window", "tabs_close",
+    "tabs_context", "tabs_create", "tabs_select")
+_DOCS_ACTS = ("batch", "create", "update", "read", "guide", "query", "export")
+_VISUALIZE_ACTS = ("show_widget", "read_me")
+AGENT_ACTS = {
+    "Claude_Browser": _BROWSER_ACTS,
+    "remote-devices__Claude_Browser": _BROWSER_ACTS,
+    "Claude_Code_iOS_Simulator": ("control", "build"),
+    "terminal": ("run_in_terminal", "open_terminal_tab", "read_terminal", "list_terminal_tabs"),
+    "computer-use": (
+        "app_ax_find", "app_batch", "app_bring_to_current_space", "app_click", "app_drag", "app_focus", "app_key",
+        "app_list_windows", "app_menu", "app_release", "app_screenshot", "app_scroll", "app_type", "app_zoom",
+        "computer_batch", "cursor_position", "double_click", "hold_key", "key", "left_click", "left_click_drag",
+        "left_mouse_down", "left_mouse_up", "list_apps", "list_granted_applications", "middle_click", "mouse_move",
+        "open_application", "read_clipboard", "release_full_control", "right_click", "screenshot", "scroll",
+        "switch_display", "triple_click", "type", "wait", "write_clipboard", "zoom"),
+    "claude-in-chrome": (
+        "browser_batch", "computer", "find", "form_input", "get_page_text", "gif_creator", "javascript_tool",
+        "list_connected_browsers", "navigate", "read_console_messages", "read_network_requests", "read_page",
+        "resize_window", "select_browser", "tabs_close_mcp", "tabs_context_mcp", "tabs_create_mcp"),
+    "claude-artifacts": (
+        "db_write", "db_write_files", "db_str_replace", "publish_files", "publish_version", "db_query", "db_usage",
+        "db_whoami", "db_profiles", "db_rules_get", "guide", "db_get", "db_list"),
+    "1a59c906-04da-521d-bda7-7f71b9f9e01c": _DOCS_ACTS,   # Claude Docs
+    "claude_ai_Claude_Docs": _DOCS_ACTS,
+    "visualize": _VISUALIZE_ACTS,
+    "6f616b42-0ed8-571e-823f-ee4aca6b7ce9": _VISUALIZE_ACTS,
+    "ccd_turn": ("update_plan", "wrap_up"),
+    # Reads that AGENT_READ_SHAPE misses, listed on their own server only.
+    "github": ("pull_request_read", "issue_read", "actions_get", "actions_list"),
+    "rea": ("inspect_android_class", "inspect_android_package", "trace_android_references"),
+}
+# The app raises its own card for each of these, so an agent is refused it though its name has the shape of a read.
+AGENT_CARD_TOOLS = ("mcp__ccd_session_mgmt__read_cloud_session",)
+# The short name of a listed act that runs other tools by name; each item is judged too.
+AGENT_BATCH_TOOL = "browser_batch"
+# A listed tool's `action` values that stay refused. set_clipboard raises a card.
+AGENT_REFUSED_ACTIONS = {"mcp__Claude_Code_iOS_Simulator__control": ("set_clipboard",)}
+# The acting tools settings.json's guard matcher names for rules on agents alone (lint/test_settings_matcher.py): this
+# one, and the shell rules on a terminal command. No rule judges the main session's call to one, so guard.py returns at
+# once for it. A session-start or start-lane name never joins: a matcher entry makes the app show a card.
+AGENT_ONLY_MATCHED_TOOLS = tuple("mcp__" + name for name in (
+    "ccd_session_mgmt__stop_session", "ccd_session_mgmt__delete_session", "ccd_session_mgmt__clear_session",
+    "scheduled-tasks__create_scheduled_task", "scheduled-tasks__update_scheduled_task",
+    "scheduled-tasks__delete_scheduled_task", "scheduled-tasks__run_scheduled_task",
+    "claude-artifacts__delete_artifact", "claude-artifacts__delete_asset",
+    "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
+    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
+    "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
+    "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab")) + (TERMINAL_RUN_TOOL,)
+
+# A simulator's UDID. hooks/sim_boot_record.py finds it in a command, and rule one-driver asks for it whole.
+UDID_RE = re.compile(r"\b[0-9A-Fa-f]{8}-(?:[0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\b")
+
+# THE INPUT ACTS ONE HOLDER DRIVES (rule one-driver, hooks/guard_holder.py). A read is in none of them.
+# The iOS Simulator `control` actions that act on the device. `attach`, `screenshot` and `inspect` are not here.
+SIM_INPUT_ACTIONS = (
+    "tap", "swipe", "touch_path", "touch2_path", "text", "button", "press_key", "set_appearance", "set_keyboard",
+    "set_posture", "rotate", "open_url", "launch")
+# The claude-in-chrome tools that act on a tab, and the `computer` actions among them that only read it.
+CHROME_PREFIX = "mcp__claude-in-chrome__"
+CHROME_INPUT_TOOLS = (
+    "computer", "navigate", "form_input", "javascript_tool", "resize_window", "tabs_close_mcp")
+CHROME_READ_ACTIONS = ("screenshot", "zoom", "wait")
+# The computer-use calls that act on the screen.
+SCREEN_INPUT_TOOLS = tuple("mcp__computer-use__" + short for short in (
+    "computer_batch", "open_application", "switch_display", "teach_batch", "teach_step",
+    "write_clipboard", "mouse_move", "left_click", "double_click", "triple_click", "right_click", "middle_click",
+    "left_click_drag", "left_mouse_down", "left_mouse_up", "hold_key", "key", "type", "scroll", "app_batch",
+    "app_bring_to_current_space", "app_click", "app_drag", "app_focus", "app_key", "app_menu",
+    "app_scroll", "app_type"))
+# The batches among them, and the item `action` values that only read: a batch of reads alone takes no hold.
+SCREEN_BATCH_TOOLS = ("mcp__computer-use__computer_batch", "mcp__computer-use__app_batch")
+SCREEN_READ_ACTIONS = CHROME_READ_ACTIONS + ("cursor_position",)
+# The computer-use calls that give the screen back: they drop the caller's own hold and are never refused.
+SCREEN_RELEASE_TOOLS = ("mcp__computer-use__release_full_control", "mcp__computer-use__app_release")
+# The tools settings.json's guard matcher names for one-driver. The session's own call to one meets that rule alone.
+DRIVER_TOOLS = SCREEN_INPUT_TOOLS + SCREEN_RELEASE_TOOLS + tuple(
+    CHROME_PREFIX + short for short in CHROME_INPUT_TOOLS + (AGENT_BATCH_TOOL,))
 
 # THE SESSION SENDS. The one home of the tools that send a message to a session, each with its (target field, text field).
 # The names are whole literals, so lint/test_settings_matcher.py can hold them against the guard matcher. The order is

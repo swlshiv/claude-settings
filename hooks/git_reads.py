@@ -1314,9 +1314,10 @@ SESSION_LIVE_TOLERANCE_MS = 60000
 PROCESS_START_UNREADABLE = object()
 
 
-def session_records():
+def session_records(strict=False):
     """Return this machine's session records, or None when the session directory exists but
-    cannot be listed at all."""
+    cannot be listed at all. A record file that cannot be read or parsed is left out; with `strict`,
+    it too gives None, for a caller that must not take a hidden record for no record."""
     folder = os.path.join(config_dir(), "sessions")
     if not os.path.isdir(folder):
         return []
@@ -1330,8 +1331,13 @@ def session_records():
             continue
         try:
             with open(os.path.join(folder, name), encoding="utf-8") as handle:
-                records.append(json.load(handle))
+                record = json.load(handle)
+            if strict and not isinstance(record, dict):
+                return None
+            records.append(record)
         except Exception:
+            if strict:
+                return None
             continue  # one bad record does not make the whole directory unreadable
     return records
 
