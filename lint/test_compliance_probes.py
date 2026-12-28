@@ -3153,7 +3153,8 @@ class ChildCi(ChildCiSteps, unittest.TestCase):
     def test_a_narrowing_that_an_empty_or_unmade_scope_answer_would_skip_stays_unknown(self):  # control: green on the old code
         mac = {"step_if": "env.WORK == 'true'"}
         for case, how in (
-                ("an empty output skips it", {"step_if": "needs.scope.outputs.slow == 'true'"}),
+                # The rollup needs `scope` here, so a failed scope job is no gap and only queue-ready is in doubt.
+                ("an empty output skips it", {"step_if": "needs.scope.outputs.slow == 'true'", "needed": True}),
                 ("mailaudit's WORK, which an empty output leaves false",
                  dict(mac, work="needs.scope.result != 'success' || needs.scope.outputs.slow == 'true'")),
                 ("a second part that is not read", {"step_if": self.NARROW_IF + " && steps.x.outputs.y == 'true'"}),
@@ -4667,6 +4668,388 @@ class ChildCiHangStop(ChildCiSteps, unittest.TestCase):
             with open(os.path.join(repo.root, *self.EXTRA.split("/")), "wb") as handle:
                 handle.write(b"# \xff\n")
             self.hang(repo, "unknown", "extra.yml")
+
+
+class ChildCiCommandCaps(ChildCiSteps, unittest.TestCase):
+    """The `hang-stop` item of `ci <child>` on a time cap in a command (decision hang-stop): `timeout` and `gtimeout` in a
+    `run:` script or a script that a step calls, and a runner's cap on its whole run."""
+
+    EXTRA, RUN, ACTION, CODES = (ChildCiHangStop.EXTRA, ChildCiHangStop.RUN, ChildCiHangStop.ACTION,
+                                 ChildCiHangStop.CODES)
+    wf, one = ChildCiHangStop.__dict__["wf"], ChildCiHangStop.__dict__["one"]
+    extra, hang = ChildCiHangStop.extra, ChildCiHangStop.hang
+    composite = ChildCiHangStop.__dict__["composite"]
+
+    @staticmethod
+    def block(script, more=""):
+        """A block-scalar `run:` step that holds `script`; `more` is further step keys."""
+        return "      - run: |\n%s%s" % ("".join("          %s\n" % line for line in script.split("\n")), more)
+
+    def ran(self, script, files=None, more=""):
+        """The green child and a job that runs `script`, with `files` {path: text} tracked."""
+        repo = self.extra(self.wf(self.one(HANG_DOWNLOAD + self.block(script, more))))
+        for path, text in (files or {}).items():
+            repo.write(path, text)
+        return repo
+
+    def capped(self, repo, *named):
+        return self.hang(repo, "gap", "caps", *named)
+
+    def test_a_timeout_command_in_a_run_script_is_a_gap(self):
+        for case, script, shown in (
+                ("plain", "timeout 600 npm test", "timeout 600 npm test"),
+                ("gtimeout", "gtimeout 60 make x", "gtimeout 60"),
+                ("under sudo, with a flag value", "sudo timeout -k 10 100 x", "timeout -k 10 100"),
+                ("by path, with a long flag", "/usr/bin/timeout --signal=KILL 30 x", "timeout --signal=KILL 30"),
+                ("a duration in a variable", 'timeout "$LIMIT" x', "timeout"),
+                ("a continued line", "timeout 5m \\\n  npm test", "timeout 5m"),
+                ("in a substitution", 'out="$(timeout 9 x)"', "timeout 9"),
+                ("after then", "if true; then timeout 9 x; fi", "timeout 9"),
+                ("in a case arm", 'case "$1" in\n  a) timeout 9 x ;;\nesac', "timeout 9"),
+                ("in a function", "f() { timeout 9 x; }\nf", "timeout 9"),
+                ("in bash -c", 'bash -c "timeout 9 x"', "timeout 9"),
+                ("after a lone &", "serve & timeout 9 x", "timeout 9"),
+                ("after comment openers in a string", "echo '/* // #'; timeout 9 x", "timeout 9"),
+                ("after a lone quote in text", "echo '<p>Don'\\''t</p>'; timeout 9 x", "timeout 9"),
+                ("a test run in a wait loop", "timeout 600 bash -c 'until npm test; do sleep 5; done'", "timeout 600"),
+                ("an install that a sleeping loop retries",
+                 "for i in 1 2 3; do timeout 600 npm ci && break; sleep 5; done", "timeout 600 npm ci"),
+                ("an install retried with `while !`", "while ! timeout 60 npm ci; do sleep 5; done", "timeout 60 npm ci"),
+                ("a fetch retried", "for i in 1 2 3; do timeout 300 git fetch origin main && break; sleep 5; done",
+                 "timeout 300 git fetch"),
+                ("a package install retried in sh -c",
+                 'for i in 1 2 3; do timeout 130 sh -c "apt-get update && apt-get install -y make" && break; sleep 5; done',
+                 "timeout 130 sh -c"),
+                ("an image pull retried", "for i in 1 2 3; do timeout 600 docker pull img && break; sleep 5; done",
+                 "timeout 600 docker pull"),
+                ("a make check retried", "for i in 1 2 3; do timeout 1200 make check && break; sleep 5; done",
+                 "timeout 1200 make check"),
+                ("a script retried", "for i in 1 2 3; do timeout 600 ./scripts/e2e.sh && break; sleep 5; done",
+                 "timeout 600 ./scripts/e2e.sh"),
+                ("a curl redirected to a file, retried",
+                 "for i in 1 2 3; do timeout 600 curl -fsSL URL > t.tgz && break; sleep 5; done",
+                 "timeout 600 curl -fsSL URL"),
+                ("a curl piped into an unpack, retried",
+                 "for i in 1 2 3; do timeout 600 curl -fsSL URL | tar xz && break; sleep 5; done",
+                 "timeout 600 curl -fsSL URL"),
+                ("a curl redirected to a file in a wait loop",
+                 "timeout 600 bash -c 'until curl -fsSL URL > t.tgz; do sleep 5; done'", "timeout 600"),
+                ("a test run in a container, in a wait loop",
+                 "timeout 600 bash -c 'until docker compose exec -T app npm test; do sleep 5; done'", "timeout 600"),
+                ("under xvfb-run", "xvfb-run -a timeout 600 npm test", "timeout 600 npm test"),
+                ("under stdbuf", "stdbuf -oL timeout 600 npm test", "timeout 600 npm test"),
+                ("in bash with options before -c", 'bash -euo pipefail -c "timeout 9 x"', "timeout 9")):
+            with self.subTest(case=case):
+                self.capped(self.ran(script), "probed", "extra.yml", shown)
+
+    def test_a_cap_in_a_script_that_a_step_calls_is_a_gap(self):
+        for case, call, path, more in (
+                ("an interpreter's operand", "bash tools/a.sh", "tools/a.sh", ""),
+                ("a path", "./tools/a.sh", "tools/a.sh", ""),
+                ("under working-directory", "./a.sh", "tools/a.sh", "        working-directory: tools\n"),
+                ("a quoted path with a space", 'bash "my tools/a b.sh"', "my tools/a b.sh", ""),
+                ("an operand after shell options", "bash -euo pipefail tools/a.sh", "tools/a.sh", ""),
+                ("under a wrapper", "xvfb-run -a tools/a.sh", "tools/a.sh", "")):
+            with self.subTest(case=case):
+                repo = self.ran(call, {path: "#!/bin/sh\ntimeout 600 npm test\n"}, more)
+                self.capped(repo, "probed", path, "timeout 600 npm test")
+        with self.subTest(case="a test run in a test script"):
+            repo = self.ran("bash tests/run.sh", {"tests/run.sh": "#!/bin/sh\ntimeout 600 npm test\n"})
+            self.capped(repo, "probed", "tests/run.sh", "timeout 600 npm test")
+
+    def test_a_cap_in_a_local_action_step_is_a_gap(self):
+        action = self.composite(hang_line(shell="bash")).replace("run: echo x", "run: timeout 600 npm test")
+        repo = self.extra(self.wf(self.one(HANG_DOWNLOAD + "      - uses: ./.github/actions/x\n")))
+        self.capped(repo.write(self.ACTION, action), "probed", "action.yml", "timeout 600 npm test")
+
+    CONFIG = "playwright.config.ts"
+    HEAD = "import { defineConfig } from '@playwright/test';\nexport default defineConfig({\n"
+
+    def config(self, body):
+        return self.repo(self.green()).write(self.CONFIG, self.HEAD + body + "\n});\n")
+
+    def test_a_cap_on_a_whole_playwright_run_is_a_gap(self):
+        for case, body in (
+                ("a product of numbers", "  globalTimeout: 60 * 60 * 1000,"),
+                ("after a lone quote in a comment", "  // Don't stop\n  globalTimeout: 600000,"),
+                ("after comment openers in a string", "  grep: '/* // #',\n  globalTimeout: 600000,")):
+            with self.subTest(case=case):
+                self.hang(self.config(body), "gap", "`globalTimeout`", self.CONFIG)
+        for case, flag in (("flag with =", "--global-timeout=600000"), ("flag with a space", "--global-timeout 600000")):
+            with self.subTest(case=case):
+                self.hang(self.ran("npx playwright test " + flag), "gap", "probed", "`--global-timeout`", "extra.yml")
+
+    def test_a_cap_that_cannot_be_read_is_unknown(self):
+        with self.subTest(case="a called script that is not UTF-8"):
+            repo = self.ran("bash tools/a.sh", {"tools/a.sh": "x\n"})
+            with open(os.path.join(repo.root, "tools", "a.sh"), "wb") as handle:
+                handle.write(b"# \xff\n")
+            self.hang(repo, "unknown", "probed", "tools/a.sh")
+        with self.subTest(case="a globalTimeout that is a name"):
+            self.hang(self.config("  globalTimeout: LIMIT,"), "unknown", "`globalTimeout: LIMIT`", self.CONFIG)
+        with self.subTest(case="a script that does not parse as shell"):
+            self.hang(self.ran('bash "tools/a.sh'), "unknown", "probed")
+        with self.subTest(case="a called script with a command that does not parse"):
+            script = "echo '<p>Don'\\''t</p> # //'\ntimeout 600 npm test\n"
+            self.hang(self.ran("bash tools/a.sh", {"tools/a.sh": script}), "unknown", "tools/a.sh")
+
+    def test_timeout_words_that_cap_nothing_pass(self):
+        fn = 'timeout -k 5 30 sh -c "$fn"'
+        for case, script, files in (
+                ("a comment", "# timeout 5 x\necho x", None),
+                ("a quoted string", 'echo "timeout 5 x"', None),
+                ("a heredoc body with a lone quote", "cat <<'EOF'\ntimeout 5 x\nDon't\nEOF", None),
+                ("a commit message", 'git commit -m "timeout 5 x"', None),
+                ("a lookup", "command -v timeout", None),
+                ("the version", "timeout --version", None),
+                ("a duration of 0", "timeout 0 x", None),
+                ("a curl limit", "curl --max-time 20 https://example.invalid", None),
+                ("a pip option", "pip install --timeout 60 x", None),
+                ("a warm-up loop under timeout", "timeout 60 bash -c 'until curl -sf URL; do sleep 1; done'", None),
+                ("a probe in a loop that sleeps",
+                 "for i in 1 2 3; do timeout 2 bash -c '</dev/tcp/localhost/3000' && break; sleep 1; done", None),
+                ("a wget probe in a loop that sleeps",
+                 "for i in 1 2 3; do timeout 5 wget -q --spider URL && break; sleep 1; done", None),
+                ("a database probe retried with `while !`", "while ! timeout 5 pg_isready; do sleep 1; done", None),
+                ("a port probe in sh -c in a loop",
+                 'for i in 1 2 3; do timeout 2 sh -c "nc -z localhost 3000" && break; sleep 1; done', None),
+                ("a curl read through `grep -q`",
+                 "timeout 60 bash -c 'until curl -s URL | grep -q ok; do sleep 2; done'", None),
+                ("a database probe in a container",
+                 "timeout 60 bash -c 'until docker compose exec -T db pg_isready; do sleep 2; done'", None),
+                ("a ping with flags after it",
+                 "timeout 60 bash -c 'until mysqladmin ping -h 127.0.0.1 --silent; do sleep 2; done'", None),
+                ("a test of what a curl answers",
+                 """timeout 60 bash -c 'until [ -n "$(curl -sf URL)" ]; do sleep 2; done'""", None),
+                ("a curl sent to /dev/null, retried",
+                 "for i in 1 2 3; do timeout 5 curl -sf URL > /dev/null 2>&1 && break; sleep 1; done", None),
+                ("an empty script", "bash tools/a.sh", {"tools/a.sh": ""}),
+                ("a script that nothing calls", "echo x", {"tools/a.sh": "timeout 600 npm test\n"}),
+                ("an install case in a test script", "bash tests/run.sh",
+                 {"tests/run.sh": "timeout 60 bash ./install.sh\n%s\n" % fn})):
+            with self.subTest(case=case):
+                self.hang(self.ran(script, files), "pass")
+        with self.subTest(case="a step name"):
+            step = HANG_DOWNLOAD + '      - name: "timeout 5 x"\n        run: echo x\n'
+            self.hang(self.extra(self.wf(self.one(step))), "pass")
+
+    def test_playwright_limits_of_one_test_pass(self):
+        for case, body in (
+                ("per test and per assert", "  timeout: 30000,\n  expect: { timeout: 5000 },"),
+                ("a globalTimeout of 0", "  globalTimeout: 0,"),
+                ("in a line comment", "  // globalTimeout: 600000,"),
+                ("in a block comment", "  /* globalTimeout: 600000, */"),
+                ("in a string", "  grep: 'globalTimeout: 600000',"),
+                ("in a multi-line template literal", "  name: `a\n  globalTimeout: 600000,\n  b`,")):
+            with self.subTest(case=case):
+                self.hang(self.config(body), "pass")
+
+
+class ChildCiScopeFlag(ChildCiSteps, unittest.TestCase):
+    """The `scope-flag` item of `ci <child>` (skill ci-hygiene, steps 3, 16 and 19): a scope output must not turn a check
+    off on a push, the daily run, a hand-started run or a failed scope job."""
+
+    OTHER_EVENTS = "  push:\n  schedule:\n    - cron: '0 6 * * *'\n  workflow_dispatch:\n"
+    SHELL = "      - id: d\n        env:\n          EVENT: ${{ github.event_name }}\n        run: |\n"
+    FULL = "needs.s.outputs.full == 'true'"
+    PR_ONLY = ('if [ "$EVENT" = pull_request ]; then echo "full=true" >> "$GITHUB_OUTPUT"; fi',)
+    ALL_EVENTS = ("a push", "the daily run", "a hand-started run")
+    ESCAPE = "!= 'pull_request'"
+
+    def scoped(self, script=PR_ONLY, test=FULL, outputs=("full",), job_if=None, job_env="", step_more="",
+               needed=True, reads_needed=True, events=OTHER_EVENTS, detect=None, steps=None):
+        """The green child, a job `s` whose step `d` runs `script` and sets `outputs`, and a job `reads` behind it whose
+        `npm test` step has `test` as its `if:`. `detect` replaces the step of `s`, `steps` the steps of `reads`."""
+        text = self.swap(self.green(), self.ON_GOOD, self.ON_GOOD + events)
+        head = self.GUARD + "    outputs:\n" + "".join(
+            "      %s: ${{ steps.d.outputs.%s }}\n" % (name, name) for name in outputs)
+        detect = detect or self.SHELL + "".join("          %s\n" % line for line in script)
+        text = self.job(text, "s", head, needed=needed, run=None, more=HANG_DOWNLOAD + detect)
+        head = "    needs: s\n" + (self.GUARD if job_if is None else "    if: ${{ %s }}\n" % job_if) + job_env
+        if steps is None:
+            steps = "      - %srun: npm test\n%s" % ("if: %s\n        " % test if test else "", step_more)
+        return self.repo(self.job(text, "reads", head, needed=reads_needed, run=None, more=HANG_DOWNLOAD + steps))
+
+    def flagged(self, repo, grade, *named):
+        """One `scope-flag` line of `grade` names each of `named`; a gap turns the group out, and `pass` is alone.
+        The group's other items are not judged: `queue-ready` cannot read a step that an output gates."""
+        code, out = repo.run("ci")
+        lines = [line for line in out.splitlines() if line.startswith("  scope-flag: ")]
+        self.assertTrue(lines, "no `scope-flag` item line: %r" % out)
+        graded = [line for line in lines if line.startswith("  scope-flag: %s" % grade)]
+        if grade != "gap":
+            self.assertEqual(graded, lines, "another `scope-flag` grade than %s: %r" % (grade, out))
+        self.assertTrue(any(all(name in line for name in named) for line in graded),
+                        "no `%s` line names all of %r: %r" % (grade, named, out))
+        if grade == "gap":
+            self.assertEqual((code, head(out)), (1, "ci: out"), out)
+
+    def fine(self, repo, *named):
+        self.flagged(repo, "pass", *named)
+
+    def edit(self, test):
+        """The edit the line prints for the comparison `test`, kept as written."""
+        return "`(%s || github.event_name != 'pull_request')`" % test
+
+    def test_a_flag_that_only_a_pull_request_sets_is_a_gap(self):
+        by_if = ('      - id: d\n        if: github.event_name == \'pull_request\'\n'
+                 '        run: echo "full=true" >> "$GITHUB_OUTPUT"\n')
+        out = 'echo "full=$full" >> "$GITHUB_OUTPUT"'
+        in_branch = ("full=false", 'if [ "$EVENT" = pull_request ]; then full=true; fi', out)
+        for case, kwargs in (
+                ("the output step's `if:`", {"detect": by_if}),
+                ("written only in the pull_request branch", {}),
+                ("false by default, true in the branch", {"script": in_branch}),
+                ("the same, tested `!= 'false'`", {"script": in_branch, "test": "needs.s.outputs.full != 'false'"}),
+                ("a skip flag, true by default", {
+                    "script": ("skip=true", 'if [ "$EVENT" = pull_request ]; then skip=false; fi',
+                               'echo "skip=$skip" >> "$GITHUB_OUTPUT"'),
+                    "outputs": ("skip",), "test": "needs.s.outputs.skip != 'true'"}),
+                ("tested against another word", {"test": "needs.s.outputs.full == 'all'"}),
+                ("a bare output", {"test": "needs.s.outputs.full"})):
+            with self.subTest(case=case):
+                ref = "needs.s.outputs.%s" % kwargs.get("outputs", ("full",))[0]
+                test = kwargs.get("test", self.FULL)
+                written = [self.edit(test)] if case in ("a skip flag, true by default", "tested against another word") else []
+                self.flagged(self.scoped(**kwargs), "gap", "job reads", ref, self.ESCAPE, *written, *self.ALL_EVENTS)
+        with self.subTest(case="two flags, one tested for a word"):
+            script = ('if [ "$EVENT" = pull_request ]; then printf \'code=true\\nsuites=all\\n\' >> "$GITHUB_OUTPUT"; fi',)
+            test = ("needs.s.outputs.code == 'true' && (needs.s.outputs.suites == 'all' "
+                    "|| contains(needs.s.outputs.suites, ' x'))")
+            repo = self.scoped(script=script, outputs=("code", "suites"), test=test)
+            self.flagged(repo, "gap", "job reads", "needs.s.outputs.code", *self.ALL_EVENTS)
+
+    def test_a_flag_that_the_daily_run_sets_false_is_a_gap(self):
+        script = ("full=true", 'if [ "$EVENT" = schedule ]; then full=false; fi',
+                  'echo "full=$full" >> "$GITHUB_OUTPUT"')
+        self.flagged(self.scoped(script=script), "gap", "job reads", "needs.s.outputs.full", "the daily run")
+
+    def test_a_job_that_a_flag_turns_off_is_a_gap(self):
+        with self.subTest(case="the job's `if:`"):
+            repo = self.scoped(job_if="!github.event.pull_request.draft && " + self.FULL, test=None)
+            self.flagged(repo, "gap", "job reads skips", "needs.s.outputs.full", *self.ALL_EVENTS)
+        with self.subTest(case="through the job's env"):
+            repo = self.scoped(job_env="    env:\n      WORK: ${{ %s }}\n" % self.FULL, test="env.WORK == 'true'")
+            self.flagged(repo, "gap", "job reads", "needs.s.outputs.full", *self.ALL_EVENTS)
+
+    def test_a_step_that_a_failed_scope_job_turns_off_is_a_gap_when_the_rollup_lacks_it(self):
+        repo = self.scoped(script=('echo "full=true" >> "$GITHUB_OUTPUT"',), needed=False,
+                           job_if="!cancelled() && !github.event.pull_request.draft")
+        self.flagged(repo, "gap", "job reads", "job s fails", "does not need s")
+
+    def test_a_flag_whose_source_cannot_be_read_is_unknown(self):
+        picked = self.SHELL + "          python3 pick.py\n"
+        for case, kwargs in (
+                ("a program sets it", {"detect": picked}),
+                ("a form that is not read", {"test": "fromJSON(needs.s.outputs.full)"})):
+            with self.subTest(case=case):
+                self.flagged(self.scoped(**kwargs), "unknown", "job reads", "needs.s.outputs.full", self.ESCAPE)
+        with self.subTest(case="two flags, the second comparison fails"):
+            repo = self.scoped(detect=picked, outputs=("skip", "suites"),
+                               test="needs.s.outputs.skip != 'true' && needs.s.outputs.suites == 'all'")
+            self.flagged(repo, "unknown", "job reads", self.edit("needs.s.outputs.suites == 'all'"))
+
+    def test_a_flag_that_a_skipped_block_may_set_true_is_unknown(self):
+        out = 'echo "full=$full" >> "$GITHUB_OUTPUT"'
+        for case, script in (
+                ("a `case` on the event", ("full=false", 'case "$EVENT" in',
+                                           '  pull_request) git diff --quiet "$BASE" -- src || full=true ;;',
+                                           "  *) full=true ;;", "esac", out)),
+                ("an `if` on the ref", ("full=false", 'if [ "$GITHUB_REF" = refs/heads/main ]; then full=true; fi', out)),
+                ("a `case` behind `do`",
+                 ("full=false", 'for f in $files; do case "$f" in src/*) full=true ;; esac; done', out))):
+            with self.subTest(case=case):
+                self.flagged(self.scoped(script=script), "unknown", "job reads", "needs.s.outputs.full", self.ESCAPE)
+
+    def test_text_in_a_scope_script_that_looks_like_shell_is_not_read(self):
+        for case, text in (
+                ("comment openers in a string", ("echo '/* // #'",)),
+                ("a lone quote in text", ("echo '<p>Don'\\''t</p>'",)),
+                ("a string of several lines that holds an `if`",
+                 ('notes="first', 'if [ "$EVENT" = push ]; then', 'last"'))):
+            with self.subTest(case=case, flag="only a pull request sets it"):
+                self.flagged(self.scoped(script=text + self.PR_ONLY), "gap", "job reads", "needs.s.outputs.full")
+            with self.subTest(case=case, flag="true by default"):
+                script = ("full=true", *text, 'echo "full=$full" >> "$GITHUB_OUTPUT"')
+                self.fine(self.scoped(script=script))
+
+    def test_one_line_names_a_flag_that_many_jobs_read(self):
+        repo = self.scoped(detect=self.SHELL + "          python3 pick.py\n")
+        with open(os.path.join(repo.root, *self.WORKFLOW.split("/")), encoding="utf-8") as handle:
+            text = handle.read()
+        for name in ("reads-two", "reads-three"):
+            text = self.job(text, name, "    needs: s\n" + self.GUARD, run=None,
+                            more=HANG_DOWNLOAD + "      - if: %s\n        run: npm test\n" % self.FULL)
+        out = repo.write(self.WORKFLOW, text).run("ci")[1]
+        lines = [line for line in out.splitlines() if line.startswith("  scope-flag: ")]
+        self.assertEqual(len(lines), 1, "one flag, more than one `scope-flag` line: %r" % out)
+        self.assertRegex(lines[0], r"unknown.*\b3\b", "the line gives no count of the 3 jobs: %r" % out)
+
+    def test_a_scope_test_that_runs_the_check_on_other_events_passes(self):
+        out = 'echo "full=$full" >> "$GITHUB_OUTPUT"'
+        narrowed = ("full=true", 'if [ "$EVENT" = pull_request ]; then git diff --quiet "$BASE" -- src && full=false; fi',
+                    out)
+        chain = ('if [ "$EVENT" = push ]; then',
+                 "  printf 'full=true\\n' >> \"$GITHUB_OUTPUT\"",
+                 'elif [ "$EVENT" = pull_request ]; then',
+                 '  if git show "$BASE":scope.sh > "$RUNNER_TEMP/scope.sh"; then',
+                 '    sh "$RUNNER_TEMP/scope.sh" "$BASE" >> "$GITHUB_OUTPUT"',
+                 "  fi",
+                 "else",
+                 "  printf 'full=true\\n' >> \"$GITHUB_OUTPUT\"   # dispatch runs everything",
+                 "fi")
+        partner = ("tests=true", "readers=", 'echo "tests=$tests" >> "$GITHUB_OUTPUT"',
+                   'echo "readers=$readers" >> "$GITHUB_OUTPUT"')
+        cache = ("      - id: c\n        uses: actions/cache@v4\n"
+                 "      - if: steps.c.outputs.cache-hit != 'true'\n        run: npm test\n")
+        other = 'if [ "$EVENT" != pull_request ] || [ -z "$BASE" ]; then '
+        either = ("full=false", other + "full=true; fi", out)
+        early = (other + 'echo "full=true" >> "$GITHUB_OUTPUT"; exit 0; fi', 'echo "full=false" >> "$GITHUB_OUTPUT"')
+        hung = ("full=false", '[ "$EVENT" != pull_request ] || [ -z "$BASE" ] && full=true', out)
+        for case, kwargs in (
+                ("an `||` with a second test", {"script": either}),
+                ("the same, as an early exit", {"script": early}),
+                ("the same, on one line with `&&`", {"script": hung}),
+                ("`!= 'false'`", {"test": "needs.s.outputs.full != 'false'"}),
+                ("or not a pull request", {"test": "%s || github.event_name != 'pull_request'" % self.FULL}),
+                ("true by default, a diff sets false", {"script": narrowed}),
+                ("a `case` behind `do` in the pull_request arm", {"script": (
+                    "full=true",
+                    'if [ "$EVENT" = pull_request ]; then full=false; for f in $files; do case "$f" in a) : ;; esac; done; '
+                    "full=false; fi", out)}),
+                ("a `case` behind `then` in the pull_request arm", {"script": (
+                    "full=true",
+                    'if [ "$EVENT" = pull_request ]; then if [ -n "$B" ]; then case "$B" in a) : ;; esac; fi; '
+                    "full=false; fi", out)}),
+                ("an event if-chain with else true", {"script": chain}),
+                ("a failed scope job or true", {
+                    "script": narrowed, "test": "env.WORK == 'true'",
+                    "job_env": "    env:\n      WORK: ${{ needs.s.result != 'success' || %s }}\n" % self.FULL}),
+                ("a partner step", {
+                    "script": partner, "outputs": ("tests", "readers"),
+                    "test": "needs.s.outputs.tests == 'false' && needs.s.outputs.readers != ''"}),
+                ("a shard", {"script": narrowed, "test": "%s && matrix.shard == 1" % self.FULL}),
+                ("a cache miss", {"script": narrowed, "steps": cache}),
+                ("a step off by event name", {"test": "github.event_name == 'pull_request' && " + self.FULL}),
+                ("a failed scope job that the rollup needs", {
+                    "script": narrowed, "job_if": "!cancelled() && !github.event.pull_request.draft"}),
+                ("a job the rollup does not need", {"reads_needed": False}),
+                ("only setup steps gated", {"steps": (
+                    "      - if: %s\n        uses: actions/checkout@v4\n"
+                    "      - if: %s\n        uses: actions/setup-node@v4\n      - run: npm test\n")
+                    % (self.FULL, self.FULL)}),
+                ("no push, schedule or hand-started run", {"events": ""})):
+            with self.subTest(case=case):
+                self.fine(self.scoped(**kwargs))
+
+    def test_a_push_branch_that_sets_false_passes_and_is_named(self):
+        script = ("full=true", 'if [ "$EVENT" = push ]; then full=false; fi', 'echo "full=$full" >> "$GITHUB_OUTPUT"')
+        self.fine(self.scoped(script=script), "turns off on a push", "full")
+
+    def test_a_script_that_is_not_read_passes_a_not_false_test_and_says_so(self):
+        repo = self.scoped(detect=self.SHELL + "          node harness/ci-changes.mjs\n",
+                           test="needs.s.outputs.full != 'false'")
+        self.fine(repo, "not read")
 
 
 class ChildCiEditedTests(ChildCiSteps, unittest.TestCase):
@@ -12240,7 +12623,7 @@ class ChildCiAuditItems(ChildCiSteps, unittest.TestCase):
             "      - uses: \"foo/bar@%s\"  # v3\n"
             "      - uses: docker://alpine@sha256:%s\n" % (PIN, "a" * 64)
             + "      # - uses: a/comment@v1\n"
-            + "      - name: \"don't /* # uses: a/name@v1\"\n        run: echo 'uses: a/string@v1 # not a ref'\n"
+            + "      - name: \"don't /* # uses: a/name@v1\"\n        run: |\n          echo 'uses: a/string@v1 # not a ref'\n"
             + self.run_step("cat <<'END'\n- uses: a/heredoc@v1\nEND\necho \"/* don't\nuses: a/multi@v1\n\""))
         self.passes(self.files({self.OTHER: text, self.ACTION: self.composite("    - uses: foo/bar@%s\n" % PIN)}),
                     "action-pins")
