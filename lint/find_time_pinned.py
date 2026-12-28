@@ -23,7 +23,7 @@ This tool lists the ones that do. It fixes none, and it writes nothing. Each fin
 - ui-wait: a UI wait whose bound is not exactly `UIWait.hang`, the one shared hang bound. `waitForExistence(timeout:)`
   and `waitForNonExistence(timeout:)` are UI waits in any Swift file. `wait(for:timeout:)`, `XCTWaiter().wait` and
   `fulfillment(of:timeout:)` are UI waits in a file whose code names `XCUI...` or that lies under a folder whose name
-  ends `UITests`, else wait-cap. A bound that is a parameter of the enclosing `func` whose default is `UIWait.hang`
+  ends `UITests`, else wait-cap. A bound that is a parameter of the enclosing `func` or `init` whose default is `UIWait.hang`
   alone is none. A ui-wait is not listed as wait-cap. The file UIWait.swift holds none. `--check` does not fail on it.
 - retry: a rerun of a failed test (decision test-practices, P6). See "Test retries" below.
 - fixed-number: a number written in code, outside the tests, that is neither an outsider's limit nor the owner's
@@ -3214,19 +3214,26 @@ _SWIFT_TIMEOUT_ARG = re.compile(r"\s*timeout\s*:(.*)", re.S)
 _SWIFT_PARAM = re.compile(r"\s*(?:@\w+\s+)*(?:\w+\s+)?(\w+)\s*:[^=]*(?:=(.*))?", re.S)
 
 
+_SWIFT_HEAD = re.compile(r"(?<![\w$.])(?:func\s+[A-Za-z_]\w*|init\s*[?!]?(?=\s*[<(]))")
+# What no signature holds between its `)` and its body: the next declaration, or the end of the enclosing block
+_SWIFT_NO_BODY = re.compile(r"\}|(?<![\w$.])(?:func|init|deinit|subscript|var|let|typealias|associatedtype|case|class"
+                            r"|struct|enum|protocol|extension|actor)(?![\w$])")
+
+
 def is_hang(expr):
     return "".join(expr.split()) == "UIWait.hang"
 
 
 def hang_defaults(m):
-    """(body start, body end, {parameter name: its default is the hang bound}) of each `func` of the masked m."""
+    """(body start, body end, {parameter name: its default is the hang bound}) of each `func` and `init` of the masked m
+    that has a body. A protocol's requirement has none."""
     found = []
-    for func in _SWIFT_FUNC.finditer(m):
+    for func in _SWIFT_HEAD.finditer(m):
         open_idx = m.find("(", func.end())
         close = find_close(m, open_idx) if open_idx >= 0 else -1
         brace = header_brace(m, close + 1) if close >= 0 else -1
         end = find_close(m, brace) if brace >= 0 else -1
-        if end < 0:
+        if end < 0 or _SWIFT_NO_BODY.search(m, close + 1, brace):
             continue
         params = {}
         for a, b in split_args(m, open_idx + 1, close):
@@ -3238,16 +3245,26 @@ def hang_defaults(m):
 
 
 def forwards_hang(m, funcs, pos, name):
-    """True when `name` at pos is a parameter, with the hang bound as default, of the innermost `func` around pos
-    that declares it, and no local of that name hides it."""
+    """True when `name` at pos is a parameter, with the hang bound as default, of the innermost `func` or `init`
+    around pos that declares it, and no local of that name hides it."""
     around = [f for f in funcs if f[0] < pos < f[1] and name in f[2]]
     if not around:
         return False
     brace, _, params = max(around)
-    locals_at = [x.start() for x in re.compile(r"(?<![\w$.])(?:let|var|for)\s+%s(?![\w$])" % re.escape(name)).finditer(
-        m, brace, pos)]
-    hidden = any(a <= pos <= b for a, b in block_ranges(m, locals_at).values())
-    return params[name] and not hidden
+    binding = re.compile(r"(?<![\w$.])(let|var|for)\s+%s(?![\w$])" % re.escape(name))
+    return params[name] and not any(hides(m, x, pos) for x in binding.finditer(m, brace, pos))
+
+
+def hides(m, binding, pos):
+    """True when the local that `binding` declares is in scope at pos. An `if`, `while` or `for` binds it for its
+    own block, every other statement for the rest of the block around it."""
+    at = binding.start()
+    head = m[max(m.rfind(c, 0, at) for c in "{};") + 1:at]
+    if binding.group(1) == "for" or re.search(r"(?<![\w$.])(?:if|while)(?![\w$])", head):
+        brace = header_brace(m, binding.end())
+        return brace >= 0 and at <= pos <= find_close(m, brace)
+    a, b = block_ranges(m, [at])[at]
+    return a <= pos <= b
 
 
 def own_bound(body, forwarded):
