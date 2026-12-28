@@ -56,7 +56,8 @@ a turn end in these cases:
     origin/<record branch> (layout.record_branch, then the copy folder of layout.artifacts' waiting-page
     export, else layout.path "waiting-data") holds an item under `items/` whose field n equals the number
     (Homes.filed_numbers). Only in a repo that names a waiting page. A read-back proves the filing too: after
-    the owner's message, an ArtifactData get, list or query of collection `items` of the waiting page
+    the owner's message, an ArtifactData get, list or query (or a claude-artifacts db_get, db_list or db_query)
+    of collection `items` of the waiting page
     (layout.is_waiting_page_url), with no out_dir, whose tool_result is no error and returns a document whose data n
     equals the number (Pages.read_back; local_time._documents reads the result). A read-back skips the copy
     read. A number in neither blocks. The remedy says to ask the page writer to export the waiting copy and
@@ -1203,7 +1204,7 @@ class Pages:
         return any(proof(use) for use in self._uses_after(start))
 
     def read_back_items(self, text, k, n, stamp):
-        """(url, data) for each document that returns item n, in each ArtifactData get, list or query of collection `items`
+        """(url, data) for each document that returns item n, in each read of collection `items`
         after the anchor (_reads_items, _item_docs). A result pairs with its read by tool_use_id. Empty when the check
         stands down."""
         start = self._start(text, k, stamp, "page")
@@ -1213,7 +1214,7 @@ class Pages:
                    for b in _transcript.tool_results(r) if isinstance(b.get("tool_use_id"), str)}
         for use in self._uses_after(start):
             if _reads_items(use):
-                for data in _item_docs(results.get(use.get("id")), n):
+                for data in _item_docs(results.get(use.get("id")), n, _tool_verb(use.get("name") or "") == "get"):
                     yield use["input"].get("url"), data
 
     def read_back(self, text, k, n, stamp):
@@ -1271,19 +1272,27 @@ def _read_verb(use):
 
 
 def _reads_items(use):
-    """True for an ArtifactData get, list or query of collection `items` that names a page url and no out_dir.
+    """True for an ArtifactData get, list or query, or a claude-artifacts db_get, db_list or db_query (shaped by
+    _transcript.as_artifact_data), of collection `items` that names a page url and no out_dir.
     A read with out_dir returns file paths, not the documents, so its result cannot show item n."""
     name, inp = use.get("name") or "", use.get("input")
     return (_transcript.is_page_call(name, inp) and isinstance(inp, dict) and _read_verb(use) is not None
             and inp.get("collection") == "items" and isinstance(inp.get("url"), str) and not inp.get("out_dir"))
 
 
-def _item_docs(result, n):
+def _item_docs(result, n, bare=False):
     """The data of each document in a tool_result block whose n == n. An errored read is never here: Pages._walk drops
-    a tool use that failed. The documents are read as the page-note capture reads them (local_time._documents)."""
+    a tool use that failed. The documents are read as the page-note capture reads them (local_time._documents). With
+    `bare`, for a claude-artifacts db_get, whose result is the document alone, a line with no dict `data` is the
+    document itself (call_judge._result_docs)."""
     if not isinstance(result, dict):
         return []
-    return [data for _, data in local_time._documents(result.get("content")) if _is_n(data.get("n"), n)]
+    if bare:
+        import call_judge  # lazy: only a db_get's result needs it
+        docs = call_judge._result_docs(local_time._strings(result.get("content")))
+    else:
+        docs = local_time._documents(result.get("content"))
+    return [data for _, data in docs if _is_n(data.get("n"), n)]
 
 
 def _answer_after(data, since):
@@ -1346,8 +1355,8 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
         return ("%s [page] page:%s: the waiting copy at origin/%s, as of the last fetch, holds no item with n %s,"
                 " and the transcript shows no read-back of it; ask the page writer to export the waiting copy"
                 " into folder `%s` on that branch and push it, then run `git fetch origin %s` (this hook fetches"
-                " nothing); or read item %s back from the page (an ArtifactData get, list or query of collection"
-                " `items` with no out_dir); then end the turn again"
+                " nothing); or read item %s back from the page (an ArtifactData get, list or query, or a"
+                " claude-artifacts db_get, db_list or db_query, of collection `items` with no out_dir); then end the turn again"
                 % (item_id, n, branch, n, folder, branch, n))
     if _held_send_answered(pages, homes, text, k, n, stamp):
         return None

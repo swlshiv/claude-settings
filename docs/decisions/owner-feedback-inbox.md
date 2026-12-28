@@ -246,7 +246,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
 - **Page filing.** In a repo with a waiting page, an open `page` item whose send is proved also needs its
   number filed. The guard reads the waiting copy, the `items/` folder of the waiting export on
   `origin/<record branch>`, as of the last fetch. It fetches nothing. A read-back also proves the filing:
-  an ArtifactData get, list or query of the waiting page's `items` collection, after the owner's message.
+  an ArtifactData get, list or query of the waiting page's `items` collection, or a claude-artifacts `db_get`,
+  `db_list` or `db_query` of it, after the owner's message.
   Its result must return a document with `n` equal to the number. A read with `out_dir` does not count,
   because its result lists files. It blocks when neither holds the number. The remedy has two routes. Ask
   the page writer to export the waiting copy into its folder on the record branch and push it, then fetch

@@ -58,6 +58,7 @@ DESKTOP_QUEUED = DESKTOP_DELIVERY + "queued;"  # the state that means its sessio
 WRITE_VERBS = ("set", "update", "merge", "batch", "str_replace")
 TOOL_WRITE_VERBS = ("write", "write_files", "str_replace")  # the claude-artifacts tool-name verbs that write: db_write stands for set, update and batch
 SHAPED_TOOL_VERBS = TOOL_WRITE_VERBS + ("delete",)  # the verbs as_artifact_data reads as an ArtifactData call: db_delete stands for delete, which is no WRITE_VERBS write
+SHAPED_READ_VERBS = getattr(_SHARED_NAMES, "READ_VERBS", ())  # the reads that as_artifact_data gives a url: no write reader counts one
 
 
 def read_transcript_counted(path):
@@ -794,18 +795,23 @@ def as_artifact_data(name, inp):
     write it does to an item's fields. A db_write_files (`slug` and `files`, each `{op, path, file_path, ifVersion}`) is the
     same batch with no data: the data sits in the files. A db_str_replace (`slug`, `path`,
     `field`, `old_str`, `new_str`, `ifVersion`) is a str_replace on that doc; a db_delete (`slug`, `path`) is a delete of that doc. The page's url comes from the slug, and the
-    slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use. Any other
-    call, a db_get included, and a call that already carries a url or an action, comes back as it is, save that
+    slug stays in the input, which marks a call that named its page by id alone. The returned name is ArtifactData; tool_uses keeps the call's own name, whose verb the readers use.
+    A db_get, db_list or db_query (`slug`, and a db_get's `path` or the others' `collection`) keeps its name and keys and
+    gains the url, and a db_get the collection and doc_id of its `path`: it gets no action. Any other
+    call, and a call that already carries a url or an action, comes back as it is, save that
     mcp__ArtifactData is named ArtifactData. It never raises."""
     if name == "mcp__" + DATA_TOOL:
         return DATA_TOOL, inp
     verb = tool_verb(name)
-    if (verb not in SHAPED_TOOL_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
+    if (verb not in SHAPED_TOOL_VERBS + SHAPED_READ_VERBS or not isinstance(inp, dict) or not isinstance(inp.get("slug"), str)
             or "url" in inp or "action" in inp):
         return name, inp
     import layout  # lazy: only a db call needs it
     slug = inp["slug"]  # a db_write_files slug may be the page's link
     shaped = {"url": slug if slug.startswith("https://") else layout.ARTIFACT_LINK[1] + slug, "slug": slug}
+    if verb in SHAPED_READ_VERBS:
+        named = _split_path(inp["path"]) if verb == "get" and isinstance(inp.get("path"), str) else {}
+        return name, {**inp, **shaped, **named}
     if verb in ("write", "write_files"):
         ops = inp.get("ops" if verb == "write" else "files")
         ops = ops if isinstance(ops, list) else []
@@ -1212,7 +1218,7 @@ def _finds_writer(node):
 
 
 def _page_reads(records):
-    """(ran, writer): whether the main session ran an ArtifactData get of meta/page, and the `writer` string
+    """(ran, writer): whether the main session ran an ArtifactData get or a db_get of meta/page, and the `writer` string
     in the newest such result, else None."""
     pending, writer, ran = set(), None, False
     for rec in records:
@@ -1221,7 +1227,7 @@ def _page_reads(records):
         for use in tool_uses(rec):
             inp = use.get("input")
             if (is_page_call(use.get("name"), inp) and isinstance(inp, dict)
-                    and tool_verb(use.get("name")) is None and inp.get("action") == "get"
+                    and (tool_verb(use.get("name")) or inp.get("action")) == "get"
                     and (inp.get("path") == "meta/page"
                          or (inp.get("collection") == "meta" and inp.get("doc_id") == "page"))):
                 pending.add(use.get("id"))
