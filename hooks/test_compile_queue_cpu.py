@@ -2392,5 +2392,53 @@ class GentleMacTest(GentleCase):
             self.assertEqual(got[1], turbo[0], "%s: the test itself does not run at turbo's priority" % mode)
 
 
+@unittest.skipUnless(sys.platform == "win32", "the priority class is a Windows Popen flag; Mac has taskpolicy, Linux none")
+class WindowsPriorityTest(unittest.TestCase):
+    """run_cmd starts CMD with a priority class from the brake mode: light below normal, normal and turbo no class."""
+
+    def started_flags(self, mode, cloud=False, **env):
+        """The creationflags that run_cmd gave Popen for CMD under MODE. A stand-in Popen runs a real no-op child."""
+        import guard_core
+        import guard_load_brake
+        module = load_queue_module()
+        seen = []
+        real = subprocess.Popen
+
+        def recording(cmd, *args, **kwargs):
+            seen.append(kwargs.get("creationflags", 0))
+            return real(cmd, *args, **kwargs)
+
+        base = {"PATH": os.environ.get("PATH", ""), "SystemRoot": os.environ.get("SystemRoot", "")}
+        with mock.patch.dict(os.environ, {**base, **env}, clear=True), \
+                mock.patch.object(guard_load_brake, "brake_mode", lambda now=None: mode), \
+                mock.patch.object(guard_core, "is_cloud", lambda: cloud), \
+                mock.patch.object(subprocess, "Popen", recording):
+            code = module.run_cmd([sys.executable, "-c", "pass"], None)
+        self.assertEqual(code, 0, "control: the no-op child did not run clean")
+        self.assertEqual(len(seen), 1, "run_cmd started %d children, want 1" % len(seen))
+        return seen[0]
+
+    def test_light_starts_cmd_below_normal(self):
+        flags = self.started_flags("light")
+        self.assertTrue(flags & subprocess.BELOW_NORMAL_PRIORITY_CLASS, "light: creationflags %#x lack BELOW_NORMAL" % flags)
+
+    def test_normal_and_turbo_start_cmd_at_normal_priority(self):
+        priority = (subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.IDLE_PRIORITY_CLASS | subprocess.HIGH_PRIORITY_CLASS
+                    | subprocess.ABOVE_NORMAL_PRIORITY_CLASS | subprocess.REALTIME_PRIORITY_CLASS)
+        for mode in ("normal", "turbo"):
+            with self.subTest(mode):
+                flags = self.started_flags(mode)
+                self.assertFalse(flags & priority, "%s: creationflags %#x set a priority class" % (mode, flags))
+
+    def test_ci_and_cloud_start_light_at_normal_priority(self):
+        for what, env in (("CI", {"CI": "true"}), ("GITHUB_ACTIONS", {"GITHUB_ACTIONS": "true"})):
+            with self.subTest(what):
+                flags = self.started_flags("light", **env)
+                self.assertFalse(flags & subprocess.BELOW_NORMAL_PRIORITY_CLASS, "%s: light still got BELOW_NORMAL" % what)
+        with self.subTest("cloud"):
+            flags = self.started_flags("light", cloud=True)
+            self.assertFalse(flags & subprocess.BELOW_NORMAL_PRIORITY_CLASS, "cloud: light still got BELOW_NORMAL")
+
+
 if __name__ == "__main__":
     unittest.main()
