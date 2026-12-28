@@ -26,7 +26,7 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 
 ## Order of work (tests red first, `test-practices`)
 
-degen switches before claude-settings, as the test, with its own plan `docs/plans/degen-page-switch.md` (the page-move decision, "Order of the switches"). So its switch comes inside part 2 of step 6, after the second deploy and before claude-settings' switch, not in step 10.
+degen switched before claude-settings, as the test, on Dec 27, 2026, with its own plan `docs/plans/degen-page-switch.md` (the page-move decision, "Order of the switches"). So its switch was part of step 6, not of step 10.
 
 1. **Probe, on his Mac, read-only.** Done (owner, 2026-12-24 19:48 CST). The App is installed on all repositories of the swlshiv account: 18 of them. It read the contents of two private repos (HTTP 200). Its key file is PKCS#1 (`BEGIN RSA PRIVATE KEY`). The paste held no app id or installation id; both are still unread.
 2. **Worker** (`host/core.mjs`, `wrangler.toml`, `host/README.md`). Red in `core.test.mjs`:
@@ -41,7 +41,7 @@ degen switches before claude-settings, as the test, with its own plan `docs/plan
 7. **Setup** (`store_write.py`, `test_store_write.py`). Red on a bare origin: no branch; branch with no `waiting/`; already set up; lease held by another session; custom `record-branch`; live artifact page; old origin.
 8. **Cloud mail.** The line is built; the mailbox access of a new repo's cloud session is unproven (step 9). Widen `mail_line` to any swlshiv origin; merge rights stay as they are. Red: an unlisted org origin prints the line. The line adds only mailbox access and the plain `mail wait`; `skills/waiting-page/SKILL.md` already tells a page writer to read its repo's mail.
 9. **Proof of his condition.** One new private test repo, one session there. Done: it appears on the phone, a Send returns to the session, a cloud session there gets write access to `swlshiv/session-mailbox`, and no deploy, key or act by him was needed.
-10. **Roll-out.** Repos with no page run setup. Repos with an artifact page (banchi, mailaudit, degen, home; q_max not checked) freeze the old Send, take the last export, move open mockups to the design folder, then run setup. Done: `/repos` lists each; open-item counts match.
+10. **Roll-out.** Repos with no page run setup. Repos with an artifact page (banchi, mailaudit, home; q_max not checked) freeze the old Send, take the last export, move open mockups to the design folder with one file per option, each with its commit (`docs/plans/degen-page-switch.md`, "What the switch showed"), then run setup. Done: `/repos` lists each; open-item counts match.
 11. **Retire old checks** after the last artifact page switches, not at claude-settings' own switch. Departs from: ruling `own-old-page-checks-at-switch` (card 1351) and decision `page-moves-off-claude-artifacts` slice 3, which retire them at the switch. Reason: the old checks are shared hooks; removing them at claude-settings' switch would uncover the four other repos still on artifact pages.
 
 In the first pull request, rewrite decision `page-moves-off-claude-artifacts` in place: slices 3 and 4, its device-key sentence, and its open questions Q2, Q4 and Q8.
