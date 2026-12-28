@@ -22,6 +22,7 @@ import subprocess
 import sys
 import time
 import unittest
+from unittest import mock
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -492,7 +493,11 @@ class AstSideTests(unittest.TestCase):
     def test_each_python_mutant_differs_from_the_source_only_inside_its_site(self):
         for name, source in ONE_EDIT_SOURCES.items():
             with self.subTest(shape=name):
-                self.assert_one_edit_each(source)
+                # A wrong edit falls back to a reprint of its site, which stays inside the site, so count the reprints.
+                with mock.patch.object(mutate_shared, "_reprint_site", create=True,
+                                       wraps=getattr(mutate_shared, "_reprint_site", None)) as reprint:
+                    self.assert_one_edit_each(source)
+                self.assertEqual(reprint.call_count, 0, "a site of this shape was reprinted, not edited in place")
 
     def test_an_f_string_site_changes_only_its_f_string(self):
         self.assert_one_edit_each(F_STRING_SOURCE)
