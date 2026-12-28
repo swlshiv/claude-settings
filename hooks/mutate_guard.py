@@ -391,6 +391,12 @@ MUTATIONS = [
     ("frozen-path: PowerShell keeps the opening cd's folder",
      'and not is_powershell(cmd) and _opens_with', 'and _opens_with', "guard",
      'frozen: from the pin, a PowerShell write after an opening cd stays refused'),
+    ("frozen-path: a wrapper in front of a script reads as a shell",
+     '        if runner is _SHELL_RUNNER:\n', '        if False:\n', "guard",
+     'frozen: from the pin, a script file that timeout 110 python3 -I runs is no shell text'),
+    ("frozen-path: a wrapper in front of any command is skipped",
+     'if command and _SCRIPT_RUNNER(basename(words[at + command])):', 'if command:', "guard",
+     'frozen: a file that timeout 5 make -f runs is still shell text'),
     ("frozen-path: freeze nothing",
      '    if not path:\n        return False\n    try:\n        literal = _literal_resolved(path, cwd)\n'
      '        resolved = _resolved(path, cwd)',
@@ -4486,7 +4492,7 @@ if not passed:
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
 MAILAUDIT_SELECT = ["python3", SHARED_PICKER, "--profile", "mailaudit", "{path}"]
-DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
+DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{paths}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
 HOME_ADDON_RUNNER = """\
@@ -4544,7 +4550,7 @@ REPLAY_PROFILES = {
         "argv": ["node", "--test", "--test-reporter=tap", "{suite}"], "classify": "node_tap",
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
         "lockfile": "package-lock.json", "sparse_skip": [],
-        "select": ["node", "harness/tests-for.mjs", "{path}"],
+        "select": ["node", "harness/tests-for.mjs", "{paths}"],
     },
     "banchi": {"parts": {
         "ts": {

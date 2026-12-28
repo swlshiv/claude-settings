@@ -347,6 +347,20 @@ def Popen(*args, share_console=False, **kwargs):
     return subprocess.Popen(*args, **_flags(kwargs))
 
 
+def spawn_detached(argv, cwd=None, pass_fds=()):
+    """Start `argv` with none of this process's streams, so it outlives the caller's end (a hook's). POSIX: a session of its
+    own, and it inherits `pass_fds`. Windows: a process group of its own, out of the caller's job where the job allows."""
+    options = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=cwd)
+    if os.name != "nt":
+        Popen(argv, start_new_session=True, pass_fds=tuple(pass_fds), **options)
+        return
+    group = subprocess.CREATE_NEW_PROCESS_GROUP
+    try:
+        Popen(argv, creationflags=group | 0x01000000, **options)  # CREATE_BREAKAWAY_FROM_JOB
+    except OSError:  # the job this process is in allows no breakaway
+        Popen(argv, creationflags=group, **options)
+
+
 def call(*args, **kwargs):
     return subprocess.call(*args, **_flags(kwargs))
 

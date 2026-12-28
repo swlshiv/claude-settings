@@ -1,0 +1,1 @@
+- lease-fetch-test-red-in-cloud: `test_a_failed_ref_fetch_keeps_the_exit_code_and_prints_one_line` in hooks/test_lease.py fails in a cloud container on main b0c6ddb6a1 too, because git prints extra stderr lines there. Found by the builder of short mail names, through `red-run`. The cause of the extra lines is unread. Seen: 2026-12-27 x1
