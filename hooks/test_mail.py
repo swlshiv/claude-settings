@@ -1239,14 +1239,14 @@ class RoleMail(MailCase):
 
     def record_steps(self, steps):
         """Commit the step files {slug: status, or the file's text} to origin's record branch, over what it holds. The
-        README keeps the branch there when `steps` is empty."""
+        readme file keeps the branch there when `steps` is empty."""
         self.origin()
         path = os.path.join(self.case, "o", "swlshiv", "widgets.git")
         env = fixture_env(os.path.join(self.case, "fixture-home"))
         index = dict(env, GIT_INDEX_FILE=os.path.join(self.case, "record.index"))
         held = git(path, ["for-each-ref", "--format=%(objectname)", "refs/heads/roadmap"], env).strip()
         git(path, ["read-tree", held or "--empty"], index)
-        files = {"README.md": "record\n"}
+        files = {"readme": "record\n"}
         files.update({"roadmap/data/steps/%s.json" % slug: value if value.startswith("not ")
                       else json.dumps({"status": value}) for slug, value in steps.items()})
         for name, content in files.items():
