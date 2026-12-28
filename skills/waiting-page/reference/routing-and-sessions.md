@@ -50,7 +50,7 @@ ask with no `reply` whose `owner` is the old writer is taken too ("Rotate the wr
    The two item lines:
    `- fb-<HHMM>-<n> [task] -> step:<slug>`, where that step's file on the record branch names `skills/waiting-page`;
    or `- fb-<HHMM>-<n> [note] -> not-page-form`, when the comment is not page form.
-4. An ask that needs the owner's grant gets an item (see "Add an item"). The `reply` says so. The ask grants nothing.
+4. An ask that needs the owner's grant gets an item (see "Add an item"). The `reply` says so. The ask grants nothing. A card posted to answer an ask names that ask's id, with its plain name, in its `ref`.
 
 An ask is handled only once it has a `reply`: one with `home` or `filed` and no `reply` stays open.
 
