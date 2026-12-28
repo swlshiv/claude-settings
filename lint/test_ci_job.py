@@ -5955,11 +5955,13 @@ class ScopeLint(Job):
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
 
-    def lane(self, files, name="lane"):
-        """A branch off main whose one commit holds `files` (path -> text); no files makes an empty commit."""
+    def lane(self, files, name="lane", delete=()):
+        """A branch off main whose one commit holds `files` (path -> text) and removes `delete`; neither makes an empty commit."""
         self.git("checkout", "-q", "main")
         self.git("checkout", "-qb", name)
         self.write(files)
+        if delete:
+            self.git("rm", "-q", "--", *delete)
         if files:
             self.git("add", "--", *files)
         self.git("commit", "-q", "--allow-empty", "-m", "lane")
@@ -6690,10 +6692,10 @@ class LintListedSuites(Job):
             "shutil.which = which\n"
             "sys.platform = %r\n" % (name,)))
 
-    def base(self, declared=None, raw=None):
-        """main holds the scope script, the lint step's file, the two suites, and .github/stamp.json: `declared` as JSON, or `raw` as its
-        text when the file is not JSON. Neither given: no stamp file."""
-        files = {SuiteSteps.LINT_FILE[0]: SuiteSteps.LINT_FILE[1], self.NODE[0]: self.NODE[1], self.BASH[0]: self.BASH[1]}
+    def base(self, declared=None, raw=None, more=()):
+        """main holds the scope script, the lint step's file, the two suites, `more` (path -> text), and .github/stamp.json: `declared` as
+        JSON, or `raw` as its text when the file is not JSON. Neither given: no stamp file."""
+        files = {SuiteSteps.LINT_FILE[0]: SuiteSteps.LINT_FILE[1], self.NODE[0]: self.NODE[1], self.BASH[0]: self.BASH[1], **dict(more)}
         if raw is not None:
             files[".github/stamp.json"] = raw
         elif declared is not None:
@@ -6819,6 +6821,60 @@ class LintListedSuites(Job):
         self.assert_code_on("a change to the unlisted bash suite")
         rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.BASH_STEP, self.NODE_STEP)  # the listed name must resolve to a step
         self.assert_unknown_names(rc, lines, "listed-bash", "lint/test_listed.sh", out)
+
+    # Stand-in node suites under tests/, each leaving a marker, and a step that names them by a shell wildcard, as bash expands it.
+    GLOB_SUITES = {path: "import { writeFileSync } from 'node:fs';\nwriteFileSync('ran-%s.txt', '');\n" % marker
+                   for path, marker in (("tests/repo_config.test.mjs", "glob"), ("tests/other.test.mjs", "glob-other"),
+                                        ("tests/test_strict_sync.mjs", "glob-explicit"), ("tests/check1.mjs", "question"),
+                                        ("tests/part2.mjs", "bracket"))}
+    GLOB_STEP = step("Listed glob suite", "node --test tests/*.test.mjs tests/test_strict_sync.mjs", **{"if": CODE_IF})
+
+    def change(self, *paths):
+        """A lane that edits each of `paths`, with the scope flag code read on."""
+        self.lane({p: self.GLOB_SUITES.get(p, "") + "// changed\n" for p in paths})
+        self.assert_code_on("a change to %s" % ", ".join(paths))
+
+    def test_a_listed_step_is_reached_by_a_changed_file_its_glob_matches(self):
+        self.base(self.declare(["Listed glob suite"]), more=self.GLOB_SUITES)
+        self.change("tests/repo_config.test.mjs")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.GLOB_STEP)
+        self.assertTrue(self.ran("glob"), "--lint did not run the listed step whose glob matches the changed file\n" + out)
+        self.assertEqual((rc, by_step(lines).get("Listed glob suite")), (0, "PASS"), out)
+
+    def test_a_listed_step_is_reached_through_a_question_mark_and_a_bracket_glob(self):
+        steps = [step("Listed question suite", "node --test tests/check?.mjs", **{"if": self.CODE_IF}),
+                 step("Listed bracket suite", "node --test tests/part[12].mjs", **{"if": self.CODE_IF})]
+        self.base(self.declare(["Listed question suite", "Listed bracket suite"]), more=self.GLOB_SUITES)
+        self.change("tests/check1.mjs", "tests/part2.mjs")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, *steps)
+        for name, marker in (("Listed question suite", "question"), ("Listed bracket suite", "bracket")):
+            with self.subTest(step=name):
+                self.assertTrue(self.ran(marker), "--lint did not run %r, whose glob matches the changed file\n%s" % (name, out))
+                self.assertEqual(by_step(lines).get(name), "PASS", out)
+
+    def test_a_listed_step_is_reached_by_a_deleted_file_its_glob_matched(self):
+        self.base(self.declare(["Listed glob suite"]), more=self.GLOB_SUITES)
+        self.lane({}, delete=("tests/repo_config.test.mjs",))
+        self.assert_code_on("a deleted tests/repo_config.test.mjs")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.GLOB_STEP)
+        self.assertTrue(self.ran("glob-other"), "--lint did not run the listed step whose glob matched the deleted file\n" + out)
+        self.assertEqual((rc, by_step(lines).get("Listed glob suite")), (0, "PASS"), out)
+
+    def test_a_glob_does_not_reach_a_subfolder_a_dot_file_or_another_name(self):
+        """The control: `*` crosses no `/`, matches no leading dot, and keeps its suffix."""
+        self.base(self.declare(["Listed glob suite"]), more=self.GLOB_SUITES)
+        self.change("tests/sub/x.test.mjs", "tests/.hidden.test.mjs", "tests/helper.mjs")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.GLOB_STEP)
+        self.assertFalse(self.ran("glob-explicit"), "--lint ran a listed step that no changed file reaches\n" + out)
+        self.assertEqual([ln for ln in unrun_lines(lines) if "glob" in ln], ["not run: checks: Listed glob suite"], out)
+        self.assertEqual(rc, 0, out)
+
+    def test_an_unlisted_glob_suite_the_change_reaches_prints_its_unknown_line(self):
+        self.base(self.declare(["Listed scanner suite"]), more=self.GLOB_SUITES)
+        self.change("tests/repo_config.test.mjs")
+        unlisted = step("Unlisted glob suite", "node --test tests/*.test.mjs", **{"if": self.CODE_IF})
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, unlisted, self.NODE_STEP)  # the listed name must resolve to a step
+        self.assert_unknown_names(rc, lines, "glob", "tests/*.test.mjs", out)
 
     def test_an_absent_file_keeps_the_unknown_line_for_a_reached_node_step(self):
         """Control, green now: with no .github/stamp.json, the reached node suite reads unknown, as the old read does."""
