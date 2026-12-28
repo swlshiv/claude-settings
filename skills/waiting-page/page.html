@@ -5102,8 +5102,8 @@ function askReturned(t) {
   return { d, words: "You marked this read" + (askStamps(t).includes(d) ? "" : " " + fmt(t.dismissed)) + ". This reply landed after." };
 }
 const askHasHome = (t) => typeof t.home === "string" && !!t.home.trim();
-// An ask is routed when a session answered it, wrote its home, and no record in the thread waits. A routed ask shows as one line (its home and the short reply) until the owner opens it.
-// An ask with no home is not routed: it shows as it always did, in full when its answer is new and as a fold when seen.
+// An ask is routed when a session answered it, wrote its home, and no record in the thread waits. A new routed ask shows as one line (its home and the short reply) until the owner opens it; in the Read group it is drawn open.
+// An ask with no home is not routed: it shows as it always did, in full when its answer is new or it is in the Read group.
 const askRouted = (t) => !!askReply(t) && askHasHome(t) && !askWaitsIn(t);
 // A routed ask answered before READ_FROM, the time this change shipped, counts as read, so no old answer comes back as a line. A thread with a `dismissed` field, set or null, is the owner's own mark: Mark unread keeps it out of this rule.
 const READ_FROM = Date.parse("2026-11-10T18:00:00Z");
