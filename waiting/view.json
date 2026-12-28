@@ -900,8 +900,8 @@
       "rankWhy": "It follows the test you asked to hear about.",
       "recommended": "a",
       "ref": "step handoff-audit-prepared-list, the faster handoff check",
-      "replied": "2026-12-28T06:44:56Z",
-      "reply": "The speed test tried no workflow and no split of the audit. Its ideas are on the new card about testing an earlier audit. Nothing is built.",
+      "replied": "2026-12-28T06:46:00Z",
+      "reply": "The speed test tried no workflow and no split of the audit. You allowed its test of an earlier audit in its chat, and four test runs are going. Nothing is built.",
       "repo": "swlshiv/claude-settings",
       "short": "Faster audit for real?",
       "shown": [
@@ -919,57 +919,6 @@
       "status": "open",
       "title": "Run the real handoff check at medium effort from now on?",
       "why": "It saves about a quarter of the check's model time."
-    },
-    "audit-before-compaction": {
-      "added": "2026-12-28T06:44:00Z",
-      "alone": true,
-      "context": "Goal: a faster notes audit at the same effort\nProblem (goal): a session waits about 5 and a half minutes after each compaction, so may I test on old records whether an audit run before it finds the same things?\nBased on (notes): the speed-test session reports a middle wait of about 5 and a half minutes from compaction to report over 415 audits on its Mac, measured Dec 28\nDeparts from: main has only an audit after the compaction \u2014 adds a test on old records of one before it\nWaiting on: nothing stopped; a session runs the test on your yes",
-      "home": "step handoff-audit-prepared-list",
-      "kind": "decision",
-      "n": 1442,
-      "options": [
-        {
-          "gain": "You learn whether most of that wait can go.",
-          "how": "A test cuts a few old session records at the last notes write, audits that part, and checks what a script's list of the rest would miss.",
-          "id": "test-on-old-records",
-          "key": "a",
-          "label": "Yes",
-          "lose": "It uses about four small agent runs, and the answer may be no.",
-          "source": "unmeasured: checked docs/decisions/precompact-handoff.md; it holds no trial of an earlier audit"
-        },
-        {
-          "gain": "Nothing more is spent on this.",
-          "how": "The audit keeps running after each compaction, as now.",
-          "id": "no-test",
-          "key": "b",
-          "label": "No",
-          "lose": "Each compaction keeps its wait of about 5 and a half minutes.",
-          "source": "the speed-test session's measure of Dec 28 on its Mac"
-        }
-      ],
-      "port": false,
-      "rank": 19,
-      "rankAt": "2026-12-28T06:44:00Z",
-      "rankWhy": "You asked for more ideas on a faster audit.",
-      "recommended": "a",
-      "ref": "step handoff-audit-prepared-list, a faster notes audit",
-      "repo": "swlshiv/claude-settings",
-      "short": "Audit earlier?",
-      "shown": [
-        {
-          "id": "test-on-old-records",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no-test",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "May I test an audit that runs before the compaction, on old records only?",
-      "why": "It changes nothing live and tells us if the idea works."
     },
     "brake-reset-button-when-equal": {
       "added": "2026-12-28T06:44:00Z",
@@ -1089,6 +1038,57 @@
       "status": "open",
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
+    },
+    "frozen-path-after-cd": {
+      "added": "2026-12-28T06:46:00Z",
+      "alone": true,
+      "context": "Goal: nothing changes your live settings without a pull request\nProblem (risk): after changing into the live copy the guard lets through edits and deletes of live files, so should it refuse them, although it then refuses more?\nBased on (notes): the asking session reports that on Dec 28 most of its test writes passed the guard after changing folder and were refused by full path, with no write run\nDeparts from: main lets a write to a live file through after changing into the live copy \u2014 it refuses it\nWaiting on: nothing stopped; a build session starts on your yes",
+      "home": "step frozen-path-after-cd",
+      "kind": "decision",
+      "n": 1444,
+      "options": [
+        {
+          "gain": "Your live rule and settings files can no longer be changed this way.",
+          "how": "The guard refuses an edit or delete of a live settings file made after changing into the live copy, as it already does by full path.",
+          "id": "refuse",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A safe command may now be refused by mistake.",
+          "source": "unmeasured: checked the asking session's test writes; none of them was a safe command"
+        },
+        {
+          "gain": "The guard refuses nothing new.",
+          "how": "The guard stays as it is.",
+          "id": "leave",
+          "key": "b",
+          "label": "No",
+          "lose": "A session can still change a live file with no pull request or review.",
+          "source": "the asking session's test of Dec 28, where most such writes passed"
+        }
+      ],
+      "port": false,
+      "rank": 12,
+      "rankAt": "2026-12-28T06:46:00Z",
+      "rankWhy": "It leaves your live rules open to an unreviewed change.",
+      "recommended": "a",
+      "ref": "step frozen-path-after-cd, the live settings guard",
+      "repo": "swlshiv/claude-settings",
+      "short": "Guard the live copy?",
+      "shown": [
+        {
+          "id": "refuse",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "leave",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the live settings guard refuse writes made after changing into that folder?",
+      "why": "A change to your live rules should always go through a pull request."
     },
     "mail-waiter-listens-longer": {
       "added": "2026-12-28T06:28:00Z",

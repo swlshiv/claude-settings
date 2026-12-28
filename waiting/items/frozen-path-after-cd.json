@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T06:46:00Z",
+  "alone": true,
+  "context": "Goal: nothing changes your live settings without a pull request\nProblem (risk): after changing into the live copy the guard lets through edits and deletes of live files, so should it refuse them, although it then refuses more?\nBased on (notes): the asking session reports that on Dec 28 most of its test writes passed the guard after changing folder and were refused by full path, with no write run\nDeparts from: main lets a write to a live file through after changing into the live copy \u2014 it refuses it\nWaiting on: nothing stopped; a build session starts on your yes",
+  "home": "step frozen-path-after-cd",
+  "kind": "decision",
+  "n": 1444,
+  "options": [
+    {
+      "gain": "Your live rule and settings files can no longer be changed this way.",
+      "how": "The guard refuses an edit or delete of a live settings file made after changing into the live copy, as it already does by full path.",
+      "id": "refuse",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A safe command may now be refused by mistake.",
+      "source": "unmeasured: checked the asking session's test writes; none of them was a safe command"
+    },
+    {
+      "gain": "The guard refuses nothing new.",
+      "how": "The guard stays as it is.",
+      "id": "leave",
+      "key": "b",
+      "label": "No",
+      "lose": "A session can still change a live file with no pull request or review.",
+      "source": "the asking session's test of Dec 28, where most such writes passed"
+    }
+  ],
+  "port": false,
+  "rank": 12,
+  "rankAt": "2026-12-28T06:46:00Z",
+  "rankWhy": "It leaves your live rules open to an unreviewed change.",
+  "recommended": "a",
+  "ref": "step frozen-path-after-cd, the live settings guard",
+  "repo": "swlshiv/claude-settings",
+  "short": "Guard the live copy?",
+  "shown": [
+    {
+      "id": "refuse",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "leave",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should the live settings guard refuse writes made after changing into that folder?",
+  "why": "A change to your live rules should always go through a pull request."
+}
