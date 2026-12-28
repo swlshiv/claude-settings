@@ -855,7 +855,7 @@ FSTRING_STARTS = {getattr(tokenize, name) for name in ("FSTRING_START", "TSTRING
 FSTRING_MIDDLES = {getattr(tokenize, name) for name in ("FSTRING_MIDDLE", "TSTRING_MIDDLE") if hasattr(tokenize, name)}
 FSTRING_ENDS = {getattr(tokenize, name) for name in ("FSTRING_END", "TSTRING_END") if hasattr(tokenize, name)}
 BLOCK_BREAKS = {tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT}
-SIMPLE_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"'}
+SIMPLE_ESCAPES = {c: ast.literal_eval('"\\' + c + '"') for c in "ntr\\'\""}  # the escapes this reader decodes, as Python reads them
 
 
 def unescape(body):
