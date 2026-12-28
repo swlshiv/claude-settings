@@ -7453,14 +7453,18 @@ test("the asks list is newest first by at, whatever order the records came in", 
   assert.ok(top["Newest ask text"] < top["Middle ask text"] && top["Middle ask text"] < top["Oldest ask text"], "the asks are not newest first: " + JSON.stringify(top));
 });
 
-test("a seen answer folds to one button row, and Show answer opens its reply", async (t) => {
-  const page = await open(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } }, storage: { "waiting.askSeen": "2026-10-31T00:00:00Z" } }); if (!page) return;
-  await shownBox(page, ASK_ANSWERED.text);
-  assert.equal(await page.getByText(ASK_ANSWERED.reply, { exact: true }).isVisible(), false, "a seen answer is open");
-  const show = page.getByRole("button", { name: "Show answer" });
-  assert.equal(await show.count(), 1, "no Show answer control on the folded ask");
-  await show.click();
-  await shownBox(page, ASK_ANSWERED.reply);
+test("a read ask shows its full question and its answer with no press, routed or not", async (t) => {
+  const long = { ...ASK_ANSWERED, id: "ask-open-long", text: "A read question long enough that one folded row would cut it on a phone, so all of it has to show" };
+  const routed = { ...ASK_ANSWERED, id: "ask-open-routed", text: "A read question that was filed", reply: "The filed answer.", home: "decision question-form", filed: "2026-11-12T10:00:00Z", answered: "2026-11-12T10:00:00Z" };
+  const page = await open(t, { viewport: { width: 390, height: 844 }, dbExtra: { asks: { [long.id]: long, [routed.id]: routed } }, storage: { "waiting.askSeen": "2026-12-01T00:00:00Z" } }); if (!page) return;
+  for (const a of [long, routed]) {
+    await shownBox(page, a.text, "#askList");
+    await shownBox(page, a.reply, "#askList");
+    const card = page.locator(`li#row-${a.id}`);
+    assert.equal(await card.getByRole("button", { name: /Show answer|^Fold$/ }).count(), 0, "a fold control is on the read ask " + a.id);
+    await needButton(card, /^That answers it/, "That answers it on " + a.id);
+  }
+  assert.equal(await page.locator("#askList h3").textContent(), "Read");
 });
 
 test("an answer the viewer has not seen stays open, under the New reply heading", async (t) => {
