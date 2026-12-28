@@ -62,6 +62,8 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 - `Facts`: each `Facts:` line in the child's records, read against GitHub (`probes.md`, Facts).
 - `Test-pick`: the `ci-hygiene` test-pick check on the child, which runs the child's own `select` (`probes.md`,
   Test pick). A repo it cannot grade is `unknown`.
+- `Fixed-wait`: each file with a fixed sleep, a wall-clock assert, a test retry or a UI wait with its own bound, of
+  all the child's files that `lint/find_time_pinned.py` reads (`probes.md`, Verification). A warning only: `strict` counts none of it.
 - `Tool versions`: the tool versions the child states, against what its CI sets (`probes.md`, Tool versions).
 - `Caution`: listing only, for the owner to prune. It has no grade, so it goes in the report and never into `scorecard`. Run `python3 <parent>/lint/layout.py caution <child>`
   and print the level it resolves. Then list each rule in the child's `CLAUDE.md` and `.claude/rules/` that
@@ -162,7 +164,7 @@ The reviewer of the child's pull request runs strict again on the same head, and
 
 ## 4. Scorecard
 
-One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Excel, Words, Supersede, CI, Test-pick, Tool versions and Facts:
+One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Excel, Words, Supersede, CI, Test-pick, Tool versions and Facts. A warning group (Fixed-wait) gets no line:
 
 ```
 <Group>: <in shape | partial | out | parent-covered | not rolled out | n/a | unknown> - <finding> (<file:line or command>)
