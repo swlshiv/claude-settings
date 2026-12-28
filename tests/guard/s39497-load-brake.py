@@ -1113,7 +1113,6 @@ LB_WIN_BUSY, LB_WIN_FULL = 4.0, 8.0   # the shipped win32 rows, in load per CPU
 def lb_win_shipped_check():
     """The shipped win32 Busy row 4.0 and Full row 8.0 are served as given (a value above 1 is no longer refused), and judge_cpu
     waits for a lint at 4.0 on win32. A fixture row swaps in 3.0 and is served too, and the darwin row 4.0 is served beside them."""
-    import limits
     # judge_cpu reads the host's brake-mode file in this process, so the mode is pinned to normal: a light or turbo file must not move it.
     with mock.patch.object(_lb_brake, "brake_mode", return_value=_lb_brake.MODE_NORMAL):
         busy, full = _lb_brake.cpu_limit("win32"), _lb_brake.cpu_full_limit("win32")
