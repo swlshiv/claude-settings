@@ -22,10 +22,11 @@ Rule index:
       deny also: a `git commit` whose readable message holds a `Verified: <command> -> <verdict>` line (lint/check_red_run.py
       VERIFIED) with a verdict that opens with a pass word (PASS_VERDICT), when the latest run of a command it names, in
       this session's shell calls (an agent's own transcript), was refused, failed or is still running. A command matches
-      by its argv and `VAR=x` assignments, less wrappers, redirects and the runner word. It refuses only on positive
-      evidence: no run found, a failure that cannot be pinned on the command (a chain or a pipe), a call that was
-      refused and also holds a `git commit`, a command the committing call itself runs first, and a transcript that
-      cannot be read all allow. Not seen: a run by another agent, and a run before the newest compaction. (decision
+      by its argv and `VAR=x` assignments, less wrappers, redirects and the runner word; a bare name matches it at any
+      path. A later successful call that names the script outside a read (`names_script`) clears an earlier failure,
+      refusal or running run. It refuses only on positive evidence: no run found, a failure that cannot be pinned on the
+      command (a chain or a pipe), a call that was refused and also holds a `git commit`, a command the committing call
+      itself runs first, and a transcript that cannot be read all allow. Not seen: a run by another agent, and a run before the newest compaction. (decision
       verified-trailer)
 
 Cost: a send with no forecast word and verdict word costs two regex passes: no import, no process, no transcript read.
@@ -407,15 +408,20 @@ def verdict_hit(call):
 
 
 # ------------------------------------------------------------------ the commit side: a `Verified:` pass needs its run
-PROOF_REMEDY = ("This commit's `Verified:` line says `%s` passed, but its latest run in this session %s. Run it, wait for "
-                "the result, then commit. If it did not pass, write the verdict it gave, or `Verified: none: <reason>`. ")
-PROOF_CITE = "(decision verified-trailer, a proof line that names a refused, failed or still running check is stopped)"
-PROOF_STATES = {"refused": "was refused and never ran", "failed": "failed", "running": "has not finished"}
+VERIFIED_REMEDY = ("This commit's `Verified:` line says `%s` passed, but its latest run in this session %s. Run it, wait for "
+                   "the result, then commit. If it did not pass, write the verdict it gave, or `Verified: none: <reason>`. ")
+VERIFIED_CITE = "(decision verified-trailer, a Verified line that names a refused, failed or still running check is stopped)"
+VERIFIED_STATES = {"refused": "was refused and never ran", "failed": "failed", "running": "has not finished"}
 # A verdict that opens with one of these claims a pass.
 PASS_VERDICT = re.compile(r"(?:pass(?:ed|es)?|ok|green|exit(?:ed)? 0)(?![\w-])", re.I)
 # The word ahead of a script, dropped so `python3 x.py` and `x.py` are one command, and the flags that sit between.
 RUNNER_WORD = re.compile(r"python[\d.]*|py|node|bash|sh|zsh")
 RUNNER_FLAGS = ("-u", "-B", "-I", "-E")
+# A segment that opens with one of these, or compiles a file, names a script and does not run it.
+NOT_RUNS = frozenset(("cat", "head", "tail", "grep", "rg", "ls", "wc", "less", "sed", "diff", "stat", "file", "find",
+                      "git", "echo", "printf"))
+COMPILERS = frozenset(("py_compile", "compileall"))
+CAPTURE = re.compile(r"^\s*(?:\w+=\$)?\(+")  # the `out=$(` or `(` ahead of a segment's command word
 # An error result that opens so means the call never ran.
 NOT_RUN = re.compile(r"\s*(?:<tool_use_error>|PreToolUse:\w+ hook error|Permission to use |Permission for this action was denied|"
                      r"The user doesn't want to proceed|This session is isolated in the worktree)")
@@ -447,13 +453,46 @@ def check_key(segment):
     return frozenset(assignments), (tokens[0].removeprefix("./"), *tokens[1:])
 
 
-def same_script(key, other):
-    """True when two keys are one command, one of them maybe by an absolute path. Only a pass is matched this loosely."""
-    if other is None or key[0] != other[0] or key[1][1:] != other[1][1:]:
+def same_command(claimed, other):
+    """True when the key `other` is the claimed command. A claimed bare name is that name at any path."""
+    if other is None or claimed[0] != other[0] or claimed[1][1:] != other[1][1:]:
         return False
-    first, second = key[1][0], other[1][0]
-    return first == second or (os.path.isabs(first) and first.endswith("/" + second)) \
+    first, second = claimed[1][0], other[1][0]
+    return first == second or ("/" not in first and basename(second) == first)
+
+
+def same_script(claimed, other):
+    """`same_command`, or one of the two scripts by an absolute path. Only a pass is matched this loosely."""
+    if same_command(claimed, other):
+        return True
+    if other is None or claimed[0] != other[0] or claimed[1][1:] != other[1][1:]:
+        return False
+    first, second = claimed[1][0], other[1][0]
+    return (os.path.isabs(first) and first.endswith("/" + second)) \
         or (os.path.isabs(second) and second.endswith("/" + first))
+
+
+def names_script(segments, key):
+    """True when a segment names the claimed script outside a read (NOT_RUNS), however the call runs it: any arguments,
+    and no assignment the claim lacks."""
+    assignments, script = key[0], key[1][0]
+    if script.startswith("-"):  # `python3 -m x`: a flag names no script
+        return False
+    named = re.compile(r"[^\s\"'()=;]*%s(?![\w.-])" % re.escape(basename(script)))
+    for segment in segments:
+        text = strip_redirections(CAPTURE.sub("", segment))
+        paths = [path.removeprefix("./") for path in named.findall(text)]
+        if not any(path == script or path.endswith("/" + script) or script.endswith("/" + path)
+                   or ("/" not in script and basename(path) == script) for path in paths):
+            continue
+        tokens = segment_tokens(text) or []
+        index = resolve_command(tokens) if tokens else None
+        if index is None or basename(tokens[index]) in NOT_RUNS or COMPILERS.intersection(tokens):
+            continue
+        if {token for token in tokens[:index] if ASSIGNMENT.match(token)} <= assignments \
+                and all(assignment in " ".join(segments) for assignment in assignments):
+            return True
+    return False
 
 
 def claimed_checks(message, check_red_run):
@@ -539,9 +578,12 @@ def run_state(command, key, result, ended):
     command = strip_heredoc_bodies(command)
     segments = [segment for segment in split_segments(command) if segment.strip()]
     keys = [check_key(segment) for segment in segments]
-    exact = key in keys
+    exact = any(same_command(key, other) for other in keys)
     if not any(same_script(key, other) for other in keys):
-        return None
+        # A successful call that names the script some other way clears an earlier failure.
+        if result is None or result[1] or (result[2] and ended.get(result[2]) != "completed"):
+            return None
+        return "pass" if names_script(segments, key) else None
     # A failure is the check's own only when it is the call's one command: no chain and no pipe.
     pinned = sum(1 for segment in segments
                  if not all(ASSIGNMENT.match(t) for t in (segment_tokens(segment) or [""]))
@@ -579,11 +621,11 @@ def session_records(payload):
     return _transcript.read_transcript_tail_counted(path)[0], bool(agent)
 
 
-def proof_line_hit(call):
+def verified_line_hit(call):
     """Refuse a `git commit` whose `Verified:` line claims a pass for a check whose latest run did not pass. See the rule
     index."""
-    stripped = call.stripped
-    if "commit" not in stripped:
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "commit" not in stripped:
         return
     import guard_merge  # loaded before any shell_hit runs: the one reader of a commit's message
     messages = [message for message in guard_merge.commit_messages(stripped, call.raw, call.cwd or "")
@@ -617,9 +659,9 @@ def proof_line_hit(call):
         for use, command in calls.items():
             if basename(key[1][0]) in command:  # the cheap test ahead of the parse
                 latest = run_state(command, key, results.get(use), ended) or latest
-        if latest in PROOF_STATES:
+        if latest in VERIFIED_STATES:
             refuse(call.tool, "deny", "verdict-claim-needs-run",
-                   PROOF_REMEDY % (text[:MATCH_MAX], PROOF_STATES[latest]) + PROOF_CITE, text[:MATCH_MAX])
+                   VERIFIED_REMEDY % (text[:MATCH_MAX], VERIFIED_STATES[latest]) + VERIFIED_CITE, text[:MATCH_MAX])
 
 
 def hit(call):
@@ -629,4 +671,4 @@ def hit(call):
 
 def shell_hit(call):
     verdict_hit(call)
-    proof_line_hit(call)
+    verified_line_hit(call)

@@ -24,7 +24,8 @@ Each non-merge, non-revert commit on a lane carries a Verified line in its messa
 ## Known limits
 
 - The check in `lint/check_red_run.py` reads that a valid line is present, not that it is true. The guard of item 7 reads one kind of false line only. A reviewer reads each line.
-- The guard of item 7 reads the judged session's own shell calls. It does not see another agent's run or a run on CI. So a later pass there does not clear a failure it does see.
+- The guard of item 7 reads the judged session's own shell calls. It does not see another agent's run or a run on CI. So a pass on CI or by another agent does not clear a failure the session itself saw.
+- It matches a command by its text. A later successful call that names the script outside a read clears a failure, whatever its arguments, so a call that only names it (a `chmod`, say) clears it too.
 - It reads a sibling call of the same message only once the harness has written it to the transcript. Measured in headless runs on 2026-12-27 (Claude Code 2.1.358): a second call that runs after the first sees both calls; calls that run side by side start before either is written.
 - Observe mode fails nothing. A commit with no line stays as it is.
 - A gap prints no remedy. The check prints `REMEDY` only for a Red-run gap.
