@@ -118,6 +118,8 @@ class PickFixture(trg.SameTurnWriter):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop(REMOTE_ENV, None)
+        os.environ.pop("MAILBOX_REPO", None)
+        os.environ["MAILBOX_CACHE"] = os.path.join(self.run_dir, "no-mail-cache")  # never the real ~/.claude/mail.git
 
     def git(self, *args, where=None):
         """Runs git with `args`, in `where` when given, and returns its stripped stdout. A git that fails fails the case
@@ -1119,6 +1121,47 @@ class MailSendTests(PickFixture, unittest.TestCase):
         for label, acts in rows:
             with self.subTest(shape=label):
                 self.assertNotEqual(self.question_refusal(root, acts), "", "%s counted as a sent question" % label)
+
+
+    def test_ms_red_a_mail_elsewhere_beside_a_failed_native_send_is_refused(self):
+        # Catches: the question duty judged over a list that also holds native sends, so a mail to someone else lets a
+        # failed native send to the triage address count.
+        failed = self.send(to=self.ROLE, result='{"success":false,"message":"no such session"}', is_error=True)
+        for label, parent in (("owner-facing", None), ("lane", PARENT_ID)):
+            with self.subTest(session=label):
+                os.environ.pop(REMOTE_ENV, None)
+                root = self.mail_root("beside" + label[0], FIXTURE_WRITER)
+                own = []
+                if parent:
+                    own = self.parent_session(parent)
+                    trg.checkout_on(root)
+                self.assertNotEqual(self.question_refusal(root, [*own, *failed]), "",
+                                    "scope: a failed native send alone was counted")
+                refusal = self.question_refusal(root, [*own, *failed, *self.mail("cloud/" + OTHER_ID)])
+                self.assertNotEqual(refusal, "", "a mail to %s let a failed send to %s count" % (OTHER_ID, self.ROLE))
+
+    def test_ms_green_a_relayed_pick_is_no_consult_pick(self):
+        # A pick mailed to the parent, the writer or the triage role, or sent natively to the parent's raw id, is
+        # another session's to consult on (rule consult-before-ask).
+        def refusal(root, acts):
+            text = self.reply(self.PICK)
+            records = [trg.human("decide"), *acts, trg.assistant_text(text)]
+            hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
+                    "stop_hook_active": False, "cwd": root}
+            return trg.RG.consult_problem(records, records[1:], text, hook)
+
+        rows = (("mailed to the parent, cloud", PARENT_ID, self.mail("cloud/" + PARENT_ID)),
+                ("mailed to the parent, pc", DESKTOP_PEER, self.mail("pc/host1/acme-widgets/" + DESKTOP_PEER)),
+                ("native to the parent's raw id", PARENT_ID, self.send(session_id=PARENT_ID, result=self.DELIVERED)),
+                ("mailed to the writer", None, self.mail("cloud/" + FIXTURE_WRITER)),
+                ("mailed to the triage role", None, self.mail(self.ROLE)))
+        for n, (label, parent, acts) in enumerate(rows):
+            with self.subTest(route=label):
+                os.environ.pop(REMOTE_ENV, None)
+                root = self.mail_root("relay%d" % n, FIXTURE_WRITER)
+                own = self.parent_session(parent) if parent else []
+                self.assertIn("consult-before-ask", refusal(root, own), "scope: an unsent pick owes no consult")
+                self.assertEqual(refusal(root, [*own, *acts]), "", "a pick %s still owes a consult" % label)
 
 
 class BoxProblemTests(PickFixture, unittest.TestCase):

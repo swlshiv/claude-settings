@@ -1,7 +1,24 @@
 """The `mail` calls and output lines a transcript fixture holds, in the forms bin/mail prints (`send` and `status`). No
 constant of the tool holds these lines, so they live here, one home for the hook and lint suites."""
+import os
+import sys
+from pathlib import Path
 
 MAIL_ID = "0a1b2c3d4e5f"
+
+
+def cache_env(folder, stored=()):
+    """The env of a session whose local mail cache, under `folder`, holds `stored`: (address, mail id, body, box), box
+    "mail" for an open mail and "done" for a taken one. MAILBOX_REPO names no store, so a fetch cannot succeed. The cache
+    is hooks/test_mail.py's Store, a bare repo with the mail ref."""
+    hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks")
+    if hooks not in sys.path:
+        sys.path.append(hooks)
+    from test_mail import Store
+    cache = Store(folder, "mail-cache")
+    for addr, mid, body, box in stored:
+        cache.seed(addr, mid, "request", "cloud/session_me", body, folder=box)
+    return {"MAILBOX_CACHE": cache.path, "MAILBOX_REPO": Path(os.path.join(folder, "no-store.git")).as_uri()}
 
 
 def send_command(addr, body):
