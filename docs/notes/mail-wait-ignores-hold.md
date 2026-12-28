@@ -1,0 +1,1 @@
+- mail-wait-ignores-hold: `mail wait` never reads the do-not-wake mark, and the cloud Stop check in hooks/stall_watch.py still asks for a waiter, so a session at a usage limit or safe stop can still be woken (decision session-messages, "Do-not-wake mark"). Seen: 2026-12-27 x1

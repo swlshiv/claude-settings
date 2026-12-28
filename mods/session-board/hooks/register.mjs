@@ -1167,21 +1167,19 @@ async function holdMarkPath($, id) {
   return config ? [config, 'state', 'do-not-wake', id].join(win ? '\\' : '/') : ''
 }
 
-// Removes the mark, if one is there: $.fs has no delete, so a standing mark costs one python start. False when it stays.
+// Removes the mark, if one is there. False when it stays: only a missing file counts as no mark.
 async function dropHoldMark($, id) {
   if (!mailbox) return true
   markIs = ''
   const path = await holdMarkPath($, id)
   if (!path) return false
-  try { await bounded($, $.fs.read(path)) } catch { return true } // no mark
-  const { win } = await configFolder($)
-  for (const py of win ? ['python', 'python3'] : ['python3', 'python']) {
-    try {
-      const r = await bounded($, $.process.run([py, '-I', '-B', '-c', 'import os,sys\nif os.path.exists(sys.argv[1]): os.remove(sys.argv[1])', path], { timeoutMs: 10_000 }), 11_000)
-      if (r.exitCode === 0) return true
-    } catch (err) { note($, 'do-not-wake mark not removed: ' + clean(err && err.message, 100)) }
+  try {
+    if (await bounded($, $.fs.exists(path))) await bounded($, $.fs.remove(path))
+    return true
+  } catch (err) {
+    note($, 'do-not-wake mark not removed: ' + clean(err && err.message, 100))
+    return false
   }
-  return false
 }
 
 // The stop mark (stopped:<id>) the board reads. A new stop drops an older resume request.
