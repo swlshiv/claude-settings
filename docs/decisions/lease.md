@@ -51,7 +51,7 @@ After `merge --confirm` lands a pull request, each live step lease that this ses
 
 A failed read or write prints one line, and the merge run goes on. A lane brief on a batch integration pull request is not matched by its own branch: only the merged pull request's branch counts.
 
-**Cost.** Each landed merge of a session that has a holder id adds one `ls-remote` of the step leases, and one `fetch` and one `log` when any exists. When this session holds one with a `files:` line, the run adds one `fetch` of the base and one `log`. Each lease written adds a push, and a dropped file also one `ls-remote` before it. No test pins these counts. No file, timer or process is added.
+**Cost.** Each landed merge of a session that has a holder id adds one `ls-remote` of the step leases, and one `fetch` and one `log` when any exists (not pinned). When this session holds one with a `files:` line, the run adds one `fetch` of the base and one `log` (not pinned). Each lease written adds a push, and a dropped file also one `ls-remote` before it (not pinned). No file, timer or process is added.
 
 ## Known gaps
 

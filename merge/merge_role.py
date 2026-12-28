@@ -260,7 +260,7 @@ def give_back_pr_lease(root, n, info, commit, sha):
         if c == 0:
             c, out = _m.git(root, "log", "--format=", "--name-only", "--no-renames", "-z", f"{commit}^1..{sha}")
         if c:
-            raise _m.Stop(f"the merged files could not be read: {out}")
+            raise _m.Stop(f"the merged files could not be read: {out} {_m.UNKNOWN_CITE}")
         return sorted({path.strip("\n") for path in out.split("\0")} - {""})
     try:
         import lease
