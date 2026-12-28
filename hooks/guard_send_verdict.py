@@ -632,6 +632,14 @@ def session_records(payload):
     return _transcript.read_transcript_tail_counted(path)[0], bool(agent)
 
 
+def under_cwd(text, cwd):
+    """`text` with each path under the folder `cwd` written in its relative form, wherever the path sits."""
+    root = (cwd or "").rstrip("/")
+    if not root:
+        return text
+    return re.sub(r"(?<![\w./-])%s/(?=[^\s\"';&|()<>])" % re.escape(root), "", text)
+
+
 def verified_line_hit(call):
     """Refuse a `git commit` whose `Verified:` line claims a pass for a check whose latest run did not pass. See the rule
     index."""
@@ -647,12 +655,13 @@ def verified_line_hit(call):
         check_red_run = guard_merge._red_run_module()
     except ImportError:  # a copy of the hooks with no lint folder beside it
         return
-    claims = [claim for message in messages for claim in claimed_checks(message, check_red_run)]
+    # The claim, this call and each earlier run are all read through under_cwd, so their keys compare alike.
+    claims = [claim for message in messages for claim in claimed_checks(under_cwd(message, call.cwd), check_red_run)]
     # A check this very call runs ahead of its commit is run again before the commit: it is not judged.
     for segment in split_segments(stripped):
         if (guard_merge.git_call_of(segment) or ("",))[0] == "commit":
             break
-        own = check_key(segment)
+        own = check_key(under_cwd(segment, call.cwd))
         claims = [claim for claim in claims if not same_script(claim[1], own)]
     if not claims:
         return
@@ -665,19 +674,12 @@ def verified_line_hit(call):
         return
     calls, results, ended = transcript_runs(records, agent)
     calls.pop(call.payload.get("tool_use_id"), None)  # the commit's own call
-    # A path under the commit's folder reads as its relative form, in the claim and in each run.
-    root = (call.cwd or "").rstrip("/")
-    under = re.compile(r"(?<![\w./-])%s/" % re.escape(root)) if root else None
     for text, key in claims:
         latest = None
-        if under:
-            text, key = under.sub("", text), (key[0], (under.sub("", key[1][0]), *key[1][1:]))
         name = key[1][1] if key[1][0] == "-m" and len(key[1]) > 1 else basename(key[1][0])
         for use, command in calls.items():
             if name in command:  # the cheap test ahead of the parse
-                if under:
-                    command = under.sub("", command)
-                latest = run_state(command, key, results.get(use), ended) or latest
+                latest = run_state(under_cwd(command, call.cwd), key, results.get(use), ended) or latest
         if latest in VERIFIED_STATES:
             refuse(call.tool, "deny", "verdict-claim-needs-run",
                    VERIFIED_REMEDY % (text[:MATCH_MAX], VERIFIED_STATES[latest]) + VERIFIED_CITE, text[:MATCH_MAX])
