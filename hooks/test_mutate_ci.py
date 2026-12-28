@@ -2115,7 +2115,7 @@ class TestsForTests(unittest.TestCase):
         code, out, err = run_cli(["--tests-for", target])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
         self.assertNotIn(loader, out.splitlines(),
-                         "%s reads not green on the unparsed copy, so --tests-for %s drops it" % (loader, target))
+                         "%s is in GUARD_MODULE_DROPPED_SUITES, so --tests-for %s drops it" % (loader, target))
 
     def test_a_path_constant_naming_settings_json_prints_the_suite_that_opens_it(self):
         target = "settings.json"
@@ -2964,8 +2964,8 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertTrue([line for line in printed if line.startswith("hooks/test_guard.py::")],
                         "hooks/guard.py prints at least one hooks/test_guard.py::<family> line")
         for name in ("hooks/test_wrappers.py", "lint/test_layout.py", "lint/test_report_guard_stamped.py"):
-            self.assertNotIn(name, printed, "%s asserts on guard.py's own text, so it reads not green on the unparsed "
-                                            "copy and never kills a mutant" % name)
+            self.assertNotIn(name, printed, "%s is in GUARD_MODULE_DROPPED_SUITES, so hooks/guard.py does not print it"
+                             % name)
 
     def test_a_suite_that_loads_a_table_module_inside_a_function_is_kept(self):
         """lint/test_guard_merge_imports.py imports guard_merge inside a test method, so the import walk finds it only

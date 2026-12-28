@@ -11,10 +11,12 @@ installs it. No case skips, because a skipped case reads as a pass.
 
 Temp files live in the run folder of lint/_test_temp.py. Each fixture gets its own folder under it.
 """
+import ast
 import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -428,11 +430,78 @@ class JsMutantsTests(unittest.TestCase):
         self.assertEqual(mutate_shared.js_mutants(path, lines=set()), [])
 
 
+def python_sites(source):
+    """[(label, span in bytes, wanted tree)] for each mutation site of Python `source`, in the engine's order. The span
+    is what one edit may change: the `if` or `while` test, the returned value, else the node. A site inside an
+    f-string takes the f-string's span, because Python below 3.12 places nothing inside one."""
+    starts = [0]
+    for line in re.findall(rb"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$", source.encode("utf-8")):
+        starts.append(starts[-1] + len(line))
+    found = []
+    for position in range(len(mutate_shared._sites(ast.parse(source)))):
+        tree = ast.parse(source)
+        kind, node, index = mutate_shared._sites(tree)[position]
+        span = node.test if kind == "negate" else node.value if kind == "retval" else node
+        for outer in ast.walk(tree):
+            if isinstance(outer, ast.JoinedStr) and any(inner is node for inner in ast.walk(outer)):
+                span = outer
+                break
+        span = (starts[span.lineno - 1] + span.col_offset, starts[span.end_lineno - 1] + span.end_col_offset)
+        line = node.lineno
+        label = "L%d %s" % (line, mutate_shared._apply(tree, kind, node, index))
+        found.append((label, span, ast.dump(ast.fix_missing_locations(tree))))
+    return found
+
+
+# Each Python shape a reprint of the whole file changes, or an edit by offsets can get wrong.
+ONE_EDIT_SOURCES = {
+    "a comment and a quoted key": '# the page\'s "offset"\ndef f(p):\n    return p.get("offset") == 0  # don\'t\n',
+    "a hash inside a string": 'def f(x):\n    # why\n    return "# a == b" == x and x != "/*"\n',
+    "a multi-line string": ('DOC = """\n# not a comment, isn\'t one\nif a == b:\n"""\n\n\n'
+                            'def f(a):  # why\n    return a == DOC\n'),
+    "CRLF line ends": '# head\r\ndef f(a, b):\r\n    if a < b:  # why\r\n        return "x"\r\n    return b\r\n',
+    "non-ASCII before the site": ('def f(a, n):\n    note = "\u00e9\u00e9\u00e9\u00e9"; ok = n > 3 and not a  # \u00fc\n'
+                                  '    return ok\n'),
+    "a condition over two lines": ('def f(a, b):\n    if (a  # why\n            and b):\n        return 1\n'
+                                   '    while (not\n           a):\n        a = b\n'),
+    "is not and not in": ('def f(a, b):\n    x = (a  # not in here: is\n         is   not b)\n    y = a not  in b\n'
+                          '    z = a is b\n    return "k" in b, x, y, z\n'),
+    "nested and and or": ('def f(a, b, c, d):\n    # why\n    x = a and b or c and d\n'
+                          '    return (x or a) and (not b or "q")\n'),
+    "no space after return": 'def f(a):\n    # why\n    if not(a):\n        return"yes"\n    return(a)\n',
+}
+F_STRING_SOURCE = ('def f(a, c):\n    # why\n    msg = f"\u00e9 {\'x\' if a == 1 else \'y\'} and {not c}"  # "quoted"\n'
+                   '    other = (f"\u00e9" "# n\\n"\n             f" {not a}")\n'
+                   '    return msg + other\n')
+
+
 class AstSideTests(unittest.TestCase):
+
+    def assert_one_edit_each(self, source):
+        sites = python_sites(source)
+        made = mutate_shared.ast_mutants(source)
+        self.assertEqual([label for label, _text in made], [label for label, _span, _tree in sites])
+        self.assertTrue(made, "the fixture has no site")
+        raw = source.encode("utf-8")
+        for (label, text), (_label, (start, end), tree) in zip(made, sites):
+            out = text.encode("utf-8")
+            self.assertTrue(out.startswith(raw[:start]), "%s changed the text before its site: %r" % (label, text))
+            self.assertTrue(out.endswith(raw[end:]), "%s changed the text after its site: %r" % (label, text))
+            self.assertEqual(ast.dump(ast.parse(text)), tree, "%s is not the wanted mutation: %r" % (label, text))
+
+    def test_each_python_mutant_differs_from_the_source_only_inside_its_site(self):
+        for name, source in ONE_EDIT_SOURCES.items():
+            with self.subTest(shape=name):
+                self.assert_one_edit_each(source)
+
+    def test_an_f_string_site_changes_only_its_f_string(self):
+        self.assert_one_edit_each(F_STRING_SOURCE)
 
     def test_the_default_output_is_unchanged(self):
         pairs = mutate_shared.ast_mutants(AST_SOURCE)
-        digest = hashlib.sha256(json.dumps(pairs).encode("utf-8")).hexdigest()
+        # The digest is of each mutant's reprint: it pins which mutants are made, and their order, not their text.
+        reprints = [(label, ast.unparse(ast.parse(text))) for label, text in pairs]
+        digest = hashlib.sha256(json.dumps(reprints).encode("utf-8")).hexdigest()
         self.assertEqual(digest, AST_DEFAULT_DIGEST)
         self.assertEqual(mutate_shared.ast_mutants(AST_SOURCE, lines=None), pairs)
 
