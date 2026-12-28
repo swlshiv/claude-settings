@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T00:59:00Z",
+  "alone": true,
+  "context": "Goal: the waiting page moves off claude.ai to somewhere longer lasting\nProblem (cannot undo): the switch goes one way and only your word starts it, so may it run at 05:00 CST on Dec 28?\nBased on (notes): the page-move session reports your Degen answer reached git from the new page at 18:45 CST with no failed request\nDeparts from: main takes your answers through the claude.ai page \u2014 they go through the new page, and the claude.ai page stops taking them\nWaiting on: the switch; the page-move session runs it on your yes\nYour yes counts only when typed in that session's chat: https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH",
+  "home": "page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1434,
+  "options": [
+    {
+      "gain": "Your busiest page no longer depends on a claude.ai account.",
+      "how": "The page moves to the new host at 05:00 CST on Dec 28, in one sitting.",
+      "id": "switch",
+      "key": "a",
+      "label": "Yes",
+      "lose": "There is no built way back if the bigger Status tab proves too heavy for the free host.",
+      "source": "docs/plans/switch-this-repo-page.md:153"
+    },
+    {
+      "gain": "Nothing changes for you.",
+      "how": "The page stays on claude.ai for now.",
+      "id": "stay",
+      "key": "b",
+      "label": "No",
+      "lose": "The page stays tied to one claude.ai account.",
+      "source": "docs/decisions/page-moves-off-claude-artifacts.md"
+    }
+  ],
+  "port": false,
+  "rank": 20,
+  "rankAt": "2026-12-28T00:59:00Z",
+  "rankWhy": "It cannot be undone and has a set time.",
+  "recommended": "a",
+  "ref": "step page-moves-off-artifacts, the waiting page leaves claude.ai",
+  "repo": "swlshiv/claude-settings",
+  "short": "Switch this page?",
+  "shown": [
+    {
+      "id": "switch",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "stay",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Switch this waiting page to the new host at 05:00 CST on Dec 28?",
+  "why": "The same steps just worked on Degen, and 05:00 to 11:00 is your quiet time."
+}
