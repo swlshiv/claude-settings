@@ -1704,7 +1704,8 @@ class SecretFileNameTests(unittest.TestCase):
 
     def test_secret_names_are_true(self):
         # id_rsa.pub is pinned True: the id_rsa* glob takes the public half too, and a keep costs only a tree.
-        for name in (".env", ".env.local", "id_rsa", "id_rsa.pub", "server.pem", "credentials.json"):
+        for name in (".env", ".env.local", "id_rsa", "id_rsa.pub", "server.pem", "credentials.json",
+                     "AuthKey_ABC123.p8"):
             with self.subTest(name=name):
                 self.assertTrue(names_secret_file(name), "%s is a secret file name, not read as one" % name)
 
