@@ -104,15 +104,25 @@
       },
       "replied": "2026-12-28T00:52:42Z",
       "reply": "Resume means Claude Code loads an earlier conversation into a new process: claude --resume, claude --continue or /resume. A message to a session that is still running is not a resume, and neither is a usage limit reset. Whether a cloud session that gets a new machine counts, I have not checked."
+    },
+    {
+      "answer": {
+        "at": "2026-12-28T01:27:26.197Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I think it should be PR related get me some PR related nubers that might serve as a good idea"
+      },
+      "replied": "2026-12-28T01:28:44Z",
+      "reply": "From 279 pull requests merged since Dec 13: main merges about 63 a day. While a pull request was open, half saw 14 or fewer others merge, 3 in 4 saw 22 or fewer, 9 in 10 saw 40 or fewer. I suggest telling a lane at 40, added as option E: it speaks only for the unusual 1 in 10. This counts from when a pull request opens, not from when its branch started."
     }
   ],
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-28T01:27:26.197Z",
+    "at": "2026-12-28T02:53:40.778Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "I think it should be PR related get me some PR related nubers that might serve as a good idea"
+    "note": "40 seems way too many no?"
   },
   "n": 1108,
   "options": [
@@ -162,16 +172,25 @@
       "label": "Tell it after 40 merged pull requests",
       "lose": "On a quiet day a lane can be days behind before 40 merges pass.",
       "source": "(measured 2026-12-27, 279 pull requests merged since Dec 13: 9 in 10 saw 40 or fewer other merges while open)"
+    },
+    {
+      "gain": "It speaks sooner than 40 and still stays quiet for 2 in 3 pull requests.",
+      "how": "At a prompt, a lane with its own work is told once when main has merged 20 or more pull requests that it lacks.",
+      "id": "tell-after-20-merges",
+      "key": "f",
+      "label": "Tell it after 20 merged pull requests",
+      "lose": "1 in 3 pull requests would see the line, often within a few hours of opening.",
+      "source": "(measured 2026-12-27, 279 pull requests merged since Dec 13: 1 in 3 saw 20 or more other merges while open)"
     }
   ],
   "owner": "local_a16e2771-34be-4604-ac31-3537f137df02",
   "port": false,
   "rank": 44,
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
-  "recommended": "e",
+  "recommended": "f",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-  "replied": "2026-12-28T01:28:44Z",
-  "reply": "From 279 pull requests merged since Dec 13: main merges about 63 a day. While a pull request was open, half saw 14 or fewer others merge, 3 in 4 saw 22 or fewer, 9 in 10 saw 40 or fewer. I suggest telling a lane at 40, added as option E: it speaks only for the unusual 1 in 10. This counts from when a pull request opens, not from when its branch started.",
+  "replied": "2026-12-28T02:54:16Z",
+  "reply": "Yes, 40 only catches the rare 1 in 10. 20 is a better line: 1 in 3 pull requests saw that many merge while open. At 10 it would be 3 in 4, which is noise. I added 20 as option F and now recommend it.",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [
@@ -199,9 +218,14 @@
       "id": "tell-after-40-merges",
       "key": "e",
       "label": "Tell it after 40 merged pull requests"
+    },
+    {
+      "id": "tell-after-20-merges",
+      "key": "f",
+      "label": "Tell it after 20 merged pull requests"
     }
   ],
   "status": "open",
   "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
-  "why": "It matches your pull request idea and stays quiet for 9 in 10."
+  "why": "20 speaks before a lane is far behind and stays quiet for most."
 }
