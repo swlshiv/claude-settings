@@ -2335,14 +2335,14 @@ def judge(payload) -> None:
         cwd = ""
     keep_cwd = cwd  # the folder of the session itself, which a terminal call's own `cwd` never replaces
     # A terminal command meets the shell rules as a background Bash call, in its own `cwd` when it names one. The payload
-    # becomes that Bash call too, since rules that read it (the send readers) judge its tool name. `sent_tool` keeps the name
-    # sent, which the MCP rules (agent-no-mcp-tools, agent-mcp-kind) judge.
+    # becomes that Bash call too, since rules that read it (the send readers) judge its tool name. `sent_tool` and `sent_input`
+    # keep the call as sent, which the MCP rules (agent-no-mcp-tools, agent-mcp-kind) judge.
     if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
         own = tool_input.get("cwd")
         if isinstance(own, str) and own:
             cwd = os.path.join(cwd, os.path.expanduser(own))
-        tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
-        payload = dict(payload, tool_name=tool, sent_tool=sent_tool, tool_input=tool_input, cwd=cwd)
+        sent_input, tool, tool_input = tool_input, "Bash", {"command": tool_input["command"], "run_in_background": True}
+        payload = dict(payload, tool_name=tool, sent_tool=sent_tool, sent_input=sent_input, tool_input=tool_input, cwd=cwd)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
     # `.env*` at any depth, `.env.example` carved out), and a frozen path stays readable.

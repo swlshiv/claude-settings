@@ -757,8 +757,12 @@ export const AGENT_MCP_PY = [
   'guard_agent_tools.mod_ask(*sys.argv[2:6])',
 ].join('\n')
 
-// The input fields the judgment reads: a simulator action, and the tool names of a browser batch.
+// The refusal when that judgment cannot run: an agent's call never passes unjudged.
+export const AGENT_MCP_NOT_RUN = "The check of an agent's MCP call did not run, so the call is refused (rule agent-mcp-kind). Try the call again. If it is refused again, put the exact call in your report, and the session that spawned you makes it."
+
+// The input fields the judgment reads: a simulator action, a terminal folder, and the tool names of a browser batch.
 export const agentMcpInput = e => JSON.stringify({
+  cwd: typeof e.cwd === 'string' ? e.cwd : undefined,
   action: typeof e.action === 'string' ? e.action : undefined,
   actions: Array.isArray(e.actions) ? e.actions.map(item => ({ name: item && item.name })) : undefined,
 })

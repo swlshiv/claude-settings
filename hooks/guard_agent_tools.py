@@ -5,7 +5,8 @@ for every other MCP call of an agent. Both read `judgment`, and the lists it rea
 
 Rule index:
   agent-mcp-kind       deny. A call by an agent (the payload carries a non-empty agent_id) to an MCP tool that is neither
-                       a read nor an act on shared_names.AGENT_ACTS, or is on AGENT_CARD_TOOLS, judged on the name as sent. The claude-code-remote
+                       a read nor an act on shared_names.AGENT_ACTS, or is on AGENT_CARD_TOOLS, judged on the name as sent. Also a read whose
+                       short name is on AGENT_SECRET_READS, and a terminal run that names no cwd. The claude-code-remote
                        outward tools stay with agent-no-remote-tools. The session's own call passes. Judged before
                        agent-no-mcp-tools. An override lifts the guard's refusal. None lifts the mod's (`mod_ask`).
 """
@@ -19,13 +20,24 @@ import guard_core
 from guard_core import HOOKS_HOME as _HERE
 from shared_names import (
     AGENT_ACTS, AGENT_BATCH_TOOL, AGENT_CARD_TOOLS, AGENT_READ_COMPOUND, AGENT_READ_NAMES, AGENT_READ_SHAPE, AGENT_REFUSED_ACTIONS,
-    REMOTE_OUTWARD_TOOLS, install_root,
+    AGENT_SECRET_READS, REMOTE_OUTWARD_TOOLS, TERMINAL_RUN_TOOL, install_root,
 )
 
 AGENT_MCP_REASON = (
     "An agent's MCP call passes only as a read or as an act on the allowed list, and this call is neither. Put the "
     "exact call you need in your report, the tool name and its input, and the session that spawned you makes it. "
     "(decision agent-no-remote-tools, an agent reads and the session makes the other calls)"
+)
+
+AGENT_SECRET_REASON = (
+    "An agent may not make this call: its name has the shape of a read, and it returns a credential. Put the need in "
+    "your report, and the session that spawned you makes the call if it must be made. "
+    "(decision agent-no-remote-tools, an agent reads no secret)"
+)
+AGENT_CWD_REASON = (
+    "An agent's terminal call must name a `cwd`. Without one it runs in the tab's folder while the guard judges it in "
+    "the session's folder. Send the call again with `cwd` set to the absolute path of the folder it must run in. "
+    "(decision agent-no-remote-tools, terminal commands)"
 )
 
 
@@ -58,9 +70,15 @@ def _allowed(tool: str, tool_input) -> bool:
 def judgment(tool: str, tool_input) -> str:
     """The refusal reason for an agent's call, else ''. A tool that is no MCP tool, and an outward claude-code-remote
     tool (rule agent-no-remote-tools), are not judged here."""
-    if not tool.startswith("mcp__") or tool in REMOTE_OUTWARD_TOOLS or _allowed(tool, tool_input):
+    if not tool.startswith("mcp__") or tool in REMOTE_OUTWARD_TOOLS:
         return ""
-    return AGENT_MCP_REASON
+    if tool.rpartition("__")[2] in AGENT_SECRET_READS:
+        return AGENT_SECRET_REASON
+    if tool == TERMINAL_RUN_TOOL:
+        cwd = tool_input.get("cwd") if isinstance(tool_input, dict) else None
+        if not isinstance(cwd, str) or not cwd:
+            return AGENT_CWD_REASON
+    return "" if _allowed(tool, tool_input) else AGENT_MCP_REASON
 
 
 def early_hit(call):
@@ -70,7 +88,7 @@ def early_hit(call):
         return
     tool = call.payload.get("tool_name") or ""
     tool = call.payload.get("sent_tool") or tool   # a terminal call is read as Bash by now
-    reason = judgment(tool, call.payload.get("tool_input"))
+    reason = judgment(tool, call.payload.get("sent_input", call.payload.get("tool_input")))
     if reason:
         guard_core.refuse(tool, "deny", "agent-mcp-kind", reason, tool)
 

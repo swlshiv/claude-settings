@@ -133,7 +133,7 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 
 ## An agent's MCP calls
 
-An agent's call to an `mcp__` tool is put to `hooks/guard_agent_tools.py` (rule `agent-mcp-kind`, decision `agent-no-remote-tools`), and its refusal denies the call. Each such call starts one `python3`. The session's own calls start none. A run that fails lets the call through.
+An agent's call to an `mcp__` tool is put to `hooks/guard_agent_tools.py` (rule `agent-mcp-kind`, decision `agent-no-remote-tools`), and its refusal denies the call. Each such call starts one `python3`. The session's own calls start none. When the check cannot run, the call is refused, a read too, and a note is logged: try the call again.
 
 ## The /brake command
 
