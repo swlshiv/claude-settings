@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit da0b52a0d48710ee348c2a58f5e090a0cd07e0ba
+Built from commit 202516fb43629835185c2b59349902e966b17297
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -29,7 +29,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit 9a89cae9ebd7248cd3321622c2e25c72b7013ed7
 
-Built from records commit da0b52a0d48710ee348c2a58f5e090a0cd07e0ba
+Built from records commit 202516fb43629835185c2b59349902e966b17297
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -80,6 +80,7 @@ Built from records commit da0b52a0d48710ee348c2a58f5e090a0cd07e0ba
 - record, no date: "Roster removal is retired; hatless roles keep no hand row" — lease, no step
 - record, 2026-12-22: "A lane holds its step by a lease, not by its title" — lease, no step
 - record, no date: "Only the lane gives a step lease back" — lease, no step
+- record, 2026-12-28: "A step lease tells who else edits what; it holds nothing" — lease, no step
 - record, 2026-11-15: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
 - record, no date: "The lost-work list skips lease branches" — lease, no step
