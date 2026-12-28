@@ -3423,7 +3423,7 @@ class UIWaitTest(FinderCase):
         self.assertEqual(out["counts"].get("ui-wait"), len(want), "ui-wait has no count of its own")
         self.assertEqual((out["counts"]["wait-cap"], code), (0, 1), "a ui-wait is still counted as wait-cap")
 
-    def test_the_shared_hang_bound_alone_is_no_finding(self):
+    def test_the_shared_hang_bound_alone_is_no_ui_wait(self):
         text = ui_src(
             '        app.buttons["a"].waitForExistence(timeout: UIWait.hang)',
             '        app.buttons["b"].waitForNonExistence(timeout: UIWait.hang)',
@@ -3435,11 +3435,13 @@ class UIWaitTest(FinderCase):
             "        )",
             "        // waitForExistence(timeout: 3) in a comment",
             '        let s = "wait(for: [e], timeout: 9)"',
+            "        wait(for: [own], timeout: 4)",
         )
         self.put(self.PATH, text)
         code, out = self.report()
         self.assertEqual(out["unread"], [], "the fixture is not read")
-        self.assertEqual((code, listed(out, self.PATH)), (0, []), "a wait on UIWait.hang alone is listed")
+        self.assertEqual([row for row in listed(out, self.PATH) if row[1] == "ui-wait"], ui_rows(text, "[own]"),
+                         "a wait on UIWait.hang alone is a ui-wait, or the one with its own bound is not")
 
     def test_xcui_named_only_in_a_comment_or_a_string_keeps_wait_cap(self):
         # A control: today's reading.
