@@ -8,10 +8,11 @@ also read [`layout.md`](layout.md). An entry marked Guidance is not a house rule
 ## ux-press-moves-nothing
 
 Not adopted, not a house rule: a miss is no finding (record ux-house-rules; owner, 2026-11-06
-13:11 CST, item 183 option b).
-A press, a load or a change of state moves no other content.
-Check: press each control and load each state. Pass when no other element moves or resizes. A
-loading area keeps its loaded size, and a control keeps the box of its widest label or icon.
+13:11 CST, item 183 option b). A press may move rows (owner, 2026-12-27 16:18-16:22 CST: "Yes, if it
+looks good"). That the motion is short, calm and never in the way of the next press is the design
+record's reading. The order of rows is in ux-order-holds-still. A late load that shoves the page is a
+fault in ux-vitals-measured.
+Check: none, while not adopted.
 Source: banchi D118 (a press never moves other content) and D313 (nothing moves unless moved);
 home `SPEC.md` "Look and feel" (owner, 2026-10-11); q_max D-684 (a pick moves nothing beside
 it); ios-adblock `ios/App/AdBlockApp.swift` (the state icon has a fixed frame).
@@ -92,6 +93,17 @@ Source: q_max D-675 (a filter shows only where it changes something). q_max `spe
 B2 (a disabled button says why; owner confirmed, 2026-09-29). banchi `docs/DESIGN.md` (the spend
 button is absent, not disabled, until its preflight answers).
 
+## ux-press-reads-as-press
+
+Guidance, not a house rule: a miss is advice, not a finding (record ux-house-rules). A press looks
+like a press at rest, and a press that is off looks off. Its reason shows as ux-control-earns-place
+says.
+Check: at rest, each press shows an edge, a fill or the color of a link, and its words or icon. A text
+link and a phone's bar button pass. No press looks like a plain label or a dull block. Each off press is flat and quiet, and gives its reason as
+ux-control-earns-place says. Pass when so.
+Source: the design record's reading of the owner's picture 1 (2026-12-27 15:37 CST): a wide, dark
+press with only a dollar sign, which looked off. Not his words.
+
 ## ux-one-plain-name
 
 Each screen and each act has one plain name, and each icon has one meaning.
@@ -101,14 +113,52 @@ Source: q_max D-582 (one plain name for each screen) and `docs/rules/ui-primitiv
 (one act gets one name).
 banchi `docs/DESIGN.md` UX-118 (one icon, one meaning) and `CLAUDE.md` "Register".
 
+## ux-icon-reads-at-once
+
+An icon stands alone only when the person reads its act at once. A risky press whose icon does not
+read at once carries a word beside it. A risky press is one that spends money or cannot be undone.
+Check: a reviewer who has not read the code names the act of each icon-only press, with no tooltip
+shown. Pass when the act that the reviewer names is what the press does. The orchestrator compares them.
+Judge icon by icon: a clear icon stays alone, even on a risky press, such as a sale mark or a trash
+icon that reads at once.
+Source: owner, 2026-12-27 16:18-16:22 CST: a word on the risky presses, and each icon judged on its
+own; he said the sale mark looks right, and the trash icon is pretty good for delete. Owner, 2026-12-27
+15:37 CST, picture 1: bare icons side by side. That the icons are three, and that one did not say its
+act, is the design record's reading, not his words.
+
 ## ux-label-once
 
-A label or a status word shows once on a screen. Each other place shows it by shape or colour.
+A label, a status word or a count shows once on a screen. Each other place shows it by shape or colour.
 Check: run `python3 ~/.claude/lint/label_once.py` on the `.html` files that `bin/shoot` writes. A
 second showing is a hit. Pass
 when it prints nothing, or when each hit it names is data, not a label. A word in a sentence passes.
+The script reads words only, so a count or a stop that shows twice is a hand check: the reviewer
+names each one. Pass when no one fact (a count, a stop, a status word) shows twice on one screen.
+Per-row acts and per-row states pass, and two equal numbers for different facts pass.
 Source: owner, Oct 26 20:40 CDT, on the waiting page ("Blocking", "Upcoming" and "Whenever" three
-times or more: too much verbiage).
+times or more: too much verbiage). Owner, 2026-12-27 15:37 CST, pictures 1 and 6: he sent them. The
+repeats the design record reads in them (a count and a stop said twice) are the design record's
+reading, not his words.
+
+## ux-fewest-words
+
+Each label and sentence uses the fewest words that still say the thing, and no word splits across
+lines and no label, button or heading wraps awkwardly.
+Check: at each changed size, read each label and sentence on the screen. Pass when a reviewer names
+no sentence that a shorter one would carry, no word breaks mid-word, and no label, button or heading
+wraps awkwardly.
+Source: owner, 2026-12-27 15:37 CST: brevity and text wrapping. Owner, 2026-12-27 16:18-16:22 CST: yes
+to fewest words. The reading that no label, button or heading wraps awkwardly is the design record's.
+
+## ux-estimate-tilde
+
+An estimate in a figure shows "~" on screen, and a screen reader hears "about". This covers figures,
+not prose.
+Check: search each changed screen's figures, such as its money, times and counts, for an estimate.
+Pass when each estimate in a figure on screen starts with "~", for example "~$4.50" or "~20 min",
+no figure shows the word "about" before a number, and a screen reader reads each one with "about".
+Source: owner, 2026-12-27 19:01 CST: "you can always use ~ instead of the word about in my design
+language". The limit to figures and the screen-reader half are the design record's reading.
 
 ## ux-a11y-floor
 
@@ -116,17 +166,46 @@ Guidance, not a house rule: a miss is advice, not a finding (record ux-house-rul
 Each screen meets the accessibility floor in `a11y.md`.
 Check: run the CI check in `a11y.md` on the changed screens, at each size and theme they ship in.
 For native iOS the check is the XCUITest audit, which is optional: run it only where the repo turns it on.
-Pass when each CI check the repo runs is green and the hand checks there pass.
+Pass when each CI check the repo runs is green and the hand checks there pass. Contrast is measured
+on the ground as drawn: a tint over a tint, and opacity, count.
 Source: q_max D-648 (contrast floor); banchi `app/tests/gallery.spec.ts` (axe on the kit);
 sillage `CLAUDE.md` (axe reads contrast as incomplete under jsdom, and a placeholder passes axe);
-ios-adblock `ios/App/AdBlockApp.swift` (Dynamic Type).
+ios-adblock `ios/App/AdBlockApp.swift` (Dynamic Type). Banchi design system, section 5 (the
+ground as drawn).
 
 ## ux-answer-at-press
 
 The answer to a press shows where the press was.
 Check: press each control that gives an answer, such as a count, a message or a state change.
-Pass when each answer appears at the control that was pressed, or beside it.
+Pass when each answer appears at the control that was pressed, or beside it. The reason of a refused save passes in a
+notice that names the act (`ux-refused-save-returns`), since the person has moved on by then.
 Source: banchi D118 and UX-058, q_max D-640.
+
+## ux-opens-where-pressed
+
+Nothing slides in from a side edge as a panel, over the page or beside it. Details, a form or a tool open under or
+beside their press, in the page, as a screen, as a phone's bottom sheet, or as a centred window. A side
+navigation menu passes as navigation.
+Check: press each control that opens something: a card, a row's details, a form, a tool, a list of
+choices. Pass when each one opens in one of those places. A side panel that opens over content or pushes it
+aside fails, unless it is the navigation menu. A pane that is always part of the page passes.
+Source: owner, 2026-12-27 15:37 CST, picture 3: he dislikes the side shelf that the plus opened, and
+dislikes that shelf throughout the app. The shelf's size is the design record's reading. Owner,
+2026-12-27 16:18-16:22 CST: yes to nothing coming in from the side, forms and tools too. The bottom
+sheet, the screen and the centred window are the design record's reading, not his words.
+
+## ux-error-beside-what-failed
+
+An error shows beside the thing that failed. One failed item's error stands beside that item. A banner
+or summary that covers usable work fails. A form's error summary, or a page-wide failure, may stand at
+the top of its page when it covers nothing usable.
+Check: force each error state on each changed screen. Pass when a failed item's error sits beside
+that item, and no error covers a control, a field or content that the person can still use. A form's
+error summary or a page-wide banner passes when it covers nothing usable. A phone's own alert passes when
+the person must answer it before the next act. A refused save may give its reason in a notice that names
+the act (ux-refused-save-returns), when the notice covers nothing usable.
+Source: owner, 2026-12-27 15:37 CST, picture 6: he finds an overtly large banner error unwelcome.
+The banner's covering of the tiles and the last capture is the design record's reading of picture 6.
 
 ## ux-long-run-stops
 
@@ -157,6 +236,78 @@ stepper or toggle, gives a haptic on a change. Pass also when the screen's desig
 it does not. The design reviewer checks it.
 Source: owner, 2026-11-01 12:18 CST, in chat: "apps should consider integrating haptics on
 things like sliders to make it feel substantial".
+
+## Saves and speed
+
+The screen never waits for the server. Owner, 2026-12-27 19:42 CST: "assuming optimism" everywhere, since the save
+"should be in the back end while it feels zippy for me". [`saves.md`](saves.md) holds the test for these rules and the
+code to read first.
+
+## ux-act-shows-at-once
+
+An act shows its result at the press and saves behind the person, so the next act never waits for a save.
+Check: hold the save's answer, act, then act again. Pass when both results show before any answer. A
+press that is dropped or refused because a save is out fails. An act that `ux-wait-has-reason` lets wait passes.
+Source: degen record stored-write-queue (a tap changes the screen at once and a queue sends it); banchi
+`app/src/writeLine.ts` (a screen's line of saves).
+
+## ux-saves-keep-order
+
+Saves of one thing reach the server in the order of the presses, so the last press is what stays.
+Check: act twice on one thing while the first save is held. Pass when the second save goes out only after the first is
+answered. Two saves out at once can arrive in either order.
+Source: banchi `app/src/writeLine.ts` (one save at a time, in press order).
+
+## ux-refused-save-returns
+
+A refused save puts back what its act changed and says why, at that act or in a notice that names it, so the person can act
+on it. The other saves go on.
+Check: act on two things, then refuse the first save. Pass when the first act is undone on screen with its reason, and the
+second save still goes out and stands.
+Source: degen record stored-write-queue (a refusal undoes that one change); banchi `app/src/OrdersWalkPane.tsx` (the row
+goes back, with a toast).
+
+## ux-saved-means-saved
+
+No word or mark says that the server has an act before the server has answered, so the person can trust it.
+Check: hold the save and read the screen. Pass when no "saved", "sent" or "deleted" shows until the answer. A toggle whose
+own name is such a word, such as a bookmark that reads "Saved", may change at the press.
+Source: degen `ChatSaveModel.swift` (the toast says "Chat saved" only when that save no longer waits to be sent).
+
+## ux-undo-reaches-unsent
+
+Where an act offers Undo, the Undo works while the save is still out or not yet sent, so a wrong press costs nothing. An act
+that `ux-wait-has-reason` makes wait is not covered.
+Check: hold the save, act, then undo. Pass when the screen shows the undo at once, and after the answers the server
+counts the act as not done. A history may keep both.
+Source: banchi `docs/specs/undo.md` section 10 (a sale still in the line is cancelled, one in flight is reversed).
+
+## ux-wait-has-reason
+
+An act waits for the server only when the person would be misled if it did not. Five kinds of act wait: one that moves
+money, a paid run, a send to an outside service such as a shop, a delete with no way back, and an act whose result only
+the server can make, such as a sign-in, an import or a preview. The screen says at the press that the act runs, and every other act
+on the screen still works.
+Check: list each act that waits. Pass when each is one of the five, shows that it runs, and leaves every other act on the
+screen working. An act of the first four kinds
+that shows as done before the answer fails, with one exception: a delete may hide its row at once, and says "deleted" only
+after the answer.
+Source: degen records stored-copy-first (adding a source and the Telegram login wait) and stored-write-queue (a delete
+hides at once and goes out from the queue).
+
+## ux-route-trips-budgeted
+
+A route makes the same number of database trips however much data it reads, so a screen stays fast as the data grows.
+Check: a test runs each route that a screen reads at two data sizes. Pass when the count of trips does not grow. A repo with no database is n/a.
+Source: q_max D-716 (speed has two budgets) and `harness/query-budget.mjs`; banchi `harness/tests/t7/read_budget.py`.
+
+## ux-screen-requests-budgeted
+
+A screen asks for each thing once when it opens, and a request waits for another only when it uses its answer, so the
+screen opens as fast as its data allows.
+Check: a test opens each screen and lists its requests. Pass when no address, query included, shows twice, and a request that
+starts after another one uses its answer. The next page of a list and a read after a save pass.
+Source: q_max D-716 (speed has two budgets) and its `BUDGET-<screen>` checks in `harness/browser/verify.test.mjs`.
 
 ## Browser and 3D
 
@@ -242,9 +393,13 @@ holds still on a real phone.
 Check: record a lab trace of the changed route on a mobile profile. Pass when LCP, INP (or Total
 Blocking Time in the lab) and CLS meet web.dev's "good" lines. Where field data at the 75th percentile
 exists, it must also pass. Field data is in CrUX through PageSpeed Insights, or the repo's own field log.
+A load that finishes late moves no content the person is reading or about to press, and a loading area
+keeps its loaded size.
 Source: [web.dev, Web Vitals](https://web.dev/articles/vitals) (the "good" lines, and the 75th
 percentile for field data) and [web.dev, Total Blocking Time](https://web.dev/articles/tbt) (the lab
-TBT line); impeccable `optimize` gives the lines as advice with no check.
+TBT line); impeccable `optimize` gives the lines as advice with no check. The late-load part is the
+design record's reading of the owner's answer of 2026-12-27 16:18-16:22 CST (a press may move rows),
+not his words.
 
 ## ux-feature-baseline-or-fallback
 

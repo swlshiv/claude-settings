@@ -540,7 +540,7 @@ Other tools, in `judge` order:
                        deny. Text: hooks/guard_search_claim.py
   pick-cites-ruling    deny. Text: hooks/guard_pick_cite.py
   verdict-claim-needs-run
-                       deny. A send that forecasts a check's verdict with no run this turn and no cite. Text: hooks/guard_send_verdict.py
+                       deny. A send that forecasts a check's verdict with no run this turn and no cite, and a commit whose `Verified:` line claims a pass for a refused, failed or running check. Text: hooks/guard_send_verdict.py
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   run-cancel           deny. Text: hooks/guard_run_cancel.py
   pr-close-needs-reason

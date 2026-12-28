@@ -1721,10 +1721,11 @@ def track_events(command, call_id, cwd, powershell=False):
     repo, draft),'checks' (the PR number, branch or '' it names, repo), 'check_runs' (repo, ref), 'run_view' (repo), 'headview'
     (the PR number, branch or '' of a `gh pr view --json headRefOid`, repo), 'revparse' (the branch of `origin/<branch>`),
     'push' (true for a dry run), 'switch' (None) and 'create_api' (one event for all the `gh api` creates of the command:
-    the repo of each, in call order: None for the folder's own, `?` for one that is not plain text). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
+    the repo of each, in call order: None for the folder's own, `?` for one that is not plain text or is the own repo of
+    another folder, which the command moved to). Quoted text, heredoc bodies and `#` comments are no call (shell_calls); a quoted URL is
     read (keep_quoted)."""
     events, api_repos = [], []
-    for shell_words in shell_calls(command, keep_quoted=True, powershell=powershell):
+    for index, shell_words in enumerate(shell_calls(command, keep_quoted=True, powershell=powershell)):
         start = resolve_command(shell_words)
         if start is None:
             continue
@@ -1743,7 +1744,8 @@ def track_events(command, call_id, cwd, powershell=False):
         elif gh_sub(words, "api") is not None:
             made = api_create_repo(gh_sub(words, "api")[1])
             if made is not None:
-                api_repos.append(made or None)
+                folder = None if made else moved_to(command, cwd, index, powershell)
+                api_repos.append(made or (None if folder in (None, cwd or None) else "?"))
             for w in gh_sub(words, "api")[1]:
                 m = CHECK_RUNS_REF.search(w)
                 if m:
@@ -1782,7 +1784,7 @@ def api_create_repo(args):
 
 def api_created(text):
     """[(number, repo or None)] of the PRs a `gh api` create's output names, in order. Each line gives at most one: a JSON
-    object its html_url or its one whole number, any other line its PR URL or a number API_NUMBER_LINE takes. The whole
+    object its html_url or its one whole number of at most 7 digits (an id is longer), any other line its PR URL or a number API_NUMBER_LINE takes. The whole
     answer may span lines or be cut, so its html_url is read last, from the text. When a call in the output failed, only
     a URL counts: a bare number may be another command's."""
     failed = API_FAILED.search(text)
@@ -1791,7 +1793,7 @@ def api_created(text):
         url = PR_FULL_URL.fullmatch(str(obj.get("html_url")))
         if url:
             return url.group(4), "%s/%s" % url.group(2, 3)
-        whole = [] if failed else [v for v in obj.values() if type(v) is int]
+        whole = [] if failed else [v for v in obj.values() if type(v) is int and 0 < v < 10 ** 7]
         return (str(whole[0]), None) if len(whole) == 1 else None
 
     def of_line(line):
