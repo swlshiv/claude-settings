@@ -76,6 +76,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import guard  # noqa: E402  is_test_rel is the one home of what a test path is (hooks/guard.py)
+from shared_names import user_cache_folder  # noqa: E402
 
 FOLDERS = ("hooks", "lint")
 TARGET = "3.9-"
@@ -121,18 +122,6 @@ def product_files(root):
 def venv_python(venv):
     parts = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
     return os.path.join(venv, *parts)
-
-
-def user_cache_folder():
-    """The user's cache folder: macOS ~/Library/Caches, Windows %LOCALAPPDATA%, else an absolute $XDG_CACHE_HOME or
-    ~/.cache. The temp folder is no home for a cache: macOS empties it of old files."""
-    home = os.path.expanduser("~")
-    if sys.platform == "darwin":
-        return os.path.join(home, "Library", "Caches")
-    if os.name == "nt":
-        return os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
-    xdg = os.environ.get("XDG_CACHE_HOME", "")
-    return xdg if os.path.isabs(xdg) else os.path.join(home, ".cache")  # the XDG standard ignores a relative path
 
 
 def uses_default_cache():

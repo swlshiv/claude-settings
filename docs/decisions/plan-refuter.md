@@ -43,7 +43,7 @@ owner only when the session holds one of these:
   points at a file passes when its id is cited.
 - With no id cited: a finished refuter run whose whole brief holds every option label as a phrase, compared folded.
   A label stands as a phrase when it is set off by punctuation, a line end, `or`, `and`, `vs` (and `either` before it), or an option key (`a)`, `1.`) at a line start: `Yes` is not in "the yes path". A label's own option key is no part of it. (read hooks/question_form.py folded_in)
-- A delivered send to the consultant's lease id (`own_session.lease_send_id`), which backs every later question of the session (read hooks/guard_search_claim.py consultant_sent).
+- A delivered send to the consultant's lease id (`own_session.lease_send_id`), or a mail to it that `mail status` shows taken, which backs every later question of the session (read hooks/guard_search_claim.py consultant_sent).
 
 Exempt: a question with the line `Owner-only: meaning` (what he means) or `Owner-only: test` (a test only he can
 run). The reason comes from that list, in `question_form.CONSULT_EXEMPT_REASONS`; a grant is no reason, and free text does

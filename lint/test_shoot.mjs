@@ -164,7 +164,7 @@ after(async () => {
 
 async function chromium(t) {
   if (browser) return browser;
-  browser = await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
+  browser = await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   return browser;
 }
 

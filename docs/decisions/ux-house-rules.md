@@ -11,6 +11,8 @@ A guideline becomes a house rule only when it makes the build better for the per
 its rule sentence names that outcome. A standard level that is not legally required, such as a higher
 WCAG level, is not taken on by choice (owner, 2026-11-01 12:23 CST, by triage).
 
+The owner's grant (owner, 2026-12-27 19:01 CST), exact words: "let me know if any of the design language ure building here are takeaways to improve both claude-settings gneeral guideliens for front end design + the design-review skill we have, you're welcome to rennovate them as you improve yourself with my input as those come."
+
 - The house rules (owner, item 183 (ux-house-rule-ids, which UX rules are house rules): note
   2026-11-06 11:22 CST, picks 13:11 CST). Each id has its entry in `principles.md` (P) or
   `layout.md` (L) in `docs/design/`:
@@ -18,7 +20,7 @@ WCAG level, is not taken on by choice (owner, 2026-11-01 12:23 CST, by triage).
   - `ux-long-run-stops` (P): a run of more than a few seconds has a Stop control.
   - `ux-all-is-well` (P): a status summary names only what is not normal.
   - `ux-thumb-zone` (P): on a phone, the main input and action are in thumb reach.
-  - `ux-label-once` (P): a label or status word shows once on a screen.
+  - `ux-label-once` (P): a label or status word shows once on a screen; a count too, since the 2026-12-27 grant.
   - `ux-works-when-script-fails` (P): content and the main action work with script or WebGL off.
   - `ux-lost-scene-recovers` (P): a 3D scene shows words on context loss and comes back.
   - `ux-still-scene-draws-nothing` (P): a 3D scene at rest draws nothing.
@@ -34,13 +36,36 @@ WCAG level, is not taken on by choice (owner, 2026-11-01 12:23 CST, by triage).
   - `ux-keep-what-was-made` (P): input no server can return survives leaving and coming back.
   - `ux-control-earns-place` (P): a control that changes nothing is absent; an off one says why.
   - `ux-one-plain-name` (P): one name per screen and act, one meaning per icon.
-  - `ux-gap-on-parent` (L): the parent spaces its children with `gap`.
+  - `ux-gap-on-parent` (L): the parent spaces its children with `gap`; the rows of one group share one gap, since the 2026-12-27 grant.
   - `ux-layout-primitives` (L): a page is built from named layout primitives.
   - `ux-component-reads-its-box` (L): a shared component picks its shape from its own width.
   - `ux-variant-extends-home` (L): a variant extends its shared component, never copies it.
   - `ux-fluid-tokens` (L): sizes that grow with the box come from tokens.
+- House rules added under the owner's grant of 2026-12-27 19:01 CST:
+  - `ux-opens-where-pressed` (P): nothing slides in from a side edge as a panel, over the page or beside it; details, a form or a tool open under or beside their press, in the page, as a screen, as a phone's bottom sheet, or as a centred window; a side navigation menu passes as navigation.
+  - `ux-error-beside-what-failed` (P): one failed item's error stands beside that item, and no error covers usable work; a phone's own alert passes, and a refused save may give its reason in a notice that names the act.
+  - `ux-icon-reads-at-once` (P): an icon stands alone only when it reads at once; a risky press (spends money or cannot be undone) whose icon does not read at once carries a word.
+  - `ux-fewest-words` (P): each label and sentence uses the fewest words that say the thing; no word splits across lines, and no label, button or heading wraps awkwardly.
+  - `ux-estimate-tilde` (P): an estimate in a figure shows "~" on screen, and a screen reader hears "about".
+  - `ux-row-edges-line-up` (L): the end marks of the rows in one list share one edge, and no end mark wraps.
+- The screen never waits for the server (owner, 2026-12-27 19:42 CST, typed to the Banchi lead session, about three
+  server repos: "essentially assuming optimism everywehre"; "in review queue after i pick a number it waits for that to
+  svae/loda before feeding me the next when inr eality that should be in the back end while it feels zippy for me"):
+  - `ux-act-shows-at-once` (P): an act shows its result at the press and saves behind.
+  - `ux-saves-keep-order` (P): saves of one thing go out in press order.
+  - `ux-refused-save-returns` (P): a refused save undoes its own act, with the reason, and stops no other.
+  - `ux-saved-means-saved` (P): nothing says saved before the server answers.
+  - `ux-undo-reaches-unsent` (P): undo works on an act whose save is still out.
+  - `ux-wait-has-reason` (P): five kinds of act wait, and no other.
+  - `ux-route-trips-budgeted` (P): a route's database trips do not grow with the data.
+  - `ux-screen-requests-budgeted` (P): a screen asks for each thing once when it opens.
+- Our reading, not the owner's words, for those eight: the split into rules, the list of acts that wait, and the two
+  budgets (q_max D-716, owner, 2026-10-06). The shared part is the rules, one test in `docs/design/saves.md` and four rows
+  in `compliance-check`. It is no shared code: the three repos run on three stacks, and two already have a line of saves.
+  A script that counts the writes was weighed and dropped, because it reads the line that sends and not the press that
+  waits: on banchi's Review, the line is in use and a busy flag still drops the next press (refuter, 2026-12-27).
 - Guidance, not house rules: `ux-order-holds-still`, `ux-statements-are-true`, `ux-no-dead-end`,
-  `ux-machine-text-hidden`, `ux-a11y-floor`, `ux-text-zooms` (P) and `ux-control-beside-area` (L). Each entry says
+  `ux-machine-text-hidden`, `ux-a11y-floor`, `ux-press-reads-as-press`, `ux-text-zooms` (P), `ux-control-beside-area` (L) and `ux-row-controls-share-height` (L). Each entry says
   "Guidance", and a miss is advice, not a finding.
 - Not adopted: `ux-press-moves-nothing` (P), item 183 option b (owner, 2026-11-06 13:11 CST). A lane checks
   `ux-swift-same-intent` (L), roadmap step ux-swift-same-intent-check.

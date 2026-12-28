@@ -268,20 +268,23 @@ def ci_job_text():
         return f.read()
 
 
-def run_step(step, env_values, runner_os, hang=None):
+def run_step(step, env_values, runner_os, hang=None, tree=None):
     """(process, recorded lines, verdict calls) of one run step's script. `python` and `python3` are recording stubs: a
     recorded line is `<interpreter> <file>`, so a run shows which interpreter ran which file. `bin/verdict` in the step's
     folder is a recording stub (VERDICT_STUB) that passes its command through: each verdict call is (VERDICT_HANG_SECONDS,
     VERDICT_FULL_LOG, the command it wrapped), so a file that runs through bin/verdict shows here. `hang` names the command
     the verdict stub stops with exit 124. `bin/ci-job` in the folder is a copy of the real file (ci_job_text). The caller's
-    VERDICT_* variables never reach the step, and each step value reads as the runner gives it (its quotes and comment gone)."""
-    folder = fresh_dir()
+    VERDICT_* variables never reach the step, and each step value reads as the runner gives it (its quotes and comment gone).
+    With `tree` (a callable that fills the step's folder), `python` and `python3` run this interpreter in place of recording, no
+    caller's *_SHARD or MERGE_TESTS reaches the step, and the folder is made under the caller's VERDICT-free TMPDIR."""
+    folder = fresh_dir() if tree is None else tempfile.mkdtemp(dir=env_values["TMPDIR"])
     bindir = os.path.join(folder, "stubs")
     os.makedirs(bindir)
     for name in ("python", "python3"):
         path = os.path.join(bindir, name)
         with open(path, "w", encoding="utf-8", newline="\n") as f:
-            f.write('#!/bin/sh\nprintf \'%s %s\\n\' "$(basename "$0")" "$*" >> "$RECORD_FILE"\n')
+            f.write('#!/bin/sh\nprintf \'%s %s\\n\' "$(basename "$0")" "$*" >> "$RECORD_FILE"\n' if tree is None
+                    else '#!/bin/sh\nexec %s "$@"\n' % shlex.quote(sys.executable.replace("\\", "/")))
         os.chmod(path, 0o755)
     os.makedirs(os.path.join(folder, "bin"))
     verdict = os.path.join(folder, "bin", "verdict")
@@ -293,6 +296,9 @@ def run_step(step, env_values, runner_os, hang=None):
     record = os.path.join(folder, "record.txt")
     verdict_record = os.path.join(folder, "verdicts.txt")
     env = {k: v for k, v in os.environ.items() if not k.startswith("VERDICT_")}
+    if tree is not None:
+        env = {k: v for k, v in env.items() if not k.endswith("_SHARD") and k != "MERGE_TESTS"}
+        tree(folder)
     env.update({k: yaml_scalar(v) for k, v in env_values.items()})
     env.update(RUNNER_OS=runner_os, RECORD_FILE=record, STUB_VERDICT_RECORD=verdict_record, STUB_HANG_FILE=hang or "",
                GITHUB_WORKSPACE=folder, PATH=bindir + os.pathsep + os.environ.get("PATH", ""))

@@ -2,10 +2,6 @@
 
 export const STALE_MS = 120_000
 export const HEARTBEAT_MS = 30_000
-export const MAIL_TIP_KEY = 'mailtip' // { tip, at }: the mailbox's tip as last read by any session
-export const MAIL_FRESH_MS = 20_000 // under one beat, so a lone session checks on each beat
-export const MAIL_TIMEOUT_MS = 30_000
-export const mailText = lines => ['session-board: new git mail for this session. Run its read command, and take it before you act on it.', ...lines].join('\n')
 export const ENTRY_MAX_BYTES = 1024
 export const DETAIL_MAX_BYTES = 3072
 export const MAX_KEYS = 200 // entries read per refresh, newest key first
@@ -478,9 +474,9 @@ export const BRAKE_LEVELS = [
     refuses: () => true,
   },
 ]
-// The lines in force are five numbers, one per row, in row order. BRAKE_LEVELS holds the defaults; the person's saved
-// lines (store key BRAKE_LEVELS_KEY, written by /brake) replace the `at` of each row. brakeRows is read at each
-// session.measure reading, never once at load.
+// The lines in force are five numbers, one per row, in row order, and replace the `at` of each row. They come from the
+// first of: the person's saved lines (store key BRAKE_LEVELS_KEY, written by /brake), the shared userConfig option
+// brake_lines (read at load), BRAKE_LEVELS' own numbers. brakeRows is read at each session.measure reading, never once at load.
 export const BRAKE_LEVELS_KEY = 'brake-levels'
 export const BRAKE_DEFAULT_LINES = BRAKE_LEVELS.map(r => r.at)
 // The five lines in ascending order, each a number from 1 to 100, else null. Rows must stay ascending: each row adds to the rows under it.
@@ -500,11 +496,16 @@ export function parseLineEdit(text) {
   const row = BRAKE_LEVELS.findIndex(r => r.word === word)
   return row < 0 ? null : { row, n: Number(m[2]) }
 }
-// What a store value holds: { lines, custom }. A missing, bad or out-of-order value gives the defaults, never no brake.
-export function brakeLines(raw) {
+// What is in force for a store value and the shared lines (null when the option is missing or bad): { lines, custom }.
+// custom: saved lines are in force over shared ones, equal or not, or differ from the code defaults where nothing is shared.
+// A missing, bad or out-of-order value never means no brake.
+export function brakeLines(raw, shared) {
+  const base = shared ?? BRAKE_DEFAULT_LINES
   const lines = raw && typeof raw === 'object' ? parseLines(raw.levels) : null
-  return lines ? { lines, custom: lines.some((n, i) => n !== BRAKE_DEFAULT_LINES[i]) } : { lines: BRAKE_DEFAULT_LINES.slice(), custom: false }
+  return lines ? { lines, custom: !!shared || lines.some((n, i) => n !== base[i]) } : { lines: base.slice(), custom: false }
 }
+// Where the lines in force come from, as the read-out and the pane head them.
+export const brakeSource = (custom, shared) => (custom ? 'saved with /brake' : shared ? 'shared setting' : 'default')
 export const brakeRows = lines => BRAKE_LEVELS.map((r, i) => ({ ...r, at: lines[i] }))
 // Under the lowest row nothing is refused, so a call is not examined at all.
 export const brakeLowest = rows => rows[0].at
@@ -572,10 +573,10 @@ function wrapLines(text, indent, width) {
 
 // The read-out, in groups of lines of 60 characters or fewer, one blank line between groups: each window's last reading and
 // reset time, the level in force at `now` and the next line; the five rows with their effects; how to change them.
-export function brakeReadout(windows, now, lines, custom) {
+export function brakeReadout(windows, now, lines, custom, shared) {
   const rows = brakeRows(lines)
   const table = [
-    `Lines (${custom ? 'saved with /brake' : 'default'}):`,
+    `Lines (${brakeSource(custom, shared)}):`,
     ...rows.flatMap(r => [`${r.at}% ${r.word}`, ...r.effects.flatMap(e => wrapLines(e, EFFECT_INDENT, READOUT_WIDTH))]),
   ]
   const set = ['Change the lines (five ascending numbers):', `/brake usage ${BRAKE_DEFAULT_LINES.join(' ')}`, '/brake usage <word> <n>', '<word> is one of the names above.', 'New lines reach every session at its next reading.']
