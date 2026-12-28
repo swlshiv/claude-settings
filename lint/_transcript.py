@@ -724,9 +724,13 @@ def last_incoming_index(records, acks=None, queued=False, after_reply=False, not
     mail_targets). A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
     sends before it stay in the turn. The ack uses up that sender's targets, so only its first reply is an
-    ack; a later message from it starts a turn."""
+    ack; a later message from it starts a turn.
+
+    With `acks` given, a mail reply is an ack too: a task notice (`mail wait` ending) whose turn start line names, as
+    `re`, a mail this turn sent starts no turn. It names no sender, so the `re` id is its proof. Each mail is acked once."""
     found, sent, between_calls = None, set(), False
-    mails = mail_sends(records) if acks else {}
+    mails = None  # mail_sends, read only once a send or a reply line needs it
+    uses, before, acked = [], None, set()  # this turn's tool_use ids, and the turn a task notice just ended
     for i, rec in enumerate(records):
         queued_here = queued and queued_prompt(rec) is not None
         if is_incoming(rec) or queued_here:
@@ -736,15 +740,29 @@ def last_incoming_index(records, acks=None, queued=False, after_reply=False, not
             if reach & sent:
                 sent -= reach
                 continue
-            found, sent = i, set()
-        elif acks and not rec.get("isSidechain"):
+            notice = acks is not None and is_task_notice(rec)
+            before = (found, sent, uses) if notice else None
+            found, sent, uses = i, set(), []
+        elif acks is not None and not rec.get("isSidechain"):
             for use in tool_uses(rec):
+                uses.append(use.get("id"))
                 sent |= send_targets(use)
-                for _, addr in mails.get(use.get("id"), ()):
-                    sent |= mail_targets(addr)
+                if acks:
+                    mails = mail_sends(records) if mails is None else mails
+                    for _, addr in mails.get(use.get("id"), ()):
+                        sent |= mail_targets(addr)
+            replies = _turn_start_replies(rec) if before else []
+            if replies:
+                mails = mail_sends(records) if mails is None else mails
+                answered = {mid for use_id in before[2] for mid, _ in mails.get(use_id, ())} - acked
+                if answered.intersection(replies):
+                    acked |= answered.intersection(replies)
+                    found, sent, uses = before[0], before[1] | sent, before[2] + uses
+                    before = None
         if rec.get("isSidechain") or rec.get("type") == BLOB_TYPE:
             continue
         if rec.get("type") == "assistant":
+            before = None  # the turn start's lines come before the first answer
             between_calls = any(True for _ in tool_uses(rec))
         elif rec.get("type") == "user":
             between_calls = _holds_tool_result(rec)
@@ -1007,6 +1025,10 @@ def send_targets(use):
 MAIL_SEND_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+send\b")
 MAIL_STATUS_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+status\b")
 MAIL_SENT_LINE_RE = re.compile(r"^sent ([0-9a-f]{12}) to (\S+)", re.M)
+# A turn start's line for a mail that is a reply (hooks/mail.py `render`): group 1 is the mail id it answers.
+MAIL_REPLY_LINE_RE = re.compile(r"^mail: [0-9a-f]{12} from \S+ kind reply re ([0-9a-f]{12}),", re.M)
+# With no readable shared_names no record is a task notice, so no mail reply is an ack.
+_TASK_NOTICE = tuple(t for t in [getattr(_SHARED_NAMES, "TASK_NOTIFICATION_TAG", None)] if t)
 MAIL_TAKEN_LINE_RE = re.compile(r"^([0-9a-f]{12}) taken\b", re.M)
 # With no readable shared_names no shell call is read, so no mail counts.
 _SHELL_TOOLS = getattr(_SHARED_NAMES, "SHELL_TOOLS", ())
@@ -1041,6 +1063,20 @@ def mail_sends(records):
 def mail_taken_ids(records):
     """The mail ids a `mail status` result in `records` shows taken."""
     return {mid for _, out in _shell_results(records, MAIL_STATUS_CMD_RE) for mid in MAIL_TAKEN_LINE_RE.findall(out)}
+
+
+def is_task_notice(rec):
+    """True when the message record `rec` is a background task's notice, as `mail wait` ending is."""
+    return bool(_TASK_NOTICE) and opens_with_frame(rec, _TASK_NOTICE)
+
+
+def _turn_start_replies(rec):
+    """The mail ids that the turn start lines in `rec` say a reply answers, when `rec` is a UserPromptSubmit hook's
+    output, else none."""
+    att = rec.get("attachment") if rec.get("type") == "attachment" and not rec.get("isSidechain") else None
+    if not isinstance(att, dict) or att.get("hookEvent") != "UserPromptSubmit":
+        return []
+    return MAIL_REPLY_LINE_RE.findall(str(att.get("content", "")))
 
 
 def mail_targets(addr):

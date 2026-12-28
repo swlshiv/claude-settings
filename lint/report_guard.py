@@ -250,7 +250,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
     SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
-    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses, mail_sends, mail_taken_ids, mail_targets,
+    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses, is_task_notice, mail_sends, mail_taken_ids, mail_targets,
     is_page_call, page_call_is_read, written_docs)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -3033,10 +3033,11 @@ def _mailed(records, root):
 
 def _turn_acts(records, turn, acks, mailed):
     """(main-session tool uses, the send targets of each) in the turn. `turn` ends at the last incoming
-    message; when that message is the ack of a send from a session in `acks`, the turn reaches back past it.
+    message; when that message is the ack of a send from a session in `acks`, or a task notice that brings a mail
+    reply to a mail this turn sent, the turn reaches back past it (last_incoming_index).
     A call in `mailed` (_mailed) targets what its mail named."""
     cut = len(records) - len(turn)
-    if cut and peer_sender(records[cut - 1]) in acks:
+    if cut and (peer_sender(records[cut - 1]) in acks or is_task_notice(records[cut - 1])):
         idx = last_incoming_index(records, acks)
         turn = records if idx is None else records[idx + 1:]
     uses = [u for r in turn if not r.get("isSidechain") for u in tool_uses(r)]
