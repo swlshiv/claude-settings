@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 0da6d7388e822a7f767030209ea4e57a2faa29e9
+Built from commit ad1615affb688dbb966a33591c50a0ba427ff960
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -556,7 +556,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-browser-keychain` | The rule: A browser script launches Chromium with --use-mock-keychain and --password-store=basic. | [`docs/debts/child-browser-keychain.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-browser-keychain.md) |
 | `child-caution-ungraded` | The compliance check lists the caution texts of a child for the owner to prune. | [`docs/debts/child-caution-ungraded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-caution-ungraded.md) |
 | `child-ci-green-unmeasured` | No one has read whether the latest CI runs of the child repos are green. | [`docs/debts/child-ci-green-unmeasured.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-green-unmeasured.md) |
-| `child-ci-hand-rows` | The rule: Third-party actions are pinned by SHA, checkouts set persist-credentials false, no check is piped into tail or head, and each fetch-depth 0 names its reader, in every workflow and action. | [`docs/debts/child-ci-hand-rows.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-hand-rows.md) |
+| `child-ci-hand-rows` | The `ci` probe grades pins, checkout credentials, pipes and a missing depth comment. | [`docs/debts/child-ci-hand-rows.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-hand-rows.md) |
 | `child-ci-not-as-good` | The owner asked that child repos have "just as equally good CI" (owner, 2026-12-21 about 23:25 CST, relayed to this session; the words are relayed, not typed here). | [`docs/debts/child-ci-not-as-good.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-not-as-good.md) |
 | `child-ci-scope-if` | The rule: A CI step's scope `if:` also runs on non-PR events, and a failed detect job runs the check (skip only on an exact 'false'). | [`docs/debts/child-ci-scope-if.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-scope-if.md) |
 | `child-ci-time-caps` | The rule: No CI step caps its time. | [`docs/debts/child-ci-time-caps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ci-time-caps.md) |
