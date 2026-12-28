@@ -1,0 +1,1 @@
+- git-home-plan-12-16: Item 733 asks the owner whether git or a host joins the two accounts. Decision page-moves-off-claude-artifacts gives a design answer (a host serves the page, and its data lives in git, not in one Claude account's artifacts), but I found no owner ruling on 733 on main or origin/roadmap, and that decision leaves the cross-account mailbox reach unmeasured.
