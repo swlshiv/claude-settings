@@ -3430,6 +3430,10 @@ class LintTools(Job):
     def git(self, *a):
         subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)
 
+    def run_job(self, *steps, env=None, **options):
+        # A lane's run, never CI's: with CI set the Code check reds on a helper this fixture tree lacks.
+        return super().run_job(*steps, env=dict({"CI": ""}, **(env or {})), **options)
+
     def lane(self, files):
         with open(os.path.join(self.root, "base.py"), "w", encoding="utf-8") as f:
             f.write("x = 1\n")
@@ -3818,6 +3822,7 @@ class CodeCheckFromCopiedInstall(Job):
         # copy-of: lint/compliance_probes.py: the action runs a subset of GROUPS, and each name must print its own line, so a renamed group fails here
         for probe in ("restates", "aligned", "facts", "supersede", "slugs", "hookpaths"):  # each of the six steps reached its probe
             self.assertRegex(log, r"(?m)^%s: in shape" % probe, out + log)
+        self.assertRegex(log, r"(?m)^(::warning::)?added-files: ", out + log)  # the added-file step ran too
 
     def test_a_claude_md_cites_fact_that_is_false_fails_the_row(self):
         self.lane({"a.py": 'print("fine")\n'})

@@ -1595,7 +1595,9 @@ CHILD_ROWS = [
     ("mailaudit", None, "src/view-rules.mjs", "test/view-rules.test.mjs", {
         "classify": "fail_line", "argv": ["node", "{suite}"],
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
-        "lockfile": "package-lock.json", "link": "node_modules"}),
+        "lockfile": "package-lock.json", "link": "node_modules",
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+        "select": ["python3", "{settings}/lint/shared_picker.py", "--profile", "mailaudit", "{path}"]}),
     ("home", "js", "web/model.js", "web/model.test.js", {
         "classify": "node_tap", "argv": ["node", "--test", "--test-reporter=tap", "{suite}"],
         "install": None, "lockfile": None, "select": HOME_SELECT_PIN}),
@@ -1701,7 +1703,7 @@ def known_profile_keys():
     banchi = mutate_guard.REPLAY_PROFILES.get("banchi", {})
     entries = [mutate_guard.REPLAY_PROFILES.get("claude_settings", {}), mutate_guard.REPLAY_PROFILES.get("q_max", {}),
                banchi, *banchi.get("parts", {}).values()]
-    return set().union(*entries, {"pick_only", "picks"})
+    return set().union(*entries, {"pick_only", "picks", "last_resort"})
 
 
 def child_pattern(profile, field, label):
@@ -2054,6 +2056,210 @@ class EarlyStopTests(unittest.TestCase):
         self.assertEqual(runs, 1 + row["made"], "the second suite must run on each mutant, plus the clean source")
 
 
+# The `--changed` mode (`select_all`): a suite runs on the clean source only after it went red on a mutant, the suite
+# named after the file runs first, the (mutant, suite) pairs run side by side, and a mutant's first confirmed kill stops
+# its other suites. Each suite here logs each of its starts, and whether the source it reads is a mutant.
+WAIT_JS = """const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const until = (done, ms) => {
+  const end = Date.now() + ms;
+  while (!done() && Date.now() < end) nap(20);
+  return done();
+};
+"""
+KILLS = "test('band', () => {\n  assert.equal(band(95), 'A');\n  assert.equal(band(89), 'B');\n});\n"
+MISSES = "test('pass', () => {\n  assert.equal(pass(60), true);\n});\n"
+
+
+def logged_suite(log, name, tests=MISSES, body=""):
+    """A suite of src/band.mjs: each start appends `name clean` or `name mutant` to `log`, then `body` runs (it reads
+    `src` and `mutant`, and may call `until`), then `tests`."""
+    return (JS_HEAD + "import fs from 'node:fs';\nimport os from 'node:os';\nimport path from 'node:path';\n"
+            "import { band, pass } from '../src/band.mjs';\n" + WAIT_JS
+            + "const src = fs.readFileSync(new URL('../src/band.mjs', import.meta.url), 'utf8').replace(/\\r/g, '');\n"
+            + "const mutant = src !== %s;\n" % json.dumps(JS_BAND_SRC)
+            + "fs.appendFileSync(%s, %s + (mutant ? ' mutant\\n' : ' clean\\n'));\n" % (json.dumps(log), json.dumps(name))
+            + body + tests)
+
+
+def starts_in(log):
+    """[(suite name, "clean" or "mutant")], one for each start a logged suite made, in order."""
+    if not os.path.exists(log):
+        return []
+    with open(log, encoding="utf-8") as handle:
+        return [tuple(line.split()) for line in handle.read().splitlines()]
+
+
+def changed_mode(repo, sha, profile=JS_PROFILE, **options):
+    """`replay_pr` as `--changed` calls it."""
+    options = dict(dict(limit=50, seed=0, suite_timeout=200, jobs=1, select_all=True), **options)
+    return api("replay_pr")(repo, sha, profile, **options)
+
+
+class ChangedModeSpreadTests(unittest.TestCase):
+
+    def test_the_files_own_suite_runs_first_and_only_the_suite_that_went_red_runs_clean(self):
+        """Eight suites, one mutant, and the file's own suite, last by name, kills it: two starts."""
+        log = os.path.join(fresh(), "starts.txt")
+        suites = {"test/a%d.test.mjs" % n: logged_suite(log, "a%d" % n) for n in range(1, 8)}
+        suites["test/band.test.mjs"] = logged_suite(log, "band", KILLS)
+        repo, sha = band_pr("own-first", 50, suites)
+        row = changed_mode(repo, sha, limit=1)
+        self.assertEqual((row["status"], row["made"], row["killed"], row["unusable"]), ("OK", 1, 1, {}), row)
+        self.assertEqual(starts_in(log), [("band", "mutant"), ("band", "clean")],
+                         "want the file's own suite on the mutant, then its one clean run, and no other start")
+
+    def test_a_family_suite_of_the_files_own_name_runs_first(self):
+        """`select` lists the file's own suite as `file::family`: its name is read from the file part."""
+        log = os.path.join(fresh(), "starts.txt")
+        lists = "console.log('test/band.test.mjs::zz');\nconsole.log('test/band-extra.test.mjs');\n"
+        suites = {"harness/tests-for.mjs": lists,
+                  "test/band.test.mjs": logged_suite(log, "band", KILLS, "nap(800);\n"),
+                  "test/band-extra.test.mjs": logged_suite(log, "extra", KILLS)}
+        repo, sha = band_pr("own-family", 51, suites)
+        row = changed_mode(repo, sha, SELECT_PROFILE, limit=1)
+        self.assertEqual((row["status"], row["killed"], row["unusable"]), ("OK", 1, {}), row)
+        self.assertEqual(starts_in(log), [("band", "mutant"), ("band", "clean")],
+                         "the family suite of the file's own name did not run first")
+
+    def test_a_suite_that_names_most_of_the_others_runs_after_them(self):
+        log = os.path.join(fresh(), "starts.txt")
+        hub = logged_suite(log, "hub", KILLS, "// runs mid.test.mjs and zz.test.mjs\n")
+        repo, sha = band_pr("hub-last", 52, {
+            "test/hub.test.mjs": hub, "test/mid.test.mjs": logged_suite(log, "mid", KILLS, "nap(800);\n"),
+            "test/zz.test.mjs": logged_suite(log, "zz", KILLS, "nap(800);\n")})
+        row = changed_mode(repo, sha, limit=1)
+        self.assertEqual((row["status"], row["killed"], row["unusable"]), ("OK", 1, {}), row)
+        self.assertEqual(starts_in(log), [("mid", "mutant"), ("mid", "clean")],
+                         "the suite that names the other two must run after them")
+
+    def test_one_mutants_suites_run_side_by_side_each_in_its_own_temp_folder(self):
+        """Two suites, one mutant, two jobs. Each waits for the other, then writes and reads one fixed name in the temp
+        folder. A shared temp folder turns one of them red on the mutant only, which would read as a kill."""
+        folder = fresh()
+        log, met = os.path.join(folder, "starts.txt"), os.path.join(folder, "met.txt")
+
+        def suite(me, peer):
+            body = ("""const at = (name) => path.join(%s, name);
+let fixed = null;
+if (mutant) {
+  fs.writeFileSync(at('ready-%s'), '');
+  if (until(() => fs.existsSync(at('ready-%s')), 20000)) {
+    fs.appendFileSync(%s, '%s\\n');
+    const one = path.join(os.tmpdir(), 'band-fixed-name');
+    fs.writeFileSync(one, '%s');
+    fs.writeFileSync(at('wrote-%s'), '');
+    until(() => fs.existsSync(at('wrote-%s')), 20000);
+    fixed = fs.existsSync(one) ? fs.readFileSync(one, 'utf8') : 'gone';
+    fs.rmSync(one, { force: true });
+  }
+}
+""" % (json.dumps(folder), me, peer, json.dumps(met), me, me, me, peer))
+            own = "test('own temp', () => {\n  if (fixed !== null) assert.equal(fixed, '%s');\n});\n" % me
+            return logged_suite(log, me, own, body)
+
+        repo, sha = band_pr("side-by-side", 53, {"test/band.test.mjs": suite("a", "b"),
+                                                 "test/other.test.mjs": suite("b", "a")})
+        row = changed_mode(repo, sha, limit=1, jobs=2)
+        said = []
+        if os.path.exists(met):
+            with open(met, encoding="utf-8") as handle:
+                said = sorted(handle.read().split())
+        self.assertEqual(said, ["a", "b"], "the two suites of one mutant did not run at the same time")
+        self.assertEqual((row["status"], row["killed"], row["survived"], row["unusable"]), ("OK", 0, 1, {}),
+                         "a suite read what the other suite wrote in the temp folder: %r" % row)
+
+    def test_a_kill_stops_the_mutants_other_suites_and_leaves_no_file_of_theirs(self):
+        """Mutant 1 alone is killed, while `slow` runs on it. `slow` has written an untracked file in its checkout, which
+        turns any later suite in that checkout red."""
+        folder = fresh()
+        log = os.path.join(folder, "starts.txt")
+        started, finished = os.path.join(folder, "started"), os.path.join(folder, "finished")
+        first = "const first = src.includes('!(score >= 90)');\n"
+        dirty = "test('no file left over', () => {\n  assert.equal(fs.existsSync('leftover'), false);\n});\n"
+        killer = first + ("if (first) until(() => fs.existsSync(%s), 30000);\n" % json.dumps(started))
+        kills = dirty + "test('first', () => {\n  assert.equal(first, false);\n});\n"
+        slow = first + ("""if (first) {
+  fs.writeFileSync('leftover', '');
+  fs.writeFileSync(%s, String(process.pid));
+  nap(60000);
+  fs.writeFileSync(%s, '');
+}
+""" % (json.dumps(started), json.dumps(finished)))
+        repo, sha = band_pr("stop-others", 54, {"test/band.test.mjs": logged_suite(log, "band", kills, killer),
+                                                "test/slow.test.mjs": logged_suite(log, "slow", dirty, slow)})
+        mutants = expected_mutants(repo, sha, "src/band.mjs", lines=changed(repo, sha, "src/band.mjs"))
+        self.assertEqual([n for n, (_label, text) in enumerate(mutants) if "!(score >= 90)" in text], [0],
+                         "scope: the killable mutant must be the first one")
+        self.assertGreater(len(mutants), 3, "scope: mutants must run after the stop")
+        row = changed_mode(repo, sha, jobs=2)
+        self.assertTrue(os.path.exists(started), "the second suite never ran beside the first")
+        self.assertFalse(os.path.exists(finished), "the second suite ran to its end after the first had killed")
+        with open(started, encoding="utf-8") as handle:
+            self.assertNotIn(int(handle.read()), live_pids(), "the stopped suite's process is alive")
+        self.assertEqual((row["status"], row["killed"], row["survived"], row["unusable"]),
+                         ("OK", 1, len(mutants) - 1, {}),
+                         "a file the stopped suite left turned a later run red: %r" % row)
+
+    def test_a_suite_red_on_the_clean_source_gets_one_clean_run_and_never_kills(self):
+        """A green suite that misses every mutant needs no clean run. A suite that fails on any source, and one that
+        throws on any source, each run clean once, and neither kills nor counts crashed."""
+        log = os.path.join(fresh(), "starts.txt")
+        red = "test('always red', () => {\n  assert.equal(1, 2);\n});\n"
+        repo, sha = band_pr("clean-red", 55, {
+            "test/band.test.mjs": logged_suite(log, "band"),
+            "test/yboom.test.mjs": logged_suite(log, "boom", body="throw new Error('boom');\n"),
+            "test/zred.test.mjs": logged_suite(log, "red", red)})
+        row = changed_mode(repo, sha)
+        made = row["made"]
+        self.assertGreater(made, 1, "scope: more than one mutant, so a second clean run would show")
+        self.assertEqual((row["status"], row["killed"], row["crashed"], row["survived"]), ("OK", 0, 0, made), row)
+        self.assertEqual(sorted(row["unusable"]), ["test/yboom.test.mjs", "test/zred.test.mjs"], row["unusable"])
+        clean = sorted(name for name, source in starts_in(log) if source == "clean")
+        self.assertEqual(clean, ["boom", "red"], "want one clean run for each suite that went red, and none for `band`")
+
+    def test_a_budget_that_ends_inside_a_clean_run_leaves_the_mutant_not_run(self):
+        """The suite kills at once and then hangs on the clean source, so the deadline falls inside its clean run."""
+        log = os.path.join(fresh(), "starts.txt")
+        repo, sha = band_pr("budget-clean", 56, {
+            "test/band.test.mjs": logged_suite(log, "band", KILLS, "if (!mutant) nap(120000);\n")})
+        row = changed_mode(repo, sha, limit=2, pr_budget=15, wall_deadline=True)
+        self.assertEqual(starts_in(log)[:2], [("band", "mutant"), ("band", "clean")],
+                         "scope: the deadline must fall inside the clean run that follows a red mutant run")
+        self.assertEqual((row["killed"], row["crashed"], row["survived"], row["not_run"], row["unusable"]),
+                         (0, 0, 0, 2, {}), "a clean run the deadline killed proves nothing either way: %r" % row)
+
+
+    def test_a_file_a_failed_suite_left_reaches_no_clean_run_and_no_later_mutant(self):
+        """The suite leaves a file only when it fails. The same pull request with a suite that leaves none gives the
+        counts: a clean run that met the file would drop the suite, and a later mutant that met it would read killed."""
+        log = os.path.join(fresh(), "starts.txt")
+        weak = "test('band', () => {\n  assert.equal(band(95), 'A');\n});\n"  # misses some mutants
+        locked = ("test('band', () => {\n  assert.equal(fs.existsSync('out.lock'), false);\n"
+                  "  fs.writeFileSync('out.lock', '');\n  assert.equal(band(95), 'A');\n  fs.rmSync('out.lock');\n});\n")
+        plain = changed_mode(*band_pr("lock-none", 57, {"test/band.test.mjs": logged_suite(log, "band", weak)}))
+        self.assertGreater(min(plain["killed"], plain["survived"]), 0, "scope: both a kill and a survivor: %r" % plain)
+        row = changed_mode(*band_pr("lock-left", 58, {"test/band.test.mjs": logged_suite(log, "band", locked)}))
+        self.assertEqual((row["status"], row["killed"], row["survived"], row["not_run"], row["unusable"]),
+                         ("OK", plain["killed"], plain["survived"], 0, {}),
+                         "a file the failed suite left turned a later run red: %r" % row)
+
+    def test_a_file_a_timed_out_clean_run_left_reaches_no_later_run(self):
+        """The file's own suite kills, then hangs on the clean source past its cap with an untracked file written. The
+        other suite is red only when it meets that file."""
+        log = os.path.join(fresh(), "starts.txt")
+        first = "const first = src.includes('!(score >= 90)');\n"
+        hangs = first + "if (!mutant) {\n  fs.writeFileSync('leftover', '');\n  nap(120000);\n}\n"
+        kills = "test('first', () => {\n  assert.equal(first, false);\n});\n"
+        dirty = "test('no file left over', () => {\n  assert.equal(fs.existsSync('leftover'), false);\n});\n"
+        repo, sha = band_pr("clean-hung", 59, {"test/band.test.mjs": logged_suite(log, "band", kills, hangs),
+                                               "test/other.test.mjs": logged_suite(log, "other", dirty)})
+        row = changed_mode(repo, sha, suite_timeout=15)
+        self.assertEqual(starts_in(log)[:3], [("band", "mutant"), ("band", "clean"), ("other", "mutant")],
+                         "scope: the other suite must run after the clean run that hangs")
+        self.assertEqual((row["status"], row["killed"], row["survived"], list(row["unusable"])),
+                         ("OK", 0, row["made"], ["test/band.test.mjs"]),
+                         "a file the timed-out clean run left turned a later run red: %r" % row)
+
 # Selectors with an `all: <reason>` line: alone, and beside a list of suites.
 ALL_REASON = "cannot read x.toml"
 SELECTOR_SAYS_ALL = "console.log('all: %s');\n" % ALL_REASON
@@ -2151,18 +2357,18 @@ class SelectTests(unittest.TestCase):
                                suite_timeout=60, jobs=2, select_all=True)
         return row, {suite: runs_in(path) for suite, path in fixture["logs"].items()}, fixture
 
-    def assert_every_suite_ran(self, row, runs, fixture):
-        """Both changed suites ran their clean run and every mutant of both files, and a note of each file gives the reason."""
+    def assert_every_suite_ran(self, row, runs, fixture, clean_runs):
+        """Both changed suites ran their `clean_runs` clean runs and every mutant of both files, and a note of each file gives the reason."""
         made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", "an `all:` line ran no suite: %s %r" % (row["reason"], row["notes"]))
-        self.assertEqual(runs, dict.fromkeys(fixture["logs"], 1 + made), "an `all:` line must run every suite on "
+        self.assertEqual(runs, dict.fromkeys(fixture["logs"], clean_runs + made), "an `all:` line must run every suite on "
                          "each of the %d mutants" % made)
         for path in ("src/x.mjs", "src/y.mjs"):
             self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
                             "no note names %s and the reason of the `all:` line: %r" % (path, row["notes"]))
 
     def test_a_selector_that_says_all_runs_every_changed_suite_and_names_why(self):
-        self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL))
+        self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL), clean_runs=1)
 
     def test_an_all_line_beside_one_suite_leaves_the_list_standing(self):
         row, runs, fixture = select_run("all-beside", selector=SELECTOR_SAYS_ALL_BESIDE_A)
@@ -2175,7 +2381,7 @@ class SelectTests(unittest.TestCase):
     def test_a_list_then_an_all_line_in_select_all_mode_runs_only_the_listed_suites(self):
         row, runs, fixture = self.replay_select_all("hub-mode", SELECTOR_LISTS_THEN_HUB)
         made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
-        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 0},
+        self.assertEqual(runs, {"a": made_x, "b": made_y, "unchanged": 0},
                          "a list followed by an `all:` line did not run as the list: %r" % row["notes"])
         self.assertTrue([note for note in row["notes"] if "src/x.mjs is a hub" in note],
                         "no note gives the reason of the `all:` line: %r" % row["notes"])
@@ -2184,20 +2390,20 @@ class SelectTests(unittest.TestCase):
         row, runs, fixture = self.replay_select_all("all-mode", SELECTOR_SAYS_ALL)
         self.assertFalse([note for note in row["notes"] if "reaches it" in note],
                          "an `all:` line reads as no tests needed: %r" % row["notes"])
-        self.assert_every_suite_ran(row, runs, fixture)
+        self.assert_every_suite_ran(row, runs, fixture, clean_runs=0)
 
     def test_a_plain_list_in_select_all_mode_runs_only_the_listed_suites(self):
         row, runs, fixture = self.replay_select_all("plain-mode", SELECTOR_LISTS)
         made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", row["reason"])
-        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 1 + made_x},
+        self.assertEqual(runs, {"a": made_x, "b": made_y, "unchanged": made_x},
                          "a plain list no longer runs exactly the suites it names for each file")
 
     def test_an_all_line_for_one_file_leaves_another_file_its_narrow_list_in_select_all_mode(self):
         row, runs, fixture = self.replay_select_all("all-for-x", SELECTOR_SAYS_ALL_FOR_X)
         made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", "%s %r" % (row["reason"], row["notes"]))
-        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_x + made_y, "unchanged": 1 + made_x},
+        self.assertEqual(runs, {"a": made_x, "b": made_x + made_y, "unchanged": made_x},
                          "the `all:` line of src/x.mjs changed the suites of src/y.mjs, whose list names one")
 
     def test_a_selector_that_lists_nothing_runs_no_suite_on_a_file(self):
@@ -2325,6 +2531,8 @@ class ProgressTests(unittest.TestCase):
         self.assertGreater(row["made"], 0)
         self.assertEqual(len(progress), row["made"],
                          "want one progress line per finished mutant for PR 41, before its row")
+        self.assertEqual([line for line in lines if line.startswith(("  suite run", "  clean run"))], [],
+                         "`--replay` prints no suite line: only `--changed` does")
 
     def test_no_two_progress_lines_read_alike_once_numbers_are_replaced(self):
         """The hang stop ignores numbers when it asks whether a line is new (bin/verdict VARIES), so a long report whose lines
@@ -2751,6 +2959,51 @@ if over(1) or not over(9):
 """
 
 
+# Prints the lines the fixture's table holds for the file asked about, and nothing for any other file.
+TABLE_PICKER = "import sys; print(%r.get(sys.argv[1], ''))"
+OVER = "def over(value):\n    return value > 5\n"  # its mutants are all on line 2
+
+
+def unscored_report(picks, extra=()):
+    """`--changed` on a change that adds each file of `picks` ({product path: the picker's lines}) under a profile of
+    parts shaped like banchi's: `py` scores app/ and scripts/ with the harness/ suites, `scripts` is pick_only and
+    holds scripts/check_*.py, and two more scored parts hold no product file: `selftest` holds those same files, and
+    `other` holds other/check_*.py, of which only one that defines CHECKS is a suite (other/check_help.py defines
+    none). harness/check_green.py asserts nothing and harness/check_red.py is red. Returns
+    (exit code, output, log)."""
+    repo = new_repo("unscored")
+    files = {suite: "" for suite in ("scripts/check_one.py", "scripts/check_two.py", "other/check_bg.py",
+                                     "harness/check_green.py", "other/check_help.py")}
+    files["other/check_bg.py"] = "CHECKS = ()\n"
+    files["harness/check_red.py"] = "import sys\nprint('FAIL red on the clean source')\nsys.exit(1)\n"
+    put(repo, files)
+    commit(repo, "suites")
+    put(repo, {path: OVER for path in picks})
+    sha = commit(repo, "change")
+    select = [sys.executable, "-c", TABLE_PICKER % picks, "{path}"]
+    runs = dict(argv=[sys.executable, "{suite}"], classify="fail_line", install=None, sparse_skip=[], select=select)
+    parts = {"py": dict(runs, code=r"^(app|scripts)/(?!check_)\w+\.py$", tests=r"^harness/check_\w+\.py$"),
+             "scripts": dict(code="(?!)", tests=r"^scripts/check_\w+\.py$", select=select, sparse_skip=[],
+                             pick_only=True),
+             "selftest": dict(runs, code="(?!)", tests=r"^scripts/check_\w+\.py$"),
+             "other": dict(runs, code="(?!)", tests=r"^other/check_\w+\.py$",
+                           suite_filter={"paths": r"^other/", "keep": "defines_checks"})}
+    folder = fresh()
+    profile, log = os.path.join(folder, "profile.json"), os.path.join(folder, "log.json")
+    with open(profile, "w", encoding="utf-8") as handle:
+        json.dump({"parts": parts}, handle)
+    done = subprocess.run([sys.executable, os.path.join(HERE, "mutate_guard.py"), "--changed", repo,
+                           "--profile-file", profile, "--base", sha + "^", "--head", sha, "--limit", "100",
+                           "--log", log] + list(extra), capture_output=True, text=True, timeout=300)
+    with open(log, encoding="utf-8") as handle:
+        return done.returncode, done.stdout + done.stderr, json.load(handle)
+
+
+def report_lines(said, start):
+    """The lines of a `--changed` output that start with `start`."""
+    return [line for line in said.splitlines() if line.startswith(start)]
+
+
 class PickOnlyPartTests(unittest.TestCase):
     """A part marked `pick_only` serves the pick check alone: the mutation report skips it by name."""
 
@@ -2794,6 +3047,76 @@ class PickOnlyPartTests(unittest.TestCase):
                                "--repo", repo, "--profile-file", profile], capture_output=True, text=True, timeout=300)
         said = done.stdout + done.stderr
         self.assertEqual((done.returncode, "CAUGHT kb" in said), (0, True), "--known-defects did not run:\n" + said)
+
+
+    def test_a_file_that_only_a_pick_only_suite_reaches_reads_not_scored(self):
+        # check_two.py is listed as a `file::family` line, and the scored part `selftest` holds both suites too: a
+        # name any pick_only part matches reads pick_only.
+        code, said, log = unscored_report({"scripts/one.py": "scripts/check_one.py",
+                                           "scripts/two.py": "scripts/check_two.py::fam"})
+        made = log["made"]
+        self.assertGreater(made, 1, "the fixture makes no mutant:\n" + said)
+        wheres = ["scripts/one.py:2 (its suites are pick_only)", "scripts/two.py:2 (its suites are pick_only)"]
+        self.assertEqual(report_lines(said, "not scored: "), ["not scored: " + where for where in wheres], said)
+        for path in ("scripts/one.py", "scripts/two.py"):
+            self.assertIn("%s: its suites are pick_only, not scored" % path, said)
+        self.assertIn("no mutant ran (%d not run): its suites are pick_only, not scored" % made, said)
+        self.assertEqual(report_lines(said, "untested: "), [], said)
+        self.assertEqual(report_lines(said, "no mutant ran: "),
+                         ["no mutant ran: %d of %d mutants not run (the suites that reach the changed files are not "
+                          "scored)" % (made, made)], said)
+        self.assertEqual((code, report_lines(said, "catch share: ")), (1, ["catch share: 0/0"]), said)
+        self.assertEqual((log["not_run"], log["not_scored"], log["untested"]), (made, wheres, []), said)
+
+    def test_a_suite_of_another_scored_part_reads_as_its_own_why(self):
+        # app/mix.py lists a pick_only suite and another scored part's: not every one is pick_only.
+        code, said, log = unscored_report({"app/bg.py": "other/check_bg.py", "scripts/one.py": "scripts/check_one.py",
+                                           "app/mix.py": "scripts/check_one.py\nother/check_bg.py"})
+        why = "its suites are in parts that do not score it"
+        self.assertIn("app/bg.py: %s, not scored" % why, said)
+        self.assertEqual(report_lines(said, "not scored: "),
+                         ["not scored: app/bg.py:2 (%s)" % why, "not scored: app/mix.py:2 (%s)" % why,
+                          "not scored: scripts/one.py:2 (its suites are pick_only)"], said)
+        self.assertIn("no mutant ran (%d not run): the suites that reach them are not scored" % log["made"], said)
+        self.assertEqual((code, report_lines(said, "untested: ")), (1, []), said)
+
+    def test_a_file_with_no_suite_stays_untested_beside_one_that_is_not_scored(self):
+        picks = {"scripts/one.py": "scripts/check_one.py", "scripts/none.py": ""}
+        rest = {(): "no selected suite reaches the changed files",
+                ("--budget", "600"): "the budget ran out, or no selected suite reaches the changed files"}
+        for extra, tail in rest.items():
+            with self.subTest(extra=extra):
+                code, said, log = unscored_report(picks, extra)
+                made = log["made"]
+                self.assertEqual(report_lines(said, "untested: "), ["untested: scripts/none.py:2"], said)
+                self.assertIn("scripts/none.py: no suite reaches it", said)
+                self.assertIn("no mutant ran (%d not run)  change" % made, said)  # two kinds: the row names no why
+                self.assertEqual(made % 2, 0, "the two files hold the same text, so half the mutants are each file's")
+                self.assertEqual(report_lines(said, "no mutant ran: "),
+                                 ["no mutant ran: %d of %d mutants not run (the suites that reach %d of them are not "
+                                  "scored; for the rest, %s)" % (made, made, made // 2, tail)], said)
+                self.assertEqual(code, 1, said)
+
+    def test_a_name_that_no_part_or_no_checkout_holds_reads_as_no_suite(self):
+        picks = {"app/silent.py": "", "app/stray.py": "docs/check_stray.py", "app/gone.py": "scripts/check_gone.py",
+                 "app/helper.py": "other/check_help.py"}  # its part's suite_filter reads the helper as no suite
+        code, said, log = unscored_report(picks)
+        for path in picks:
+            self.assertIn("%s: no suite reaches it" % path, said)
+        self.assertEqual(report_lines(said, "untested: "), ["untested: %s:2" % path for path in sorted(picks)], said)
+        self.assertNotIn("not scored", said)
+        self.assertEqual(code, 1, said)
+
+    def test_an_own_suite_or_an_all_line_beside_a_pick_only_suite_is_read_as_before(self):
+        picks = {"app/red.py": "harness/check_red.py\nscripts/check_one.py",
+                 "app/green.py": "harness/check_green.py\nscripts/check_one.py",
+                 "app/all.py": "all: cannot tell\nscripts/check_one.py"}
+        code, said, log = unscored_report(picks)
+        self.assertIn("app/red.py: the suites that reach it are unusable", said)
+        self.assertIn("app/all.py: select said `all: cannot tell`, every test runs", said)
+        self.assertEqual(report_lines(said, "untested: "), ["untested: %s:2" % path for path in sorted(picks)], said)
+        self.assertNotIn("not scored", said)
+        self.assertEqual((code, log["survived"] > 0, log["not_run"] > 0), (0, True, True), said)
 
 
 class FixtureSanityTests(unittest.TestCase):

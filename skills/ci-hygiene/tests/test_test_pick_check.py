@@ -511,7 +511,7 @@ class Cost(ReportCase):
 # Each child profile with Swift in its repository: (profile, its select script, one test of its old parts, and rows of
 # (changed product file, the suite that its select names)). The last changed file of each has no suite.
 CHILD_PICKS = [
-    ("mailaudit", "scripts/tests-for.mjs", "test/a.test.mjs", [
+    ("mailaudit", None, "test/a.test.mjs", [  # its select is the shared picker, which runs for real
         ("native/ManifestKit/Sources/ManifestKit/Assign.swift",
          "native/ManifestKit/Tests/ManifestKitTests/AssignTests.swift"),
         ("native/Manifest/Views/Shell.swift", "native/ManifestUITests/ShellUITests.swift"),
@@ -529,12 +529,6 @@ CHILD_PICKS = [
         ("ios/Shared/Lists.swift", "ios/Tests/ListsTests.swift"),
         ("ios/Shared/Bare.swift", None)]),
 ]
-# FAKE_SELECT in node, for a profile whose select is a .mjs file.
-FAKE_NODE_SELECT = """\
-import {readFileSync} from 'node:fs';
-const picks = JSON.parse(readFileSync(%s, 'utf8'));
-console.log((picks[process.argv.at(-1)] ?? []).join('\\n'));
-"""
 
 
 class ChildParts(ReportCase):
@@ -550,13 +544,15 @@ class ChildParts(ReportCase):
                     for path, suite in rows:
                         if suite:
                             fixture.put(suite, "// reads: %s\n" % path)
-                    fixture.put(old_test, "export const ok = 1;\n")
+                    parts = mutate_guard.REPLAY_PROFILES[name]["parts"].values()
+                    named = {suite for part in parts for suite in part.get("last_resort", [])}
+                    named |= {suite for part in parts for entry in part.get("picks", {}).values() for suite in entry
+                              if not suite.endswith("/")}  # the picker refuses a row that names a missing suite
+                    for suite in sorted(named | {old_test}):
+                        fixture.put(suite, "export const ok = 1;\n")
                     fixture.commit([], "tests")
                 else:
-                    if script.endswith(".py"):
-                        fixture.put(script, FAKE_SELECT % {"log": fixture.log, "picks": fixture.picks})
-                    else:
-                        fixture.put(script, FAKE_NODE_SELECT % json.dumps(fixture.picks))
+                    fixture.put(script, FAKE_SELECT % {"log": fixture.log, "picks": fixture.picks})
                     fixture.commit([old_test] + suites, "tests and select")
                 for path, _ in rows:
                     fixture.squash(path)

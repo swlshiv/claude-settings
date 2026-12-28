@@ -642,7 +642,7 @@ def _push_parse(args):
                 every = True
             elif len(name) >= 6 and "--set-upstream".startswith(name):
                 upstream = True
-            elif name == "--delete":
+            elif len(name) >= 4 and "--delete".startswith(name):
                 delete = True
             elif len(name) >= 4 and "--force".startswith(name):
                 force = True

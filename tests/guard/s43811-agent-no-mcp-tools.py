@@ -140,6 +140,37 @@ add("agent-no-mcp-tools: %s from the session itself is not judged when settings.
 add("agent-no-mcp-tools: mcp__rea__list_names from the session is allowed by a guard copy with no lint/, with no crash row",
     "allow", raw=mcp_call("mcp__rea__list_names", {}), guard=mcp_copy_guard("allowed"), silent=True)
 
+# The check of a page call by the name as sent sits behind rule agent-mcp-kind, which refuses the same call first. Only a guard
+# whose agent-mcp-kind refuses nothing reaches it, so these two copies are that guard. Each has lint/ beside it, which maps a
+# db_write to ArtifactData. They differ only in their settings.json: the control's lists the write's server.
+NOKIND_JUDGMENT = "\n\ndef judgment(tool, tool_input):\n    return ''\n"  # appended, so it is the judgment early_hit reads
+NOKIND_COPIES = {
+    "nokind": COPY_ALLOW_TEXT,
+    "nokind-listed": json.dumps({"permissions": {"allow": [UNLISTED_PAGE_WRITE[0].rpartition("__")[0]]}}) + "\n",
+}
+
+
+def build_nokind_copies():
+    """Every NOKIND_COPIES folder, built the first time a case names one of its guard copies."""
+    for name, text in sorted(NOKIND_COPIES.items()):
+        folder = os.path.join(MCP_COPY_ROOT, name)
+        os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
+        copy_guard_family(os.path.join(folder, "hooks"))
+        with open(os.path.join(folder, "hooks", "guard_agent_tools.py"), "a", encoding="utf-8") as handle:
+            handle.write(NOKIND_JUDGMENT)
+        shutil.copytree(os.path.join(REPO, "lint"), os.path.join(folder, "lint"), dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+        write(os.path.join(folder, "settings.json"), text)
+
+
+lazy_fixture([mcp_copy_guard(_name) for _name in NOKIND_COPIES], build_nokind_copies)
+add("agent-no-mcp-tools: with agent-mcp-kind off, an agent's page write on an unlisted server is refused by the name sent",
+    "deny", raw=mcp_call(UNLISTED_PAGE_WRITE[0], UNLISTED_PAGE_WRITE[1], AGENT_ID_VALUE, "general-purpose"),
+    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES, guard=mcp_copy_guard("nokind"))
+add("agent-no-mcp-tools: with agent-mcp-kind off, an agent's page write is allowed when settings.json lists the server",
+    "allow", raw=mcp_call(UNLISTED_PAGE_WRITE[0], UNLISTED_PAGE_WRITE[1], AGENT_ID_VALUE, "general-purpose"),
+    guard=mcp_copy_guard("nokind-listed"), silent=True)
+
 # The cost a watcher states for this rule (decision agent-no-remote-tools, Cost): one settings.json read per agent MCP call,
 # a second only when the first copy cannot be read, one guard.log line on a refusal, and no write on an allowed call. The
 # probe runs the guard in its own process under an audit hook, which records each open the run makes. Its config folder is a
