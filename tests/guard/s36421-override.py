@@ -1771,11 +1771,20 @@ def ovf_line_check():
 
 
 def ovf_later_rule_check():
-    """The rules after frozen-path still judge a call whose frozen write was lifted: a command that prints the login token."""
+    """The rules after frozen-path still judge a call whose frozen write was lifted: a command that prints the login token.
+    A write seen only in a nested line is one the veto, which reads the whole command, does not name."""
     config, session = ov_config("frozen-later"), "ovf-later"
     note = ov_type(config, session, OVF_TIMED)
-    problem = ov_want(*ovf_shell(config, session, "echo x > " + slash(config) + "/hooks/guard.py; env", 10), "deny", "gh-token-print")
-    return (False, problem + "; " + note) if problem else (True, "the later rule refused the call")
+    home = slash(config)
+    write = "dd if=/dev/null of=" + home + "/hooks/guard.py"
+    for command in ("echo x > " + home + "/hooks/guard.py; env",
+                    "bash -c '" + write + "; env'",
+                    "eval '" + write + "; env'",
+                    "bash -c 'cd " + home + "/hooks && dd if=/dev/null of=guard.py; env'"):
+        problem = ov_want(*ovf_shell(config, session, command, 10), "deny", "gh-token-print")
+        if problem:
+            return False, "%s: %s; %s" % (command.split()[0], problem, note)
+    return True, "the later rule refused the call"
 
 
 for _check in (
