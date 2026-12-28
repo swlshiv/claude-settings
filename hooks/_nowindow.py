@@ -878,7 +878,7 @@ def forward_signals(proc, names=("SIGTERM", "SIGHUP"), grace=5, received=None, t
     """While the block runs, each signal in `names` that reaches this process goes to `proc` and the processes below it (kill_tree).
     A caller killed alone would leave them running. The block keeps waiting on `proc`, so its own clean-up runs once it ends; a process
     still alive `grace` seconds after the signal is killed; with `grace=None` none is, for a child that bounds its own clean-up. Handlers are restored on exit.
-    With `tree=False` a signal goes to `proc` alone, so the children it starts to clean up are not signalled; the KILL after `grace` still ends the tree.
+    With `tree=False` a signal goes to `proc` alone, so the children it starts to clean up are not signalled; the KILL of a `proc` that is alive after `grace` still ends the tree.
     `received` is a list: each signal that arrived is appended to it, so a caller can take it itself once the handlers are back.
     A non-main thread and Windows keep the default handling."""
     nums = [getattr(signal, n) for n in names if hasattr(signal, n)]
