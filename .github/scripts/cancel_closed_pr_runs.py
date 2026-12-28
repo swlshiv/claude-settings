@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Cancels CI runs nobody needs, for .github/workflows/cancel-on-close.yml: the runs of a pull request that was closed or
 went back to draft, and the run of a merge queue group whose branch the queue deleted unmerged, less a front entry's run
-with a failed job.
+with a failed job. After a deleted group's cancel it also posts the required check as failed on a front group that is
+already red.
 
 Usage: cancel_closed_pr_runs.py PR_NUMBER OWNER/REPO         (env: GH_TOKEN, read by the gh CLI)
        cancel_closed_pr_runs.py --deleted-queue OWNER/REPO   (env: GH_TOKEN, DELETED_REF, DELETED_REF_TYPE)
@@ -12,15 +13,21 @@ each one select_runs picks. A closed PR loses every unfinished run of its head b
 that review started has no reader, while a lane-touched-tests run, which draft starts, keeps going. An open ready PR loses
 nothing. It fails safe: any other state, another open PR on the same head branch, a read it cannot parse or a gh call that
 fails cancels nothing, and an unreadable input exits non-zero so the run shows red; the draft path names such a read
-"unknown".
+"unknown". A draft that was closed and opened again, with no return to draft, cancels nothing and exits 0.
 
 GitHub does not cancel a queue run when the queue replaces its group. The queue deletes a group's branch when the group
 merges or is replaced, and that delete event is the signal. With --deleted-queue it cancels the unfinished `checks` queue
 runs of the deleted branch, less each run the base branch already holds (the group merged), the run at the head of a
 live branch of the same name (the group was rebuilt), and each run with a failed job whose group's base commit is on the
 base branch: it was the front entry, and it finishes to list every other failure (decision run-cancel). However it left
-the queue counts, a drop for its red, a hand dequeue, a new push or a rebuild: keeping it costs runner time only. It makes every read before the first cancel, so a failed read cancels nothing and exits non-zero. Stdlib
-only, hooks/_nowindow.py and merge/queue_runs.py included.
+the queue counts, a drop for its red, a hand dequeue, a new push or a rebuild: keeping it costs runner time only. It makes every read before the first cancel, so a failed read cancels nothing and exits non-zero.
+
+An entry that turned red behind others posted nothing then (actions/ci-done-comment/early_red.py posts for the front
+only), and it becomes the front when the group ahead merges, which deletes a branch. So after the cancels the script finds
+the live group whose base commit the base branch holds, and posts through that poster when its unfinished run has a failed
+job that the required check needs, by the default branch's checks.yml and by the group's own, and its head carries no
+failed required check. A failed read or post there changes
+neither the cancels nor the exit code. Stdlib only: this repo's own modules included.
 """
 import datetime
 import json
@@ -38,6 +45,8 @@ try:
     from _nowindow import resolve_program  # the one home of finding a program (hooks/_nowindow.py; the workflow checks out the whole repo)
 except ImportError:  # the cancel still runs without the helper, and gh then starts by its bare name
     resolve_program = lambda name, env=None: name
+
+EARLY_RED = os.path.join(ROOT, "actions", "ci-done-comment", "early_red.py")
 
 # The run statuses GitHub lists as not finished. A completed run has nothing left to cancel.
 ACTIVE_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
@@ -193,7 +202,8 @@ class ReadError(Exception):
 
 def gh_api(args):
     try:
-        return subprocess.run([resolve_program("gh"), "api", *args], capture_output=True, text=True, check=False)
+        return subprocess.run([resolve_program("gh"), "api", *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", check=False)
     except OSError as e:
         raise ReadError(f"gh did not start: {e}")
 
@@ -242,6 +252,17 @@ def list_pr_events(repo, pr_number):
                         "--jq", ".[]"])
 
 
+def event_action():
+    """The action of the event that started this run, or None when its file cannot be read. It only tells a reopened draft
+    from a failed read: what is cancelled comes from the API reads alone."""
+    try:
+        with open(os.environ.get("GITHUB_EVENT_PATH", ""), encoding="utf-8") as f:
+            event = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return event.get("action") if isinstance(event, dict) else None
+
+
 def list_open_prs_on_head(repo, pr):
     owner = pr["head"]["repo"]["full_name"].split("/")[0]
     return _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/pulls", "-f", "state=open",
@@ -270,10 +291,10 @@ def base_holds(repo, base, sha):
     return status in ("behind", "identical")
 
 
-def has_failed_job(repo, run_id):
-    """True when a job of the run failed (queue_runs.job_failed), across every page of the jobs read."""
-    return any(map(job_failed, _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs",
-                                            "-f", "per_page=100", "--jq", ".jobs[]"])))
+def failed_jobs(repo, run_id):
+    """The jobs of the run's latest attempt that failed (queue_runs.job_failed), across every page of the jobs read."""
+    return list(filter(job_failed, _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/actions/runs/{run_id}/jobs",
+                                                "-f", "per_page=100", "--jq", ".jobs[]"])))
 
 
 def cancel_runs(repo, ids):
@@ -290,6 +311,66 @@ def cancel_runs(repo, ids):
     return failed
 
 
+def needed_job_names(text):
+    """(the required check's name, the check names of the jobs it needs) by this checks.yml text. Imported here, so that a
+    broken import stops the front check alone."""
+    sys.path.insert(0, os.path.join(ROOT, "lint"))
+    from all_jobs_passed_rules import needs_of
+    from required_check import REQUIRED_CHECK
+    from workflow_steps import job_block, job_names
+    labels = job_names(text)
+    return REQUIRED_CHECK, {labels[job] for job in needs_of(job_block(text, REQUIRED_CHECK)) or [] if job in labels}
+
+
+def group_needed_job_names(repo, sha):
+    """The check names of the needed jobs that can turn the group's own required check red: its rollup runs the checks.yml
+    at sha, where a change may drop a job from `needs` or let it continue on error."""
+    text = read_text(["-X", "GET", f"repos/{repo}/contents/.github/workflows/checks.yml", "-f", f"ref={sha}",
+                      "-H", "Accept: application/vnd.github.raw+json"])
+    sys.path.insert(0, os.path.join(ROOT, "lint"))
+    from workflow_steps import gating_text
+    return needed_job_names(gating_text(text))[1]
+
+
+def has_failed_check(repo, sha, name):
+    """True when the commit already carries a failed check run of this name. filter=all: a newer pending row of the
+    same name must not hide the posted one."""
+    rows = _json_lines(["-X", "GET", "--paginate", f"repos/{repo}/commits/{sha}/check-runs", "-f", f"check_name={name}",
+                        "-f", "filter=all", "-f", "per_page=100", "--jq", ".check_runs[]"])
+    return any(row.get("name") == name and row.get("conclusion") == "failure" for row in rows)
+
+
+def post_red_front(repo, base, runs, live):
+    """Posts the required check as failed on the head of base's front group when that group's unfinished run is already
+    red. runs and live are the run list and the live queue branches that the cancel part read. Each group with an
+    unfinished run at its live head costs a compare until a post, and each of those whose base commit the base branch
+    holds costs a jobs read."""
+    for branch, head in live.items():
+        named = QUEUE_BRANCH.fullmatch(branch)
+        if not named or named.group(1) != base:
+            continue
+        ids = [run_id for run_id, sha in deleted_group_runs(runs, branch, repo).items() if sha == head]
+        if not ids or not base_holds(repo, base, branch.rsplit("-", 1)[1]):
+            continue
+        # The default branch's checks.yml: a failed job outside its `needs` costs no further read.
+        with open(os.path.join(ROOT, ".github", "workflows", "checks.yml"), encoding="utf-8") as handle:
+            required, needed = needed_job_names(handle.read())
+        for run_id in ids:
+            red = [job.get("name") for job in failed_jobs(repo, run_id) if job.get("name") in needed]
+            if red:
+                group_needed = group_needed_job_names(repo, head)
+                red = [name for name in red if name in group_needed]
+            if not red or has_failed_check(repo, head, required):
+                continue
+            url = next((run.get("html_url") for run in runs if run.get("id") == run_id), None)
+            if not url:
+                raise ReadError(f"run {run_id} names no URL")
+            print(f"the front group {branch} is already red at {red[0]}: posting {required} as failed", flush=True)
+            subprocess.run([sys.executable, EARLY_RED, red[0]], check=False,
+                           env=dict(os.environ, REPO=repo, GROUP_SHA=head, RUN_URL=url))
+            return
+
+
 def cancel_deleted_queue_runs(repo, ref, ref_type):
     """Cancels the unmerged runs of a deleted merge queue branch and returns the exit code. ref is the delete event's ref,
     bare or under refs/heads/."""
@@ -304,19 +385,25 @@ def cancel_deleted_queue_runs(repo, ref, ref_type):
         named = QUEUE_BRANCH.fullmatch(branch)
         if not named:
             raise ReadError(f"the branch {branch} names no merge queue group")
-        runs = deleted_group_runs(list_active_runs(repo), branch, repo)
+        listed = list_active_runs(repo)
+        runs = deleted_group_runs(listed, branch, repo)
         # Read after the run list: a group rebuilt during the list is then among the live branches.
-        live = live_queue_heads(repo).get(branch)
+        live_heads = live_queue_heads(repo)
+        live = live_heads.get(branch)
         ids = [run_id for run_id, sha in runs.items()
                if sha and sha != live and not base_holds(repo, named.group(1), sha)]
         # A front entry's run with a failed job finishes, to list every other failure.
         ids = [run_id for run_id in ids
-               if not (has_failed_job(repo, run_id) and base_holds(repo, named.group(1), branch.rsplit("-", 1)[1]))]
+               if not (failed_jobs(repo, run_id) and base_holds(repo, named.group(1), branch.rsplit("-", 1)[1]))]
         failed = cancel_runs(repo, ids)
     except ReadError as e:
         print(f"nothing cancelled: unknown: {e}", file=sys.stderr)
         return 1
-    print(f"{len(ids)} run(s) selected for {branch}, {failed} failed")
+    print(f"{len(ids)} run(s) selected for {branch}, {failed} failed", flush=True)
+    try:
+        post_red_front(repo, named.group(1), listed, live_heads)
+    except Exception as e:  # whatever goes wrong here, the cancels are made and their exit code stands
+        print(f"the front group was not checked: unknown: {e}", file=sys.stderr)
     return 1 if failed else 0
 
 
@@ -357,8 +444,14 @@ def main(argv):
         draft_at = None
         if draft_mode:
             # One read, before the run list: a PR that went to draft has the event; a PR with none has no cut-off.
-            draft_at = newest_draft_time(list_pr_events(repo, pr_number))
+            events = list_pr_events(repo, pr_number)
+            draft_at = newest_draft_time(events)
             if draft_at is None:
+                # A close of a draft that is open again: it was never ready, so no run is stale. With no reopened event, the
+                # PR read may be older than the close.
+                if event_action() == "closed" and any(e.get("event") == "reopened" for e in events):
+                    print(f"PR {pr_number} is an open draft that was closed and opened again, with no return to draft: nothing cancelled")
+                    return 0
                 raise ReadError(f"the PR has no {' or '.join(DRAFT_EVENTS)} event, so there is no cut-off time")
         runs = list_active_runs(repo)
         if draft_mode:

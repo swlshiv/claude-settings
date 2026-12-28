@@ -680,6 +680,97 @@ NESTED_KILL_ALLOW = (
 for _name, _command in NESTED_KILL_ALLOW:
     sh("kill nested: " + _name + " passes", _command, "allow", cwd=NOGIT)
 
+# A CASE ARM AND A TRAP STRING. The command of a `case` arm, and the command string of a `trap`, run as
+# any command does, so each is judged as the bare kill is. A case pattern is never a command. In a heredoc
+# body the two forms are read when a shell owns the heredoc, or a shell later runs the file it writes; a
+# body that is a message stays data, even with a shell command on the header line.
+ARM = 'case "$1" in stop) pkill node ;; esac'
+TRAP = "trap 'pkill node' EXIT"
+CASE_TRAP_REFUSE = (
+    ("a case arm runs pkill", ARM),
+    ("the second case arm runs killall", "case $x in a) echo a ;; b) killall vite ;; esac"),
+    ("an arm on its own line of a multi-line case runs pkill",
+     'case "$1" in\n  stop) pkill node ;;\nesac'),
+    ("an arm whose pattern opens with a bracket runs pkill", "case $x in (stop) pkill node ;; esac"),
+    ("an arm with two patterns runs pkill", "case $x in a|b) pkill node ;; esac"),
+    ("an arm of a case inside a case runs pkill",
+     "case $x in a) case $y in b) pkill node ;; esac ;; esac"),
+    ("a case arm inside a while loop runs pkill",
+     "while true; do case $1 in a) pkill node;; esac; done"),
+    ("a case arm runs sh -c around pkill", "case $x in a) sh -c 'pkill node' ;; esac"),
+    ("a case arm pipes pgrep into xargs kill", "case $x in a) pgrep x | xargs kill ;; esac"),
+    ("an arm after a quoted pattern that holds a comment opener runs pkill",
+     "case $x in '/*') echo a ;; b) pkill node ;; esac"),
+    ("an arm after a string that holds a hash and a bracket runs pkill",
+     'case $x in a) echo "# )" ;; b) pkill node ;; esac'),
+    ("a trap on EXIT runs pkill", TRAP),
+    ("a trap on two signals runs killall", 'trap "killall vite" INT TERM'),
+    ("a trap after -- runs pkill", "trap -- 'pkill node' EXIT"),
+    ("a trap string with a quoted hash runs pkill after it", """trap 'echo "# done"; pkill node' EXIT"""),
+    ("bash -c sets a trap that runs pkill", '''bash -c "trap 'pkill node' EXIT"'''),
+    ("a case arm sets a trap that runs pkill", "case $x in a) trap 'pkill node' EXIT ;; esac"),
+    ("a trap line after a cat heredoc runs pkill", "cat <<EOF\nnotes\nEOF\n" + TRAP),
+    ("a trap in a heredoc fed to bash runs pkill", "bash <<'E'\n" + TRAP + "\nE"),
+    ("a case arm in a heredoc fed to bash runs pkill", "bash <<'E'\n" + ARM + "\nE"),
+    ("a trap in a script a heredoc writes and bash runs", "cat > r.sh <<'E'\n" + TRAP + "\nE\nbash r.sh"),
+    ("a case arm in a script a heredoc writes and bash runs",
+     "cat > r.sh <<'E'\n" + ARM + "\nE\nbash r.sh"),
+)
+for _name, _command in CASE_TRAP_REFUSE:
+    sh("kill case and trap: " + _name, _command, "deny", "machine-wide-kill", cwd=NOGIT)
+for _name, _command in (
+    ("a trap kills a pid this session did not start", "trap 'kill %d' EXIT" % FOREIGN),
+    ("a case arm kills a pid this session did not start", "case $x in a) kill %d ;; esac" % FOREIGN),
+):
+    if os.name != "nt":   # Windows has no `ps`: ownership reads unknown, so this allows
+        sh("kill case and trap: " + _name, _command, "deny", "machine-wide-kill", cwd=NOGIT,
+           carries="did not start")
+    else:
+        skip_case("kill case and trap: " + _name, NO_PS)
+_QUOTED = "bash run.sh && " + VCS + " commit -F - <<'E'\nKill rule\n\n"
+_PR_BODY = ("bash x.sh; gh pr create --draft --title t --body-file - <<'E'\n"
+            "Session: https://claude.ai/code/session_01AAAAAAAAAAAAAAAAAAAAAA\n\n")
+CASE_TRAP_ALLOW = (
+    ("a trap kills a variable pid, single quotes", "trap 'kill $server' EXIT"),
+    ("a trap kills a variable pid, double quotes", 'trap "kill $pid" EXIT'),
+    ("a trap kills $!", "trap 'kill $!' EXIT"),
+    ("a trap kills a pid this session started", "trap 'kill %d' EXIT" % OWNED.pid),
+    ("a trap kills the children of this shell", "trap 'pkill -P $$' EXIT"),
+    ("a trap names a cleanup function", "trap cleanup EXIT"),
+    ("a trap reset", "trap - INT"),
+    ("a trap that ignores a signal", "trap '' HUP"),
+    ("a trap listing", "trap -p"),
+    ("a trap with one operand sets nothing", "trap 'pkill node'"),
+    ("a trap that removes a temp folder", """trap 'rm -rf "$tmp"' EXIT"""),
+    ("the word pkill as the first case pattern", "case $x in pkill) echo no ;; esac"),
+    ("the word pkill as the second case pattern", "case $x in a) echo a ;; pkill) echo no ;; esac"),
+    ("the word pkill as a case pattern on its own line", "case $x in\n  pkill) echo no ;;\nesac"),
+    ("the word pkill in the middle of a pattern list", "case $x in start|pkill|stop) echo no ;; esac"),
+    ("a subshell, then a command", "(cd x; ls) ; echo ok"),
+    ("a command substitution", "echo $(ls)"),
+    ("echo prints a case that holds a kill", "echo 'case a in a) pkill node;; esac'"),
+    ("a lone quote in a comment on the case line",
+     "case a in # it's a) b\n  a) echo a ;;\n  b) echo b ;;\nesac"),
+    ("a multi-line string in an arm holds an arm that kills",
+     'case $x in a) echo "usage:\nb) pkill node ;;\n" ;; esac'),
+    ("a commit message quotes a case arm and a trap",
+     VCS + ''' commit -m "docs: case x in a) pkill node;; esac and trap 'pkill node' EXIT"'''),
+    ("a commit heredoc quotes a case arm and a trap",
+     VCS + " commit -F - <<'E'\nKill rule\n\n" + ARM + "\n" + TRAP + "\nE"),
+    ("a python3 heredoc string holds an apostrophe, a trap line and an arm line",
+     "python3 - <<'EOF'\ndoc = '''\nit's text\n" + TRAP + "\n" + ARM + "\n'''\nprint(doc)\nEOF"),
+    # A shell on the header line does not own the message heredoc.
+    ("a commit heredoc quotes a trap, with a shell run on the header line", _QUOTED + TRAP + "\nE"),
+    ("a commit heredoc quotes a case arm, with a shell run on the header line", _QUOTED + ARM + "\nE"),
+    ("a PR body heredoc quotes a trap, with a shell run on the header line", _PR_BODY + TRAP + "\nE"),
+    ("a PR body heredoc quotes a case arm, with a shell run on the header line", _PR_BODY + ARM + "\nE"),
+)
+for _name, _command in CASE_TRAP_ALLOW:
+    sh("kill case and trap: " + _name + " passes", _command, "allow", cwd=NOGIT)
+# The other rules read a trap string too: it is a nested shell text (`nested_shell_texts`).
+sh("kill case and trap: a trap that runs a hard reset is refused by the shared-tree rule",
+   "trap '" + VCS + " reset --hard' EXIT", "deny", "shared-tree", cwd=NOGIT)
+
 # THE PLAYWRIGHT BROWSER CACHE. Owner ruling: a command that sets PLAYWRIGHT_BROWSERS_PATH is
 # refused, mechanically. INCIDENT 2026-10-10: a feed-build session pointed the variable at a scratch
 # directory to work around a missing chromium_headless_shell. The real cause was a stale `__dirlock`

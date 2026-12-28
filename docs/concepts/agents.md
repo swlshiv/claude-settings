@@ -7,6 +7,7 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 - record: agent-model-cap
 - record: agents-get-standing-rules
 - record: agent-no-remote-tools
+- record: one-driver
 - record: agent-powershell-tool
 - record: design-agents
 - record: plan-refuter
@@ -21,7 +22,7 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 - record: workflow-args-shape-check
 - record: scratchpad-owner
 - record: scratchpad-commit-msg-owner
-- record: an-agent-outside-its-home-tree-must-stop
+- record: agent-outside-home-tree-stops
 - record: agent-worktree-discard-is-noted
 - ruling: r8
 - ruling: r33

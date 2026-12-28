@@ -3145,7 +3145,7 @@ def case_bold_or_parenthesized_cost_question_is_not_judged_off_sample():
 
 # verification-report-unknown-reads: a reply that says a change matches main, is main's own, or is no worse than main is
 # judged, unless the reply cites a read of origin/main (a path:line on main or a main screenshot). The judge reads the
-# claim; a regex on reply prose cries wolf (decision reply-judge-samples-never-refuses).
+# claim; a regex on reply prose cries wolf (decision reply-judge-never-refuses).
 MAIN_RULE = "verification-report-unknown-reads"
 MAIN_CLAIM_REPLY = (  # the claim, with no read of main behind it
     "> **Done**\n> BUILT: the settings layout, commit abc1234. It is main's own layout, no worse than main.\n"
@@ -3456,7 +3456,7 @@ def case_the_prompt_does_not_keep_a_model_switch_for_the_owner():
 
 
 # --------------------------------------------------------------------------- the Reads list
-# The older prompt carries the reads the session made since its last compaction (decision reply-judge-samples-never-refuses,
+# The older prompt carries the reads the session made since its last compaction (decision reply-judge-never-refuses,
 # "Read list"), so verification-report-unknown-reads can flag a bare claim that no read backs. A transcript is JSON lines.
 # Each read is an assistant record holding one tool_use, and the tool_result that answers it follows.
 
@@ -3554,7 +3554,7 @@ def new_rules_and_claim_only(run):
 
 def case_reads_list_rides_the_older_prompt_and_flags_a_bare_claim():
     reads = [read_of("hooks/reply_judge.py"), ("Bash", {"command": "git log --oneline -3"}),
-             read_of("docs/decisions/reply-judge-samples-never-refuses.md")]
+             read_of("docs/decisions/reply-judge-never-refuses.md")]
     run = run_hook(BARE_REPLY, answer=json.dumps({"ok": False, "reason": BARE_FLAG}),
                    transcript=read_records(reads))
     check("bare claim: Stop 1 judges the older rules", carries_older_rules(run), run.calls)
@@ -4012,6 +4012,52 @@ def case_a_note_that_wakes_nothing_reaches_the_next_prompt():
     check("note: it prints once", "WAKE-ME-91" not in prompt())
 
 
+def case_keep_going_wake_fires_beside_running_work():
+    """A running mail watcher or job is no reason to leave an unstarted item (parallelism-keep-going)."""
+    tasks = [{"id": "a1", "type": "shell", "status": "running", "command": "~/.claude/bin/mail wait"},
+             {"id": "a2", "type": "shell", "status": "running", "command": "python3 export_page.py"}]
+    run = wake_run(extra={"background_tasks": tasks, "session_crons": []})
+    check("wake: running tasks do not hold it", run.code == 2, (run.code, run.out, run.err))
+
+
+def case_keep_going_wakes_a_session_that_no_prompt_was_typed_into():
+    """A cloud session another session started: its seed prompt is marked task-notification, and nothing else is."""
+    seed = {"type": "user", "origin": {"kind": "task-notification"}, "message": {
+        "role": "user", "content": "You are a lane"}}
+    run = wake_run(transcript=[seed])
+    check("wake: a seeded session wakes", run.code == 2, (run.code, run.out, run.err))
+
+
+def case_keep_going_wake_is_not_stale_after_a_notice_or_refusal():
+    """A task notice or another hook's refusal lands while the judge runs: no one typed it, so the wake still goes."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("reply_judge_under_test", MODULE_PATH)
+    judge = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(judge)
+    for label, late in (
+            ("a task notice", {"type": "queue-operation", "operation": "enqueue",
+                               "content": "<task-notification>done</task-notification>"}),
+            ("another hook's refusal", {"type": "user", "isMeta": True, "message": {
+                "role": "user", "content": "Stop hook feedback: push the commit"}})):
+        path = write_jsonl(os.path.join(ROOT, "late.jsonl"), ASKED)
+        size = os.path.getsize(path)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(late) + "\n")
+        held = judge.wake_hold(dict(IDLE, transcript_path=path), WAKE_REPLY, size)
+        check("wake: %s after the hook started does not hold" % label, held == "", held)
+    for label, late in (
+            ("a queued prompt", {"type": "queue-operation", "operation": "enqueue", "content": "stop that"}),
+            ("an unmarked prompt", {"type": "user", "message": {"role": "user", "content": "stop that"}}),
+            ("a cloud message from another session", {"type": "queue-operation", "operation": "enqueue", "content":
+                "<task-notification>\n<task-type>queued-remote-notifications</task-type>\n</task-notification>"})):
+        path = write_jsonl(os.path.join(ROOT, "late.jsonl"), ASKED)
+        size = os.path.getsize(path)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(late) + "\n")
+        held = judge.wake_hold(dict(IDLE, transcript_path=path), WAKE_REPLY, size)
+        check("wake held: %s after the hook started" % label, held == "stale", held)
+
+
 def case_keep_going_wake_is_held():
     woke = {"type": "user", "message": {"role": "user", "content":
             "<task-notification> Stop hook feedback </task-notification> keep-going wake (reply judge): x"}}
@@ -4021,9 +4067,8 @@ def case_keep_going_wake_is_held():
         ("another rule", {"rule": NEW_FINDING_RULE}),
         ("a bare Waiting", {"reply": "Waiting."}),
         ("only Unstarted: none", {"reply": "> **Next**\n> Unstarted: none.\n"}),
-        ("a running task", {"extra": {"background_tasks": [{"id": "a1", "status": "running"}], "session_crons": []}}),
         ("a pending check-in", {"extra": {"background_tasks": [], "session_crons": [{"id": "c1"}]}}),
-        ("no task list", {"extra": {"session_crons": []}}),
+        ("no check-in list", {"extra": {"background_tasks": []}}),
         ("no transcript", {"transcript": None}),
         ("the turn a wake opened", {"transcript": ASKED + [woke]}),
         ("a refusal after a wake", {"transcript": ASKED + [woke, other]}),
@@ -4039,7 +4084,7 @@ def case_keep_going_wake_is_held():
             "role": "user", "content": "<ci-monitor-event>red</ci-monitor-event>"}}]}),
         ("a compaction summary after a wake", {"transcript": ASKED + [woke, {"type": "user", "isCompactSummary": True,
             "message": {"role": "user", "content": "This session is being continued"}}]}),
-        ("no sent prompt in reach", {"transcript": [woke_free]}),
+        ("no sent prompt and a wake already", {"transcript": [woke_free, woke]}),
         ("hook feedback that quotes a peer message", {"transcript": ASKED + [woke, {"type": "user", "isMeta": True,
             "message": {"role": "user", "content": "Stop hook feedback: (<cross-session-message from=x>)"}}]}),
         ("an interrupt after a wake", {"transcript": ASKED + [woke, {"type": "user", "message": {
@@ -4111,6 +4156,9 @@ def case_keep_going_wake_is_held():
 CASES = (
     case_keep_going_finding_wakes_an_idle_session,
     case_a_note_that_wakes_nothing_reaches_the_next_prompt,
+    case_keep_going_wake_fires_beside_running_work,
+    case_keep_going_wakes_a_session_that_no_prompt_was_typed_into,
+    case_keep_going_wake_is_not_stale_after_a_notice_or_refusal,
     case_keep_going_wake_is_held,
     case_stop_hook_active_never_calls_model,
     case_reply_with_no_older_trigger_makes_one_call,

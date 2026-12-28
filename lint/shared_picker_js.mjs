@@ -1,6 +1,6 @@
 // Reads JavaScript and TypeScript for lint/shared_picker.py. Stdin: {"root", "files", "checked"}. Stdout: one JSON object,
 // {file: {strings, reads, broken}}. `strings` are the string literals outside comments, regex literals and template
-// text. `reads` are the entries of the `// reads:` comments alone on their line. `broken` is set for a `checked` .js,
+// text, plus the path that ends a template after one `${ }`, such as `${root}worker/index.mjs`. `reads` are the entries of the `// reads:` comments alone on their line. `broken` is set for a `checked` .js,
 // .mjs or .cjs file that does not parse, and `unreadable` for a file that cannot be read.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,7 +16,13 @@ function strings(src, file, out) {
     if (quote !== '"' && quote !== "'" && quote !== '`') continue;
     let end = i + 1;
     while (end < blank.length && blank[end] !== quote && (quote === '`' || blank[end] !== '\n')) end++;
-    if (quote === '`') substitutions(src.slice(i + 1, end), file, out);
+    if (quote === '`') {
+      const text = src.slice(i + 1, end);
+      substitutions(text, file, out);
+      // A path joined to a root: the folder in the substitution, the file in the text.
+      const joined = /^\$\{[\w.]+\}\/?((?:[\w.@-]+\/)+[\w.@-]+\.\w+)$/.exec(text);
+      if (joined) out.push(joined[1]);
+    }
     else out.push(src.slice(i + 1, end));
     i = end;
   }
@@ -42,6 +48,7 @@ function substitutions(text, file, out) {
 }
 
 function declared(src, file) {
+  if (!src.includes('reads:')) return []; // no entry can be there, and a scan costs as much as reading the strings
   const blank = blankComments(src, file);
   const out = [];
   for (let i = 0; i < src.length; i++) {

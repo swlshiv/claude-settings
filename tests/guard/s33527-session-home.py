@@ -912,7 +912,7 @@ FIXTURELESS_CHECKS.update((session_home_spawn_cost_case, session_home_spawn_cost
 
 
 # =========================================================================== scratchpad-owner
-# Rule scratchpad-owner (decision an-agent-outside-its-home-tree-must-stop, the own-scratchpad
+# Rule scratchpad-owner (decision agent-outside-home-tree-stops, the own-scratchpad
 # exemption). Every agent of one session shares that session's scratchpad (note
 # scratchpad-shared-per-session), so an agent can run a script that another agent of the session left
 # there. At write time the guard records the agent_id that wrote each file under THIS session's

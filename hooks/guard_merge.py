@@ -27,7 +27,7 @@ from git_reads import github_repo, origin_slug  # the one home of a checkout's G
 import lease  # hooks/lease.py: the one home of a lease and its hat names
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import APP_SENDS, CLOUD_SEND_TOOL, DESKTOP_SEND_TOOL, DESKTOP_START_TOOL, session_send, opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, SETTINGS_REPO, LEAVE_THE_MERGE, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name  # the one home of the head refs, shared with the roadmap build
+from shared_names import APP_SENDS, CLOUD_SEND_TOOL, DESKTOP_SEND_TOOL, DESKTOP_START_TOOL, session_send, opens_fence, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, SETTINGS_REPO, LEAVE_THE_MERGE, TASK_NOTIFICATION_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, LANE_BRIEF_LINE, LANE_BRIEF_MARKER_LINE, MARKDOWN_LEAD, lane_brief_first_line, lane_brief_step, lane_source_repo, merge_role_file, step_lease_name, WORKTREE_BRANCH_PREFIXES  # the one home of the head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -3006,6 +3006,26 @@ REPO_REASON = (
 )
 
 
+def _step_note(step, root):
+    """The sentence a merge-confirm-repo refusal adds about the lane step on record (`step`, "" for none) and the checkout at
+    `root`, "" for nothing to say. It prints a remedy only in a repo of _lane_merge_repos, where rule merge-role-proof allows
+    it. It never changes the verdict."""
+    if not root or not os.path.isdir(root):
+        return ""
+    branch = _lane_branch_of(root) or ""
+    if step and branch in lane_head_refs(step):
+        return ""   # the step matches the checkout, so another cause refused the call
+    if not branch.startswith(LANE_BRANCH_PREFIX):
+        return " This checkout is on no `lane/<slug>` branch, or its branch could not be read."
+    if not step:
+        return " For this session, no lane step is on record."
+    slug = branch[len(LANE_BRANCH_PREFIX):]
+    if _origin_repo(root) not in _lane_merge_repos():
+        return ""
+    return (" The lane step on record is `%s`, and this checkout is on `%s`. To record this checkout's step, run "
+            "`~/.claude/bin/merge --role lane --step %s` in its own call, from this checkout." % (step, branch, slug))
+
+
 class _FlagsUnreadable(Exception):
     """The merge tool's own parser refused a command's arguments."""
 
@@ -3059,7 +3079,7 @@ def _call_checkout(segment: str, where: str):
     return _dir_with_repo_dir(where, _merge_flags(_command_words(bare)).repo_dir)
 
 
-def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "") -> str:
+def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "", notes=None) -> str:
     """Return a short label when a cloud session's `merge --confirm` or `merge --ready` acts in a checkout that proves neither a lane (the lane arm: its branch is
     one of its step's lane branches, in a repo of _lane_merge_repos; outside LANE_MERGE_REPO it is also the pull request's own head branch) nor a lease holder (the lease arm), else ''. A record's tags prove nothing. Fails closed inside the clause,
     like role_proof_hit: an unparseable command and an unreadable checkout are each a refusal, because the guard-wide crash path fails open.
@@ -3073,17 +3093,19 @@ def repo_proof_hit(stripped: str, cwd: str, transcript: str, session_id: str = "
 
     A redirection (`2>&1`, `> run.log`) belongs to the shell, not to the merge tool, so the parser reads the segment without them
     (strip_redirections, the quote-aware reader of their shape; a quoted `<` or `>` is text and stays). When the segment no longer
-    tokenizes once they are gone (a quote left open), the merge is denied, never skipped."""
+    tokenizes once they are gone (a quote left open), the merge is denied, never skipped.
+
+    notes: a list that takes the refused call's _step_note, for the reason."""
     if not is_cloud():
         return ""
-    return "merge --confirm or --ready" if _unproved_confirm(stripped, cwd, transcript, 0) else ""
+    return "merge --confirm or --ready" if _unproved_confirm(stripped, cwd, transcript, 0, notes) else ""
 
 
 MERGE_NEST_DEPTH = 4  # `bash -c` inside `bash -c` is followed this far; a deeper script is judged as a refusal
 PROVED_FLAGS = ("--confirm", "--ready")  # each pushes to the pull request's branch from the checkout it acts in, so each takes the repo proof
 
 
-def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
+def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int, notes=None) -> bool:
     """True when a `merge --confirm` or `merge --ready` (PROVED_FLAGS) in `text` acts in a checkout the own record does not prove. `text` is the command, or a script a
     segment hands on (`bash -c`, `sh -c`, `eval`: inner_commands, the one reader of those wrappers), which runs in the directory its own
     segment is in. A `)` or `&` glued to the last word ends the merge's arguments (_command_words), so a merge closing a subshell is read.
@@ -3101,7 +3123,7 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
                     return True
             else:
                 where = dir_before_segment(segments, number, cwd, ends) or ""
-                if any(_unproved_confirm(script, where, transcript, depth + 1) for script in scripts):
+                if any(_unproved_confirm(script, where, transcript, depth + 1, notes) for script in scripts):
                     return True
         if merge_tool_args(segment) is None:
             continue
@@ -3131,6 +3153,9 @@ def _unproved_confirm(text: str, cwd: str, transcript: str, depth: int) -> bool:
             # confirm (ruling 992a). No record is needed.
             if own_id and _lease_proves(_lease_names_for(STANDING_ROLE), own_id, _checkout_top(target)):
                 continue
+            # A step named in the call overrides the record, so the record is then no cause.
+            if notes is not None and own_id and not (flags.role == ROLE_WITH_STEP and flags.step):
+                notes.append(_step_note(step, target))
         except Exception:
             pass
         return True
@@ -4369,20 +4394,35 @@ def _archive_records(transcript: str, target, agent_id):
 
 
 # A desktop record holds its pull request's state at the time it was read, and no repo name, so nothing is read with gh.
-# A lane on no pull request has its branch read locally, in the record's own folder.
+# A lane on no pull request has its branches read locally, in the record's own clone.
 ARCHIVE_DESKTOP_DONE_STATES = ("MERGED", "CLOSED")
 ARCHIVE_DESKTOP_OPEN_REASON = (
     ARCHIVE_OPEN_REASON + " The desktop record is a snapshot: run get_session on the target again before you retry."
 )
 ARCHIVE_DESKTOP_NO_PR_REASON = (
-    "a branch of the lane has no pull request on its desktop record and is not shown to be in origin/main, so closing "
-    "the lane now can strand that work. Open a pull request for that branch. Once it has "
-    "merged or closed, run get_session on the target again and retry. If the branch's work is already on main, or it has "
-    "no commit of its own, run git fetch origin in the lane's worktree, then retry. An archive copy, under another name "
-    "or under the stranded branch's own name, does not clear this refusal: the guard compares only the local branch with "
-    "the local origin/main, in the record's worktreePath or cwd, and also refuses when that compare could not run. "
-    + ARCHIVE_CITE
+    "a branch of the lane has no pull request on its desktop record and has commits that are not in the local "
+    "origin/main, so closing the lane now can strand that work. The branch is the one the record's folder has checked "
+    "out, or the one the record names, with or without worktree- or claude/ in front. Open a pull request for it; once "
+    "it has merged, run git fetch origin in the lane's clone, then retry. Or push an archive copy of it to origin at "
+    "the branch tip, under the stranded branch's own name: archive/<branch>, or archive/<branch>-<n> when that is "
+    "taken. Then retry. A copy under another name does not count. If the copy is there already, check that origin "
+    "answers. " + ARCHIVE_CITE
 )
+ARCHIVE_DESKTOP_READ_REASON = (
+    "the lane has no pull request on its desktop record, and git could not read its branch, or could not compare it, "
+    "so the guard cannot tell whether work is stranded. Run git fetch origin in the lane's clone, fix what it reports, "
+    "then retry. If the record's folder and its clone are both gone, put the clone back at that path first. An archive "
+    "copy on origin at the branch tip also clears this once git answers: use the stranded branch's own name, "
+    "archive/<branch>, not another name. " + ARCHIVE_CITE
+)
+ARCHIVE_DESKTOP_NOWHERE_REASON = (
+    "the lane has no pull request on its desktop record, and the branch it names is not in the clone, with or without "
+    "worktree- or claude/ in front, and no worktree of the record's folder names another, so nothing shows that its "
+    "work is held. Find the lane's last commit in its report or transcript and push it in the lane's clone: git push "
+    "origin <commit>:refs/heads/archive/<branch>, where <branch> is the branch name on the record (add -<n> when that "
+    "is taken). If the lane made no commit, push origin/main there the same way. Then retry. " + ARCHIVE_CITE
+)
+_DESKTOP_WORKTREES = "/.claude/worktrees/"
 
 
 def _desktop_branch_landed(record) -> bool:
@@ -4397,11 +4437,115 @@ def _desktop_branch_landed(record) -> bool:
     return git_reads.branch_is_ancestor(where, "refs/remotes/origin/main", "refs/heads/" + branch) is True
 
 
+def _listed_head(where, held):
+    """The commit `git worktree list`, run in `where`, gives for the checkout whose normcased realpath is `held`, else
+    None."""
+    import git_reads
+    answer = git_reads._git(where, "worktree", "list", "--porcelain", "-z")
+    if answer is None or answer.returncode != 0:
+        return None
+    found = False
+    for field in answer.stdout.split("\0"):
+        if field.startswith("worktree "):
+            found = os.path.normcase(os.path.realpath(field[len("worktree "):])) == held
+        elif found and field.startswith("HEAD "):
+            return field[len("HEAD "):]
+    return None
+
+
+def _desktop_tree(record):
+    """(where, own, unread) for the desktop `record`. `where` is the folder its clone is read in: the first of
+    worktreePath, the main checkout cut from worktreePath, cwd and originCwd that sits in a clone, else None. `own` is
+    what the record's own linked worktree has checked out, or had while git still lists its deleted folder: ("branch",
+    name), ("head", sha) when detached, else None. The primary checkout is never the lane's own. `unread` is True when
+    that could not be read."""
+    import git_reads
+    worktree, cwd, origin_cwd = (value if isinstance(value, str) else "" for value in
+                                 (record.get("worktreePath"), record.get("cwd"), record.get("originCwd")))
+    main, cut, _ = worktree.replace("\\", "/").partition(_DESKTOP_WORKTREES)
+    listed, where = [], None
+    for path in (worktree, main if cut else "", cwd, origin_cwd):
+        listed = git_reads.clone_worktrees(path)
+        if listed != []:
+            where = path
+            break
+    if where is None or listed is None:
+        return where, None, True
+    folder = worktree or cwd
+    if not folder:
+        return where, None, False
+    held = os.path.normcase(os.path.realpath(folder))
+    for root, ref in listed[1:]:
+        if os.path.normcase(root) != held:
+            continue
+        if ref:
+            return where, ("branch", ref.removeprefix("refs/heads/")), False
+        head = _listed_head(where, held)  # read in the clone, so a deleted unpruned folder still answers
+        return where, ("head", head) if head else None, not head
+    return where, None, False
+
+
+def _desktop_unheld(record):
+    """None when nothing of the desktop lane `record` can be stranded, else (matched, reason). The branches judged are the
+    record's label, the branch its own worktree has (_desktop_tree), and the label and the worktree's folder name with a
+    worktree prefix in front; a local branch wins over origin's tracking ref. Each tip must be in the local origin/main,
+    or be held by an archive copy on origin that equals or contains it. With no tip found, only such a copy clears.
+    Cost: one git process when the lane's own branch is the label and has landed, else a for-each-ref and one ancestry
+    read per tip (and per left-over tip and copy), and one ls-remote only when a tip is left over or none is found.
+    A detached folder adds one `worktree list`. No fetch, no gh, no file."""
+    import git_reads
+    unread = ("archive of a desktop lane with an unreadable branch", ARCHIVE_DESKTOP_READ_REASON)
+    label = record.get("branch")
+    if not isinstance(label, str):
+        return unread
+    where, own, blind = _desktop_tree(record)
+    if where is None:
+        return unread
+    if own == ("branch", label) and _desktop_branch_landed({"branch": label, "worktreePath": where}):
+        return None
+    worktree = record.get("worktreePath")
+    tail = worktree.replace("\\", "/").partition(_DESKTOP_WORKTREES)[2].strip("/") if isinstance(worktree, str) else ""
+    names = [label] + ([own[1]] if own and own[0] == "branch" else [])
+    names += [prefix + stem for prefix in WORKTREE_BRANCH_PREFIXES for stem in (label, tail) if stem]
+    names = list(dict.fromkeys(names))
+    refs = git_reads._git(where, "for-each-ref", "--format=%(objectname) %(refname)",
+                          *[head + name for name in names for head in ("refs/heads/", "refs/remotes/origin/")])
+    if refs is None or refs.returncode != 0:
+        return unread
+    found = {ref: sha for sha, _, ref in (line.partition(" ") for line in refs.stdout.splitlines())}
+    tips = [found.get("refs/heads/" + name) or found.get("refs/remotes/origin/" + name) for name in names]
+    if own and own[0] == "head":
+        tips.append(own[1])
+    tips = list(dict.fromkeys(tip for tip in tips if tip))
+    landed = {tip: git_reads.branch_is_ancestor(where, "refs/remotes/origin/main", tip) for tip in tips}
+    left = [tip for tip in tips if landed[tip] is not True]
+    if tips and not left and not blind:
+        return None
+    listing = git_reads._git(where, "ls-remote", "origin", *[
+        pattern for name in names for pattern in ("refs/heads/" + ARCHIVE_PREFIX + name,
+                                                  "refs/heads/" + ARCHIVE_PREFIX + name + "-*")],
+        env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+    answered = listing is not None and listing.returncode == 0
+    wanted = re.compile("refs/heads/" + re.escape(ARCHIVE_PREFIX) + "(?:" + "|".join(re.escape(name) for name in names) + ")"
+                        + ARCHIVE_COPY_SUFFIX)
+    copies = [sha for sha, _, ref in (line.partition("\t") for line in (listing.stdout.splitlines() if answered else []))
+              if wanted.fullmatch(ref)]
+    left = [tip for tip in left if not any(
+        sha == tip or git_reads.branch_is_ancestor(where, sha, tip) is True for sha in copies)]
+    if any(landed[tip] is False for tip in left):
+        return ARCHIVE_STRANDED_MATCH, ARCHIVE_DESKTOP_NO_PR_REASON
+    if left or blind or not (tips or answered):
+        return unread
+    if not (tips or copies):
+        return "archive of a desktop lane whose branch is found nowhere", ARCHIVE_DESKTOP_NOWHERE_REASON
+    return None
+
+
 def _desktop_archive_hit(records, leased=False):
     """(matched, reason) when a desktop record of the target must stop its archive, else None. A record with a
     parentSessionId is a lane, and with `leased` (a live step lease names the target) each record is; any other passes. A lane passes when its prState is MERGED or CLOSED. Any other
     prState, or a prNumber with no state, is refused as open. With no pull request, a lane with a branch is
-    refused unless that branch is in the local origin/main (_desktop_branch_landed), and one with no branch passes. Each
+    refused while work of it can be stranded (_desktop_unheld), and one with no branch passes. Each
     record is judged, so any refusal wins."""
     for record in records:
         if not leased and record.get("parentSessionId") in (None, ""):
@@ -4411,8 +4555,9 @@ def _desktop_archive_hit(records, leased=False):
             continue
         if state is not None or record.get("prNumber") is not None:
             return "archive of a desktop lane with an open pull request", ARCHIVE_DESKTOP_OPEN_REASON
-        if record.get("branch") and not _desktop_branch_landed(record):
-            return ARCHIVE_STRANDED_MATCH, ARCHIVE_DESKTOP_NO_PR_REASON
+        hit = _desktop_unheld(record) if record.get("branch") else None
+        if hit:
+            return hit
     return None
 
 
@@ -4960,7 +5105,7 @@ PRIOR_WORK_RUN_REASON = (
 PRIOR_WORK_NONE_REASON = (
     "this spawn's brief says `none found` for its prior work, but this session shows no run that backs it. Run "
     "`bin/item-search --prior-work <words>` in this session with the words of the line and of the brief: the run must share two roots with each term of the none (every root of a term that holds fewer) and with the brief. It reads the every-state pull-request "
-    "listing (`gh pr list --state all --search \"<words>\"`), the branches (`git branch -a`, as `git for-each-ref`), the "
+    "search (`gh api -X GET search/issues` with `is:pr` and no state term; `gh pr list --state all --search` also counts, but a cloud session is refused it), the branches (`git branch -a`, as `git for-each-ref`), the "
     "commit messages (`git log --all --grep \"<words>\"`) and the stores in one run. Read its `sources searched: N/N` "
     "line (N/N is a full read). The run must show every hit: a run that printed `showing K of N` backs no none, so add words until it does. If the "
     "run printed a hit line, name the FIRST printed hit inside the parenthesis and say why it is unrelated: `Prior work: none found for <words> (hit: <first hit>, unrelated because <why>)`. "

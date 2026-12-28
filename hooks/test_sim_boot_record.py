@@ -293,6 +293,12 @@ class SimBootRecordTests(unittest.TestCase):
         self.post([(U1, "Idle Pro", "Booted", TYPE_PRO)], tool=MCP, tool_input=mcp_input)
         self.assertEqual([r["udid"] for r in self.read_records()], [U1],
                          "the MCP control tool's boot was not recorded")
+        # `attach` boots a device that is off, so it records that boot too.
+        attach = {"action": "attach", "device": U2}
+        self.pre([(U2, "Idle Air", "Shutdown", TYPE_AIR)], tool=MCP, tool_input=attach)
+        self.post([(U2, "Idle Air", "Booted", TYPE_AIR)], tool=MCP, tool_input=attach)
+        self.assertEqual([r["udid"] for r in self.read_records()], [U1, U2],
+                         "the MCP control tool's attach boot was not recorded")
 
     def test_only_the_devices_that_changed_are_recorded(self):
         # The call names U1 and U2 and not U3, so U3 (already booted) is out whatever it does.

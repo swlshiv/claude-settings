@@ -9,13 +9,15 @@ slug: strict-run
 
 Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hosted CI", holds them: the 2026-12-22 23:34 CST ruling on "brought to compliance" and the 2026-12-23 00:43 CST ruling on a strict run.
 
-Four rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
+Five rulings are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
 
 Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: degen has four server files that each pick more than half of its tests. May it have an exception row, or does it split the shared test class first? On the split: "this shudda been the obvious answer". So a wide `shared` line is fixed by a split, and no exception row is asked for while a split is possible.
 
 Owner, 14:53 CST Dec 26, 2026, typed to the Mac session and relayed by mail a6a0b8400b7f, on the two gaps behind a screen check that waited a fixed six seconds (the finder of fixed waits skipped check tools, and a strict run never looked for a fixed wait in a child): "fix the other two gaps as mentioned here as well, that's a large fault in how compliance check was consturcted". The probe `fixed-wait` closes the second gap.
 
-Owner, 14:57 CST Dec 26, 2026, typed to the Mac session and relayed by mail d1bb3f0769e6, on "I'll send you the full list, along with a change that stops a new rule from slipping through this way": "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance".
+Owner, 14:57 CST Dec 26, 2026, on a list of holes through which a child repo reads in shape while a check is off: "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request: a job that `all-jobs-passed` needs, started by a pull request and the merge queue, red when the check is red, with no input that narrows it. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone. So the item `ci: rollup` runs `child_problems` on the workflow that holds `all-jobs-passed`, and asks for the action's `workflow:` input, so the child's own CI checks its wiring on each change. A rollup written by hand is a gap.
+
+Owner, 13:56 CST Dec 27, 2026: "New compliance checks start as warnings; bring me the trial numbers before one refuses a merge." So `fixed-wait` is a warning group (`WARNING_GROUPS` in `lint/compliance_probes.py`): `strict` prints its findings as `warning:` lines and `parent` as one CI warning, and neither counts them.
 
 ## Status
 
@@ -67,7 +69,11 @@ Session picks, 2026-12-23 12:00 CST. Not owner rulings.
 - Each row of skill `compliance-check`'s probe table and each audit item of `ci-hygiene` carries one marker: `hand`, `probe` or `none`. A row a probe reads only in part is a `hand` row.
 - The readings are the `hand` group of the child's scorecard. The skill holds their form and what strict checks.
 - The row `hand:silent-undo` asks for no unjudged hit, not for no hit: nothing can remove a hit of an old merge. Session pick, 2026-12-24 01:29 CST, after a refuter's read.
-- A reading is stale, and unknown, when the child changed a file but the scorecard since the commit it names, or the row's text changed since the parent commit it names. An unrelated parent commit keeps it fresh.
+- A reading is stale, and unknown, when a file that its row reads changed since the child commit it names. The row's marker lists those files as git pathspecs under `reads:`. A file that the reading cites counts too. A row with no list is stale after any change. The scorecard never counts. A list too narrow passes a broken row, so a row gets one only when no file outside it can break its answer.
+- A reading is also stale when the row's question changed since the parent commit it names. A new text is a question change unless each commit on the parent's first-parent line that changed the text raised the marker's `w` number. An unrelated parent commit keeps it fresh.
+- The group line may name a further pair of commits for the rows read later, so no reading claims a head it was not read at.
+
+The `ci` probe reads one hand reading itself. A committed, fresh `pass` reading of `hand:ci-heavy-on-draft` clears a `run:` step of `draft-skip` that the probe could not weigh. The finding holds one or more quotes joined by `" and "`. A step is cleared only when the quotes hold each line of its script, blank and comment lines aside; a leading `run:` may stand in a quote. A job's unknown line goes when each such step is cleared. A step read as heavy and a macOS job stay a gap. A job whose `runs-on:` is not shown to be off macOS is cleared by no reading and by no list. A job that `merge.lintJobs` of `.github/stamp.json` lists needs no reading. Cost: the reading is read at most once per workflow, and only when a step is not weighed.
 
 On a `runs` source, `hand:ci-longest-job` also reads each cited run's jobs, one page of 100 per run. The quote names the job that ends last in each cited run, the `all-jobs-passed` rollup aside. It may name any number of jobs. A run that ends on an unnamed job is unknown. For each run, strict prints that job's seconds and its lead over the next job. A job list past one page is unknown. Session pick, 2026-12-24, by a refuter's smaller route; ruling `own-skills-ensure-tests-mapped`. Cost: at most one jobs read per cited run, on a strict run only, and no file written.
 
@@ -79,6 +85,10 @@ The tool cannot check:
 - that an `n/a` reason is true.
 
 The reviewer of the child's pull request reads these.
+
+## This repo, judged as a child
+
+claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, the single items are `PARENT_ITEM_SKIPS`, and a lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
 
 ## The exception list (lane 2)
 
@@ -163,7 +173,7 @@ Each lands alone.
 
 ## Risks
 
-- `aligned`, `slugs` and `words` read only what a change adds. At main's tip they prove little.
+- `aligned` and `words` read only what a change adds. At main's tip they prove little.
 - Hand-read verdicts are the session's word. Strict requires a source, and counts them `read by hand`.
 - "Full alignment" is wider than today's probes (decision `compliance-scope`). Strict proves only what it lists.
 

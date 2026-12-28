@@ -2,6 +2,10 @@
 
 export const STALE_MS = 120_000
 export const HEARTBEAT_MS = 30_000
+export const MAIL_TIP_KEY = 'mailtip' // { tip, at }: the mailbox's tip as last read by any session
+export const MAIL_FRESH_MS = 20_000 // under one beat, so a lone session checks on each beat
+export const MAIL_TIMEOUT_MS = 30_000
+export const mailText = lines => ['session-board: new git mail for this session. Run its read command, and take it before you act on it.', ...lines].join('\n')
 export const ENTRY_MAX_BYTES = 1024
 export const DETAIL_MAX_BYTES = 3072
 export const MAX_KEYS = 200 // entries read per refresh, newest key first
@@ -743,6 +747,20 @@ export const START_LOAD_PY = [
   'g.record(tool, lifted if ok else "deny", b.LOAD_BRAKE_RULE, matched)',
   'print(override.LIFTED if ok else override.offer(b.LOAD_BRAKE_RULE, None, agent or None))', // one word for every lift
 ].join('\n')
+
+// Python that asks hooks/guard_agent_tools.py about an agent's MCP call (rule agent-mcp-kind). It prints the guard's
+// deny object, or nothing for a call that passes. argv: hooks folder, session id, agent id, tool, input JSON.
+export const AGENT_MCP_PY = [
+  ...HOOKS_PATH_PY,
+  'import guard_agent_tools',
+  'guard_agent_tools.mod_ask(*sys.argv[2:6])',
+].join('\n')
+
+// The input fields the judgment reads: a simulator action, and the tool names of a browser batch.
+export const agentMcpInput = e => JSON.stringify({
+  action: typeof e.action === 'string' ? e.action : undefined,
+  actions: Array.isArray(e.actions) ? e.actions.map(item => ({ name: item && item.name })) : undefined,
+})
 
 // What `safeStop` returns once the prompt is queued. The wind-down reads it to know the prompt went.
 export const SAFE_STOP_SENT = 'Safe stop sent.'

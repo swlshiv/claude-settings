@@ -616,9 +616,9 @@ LOG_CHECKS_EXTRA.append(("handoff-sections: scope: the Bash scratch file drops t
                          "handoff", hbw_scope))
 
 
-def hbw_refuse(name, command, rule=HS_RULE, carries=HS_TAIL, lacks=HBW_KEEP, **kw):
+def hbw_refuse(name, command, rule=HS_RULE, carries=HS_TAIL, lacks=HBW_KEEP, config=HS_CFG, **kw):
     """One Bash call the rule refuses: the deny, its rule, and the fragments its reason names and does not name."""
-    sh(name, command, "deny", rule, cwd=NOGIT, session=HS_SID, config=HS_CFG, carries=carries, lacks=lacks, **kw)
+    sh(name, command, "deny", rule, cwd=NOGIT, session=HS_SID, config=config, carries=carries, lacks=lacks, **kw)
 
 
 def hbw_allow(name, command, **kw):
@@ -948,3 +948,105 @@ hbw_allow("handoff-sections: a Bash rm of the session handoff, then a cp of a co
 #
 # Every case that allows a write holds a control: the same write with no evidence, which the rule must refuse. The control
 # comes first, so a guard without the rule fails on the control's missing deny, and the allowed call proves nothing alone.
+
+
+# A `for` loop over literal words is judged by each of its passes: a looped copy OUT of the handoffs folder writes
+# no handoff, and a looped copy INTO it is judged as the single copy is.
+HBW_SAVED = os.path.join(HBW_DIR, "saved")
+HBW_LOOP_IDS = "%s %s" % (HS_SID, HS_OTHER)
+hbw_allow("handoff-sections: a loop that copies handoffs and inboxes out to a variable folder passes, silently",
+          'V=%s; mkdir -p $V/handoffs; H=%s; for i in %s; do cp "$H/$i.md" "$V/handoffs/$i.md"; '
+          'cp "$H/$i.inbox.md" "$V/handoffs/$i.inbox.md"; done; ls $V $V/handoffs | head -30'
+          % (HBW_SAVED, HS_FOLDER, HBW_LOOP_IDS))
+hbw_refuse("handoff-sections: a loop over the handoffs folder that copies a file dropping the tail into it is refused",
+           "for d in %s; do cp %s $d/%s.md; done" % (HS_FOLDER, HBW_NOSEC, HS_SID))
+# A `~` inside a loop word is literal, as in a Windows 8.3 short name: the handoffs folder here holds `~1` in its path.
+HS_CFG_TILDE = os.path.join(ROOT, "hs~1-cfg")
+
+
+def _build_hs_tilde():
+    hs_install(HS_CFG_TILDE, hs_prompt_text())
+
+
+lazy_fixture([HS_CFG_TILDE], _build_hs_tilde)
+hbw_refuse("handoff-sections: a loop over a handoffs folder whose path holds ~1 that copies a file dropping the tail "
+           "into it is refused",
+           "for d in %s; do cp %s $d/%s.md; done" % (os.path.dirname(hs_handoff(HS_CFG_TILDE)), HBW_NOSEC, HS_SID),
+           config=HS_CFG_TILDE)
+hbw_refuse("handoff-shell-write: a looped pipe into tee onto a handoff is refused",
+           "for i in %s; do date | tee %s/$i.md; done" % (HS_SID, HS_FOLDER),
+           rule=HSW_RULE, carries=(HSW_REMEDY,), lacks=HSW_LACKS)
+sh("handoff-shell-write: a heredoc in a loop onto a handoff is refused",
+   "for i in %s; do cat > %s/$i.md <<'EOF'\n%sEOF\ndone" % (HS_SID, HS_FOLDER, HBW_NOSEC_TEXT), "deny",
+   "handoff-sections", cwd=NOGIT, session=HS_SID, config=HS_CFG)
+# A heredoc body is the handoff's text: a loop it quotes is not unrolled. Unrolled, its 30 passes of one long line
+# would be over the size limit.
+HBW_QUOTED_LOOP = "for i in %s; do\n%s\ndone\n" % (" ".join("w%d" % n for n in range(30)), "echo " + "x " * 800)
+hbw_allow("handoff-sections: a complete handoff heredoc that quotes a long loop is judged as written, and passes",
+          "cat > %s <<'EOF'\n%s%sEOF\n" % (HS_HANDOFF, HBW_GOOD_TEXT, HBW_QUOTED_LOOP))
+
+
+# A looped copy whose words are drive paths, as a Windows call spells them. Any host runs these: the shell reader is
+# called in-process with `_shell_text_paths` held at `windows=True`, and the config folder is a drive path too. Off
+# Windows that folder sits under NOGIT by name only: nothing is created or read there.
+HBW_DRIVE_HOME = r"C:\Users\u"
+HBW_DRIVE_CFG = os.path.join(NOGIT, "C:/Users/u/.claude")
+HBW_DRIVE_FOLDER = HBW_DRIVE_HOME + r"\.claude\handoffs"
+HBW_DRIVE_SOURCE = HBW_DRIVE_HOME + r"\x.md"
+
+
+def hbw_drive_writes(command):
+    import guard_handoff
+    plain = guard_handoff._shell_text_paths
+    guard_handoff._shell_text_paths = lambda text, windows=None: plain(text, True)
+    try:
+        with hu_config(HBW_DRIVE_CFG):
+            return guard_handoff.handoff_shell_writes(command, NOGIT)
+    finally:
+        guard_handoff._shell_text_paths = plain
+
+
+def hbw_drive_lands(writes):
+    """True for one write, onto the session handoff under the drive-path config folder."""
+    want = os.path.join(HBW_DRIVE_CFG, "handoffs", HS_SID + ".md")
+    return [os.path.normpath(path) for path, _text, _append in writes or ()] == [os.path.normpath(want)]
+
+
+def hbw_drive_into(quote):
+    def check():
+        folder, source = (quote + word + quote for word in (HBW_DRIVE_FOLDER, HBW_DRIVE_SOURCE))
+        single = hbw_drive_writes("cp %s %s%s\\%s.md%s" % (source, quote, HBW_DRIVE_FOLDER, HS_SID, quote))
+        if not hbw_drive_lands(single):
+            return False, "control: a single copy onto the drive-path handoff reads %r" % (single,)
+        looped = hbw_drive_writes("for d in %s; do cp %s %s$d/%s.md%s; done" % (folder, source, quote, HS_SID, quote))
+        if not hbw_drive_lands(looped):
+            return False, "a looped copy into the drive-path handoffs folder reads %r" % (looped,)
+        return True, "the looped copy reads as a write onto the handoff"
+    return check
+
+
+def hbw_drive_out():
+    got = hbw_drive_writes("for d in %s; do cp $d/%s.md %s\\saved.md; done" % (HBW_DRIVE_FOLDER, HS_SID, HBW_DRIVE_HOME))
+    if got is not None:
+        return False, "a looped copy out of the drive-path handoffs folder reads %r" % (got,)
+    return True, "the looped copy out of the folder writes no handoff"
+
+
+def hbw_drive_heredoc():
+    body = HBW_GOOD_TEXT + 'Read "%s\\notes.md" and %s.\n' % (HBW_DRIVE_HOME, HBW_DRIVE_SOURCE)
+    target = slash(os.path.join(HBW_DRIVE_CFG, "handoffs", HS_SID + ".md"))
+    got = hbw_drive_writes("for d in %s %s; do cat > %s <<'EOF'\n%sEOF\ndone" % (
+        HBW_DRIVE_FOLDER, HBW_DRIVE_HOME, target, body))
+    if not hbw_drive_lands(got):
+        return False, "the heredoc in the loop reads %r" % ([write[0] for write in got or ()],)
+    if got[0][1] != body:
+        return False, "the heredoc text is not the body as written: %r" % (got[0][1][len(HBW_GOOD_TEXT):],)
+    return True, "the heredoc body is judged byte for byte"
+
+
+for _label, _check in (
+        ("a loop over an unquoted drive-path handoffs folder that copies into it is read as a write", hbw_drive_into("")),
+        ("a loop over a quoted drive-path handoffs folder that copies into it is read as a write", hbw_drive_into('"')),
+        ("a loop that copies out of a drive-path handoffs folder writes no handoff", hbw_drive_out),
+        ("a heredoc in a loop over drive paths is judged byte for byte", hbw_drive_heredoc)):
+    LOG_CHECKS_EXTRA.append(("handoff-shell-write: " + _label, _check))

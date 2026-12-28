@@ -143,6 +143,7 @@ FUZZED_MODULES = (
     "hooks/ci_wait_cap.py",
     "hooks/ci_wake.py",
     "hooks/cut_list.py",
+    "hooks/file_lock.py",
     "hooks/git_reads.py",
     "hooks/lease.py",
     "hooks/local_time.py",
@@ -1014,15 +1015,13 @@ def row_seconds(entry, row, leg):
 
 
 def balanced(seconds, count):
-    """{item: seconds} -> the non-empty ones of `count` shards, each sorted: each item, the longest first, goes to the shard with
-    the least so far."""
-    shards = [[] for _ in range(count)]
-    totals = [0] * count
-    for item in sorted(seconds, key=lambda i: (-seconds[i], i)):
-        lightest = totals.index(min(totals))
-        shards[lightest].append(item)
-        totals[lightest] += seconds[item]
-    return [sorted(shard) for shard in shards if shard]
+    """shard_balance.balanced, the one home of the split by seconds (hooks/shard_balance.py). Imported on use: a copy of this script
+    with no hooks folder beside it still loads."""
+    hooks = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks")
+    if hooks not in sys.path:
+        sys.path.append(hooks)
+    import shard_balance
+    return shard_balance.balanced(seconds, count)
 
 
 def windows_items(files):

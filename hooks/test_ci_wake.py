@@ -83,7 +83,7 @@ Seams under test:
 
 The gh stub: a `gh` launcher in a temp folder, the only PATH entry for these cases, so no real gh
 is ever reached. On Windows the launcher is `gh.cmd`, and a list-form subprocess call of "gh"
-skips a .cmd stand-in (decision list-form-subprocess-ignores-a-path-shim-on-windows). So the hook
+skips a .cmd stand-in (decision windows-list-argv-skips-shim). So the hook
 must find gh with shutil.which. The stub answers `gh api repos/O/R/pulls/N` and
 `gh api -X GET repos/O/R/pulls -F head=OWNER:BRANCH -f state=open` (it refuses any argument holding `&`) in the REST field names only (the cloud proxy
 refuses GraphQL: every `gh pr ...` call and `gh api graphql` exit 1 with the proxy's 403 text), and the --json forms of `run list --commit SHA` and `run view <id>` from a JSON fixture. `run view`
@@ -166,6 +166,7 @@ import tempfile
 import time
 import types
 import unittest
+from datetime import datetime, timezone
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -507,6 +508,9 @@ def main(args):
     if obj == "run" and verb == "list":
         commit = flag(args, "--commit")
         n = lists_of()
+        if fx.get("sweep_at_list"):   # the session's folder is swept while the watch waits
+            import shutil
+            shutil.rmtree(fx["sweep_at_list"], ignore_errors=True)
         if fx.get("list_error_from") and n >= fx["list_error_from"]:   # the lists from that call on are refused
             sys.stderr.write("HTTP 403: Forbidden\n")
             return 1
@@ -2382,12 +2386,14 @@ def ci_wake_module():
     return mod
 
 
-def runs_gh(runs, clock, calls, ends_at=None, routes=None, asked_only=False):
+def runs_gh(runs, clock, calls, ends_at=None, routes=None, asked_only=False, jobs=None, job_pages=100):
     """The fake `gh` of the run reads, on the fake clock: `run list` (filtered by `--event` when it is given) and `run view`,
     each answered from `runs` as the stub answers them. calls: the list each call is appended to, as (time, args).
     ends_at: {run id: seconds from the clock's start}, as wait_for_on_fakes reads it. routes: answers any other call first
     with a (rc, stdout, stderr), or None to fall through to the run reads. asked_only: `run view` prints only the
-    fields its --json names, as gh does."""
+    fields its --json names, as gh does. jobs: {run id: the run's jobs as `queue_job` makes them, or a (rc, stdout, stderr)
+    that every read of them gets}, answered at repos/O/R/actions/runs/<id>/jobs as they stand on the fake clock, in pages
+    of job_pages; a read with no --paginate gets the first page only."""
     def as_of_clock(r, out):
         end = (ends_at or {}).get(r["databaseId"])
         if end is not None and clock.now - T0 < end:
@@ -2402,6 +2408,16 @@ def runs_gh(runs, clock, calls, ends_at=None, routes=None, asked_only=False):
             got = routes(args)
             if got is not None:
                 return got
+        read = jobs_read(args)
+        if jobs is not None and read in jobs:
+            held = jobs[read]
+            if isinstance(held, tuple):
+                return held
+            rows = [job_as_of(j, clock.now - T0) for j in held]
+            pages = [{"total_count": len(rows), "jobs": rows[i:i + job_pages]} for i in range(0, len(rows), job_pages)]
+            if "--paginate" not in args:
+                pages = pages[:1]
+            return 0, json.dumps(pages if "--slurp" in args else pages[0]) + "\n", ""
         if args[:2] == ["run", "list"]:
             n = sum(1 for _, a in calls if a[:2] == ["run", "list"])
             event = args[args.index("--event") + 1] if "--event" in args else None
@@ -2425,7 +2441,7 @@ def runs_gh(runs, clock, calls, ends_at=None, routes=None, asked_only=False):
 
 def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", ends_at=None, background=False, probe=None, events=None,
                          refuse_events_once_at=None, events_page_size=100, refused=None,
-                         merged_at=None):
+                         merged_at=None, jobs=None, job_pages=100, bodies=None):
     """Run watch_merge(number) in process on the fake clock and the fake gh. states: the PR as each REST read of it finds
     it (the last state repeats). merged_at: from that many seconds on the clock, a read finds MERGED_PR instead.
     runs: the fixture runs, read as runs_gh reads them. rules: the base's rules, read at
@@ -2465,9 +2481,14 @@ def watch_merge_on_fakes(states, runs, rules, budget, lock_dir, number="4399", e
             if "--paginate" not in args:
                 pages = pages[:1]
             return 0, json.dumps(pages if "--slurp" in args else sum(pages, [])) + "\n", ""
+        other = args[1].rsplit("/", 1)[-1]
+        if bodies and other in bodies and args[1].endswith("/pulls/" + other):
+            if bodies[other] is None:
+                return 1, "", "HTTP 502: Bad Gateway"
+            return 0, json.dumps(dict(GH.rest_pr(pr(int(other))), body=bodies[other])) + "\n", ""
         return None
 
-    fake_gh = runs_gh(runs, clock, calls, ends_at, routes=pr_and_rules)
+    fake_gh = runs_gh(runs, clock, calls, ends_at, routes=pr_and_rules, jobs=jobs, job_pages=job_pages)
     fake_shutil = types.SimpleNamespace(which=lambda name, *a, **kw: None)
     folder = checkout_folder(CHECKOUT_DEFINES)
     with mock.patch.object(mod, "time", clock), mock.patch.object(mod, "gh", fake_gh), \
@@ -4402,8 +4423,8 @@ def case_claim_line_of_a_confirm_wakes_on_the_new_head():
         label = "claim line of %s" % command
         res = run_claim([pr(12)], [GREEN], claim_payload(command))
         expect_verdict(label, res, "green")
-        check("%s: the green line ends with run merge 12 --confirm" % label,
-              first_line(res).endswith("; run merge 12 --confirm"), why(res))
+        check("%s: the green line ends with run merge 12 --confirm --head <claim head>" % label,
+              first_line(res).endswith("; run merge 12 --confirm --head " + SHA), why(res))
         expect_watch(label, res, ["901"])
 
     for command in ("cd {base}/clone && merge 12 --confirm", "merge -C {base}/clone 12 --confirm"):
@@ -4758,6 +4779,13 @@ def case_queued_pr_the_queue_merges_wakes_run_merge_confirm():
           res.rc == 2 and not res.hung and "merged" in first_line(res), why(res))
     check("queued PR, merged by the queue: the line names the merge commit and run merge 4399 --confirm",
           MERGE_SHA[:7] in out and "run merge 4399 --confirm" in out, why(res))
+    check("queued PR, merged by the queue: the command carries the PR's own head, not the merge commit",
+          first_line(res).endswith(": run merge 4399 --confirm --head " + SHA), why(res))
+
+    res = run_hook(bash(MERGE_CMD), fixture([dict(flip_pr(4399, 2), headRefOid=None)], [group], branch_rules=MERGE_QUEUE_RULES),
+                   launcher=FAST_SLEEP_LAUNCHER)
+    check("queued PR, merged, head not read: the line is the old text, with no --head",
+          first_line(res) == "PR 4399 merged as %s: run merge 4399 --confirm" % SHA9, why(res))
 
 
 def case_queued_pr_still_queued_at_the_deadline_wakes_still_queued():
@@ -5027,6 +5055,350 @@ def case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued(
           line is not None and line.startswith("CI red") and "queue-unit" in line, "line=%r" % (line,))
 
 
+# A queue run that one dead job holds (decision ci-wait-reads-run-status). The times below are seconds on the fake clock.
+STUCK_REPO = "swlshiv/claude-settings"
+JOBS_ROUTE = re.compile(r"^repos/[^/]+/[^/]+/actions/runs/(\d+)/jobs\?per_page=100$")
+NEVER_STARTED = "0001-01-01T00:00:00Z"   # the start GitHub gives a CI step that has not run
+HELD_ID, DEAD_JOB, DEAD_STEP = 2001, "test (windows)", "Session start notice suite"
+AHEAD_SHA, MIDDLE_SHA, OWN_SHA = "a" * 40, "c" * 40, "b" * 40
+CANCEL_LINE = "gh api -X POST repos/%s/actions/runs/%d/cancel" % (STUCK_REPO, HELD_ID)
+UNKNOWN_AT_DEADLINE = "PR 4399 still queued at the deadline. Whether a job is stuck is unknown: "
+
+
+def jobs_read(args):
+    """The run id of a `gh api .../actions/runs/<id>/jobs` read, else None."""
+    if args[:1] != ["api"]:
+        return None
+    return next((int(m.group(1)) for m in map(JOBS_ROUTE.match, args[1:]) if m), None)
+
+
+def ci_step(name, start, end=None, conclusion="success"):
+    """A CI step that starts at `start` (None: it never starts) and ends at `end` (None: it never ends)."""
+    return {"name": name, "start": start, "end": end, "conclusion": conclusion}
+
+
+def queue_job(job_id, name, steps, end=None, queued=False, conclusion="success"):
+    return {"id": job_id, "name": name, "steps": steps, "end": end, "queued": queued, "conclusion": conclusion}
+
+
+def done_job(job_id, name="lint", end=-650, conclusion="success"):
+    return queue_job(job_id, name, [ci_step("Run " + name, end - 30, end, conclusion)], end=end, conclusion=conclusion)
+
+
+def job_as_of(job, elapsed):
+    """One job as the REST jobs list prints it `elapsed` seconds into the watch."""
+    steps = []
+    for number, step in enumerate(job["steps"], 1):
+        # copy-of: tests/guard/s43884-run-cancel.py: two fakes of the jobs read, in two test files; no product module holds its keys
+        row = {"name": step["name"], "number": number, "status": "pending", "conclusion": None,
+               "started_at": NEVER_STARTED, "completed_at": None}
+        if step["start"] is not None and step["start"] <= elapsed:
+            row.update(status="in_progress", started_at=fake_time_text(step["start"]))
+            if step["end"] is not None and step["end"] <= elapsed:
+                row.update(status="completed", conclusion=step["conclusion"], completed_at=fake_time_text(step["end"]))
+        steps.append(row)
+    done = job["end"] is not None and job["end"] <= elapsed
+    # copy-of: tests/guard/s43884-run-cancel.py: two fakes of the jobs read, in two test files; no product module holds its keys
+    return {"id": job["id"], "name": job["name"], "head_branch": "gh-readonly-queue/main/pr-4399-" + SHA,
+            "status": "completed" if done else "queued" if job["queued"] else "in_progress",
+            "conclusion": job["conclusion"] if done else None,
+            "started_at": fake_time_text(-800), "completed_at": fake_time_text(job["end"]) if done else None,
+            "steps": [] if job["queued"] else steps}
+
+
+def queue_entry(run_id, number, conclusion=None, head=GROUP_SHA, base=SHA, created=-5000):
+    """The queue run of PR `number`: still going with no conclusion. head: the commit the queue built. base: the sha its
+    branch ends in, the head of the entry ahead."""
+    out = group_run(run_id, number, conclusion, [], status="completed" if conclusion else "in_progress",
+                    created=fake_time_text(created))
+    out.update(headSha=head, headBranch="gh-readonly-queue/main/pr-%d-%s" % (number, base))
+    return out
+
+
+def reference(seconds, job=DEAD_JOB, step=DEAD_STEP, conclusion="success"):
+    """The jobs of an earlier green run whose `step` of `job` took `seconds`."""
+    return [queue_job(7, job, [ci_step(step, -20000, -20000 + seconds, conclusion)], end=-20000 + seconds)]
+
+
+def dead_job(job=DEAD_JOB, step=DEAD_STEP, start=-660, extra=(), job_id=160826038100):
+    return queue_job(job_id, job, [ci_step("Set up job", start - 20, start), ci_step(step, start)] + list(extra))
+
+
+def stuck_world(held=None, green=None):
+    """-> (runs, jobs) of the Dec 26 shape: the watched run waits for one job whose `run:` step began at -660. The newest
+    green run lacks that job; the one before it ran the step in 741 s. held: the held run's jobs. green: the earlier green
+    runs' jobs, newest first."""
+    held = [done_job(101), dead_job()] if held is None else held
+    green = [[done_job(8, end=-5500)], reference(741)] if green is None else green
+    runs, jobs = [queue_entry(HELD_ID, 4399, created=-700)], {HELD_ID: held}
+    for i, rows in enumerate(green):
+        runs.append(queue_entry(1900 - i, 3000 + i, "success"))
+        jobs[1900 - i] = rows
+    return runs, jobs
+
+
+@contextlib.contextmanager
+def session_env(cloud=None):
+    """This session's id is `session_<cloud>`, or none: the caller's own id never reaches a case."""
+    with mock.patch.dict(os.environ):
+        os.environ.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        os.environ.pop("CLAUDE_CODE_HOST_SESSION_ID", None)
+        if cloud:
+            os.environ["CLAUDE_CODE_REMOTE_SESSION_ID"] = "cse_" + cloud
+        yield
+
+
+def stuck_watch(runs, jobs, cloud=None, **fake):
+    """watch_merge of the queued PR with the runs' jobs. -> (line, seconds spent, gh calls [(seconds, args)])."""
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    with session_env(cloud):
+        _, line, clock, seen, _ = watch_merge_on_fakes([pr(4399)], runs, MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
+                                                       jobs=jobs, events=[(ADDED, -900)], **fake)
+    return line, clock.now - T0, [(at - T0, args) for at, args in seen]
+
+
+def reads_of(calls, run_id=None):
+    """The times of the jobs reads, of one run or of any."""
+    return [at for at, args in calls if jobs_read(args) is not None and run_id in (None, jobs_read(args))]
+
+
+def job_line(job=DEAD_JOB, step=DEAD_STEP, start=-660, took=741):
+    import local_time
+    since = local_time.central_hhmm(datetime.fromtimestamp(T0 + start, timezone.utc))
+    return "Job: %s (160826038100). CI step: %s, since %s. It took %d s in the last green run that ran it." % (
+        job, step, since, took)
+
+
+def own_wake(job=None):
+    return "\n".join([
+        "PR 4399 is stuck in the merge queue: run %d waits for one job, and that job looks dead." % HELD_ID,
+        job or job_line(),
+        "1. Cancel the run: " + CANCEL_LINE,
+        "2. When the run has ended, queue it again: run merge 4399 --confirm --head " + SHA,
+        "This watch has ended. If you do not cancel, set one check-in for PR 4399."])
+
+
+def cancel_verdict(jobs, at):
+    """The run-cancel guard's answer on these jobs, `at` seconds into the watch: None when it allows the cancel."""
+    import guard_run_cancel
+    import local_time
+    now = datetime.fromtimestamp(T0 + at, timezone.utc)
+    with mock.patch.object(local_time, "clock", lambda: now):
+        return guard_run_cancel.verdict_of(str(HELD_ID), [job_as_of(j, at) for j in jobs], STUCK_REPO, TMP)
+
+
+def case_queue_run_held_by_a_run_step_wakes_once():
+    """The Dec 26 shape: all other jobs ended long ago and one `run:` step stands past its time in the newest green run
+    that ran it plus HANG_SECONDS_DEFAULT. The watch wakes once, with the job, the step and both acts, from a jobs read of
+    the held run made at that poll. The run-cancel guard allows the cancel on the same jobs. A held run with a failed job
+    gives the cancel, names that job and says to fix it, and no re-queue line."""
+    runs, jobs = stuck_world()
+    line, spent, calls = stuck_watch(runs, jobs)
+    check("dead run: step: the wake is the job, the step and both acts, exactly", line == own_wake(), "line=%r" % (line,))
+    check("dead run: step: it wakes only after the step stood 741 + 600 s, within two poll gaps of that",
+          681 <= spent <= 681 + 250, "ended at %r s, line=%r" % (spent, line))
+    check("dead run: step: the last jobs read is of the held run, at the poll that wakes",
+          reads_of(calls)[-1:] == [spent] and reads_of(calls, HELD_ID)[-1:] == [spent],
+          "reads=%r ended=%r" % (reads_of(calls), spent))
+    check("dead run: step: the run-cancel guard allows the cancel on these jobs",
+          "looks dead" in (line or "") and cancel_verdict(jobs[HELD_ID], spent) is None, "line=%r" % (line,))
+    runs, jobs = stuck_world(held=[done_job(101, "unit-red", conclusion="failure"), done_job(102), dead_job()])
+    line, _, _ = stuck_watch(runs, jobs)
+    check("dead run beside a failed job: the wake says the job looks dead and gives the cancel",
+          "looks dead" in (line or "") and CANCEL_LINE in (line or ""), "line=%r" % (line,))
+    check("dead run beside a failed job: the wake names the failed job and says to fix it",
+          "unit-red" in (line or "") and re.search(r"\bfix", line or "", re.I) is not None, "line=%r" % (line,))
+    check("dead run beside a failed job: no re-queue command",
+          "looks dead" in (line or "") and "--confirm" not in line, "line=%r" % (line,))
+
+
+def case_queue_run_held_by_a_uses_step_wakes_once():
+    """The Dec 25 shape: the standing CI step is a `uses:` step. The job's name holds `#`, quotes and spaces, its later
+    steps carry the start GitHub gives a step that never ran, and it is on the second page of the jobs list."""
+    job, step = 'test (win "slow" #2)', "Run actions/checkout@v4"
+    held = [done_job(101), dead_job(job, step, extra=[ci_step("Run tests # all", None), ci_step("Post job", None)])]
+    runs, jobs = stuck_world(held=held, green=[reference(20, job, step)])
+    line, _, _ = stuck_watch(runs, jobs, job_pages=1)
+    check("dead uses: step on the second jobs page: the wake is the job, the step and both acts, exactly",
+          line == own_wake(job_line(job, step, took=20)), "line=%r" % (line,))
+
+
+def case_green_pr_behind_a_stuck_run_names_its_session():
+    """The watched PR's own run is green and the run of the entry directly ahead is held by a dead job. The watch names
+    that PR, its session and the run, and says not to cancel. The session is read from the `Session:` line or from a plain
+    session link. No session, or a refused read of that PR, is said as such. The same session owning both PRs, or a PR two
+    places behind, gets no stuck wake. A text that names another session and only links this one still wakes."""
+    def watch(body, middle=False, held=None, cloud=None):
+        runs = [queue_entry(HELD_ID, 4397, head=AHEAD_SHA, created=-700), queue_entry(1800, 3000, "success")]
+        jobs = {HELD_ID: held or [done_job(101), dead_job()], 1800: reference(741), 2003: [done_job(10)]}
+        base = AHEAD_SHA
+        if middle:
+            runs.append(queue_entry(2002, 4398, "success", head=MIDDLE_SHA, base=AHEAD_SHA))
+            jobs[2002] = [done_job(9)]
+            base = MIDDLE_SHA
+        runs.append(queue_entry(2003, 4399, "success", head=OWN_SHA, base=base))
+        return stuck_watch(runs, jobs, cloud=cloud, bodies={"4397": body})
+
+    def ahead_reads(calls):
+        return len([a for _, a in calls if len(a) > 1 and a[0] == "api" and a[1].endswith("/pulls/4397")])
+
+    first = ("PR 4399 is green and waits behind PR 4397 in the merge queue: run %d of PR 4397 waits for one job, "
+             "and that job looks dead." % HELD_ID)
+    link = "https://claude.ai/code/session_abc123"
+    mail = "Mail the session of PR 4397. Session: %s. Do not cancel its run." % link
+    last = "This watch has ended: set one check-in for PR 4399."
+    for label, body in (("Session: line", "Fix a thing.\n\nSession: %s\n" % link),
+                        ("plain session link", "Made in %s today.\n" % link)):
+        line, _, calls = watch(body)
+        check("behind a dead run, %s: the wake names the PR ahead, its run, its job and its session" % label,
+              line == "\n".join([first, job_line(), mail, last]), "line=%r" % (line,))
+        check("behind a dead run, %s: one read of the PR ahead" % label, ahead_reads(calls) == 1,
+              "reads=%d" % ahead_reads(calls))
+    line, _, _ = watch("No session here.")
+    check("behind a dead run, no session in the text: the wake says so",
+          line == "\n".join([first, job_line(), "The text of PR 4397 names no session. Do not cancel its run.", last]),
+          "line=%r" % (line,))
+    line, _, _ = watch(None)
+    lines = (line or "").split("\n")
+    check("behind a dead run, the read of the PR ahead refused: the session is unknown, with the reason",
+          len(lines) == 4 and lines[:2] == [first, job_line()] and lines[3] == last
+          and lines[2].startswith("The session of PR 4397 is unknown: ") and "502" in lines[2]
+          and lines[2].endswith("Do not cancel its run."), "line=%r" % (line,))
+    line, _, _ = watch("Session: " + link, held=[done_job(101, "unit-red", conclusion="failure"), dead_job()])
+    check("behind a dead run beside a failed job: the wake names the failed job and no re-queue command",
+          "looks dead" in (line or "") and "unit-red" in line and "--confirm" not in line, "line=%r" % (line,))
+    line, _, calls = watch("Session: " + link, cloud="abc123")
+    check("behind a dead run this session owns: the PR ahead is read, and this watch stays quiet",
+          ahead_reads(calls) >= 1 and "looks dead" not in (line or ""), "reads=%d line=%r" % (ahead_reads(calls), line))
+    line, _, _ = watch("Session: %s\n\nAsked for by https://claude.ai/code/session_def456.\n" % link, cloud="def456")
+    check("behind a dead run, the text names another session and links this one: the wake names that session",
+          line == "\n".join([first, job_line(), mail, last]), "line=%r" % (line,))
+    line, _, _ = watch("Session: " + link, middle=True)
+    check("two places behind a dead run: no stuck wake",
+          "still queued at the deadline" in (line or "") and "looks dead" not in line, "line=%r" % (line,))
+
+
+def check_quiet(label, line, calls, merged=False):
+    """A control: the watch read the held run's jobs, and woke for no stuck job."""
+    check("%s: the watch read the held run's jobs" % label, reads_of(calls, HELD_ID) != [], "line=%r" % (line,))
+    start = "PR 4399 merged as " if merged else "PR 4399 still queued at the deadline"
+    check("%s: no stuck wake" % label, (line or "").startswith(start) and "looks dead" not in line, "line=%r" % (line,))
+
+
+def case_queue_run_with_more_than_one_job_to_wait_for_wakes_nobody():
+    """Exactly one job must be unfinished, in progress, beside a completed one: two jobs in progress (also with the
+    second on the second jobs page), one in progress and one queued, and a run with a single job wake nobody."""
+    second = dead_job("test (macos)", job_id=7001)
+    queued = queue_job(7002, "test (macos)", [], queued=True)
+    green = [reference(741) + reference(741, job="test (macos)")]
+    for label, held, pages in (("two jobs in progress", [done_job(101), dead_job(), second], 100),
+                               ("the second unfinished job on page 2", [done_job(101), dead_job(), second], 2),
+                               ("one in progress, one queued", [done_job(101), dead_job(), queued], 100),
+                               ("a run with one job", [dead_job()], 100)):
+        runs, jobs = stuck_world(held=held, green=green)
+        line, _, calls = stuck_watch(runs, jobs, job_pages=pages)
+        check_quiet(label, line, calls)
+
+
+def case_queue_run_where_something_moved_in_the_window_wakes_nobody():
+    """Nothing may have moved for HANG_SECONDS_DEFAULT: the last job ended a CI step, or another job ended, 100 s before
+    the watch began, while an older step stands far past its reference. The run ends at 400 s, inside the window."""
+    moved = queue_job(160826038100, DEAD_JOB, [ci_step(DEAD_STEP, -900, 400), ci_step("Beside it", -200, -100)], end=400)
+    stale = queue_job(160826038100, DEAD_JOB, [ci_step(DEAD_STEP, -900, 400)], end=400)
+    for label, held in (("the last job ended a step inside the window", [done_job(101), moved]),
+                        ("another job ended inside the window", [done_job(101, end=-100), stale])):
+        runs, jobs = stuck_world(held=held, green=[reference(10)])
+        line, _, calls = stuck_watch(runs, jobs, ends_at={HELD_ID: 400}, merged_at=450)
+        check_quiet(label, line, calls, merged=True)
+
+
+def case_queue_run_whose_step_is_within_its_green_time_wakes_nobody():
+    """Each standing step must have stood longer than its green time plus HANG_SECONDS_DEFAULT. A step that stands 2300 s
+    with a green time of 1832 s wakes nobody, though the newest green run skipped it (a skipped step is no reference).
+    Of two steps standing side by side, one past its reference and one not, neither wakes."""
+    held = queue_job(160826038100, DEAD_JOB, [ci_step(DEAD_STEP, -700, 1600)], end=1600)
+    runs, jobs = stuck_world(held=[done_job(101), held], green=[reference(0, conclusion="skipped"), reference(1832)])
+    line, _, calls = stuck_watch(runs, jobs, ends_at={HELD_ID: 1600}, merged_at=1650)
+    check_quiet("2300 s step, green 1832 s, newest green run skipped it", line, calls, merged=True)
+    held = queue_job(160826038100, DEAD_JOB, [ci_step(DEAD_STEP, -700), ci_step("Long one", -700)])
+    both = queue_job(7, DEAD_JOB, [ci_step(DEAD_STEP, -20000, -19990), ci_step("Long one", -20000, -14000)], end=-14000)
+    runs, jobs = stuck_world(held=[done_job(101), held], green=[[both]])
+    line, _, calls = stuck_watch(runs, jobs)
+    check_quiet("two steps side by side, one within its green time", line, calls)
+
+
+def case_queue_run_with_no_reference_says_unknown_at_the_deadline():
+    """No green run holds the standing step (a failed step of a green job is none): no wake, and the deadline line says
+    why. With more green runs than the watch can read by the deadline, the line gives how many it read of how many. A
+    standing step with no reference that then ends does not hold the search: a later step that hangs still wakes."""
+    runs, jobs = stuck_world(green=[reference(741, step="Another step"), reference(741, conclusion="failure"),
+                                    reference(741, job="another job")])
+    line, spent, _ = stuck_watch(runs, jobs)
+    check("no reference in any green run: the deadline line names the step and the job",
+          line == UNKNOWN_AT_DEADLINE + "no green queue run in the list ran CI step %s of job %s" % (DEAD_STEP, DEAD_JOB)
+          and spent >= WATCH_BUDGET, "line=%r spent=%r" % (line, spent))
+    runs, jobs = stuck_world(green=[[done_job(8, end=-5500)]] * 60)
+    line, _, calls = stuck_watch(runs, jobs)
+    read = len({jobs_read(a) for _, a in calls if jobs_read(a) not in (None, HELD_ID)})
+    check("search unfinished at the deadline: the line gives the count read, and claims no read it did not make",
+          0 < read < 60 and (line or "").startswith(UNKNOWN_AT_DEADLINE) and "%d of 60" % read in line
+          and "no green queue run in the list ran" not in line, "line=%r read=%d" % (line, read))
+    held = queue_job(160826038100, DEAD_JOB, [ci_step("New step", -700, 200), ci_step(DEAD_STEP, 200)])
+    runs, jobs = stuck_world(held=[done_job(101), held], green=[reference(10)] + [[done_job(8, end=-5500)]] * 60)
+    line, spent, _ = stuck_watch(runs, jobs)
+    check("the step with no reference ends and a later step hangs: the watch reads the held run again and wakes",
+          line == own_wake(job_line(start=200, took=10)), "line=%r spent=%r" % (line, spent))
+
+
+def case_unread_jobs_say_unknown_at_the_deadline():
+    """A jobs read that is refused, is no JSON or has the wrong shape, and a refused read of a green run: no wake, the read
+    is tried again, and the deadline line says unknown with the reason. A green run that is refused at every read does not
+    hold the search: the reference in an older green run is still read."""
+    for label, run_id, bad, why_holds in (
+            ("held run refused", HELD_ID, (1, "", "HTTP 502: Bad Gateway"), "502"),
+            ("held run not JSON", HELD_ID, (0, "<html>no</html>\n", ""), "JSON"),
+            ("held run of the wrong shape", HELD_ID, (0, '{"message": "no"}\n', ""), ""),
+            ("green run refused", 1900, (1, "", "HTTP 502: Bad Gateway"), "502")):
+        runs, jobs = stuck_world(green=[reference(741)])
+        jobs[run_id] = bad
+        line, spent, calls = stuck_watch(runs, jobs)
+        check("jobs read, %s: the deadline line says unknown, with the reason" % label,
+              (line or "").startswith(UNKNOWN_AT_DEADLINE) and len(line) > len(UNKNOWN_AT_DEADLINE) and why_holds in line
+              and spent >= WATCH_BUDGET, "line=%r spent=%r" % (line, spent))
+        check("jobs read, %s: it is tried again" % label, len(reads_of(calls, run_id)) > 1,
+              "reads=%r" % (reads_of(calls, run_id),))
+    runs, jobs = stuck_world(green=[reference(741), reference(741)])
+    jobs[1900] = (1, "", "HTTP 502: Bad Gateway")
+    line, _, calls = stuck_watch(runs, jobs)
+    check("newest green run refused at every read: the older one gives the reference and the watch wakes",
+          line == own_wake(), "line=%r reads=%d" % (line, len(reads_of(calls, 1900))))
+
+
+def case_queue_run_jobs_reads_cost():
+    """The cost: at most one jobs read per poll, none before the held run is 600 s old, at most about one each 600 s while
+    two jobs are unfinished, no child process, and no file but the lock."""
+    runs, jobs = stuck_world(held=[done_job(101), dead_job(), dead_job("test (macos)", job_id=7001)])
+    runs[0]["createdAt"] = fake_time_text(-100)
+    lock_dir = tempfile.mkdtemp(prefix="queue-lock-", dir=TMP)
+    before = cost_probe.snapshot(lock_dir)
+    with cost_probe.children() as log, session_env():
+        _, _, _, seen, _ = watch_merge_on_fakes([pr(4399)], runs, MERGE_QUEUE_RULES, WATCH_BUDGET, lock_dir,
+                                                jobs=jobs, events=[(ADDED, -900)])
+    wrote = cost_probe.written(before, cost_probe.snapshot(lock_dir))
+    reads = reads_of([(at - T0, a) for at, a in seen])
+    check("jobs cost, two unfinished jobs: read, and first only when the run is 600 s old",
+          reads != [] and reads[0] >= 500, "reads=%r" % (reads,))
+    check("jobs cost, two unfinished jobs: at most 6 reads in the watch, one per poll",
+          0 < len(reads) <= 6 and len(set(reads)) == len(reads), "reads=%r" % (reads,))
+    check("jobs cost: no child process and at most the one lock file", reads != [] and log.argvs == [] and len(wrote) <= 1,
+          "reads=%r argvs=%r wrote=%r" % (reads, log.argvs, wrote))
+    runs, jobs = stuck_world()
+    _, _, calls = stuck_watch(runs, jobs)
+    reads = reads_of(calls)
+    check("jobs cost, a dead job: at most one jobs read per poll", reads != [] and len(set(reads)) == len(reads),
+          "reads=%r" % (reads,))
+
+
 def case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch():
     """The base's rules read is refused with HTTP 502. An OPEN PR stays silent, as on main: no `unknown` wake. A MERGED PR
     keeps today's watch: the merge tool judges its push run, and a green verdict wakes once with the green line (exit 2)."""
@@ -5259,13 +5631,92 @@ def case_background_ready_ends_silent_when_the_pr_closes():
         check("%s: no run is listed or watched" % label, count(res, "run", "list") == 0 and watched(res) == [], why(res))
 
 
+def case_ready_green_line_carries_the_head_and_stall_watch_reads_it():
+    """The next step of a green line is a command the merge tool accepts: it carries the full head (`--head`, merge.py
+    CONFIRM_NEEDS_HEAD). stall_watch reads the PR number and short sha back from that line, and still from the line with no
+    head, which running sessions hold in their transcripts."""
+    res = run_hook(bash("gh pr ready 12"), fixture(READY, [GREEN]))
+    expect_verdict("gh pr ready 12 (green)", res, "green")
+    check("gh pr ready 12 (green): the line ends with the next step, run merge 12 --confirm --head <full head>",
+          first_line(res).endswith("; run merge 12 --confirm --head " + SHA), why(res))
+    expect_watch("gh pr ready 12", res, ["901"])
+    import stall_watch
+    old = "CI green on %s: no failing jobs; run merge 12 --confirm" % SHA7
+    for label, line in (("with no head", old), ("with --head", old + " --head " + SHA)):
+        events = stall_watch.verdict_events(line)
+        check("stall_watch reads PR 12 and the sha from the green line %s" % label,
+              ("green", "12", SHA7) in events, "events=%r" % (events,))
+
+
+def swept_run(label, payload, prs, runs, deadline=BG_DEADLINE, **extra):
+    """Run the hook in a checkout folder of its own that the first `gh run list` removes. -> the result."""
+    work = checkout_folder(CHECKOUT_DEFINES, prefix="swept-", git="dir")
+    res = run_hook(dict(payload, cwd=work), fixture(prs, runs, sweep_at_list=work, **extra), launcher=FAST_SLEEP_LAUNCHER,
+                   extra={"CI_WAKE_DEADLINE": deadline})
+    check("%s: the folder was removed during the watch" % label, not os.path.exists(work), why(res))
+    return res
+
+
+def names_the_repo(call, slug="swlshiv/claude-settings"):
+    """True when this gh call reaches `slug` by its own words, whatever folder it runs in."""
+    if call[:1] == ["api"]:
+        return any(a.startswith("repos/%s/" % slug) for a in call)
+    return any(a in ("-R", "--repo") and call[i + 1:i + 2] == [slug] for i, a in enumerate(call))
+
+
+def case_a_watch_goes_on_after_its_folder_is_removed():
+    """A helper's worktree is swept while the watch waits (banchi: `gh run view failed: FileNotFoundError`). The head and
+    the repo are known by then, so gh runs from a folder that stays, with the repo named: a green run wakes green with the
+    next step, a red one red with its log line, and a queued PR still wakes on its merge. A draft-era run stays no result:
+    the removed workflow files must not turn it green."""
+    if sys.platform == "win32":
+        SKIPPED.append("a removed folder: Windows keeps the folder a process runs in")
+        return
+    res = swept_run("swept, green run", bash("gh pr ready 12"), READY, [GREEN])
+    expect_verdict("swept, green run", res, "green")
+    check("swept, green run: the next step is still named, with the head",
+          first_line(res).endswith("; run merge 12 --confirm --head " + SHA), why(res))
+    lists = [i for i, c in enumerate(res.calls) if GH.strip_repo(c)[:2] == ["run", "list"]]
+    after = res.calls[lists[0] + 1:] if lists else []
+    check("swept, green run: every gh call after the removal names the repo",
+          bool(after) and all(names_the_repo(c) for c in after), "after=%r" % (after[:4],))
+
+    res = swept_run("swept, red run", bash("gh pr ready 12"), READY, [RED])
+    expect_verdict("swept, red run", res, "red", names_in=("unit",))
+    check("swept, red run: the failed job's log is still read, from the PR's repo",
+          len(log_reads(res)) == 1 and names_the_repo(log_reads(res)[0]), "reads=%r" % (log_reads(res),))
+
+    res = swept_run("swept, draft-era run only", bash("gh pr ready 12"), READY, [DRAFT_RAN], deadline=BG_CUT)
+    check("swept, draft-era run only: unknown for no passed rollup job, never green",
+          first_line(res) == "CI unknown on %s: no run with a passed rollup job yet" % SHA7, why(res))
+
+    group = group_run(1301, 4399, None, [], status="in_progress")
+    res = swept_run("swept, queued PR", bash(MERGE_CMD), [flip_pr(4399, 2)], [group], branch_rules=MERGE_QUEUE_RULES)
+    check("swept, queued PR: the queue's merge still wakes, with the command and the head",
+          first_line(res) == "PR 4399 merged as %s: run merge 4399 --confirm --head %s" % (SHA9, SHA), why(res))
+
+
+def case_a_call_whose_folder_is_gone_never_reads_another_folders_repo():
+    """The folder of a `gh pr ready 12` is gone before the first read. Only the folder could say which repo PR 12 is in, so
+    the line is unknown: no read falls back to the repo of the folder the hook process runs in. Control: the same call
+    that names its repo is watched."""
+    gone = os.path.join(TMP, "swept-before-the-watch")
+    res = run_hook(dict(bash("gh pr ready 12"), cwd=gone), fixture(READY, [GREEN], cwd_repo="swlshiv/claude-settings"))
+    check("folder gone, no repo named: exit 2, one unknown line",
+          res.rc == 2 and not res.hung and len(res.lines) == 1 and first_line(res).startswith("CI unknown on "), why(res))
+    res = run_hook(dict(bash("gh pr ready 12 -R swlshiv/claude-settings"), cwd=gone), fixture(READY, [GREEN]))
+    expect_verdict("folder gone, repo named (control)", res, "green")
+
+
 def case_background_merge_ready_watches_the_head_then_says_the_next_step():
     """A backgrounded `merge 12 --ready` on a PR that reads draft at its first read and ready at its second: the watch
     re-reads the PR on the pauses schedule, then watches the head. Green wakes with the CI line and the next step, `run merge
     12 --confirm`, for a repo of the merge grant only: a PR of any other repo gets the plain green line."""
     label = "background merge 12 --ready, PR ready at its second read"
-    res = run_hook(bash("merge 12 --ready", background=True), fixture([dict(pr(12, draft=True), turns_ready_at_read=2)], [GREEN]),
-                   launcher=FAST_SLEEP_LAUNCHER)
+    moved = dict(pr(12, draft=True), turns_ready_at_read=2, head_before=OLD_PUSH_SHA, head_until_read=2)
+    res = run_hook(bash("merge 12 --ready", background=True), fixture([moved], [GREEN]), launcher=FAST_SLEEP_LAUNCHER)
+    check("%s: the next step carries the head that was watched, not the launch head" % label,
+          first_line(res).endswith("; run merge 12 --confirm --head " + SHA), why(res))
     check("%s: exit 2, the green CI line on sha7 names the next step" % label,
           res.rc == 2 and not res.hung and first_line(res).startswith("CI green on %s" % SHA7)
           and first_line(res).count("run merge 12 --confirm") == 1, why(res))
@@ -5601,11 +6052,7 @@ def main(args=()):
         return finish()
 
     # Watch starts: only gh pr ready.
-    res = run_hook(bash("gh pr ready 12"), fixture(READY, [GREEN]))
-    expect_verdict("gh pr ready 12 (green)", res, "green")
-    check("gh pr ready 12 (green): the line ends with the next step, run merge 12 --confirm",
-          first_line(res).endswith("; run merge 12 --confirm"), why(res))
-    expect_watch("gh pr ready 12", res, ["901"])
+    case_ready_green_line_carries_the_head_and_stall_watch_reads_it()
 
     res = run_hook(powershell("gh pr ready 12"), fixture(READY, [GREEN]))
     expect_verdict("PowerShell tool, gh pr ready 12 (green)", res, "green")
@@ -5639,7 +6086,7 @@ def main(args=()):
           vs is not None and sorted((v[0], v[1]) for v in vs) == sorted([("green", SHA7), ("red", SHA7_B)]),
           why(res))
     check("gh pr ready 12 && gh pr ready 13: the green line names its own PR's next step, the red one names none",
-          [x.rsplit("; ", 1)[-1] for x in res.lines if "run merge" in x] == ["run merge 12 --confirm"], why(res))
+          [x.rsplit("; ", 1)[-1] for x in res.lines if "run merge" in x] == ["run merge 12 --confirm --head " + SHA], why(res))
     check("gh pr ready 12 && gh pr ready 13: reads the status of runs 901 and 911, one each, no run watch",
           sorted(watched(res)) == ["901", "911"] and run_watches(res) == [], why(res))
     check("gh pr ready 12 && gh pr ready 13: run list read at most four times (one list and one re-list per PR)",
@@ -5897,6 +6344,15 @@ def main(args=()):
     case_queued_pr_already_merged_at_watch_start_watches_main()
     case_queued_pr_watch_judges_the_newest_group_run_only()
     case_queued_pr_group_run_red_before_the_deadline_wakes_red_not_still_queued()
+    case_queue_run_held_by_a_run_step_wakes_once()
+    case_queue_run_held_by_a_uses_step_wakes_once()
+    case_green_pr_behind_a_stuck_run_names_its_session()
+    case_queue_run_with_more_than_one_job_to_wait_for_wakes_nobody()
+    case_queue_run_where_something_moved_in_the_window_wakes_nobody()
+    case_queue_run_whose_step_is_within_its_green_time_wakes_nobody()
+    case_queue_run_with_no_reference_says_unknown_at_the_deadline()
+    case_unread_jobs_say_unknown_at_the_deadline()
+    case_queue_run_jobs_reads_cost()
     case_failed_rules_read_stays_silent_for_an_open_pr_and_a_merged_pr_keeps_today_s_watch()
     case_merge_in_a_checkout_with_no_workflows_starts_no_watch()
     case_merge_watch_waits_for_every_push_run_of_the_merge_commit()
@@ -5920,6 +6376,8 @@ def main(args=()):
     case_background_ready_ends_silent_when_the_pr_closes()
     case_background_merge_ready_watches_the_head_then_says_the_next_step()
     case_background_merge_confirm_waits_for_the_merge_then_judges_main()
+    case_a_watch_goes_on_after_its_folder_is_removed()
+    case_a_call_whose_folder_is_gone_never_reads_another_folders_repo()
     case_background_ready_on_a_draft_holds_no_lock_then_the_foreground_ready_wakes_once()
     case_background_confirm_on_an_open_pr_holds_no_lock_then_the_foreground_confirm_wakes_once()
 

@@ -127,7 +127,7 @@ import time
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins and the widening definition
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, TASK_NOTIFICATION_TAG, WIDENING_DEFINITION  # noqa: E402  stdlib only; the one home of the gh logins, the widening definition and the machine tags
 import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 import privacy_stance  # noqa: E402  stdlib only: the one home of the privacy check (decision public-paths-no-scrub)
 
@@ -866,7 +866,7 @@ def prompt_text(entry):
 def sent_prompt(entry, text):
     """True only for a prompt the app marks as typed by a person (origin `human`) or sent by another session (origin
     `peer`, or a message that opens with the peer frame), as its own turn or taken in mid-turn (`queued_command`).
-    An entry with no such mark does not count, so anything new the app or a hook puts in holds the wake."""
+    An entry with no such mark does not count as sent."""
     attached = entry.get("attachment") or {}
     if attached.get("type") == "queued_command":
         source = attached
@@ -884,22 +884,39 @@ def sent_prompt(entry, text):
     return kind is None and APP_BLOCKS.sub("", text).lstrip().startswith("<cross-session-message")
 
 
+# How the app's own prompts open: a task notice and another hook's refusal. Neither is newer work from anyone.
+NOTICE_HEADS = (TASK_NOTIFICATION_TAG, "Stop hook feedback", "Stop hook blocking error")
+# The one task notice that is newer work: it carries another session's cloud message (decision session-messages).
+REMOTE_NOTICE = "<task-type>queued-remote-notifications</task-type>"
+
+
+def newer_work(entry, text):
+    """True for a prompt that may hold newer work than the judged reply: every one but the app's own notices. A terminal
+    prompt and a still-queued prompt carry no mark, so an unknown prompt counts."""
+    if sent_prompt(entry, text) or REMOTE_NOTICE in text:
+        return True
+    rest = APP_BLOCKS.sub("", text).lstrip()
+    return bool(rest) and not rest.startswith(NOTICE_HEADS)
+
+
 def wake_hold(hook, reply, size_at_start):
     """'' when a keep-going finding should wake the session, else the reason to leave it a note."""
     if not has_open_item(reply):
         return "no-open-item"
-    for key in ("background_tasks", "session_crons"):
-        running = hook.get(key)
-        if not isinstance(running, list):
-            return "no-" + key
-        if running:
-            return key
+    checkins = hook.get("session_crons")
+    if not isinstance(checkins, list):
+        return "no-session_crons"
+    if checkins:
+        return "session_crons"
     path = hook.get("transcript_path")
     if size_at_start is None:
         return "no-transcript"
-    if any(prompt_text(e) is not None for e in transcript_entries(path, size_at_start)):
-        return "stale"
-    # One wake for each prompt a person or a peer session sent. A walk that finds no such prompt holds.
+    for entry in transcript_entries(path, size_at_start):
+        text = prompt_text(entry)
+        if text is not None and newer_work(entry, text):
+            return "stale"
+    # One wake for each prompt a person or a peer session sent. A session with no such prompt, such as one that
+    # another session started, gets one wake.
     for entry in entries_back(path):
         text = prompt_text(entry)
         if text is None:
@@ -908,7 +925,7 @@ def wake_hold(hook, reply, size_at_start):
             return "after-a-wake"
         if sent_prompt(entry, text):
             return ""
-    return "no-sent-prompt"
+    return ""
 
 
 def keep_note(session_id, note):

@@ -9,7 +9,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Read the o
 | --- | --- |
 | `snippets.md` | you write a workflow: the commands and the YAML |
 | `merge.md` | you merge, queue, batch or fix a red batch: with a merge queue, without one, and in the cloud |
-| `platforms.md` | a job uses a Mac, a browser, a package cache, a container, a secret or a release |
+| `platforms.md` | code or a job differs per system, or a job uses a Mac, a browser, a package cache, a container, a secret or a release |
 | `../ios-apps/ci.md` | the repo ships an iPhone app: Xcode, simulators, screenshots of an app, signing |
 
 Each repo keeps its own CI facts, such as its job names, its check scripts and its own rulings, in its
@@ -33,7 +33,9 @@ organization as the owner, does not show that the queue is on. A child repo copi
 | Daily, or by hand | The full suite, where the repo runs one (step 3). | The same. |
 
 Where the repo runs no CI (`merge.requiredChecks` is `"none"`), no run is read at any stage. A lane-lint PASS on the
-live head is the gate, and the repo's own local command, such as `make native-check` for an app, is the test.
+live head is the gate. Where the repo declares `merge.readyChecks`, that PASS counts only once those rows passed on its
+head: they run at `merge <pr> --ready`, and `merge --lane-lint` runs them only on a pull request that is no draft. So put
+the repo's test there. Else the repo's own local command, such as `make native-check` for an app, is the test.
 
 **Before a push, run only these.** (1) The test cases you add or change, by name. (2) Their red run on the old code.
 (3) Any check you build. (4) `~/.claude/bin/cheap-lints --diff <base>`, where the repo sets `merge.readyChecks`. Exit 2
@@ -143,9 +145,10 @@ lint is owed.
    `.github/zizmor.yml` allows `swlshiv/claude-settings/*: ref-pin`, or its zizmor step is red. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor`
    only (decision `action-pins-follow-sessions`), so it reads no `@stable` pin.
    Third-party actions keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
-   State each tool's version once, in the root `.tool-versions`. CI and the machines match it. Python is the newest
-   that passes, unless the repo records why (decisions `tool-pins` and `ci-pins-newest-interpreter`). No CI job checks
-   this yet. Check each interpreter and tool a script needs against the runner image you name. Pin a downloaded
+   State each tool's version once, in the root `.tool-versions`, `.python-version`, `.nvmrc` or `.node-version`. CI and the machines
+   match it. Python is the newest that passes, unless a comment `pinned: <reason>` says why (decisions `tool-pins` and
+   `ci-pins-newest-interpreter`). The strict run's `tool-versions` group reads a child's homes and workflows. No CI job
+   compares the machine's tools yet. Check each interpreter and tool a script needs against the runner image you name. Pin a downloaded
    program by version and SHA-256, and check it before you unpack it.
 8. **Batch lanes.** Every repo runs the per-lane flow (decision `all-repos-switch-together`): each PR merges alone
    through the merge tool, on its own proof and the review its risk needs, or joins a batch by the situation (rule
@@ -220,6 +223,7 @@ lint is owed.
     concurrent-job limit queue, so count both first. macOS has the lowest limit (`platforms.md`, Mac runners).
     A browser suite has cheaper cuts to try first (`platforms.md`, Browsers).
     Before you add shards, look for one setup that many processes repeat, and build it once.
+    A mutation test reruns each case it names once for each planted fault, so one slow case costs its time times the faults: split a case that does several independent things into one test per thing before you add a shard (claude-settings: a 144 s case under six planted faults; PR 5922's one test per arm took the Windows half from 25.1 min, run 52010859236, to 11.4 min, run 52013928023).
     Then read one log of the job. Compare its fixed start with its case time. Two halves
     each pay the whole start, so a cut pays only where the cases are most of the time. Then count the
     cases that a shard would select. A suite that is one case gives an empty second shard. Example, claude-settings run
@@ -268,6 +272,9 @@ lint is owed.
     so the proof also reads the flag that says the shards ran.
     A red queue run may come from an entry ahead of yours. Read `merge.md`, "A red queue run", before you call a red
     yours or a flake.
+    A step that only keeps a measurement, a trace or a log for later takes `continue-on-error: true`. A step whose
+    file a later job needs does not take it, and whoever reads such a file treats a missing one as missing, never as zero.
+    A step that runs only on a red job does not need it.
 16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
@@ -300,7 +307,7 @@ lint is owed.
     A scope skip sits on the CI step that runs the suite or lint. A job that runs only on a daily or
     dispatch run carries its event guard in a job-level `if:`, because a step-level skip
     still starts a runner and bills its setup minutes (step 13), macOS most. A job that a PR can start on a Mac, or
-    as a large matrix, needs one of the three forms in `platforms.md`, Mac runners. The repo's CI rule names
+    as a large matrix, needs one of the two forms in `platforms.md`, Mac runners. The repo's CI rule names
     those jobs. Decision `same-check-kinds` (every repo runs the same check kinds)
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
     skipped job it needs, and it does not need those jobs.
@@ -330,7 +337,8 @@ lint is owed.
     when one of its steps reads history or another branch (a base diff, `merge-base`, `git log`,
     a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
     job keeps the default depth, which fetches one commit. Full history costs time per job, and a repo with many branches pays more. Decision `ci-checkout-cut` (checkout depth follows the reader) holds the measure.
-    When a job does not read a large folder, leave it out with a sparse checkout: `sparse-checkout: |` with the lines `/*` and `!/<folder>/`, and `sparse-checkout-cone-mode: false`. Measured in banchi, Dec 25, 2026, 12 browser shards in one run each: median 15 s with the full download (banchi run 51779840107), 6 s without its 290 MB demo folder (banchi run 51780141984). Add a check that fails when a step needs a left-out folder. The files then come in a second fetch, which has no retry of its own. Not in a job that reads history: git then fetches old files one by one when a step reads them (unmeasured).
+    Add `filter: blob:none` to such a checkout: git then fetches an old file only when a step reads it (claude-settings: 9 to 10 s, against 54 s). `git archive`, `git diff` and `git worktree add` fetch all they miss in one request, so they need no extra step. A command that walks history and reads file contents (a loop of `git show` or `git cat-file`, `git blame`, `git log -p`) fetches many times: a job with many such reads keeps the full fetch, as does a job that clones its own checkout. With no filter, the comment says `no blob filter: <reason>`. A failed fetch must turn a step red or unknown, never pass. In a private repo `persist-credentials: false` leaves no token for that fetch, so use the filter only where each step reads commits and file names (`merge-base`, `git diff --name-only --no-renames`), and not on a job that runs the shared `code-check` action with a base until `stable` holds the version that reports a failed base read.
+    When a job does not read a large folder, leave it out with a sparse checkout: `sparse-checkout: |` with the lines `/*` and `!/<folder>/`, and `sparse-checkout-cone-mode: false`. Measured in banchi, Dec 25, 2026, 12 browser shards in one run each: median 15 s with the full download (banchi run 51779840107), 6 s without its 290 MB demo folder (banchi run 51780141984). Add a check that fails when a step needs a left-out folder. The files then come in a second fetch, which has no retry of its own. In a job that reads history, old files then come on demand, as with the filter above.
 22. **Run the test-pick check.** The check is how this skill ensures that a repo's tests are split
     and mapped. Every run of this skill on a repo runs
     `python3 ~/.claude/skills/ci-hygiene/pick_check.py --root <repo>`, on a checkout at
@@ -418,7 +426,7 @@ A draft cannot merge, so a rollup that skips on a draft blocks nothing (step 11)
 | --- | --- | --- |
 | `"protection"` (the default) | the ruleset or the branch protection names a check, as every merge queue's ruleset does | reads the names from there, and refuses a base that names none |
 | `"first-proof"` | CI runs, and the base names no check. claude-settings uses it too, although its queue requires `all-jobs-passed` | asks for a green `all-jobs-passed` on the head or, with no merge queue, a lane-lint PASS |
-| `"none"` | the repo runs no CI (decision `private-repos-no-ci`) | reads no run. Only a lane-lint PASS holds a bad head back, so never set it where CI runs |
+| `"none"` | the repo runs no CI (decision `private-repos-no-ci`) | reads no run. Only a lane-lint PASS, which covers `merge.readyChecks`, holds a bad head back, so never set it where CI runs |
 
 A pinned list in
 `stamp.json` stops `merge` when it differs from a non-empty list in the ruleset, or in classic protection
@@ -460,9 +468,11 @@ The opt-in templates of that decision:
   deleted workflow, are not judged. A failed `gh` read prints `unknown` with a warning, never a red
   job. The caller is a scheduled workflow with `permissions: {actions: read, contents: read, issues: write}`. It
   needs no checkout. Without `contents: read`, a private repo's alarm can read unknown and open no issue.
-  `reader:` names who reads the issue. `dropped-start: 'true'` also flags a ready PR whose run never started, since
-  GitHub can drop a `pull_request` event. It needs `pull-requests: read` and `checks: read` too. The cure for such a
-  PR is a return to draft, then ready again, never an empty commit.
+  `reader:` names who reads the issue. `dropped-start: 'true'` also flags a ready PR with no real `all-jobs-passed` run and no
+  `checks.yml` run still going, since GitHub can drop a `pull_request` event. A run that is queued or ended with
+  `action_required` counts as going. The check must sit in `checks.yml`; without that file the step prints `unknown` and
+  flags nothing. It needs `pull-requests: read` and `checks: read` too. The cure for such a PR is a return to draft,
+  then ready again, never an empty commit.
 - `readme-links`: checks the external https links in a markdown file (default `README.md`). Run it
   from a weekly schedule, never per PR. `open-issue: true` opens or updates one issue, and
   needs `issues: write`. The caller needs a checkout.
@@ -489,8 +499,9 @@ The other composite actions in `actions/`, in the same home:
   a new run.
 - `code-check`: one type check and one lint for defects per language. The caller needs checkout at
   `fetch-depth: 0`, setup-python and Node. Pass
-  `base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}`. With
-  an empty base, the checks on added lines are skipped and the run stays green.
+  `base: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}`. An
+  empty base on a dispatch, schedule or push run skips the checks on added lines and says so. An empty base on a
+  pull request or queue run is red. In CI a read that fails is red.
 - `zizmor`: audits the caller's workflows and actions with one pinned zizmor (input `paths`, default
   `.github/`). The caller needs checkout and pipx on PATH. `run.sh` holds the pin.
 - `playwright-setup`: installs the Playwright that a lockfile pins, and its browsers. No apt step by
@@ -510,7 +521,7 @@ Run these checks against `.github/workflows/*.yml` and the branch protection. An
 n/a where an item says so. A no is a finding. A read that cannot run is unknown, never yes or no (rule
 `verification-report-unknown-reads`, report a read that cannot run as unknown).
 
-1. Does a job named `all-jobs-passed` exist? Read `.github/workflows/*.yml`. <!-- hand:ci-rollup-job -->
+1. Does a job named `all-jobs-passed` exist? Read `.github/workflows/*.yml`. <!-- hand:ci-rollup-job reads: .github -->
 2. Does that job list every other job in `needs:`, with `if:` holding `always()` and
    the draft guard? Read its job block. A job skipped by design may stay off `needs:` when its own
    job-level `if:` skips it on every `pull_request` event, such as a nightly-only or push-only job. A
@@ -519,7 +530,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    edited-tests job, which has a workflow file of its own and runs on drafts only. A workflow of its own that starts no
    test is no finding either: the `cancel-on-close` one (step 4) and the `claude-md-cites` one. Nor is a test job that
    only a label starts (step 4), when no rollup needs it.
-   A job with a scope flag in its job-level `if:` stays in `needs:`, and `scope-skips` names it with that flag. <!-- hand:ci-rollup-needs -->
+   A job whose job-level `if:` ends in the `pr_full` clause stays in `needs:`, and `scope-skips` names it with `["pr_full"]`. <!-- hand:ci-rollup-needs -->
 3. In a repo with no merge queue, does branch protection require no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST), or only one that
    the repo's own ruling keeps and its CI rule names? Read `gh api repos/<owner>/<repo>/rules/branches/main` and
    `gh api repos/<owner>/<repo>/branches/main/protection`. Read each `required_status_checks`. A 403 is unknown.
@@ -534,14 +545,14 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    `ready_for_review`. The `cancel-on-close` workflow starts on `closed` and `converted_to_draft` only, and `claude-md-cites` adds `edited`.
    A workflow whose `pull_request` types are `labeled` alone is no finding, when it holds neither
    `all-jobs-passed` nor a job that `all-jobs-passed` or a required check waits for. Step 4 covers its
-   group and the test of the label's name. <!-- hand:ci-pr-types -->
+   group and the test of the label's name. <!-- hand:ci-pr-types reads: .github -->
 5. Does every heavy job skip on a draft, directly or through `needs:`? Read each job's `if:` and `needs:`.
    A heavy job is no finding when it runs on a draft only while the pull request carries a label that a
-   person adds, tested by the label's name: that person asked for the run. <!-- hand:ci-heavy-on-draft -->
+   person adds, tested by the label's name: that person asked for the run. <!-- hand:ci-heavy-on-draft reads: * :!*.md -->
 6. Does the top-level `concurrency:` group hold the PR draft state, and never cancel a running
    default-branch run? Read the block. Compare it with `snippets.md`, section 4. Does a close or a return to draft
    cancel the PR's runs (step 4)? Does no job's group read as its workflow's own group (the `ci` probe's
-   `group-clash` item)? <!-- hand:ci-run-groups -->
+   `group-clash` item)? <!-- hand:ci-run-groups reads: .github -->
 7. Does no job or step set `timeout-minutes`, does each `run:` step run under a hang-shell line, and does each
    checkout have git's silence stop (decision `hang-stop`)? The `ci` probe's `hang-stop` item reads each tracked workflow and each local action
    that a job uses. Item 20 holds what it does not read. <!-- probe:ci -->
@@ -553,13 +564,13 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    too: a claude-settings file fetched at a fixed commit goes stale in the same way. Read it from the folder that a
    `uses: ...@stable` step downloads. A job that holds signing
    secrets keeps its pin only with the owner's grant. A local `./` call is a finding under
-   zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins -->
+   zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins reads: .github *action.yml *action.yaml *.md -->
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
-   `grep -n -A3 "actions/checkout" .github/workflows/*.y*ml`. <!-- hand:ci-checkout-creds -->
+   `grep -n -A3 "actions/checkout" .github/workflows/*.y*ml`. <!-- hand:ci-checkout-creds reads: .github *action.yml *action.yaml -->
 10. Is the top-level `permissions:` read-only, with `contents: read` or narrower? Read the lines above
-    `jobs:` in each workflow. <!-- hand:ci-token-scope -->
+    `jobs:` in each workflow. <!-- hand:ci-token-scope reads: .github -->
 11. Is there no `pull_request_target` that checks out the PR head? Run
-    `grep -n "pull_request_target" .github/workflows/*.y*ml`. For each hit, read its `ref:`. <!-- hand:ci-pr-target -->
+    `grep -n "pull_request_target" .github/workflows/*.y*ml`. For each hit, read its `ref:`. <!-- hand:ci-pr-target reads: .github -->
 12. Does every job-level `if:` hold only the draft guard (the `pull_request.draft` test, or `pr_full != 'false'`),
     the guard of `ci-done`, the records-only
     condition (alone, as `(draft guard) && it`, or in the guard of `ci-done`), the push-off guard of a
@@ -573,20 +584,20 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     where the tested job failed or where this job has no work. So `== 'success'` on a job that can be
     skipped while this job has work is a finding.
     Any other scope flag or trigger guard at job level is a finding. It skips a needed job. A job that
-    no rollup needs is judged by items 1 and 2 instead, so do not flag it here. <!-- hand:ci-job-ifs -->
+    no rollup needs is judged by items 1 and 2 instead, so do not flag it here. <!-- hand:ci-job-ifs reads: .github -->
 13. If sessions wait on this repo's CI, is the last job `ci-done`, with `needs:` every other job and a
     call to `ci-done-comment`? Read the last job block. A repo no session waits on answers n/a. <!-- hand:ci-done n/a -->
 14. Can each check step turn its job red? Run `grep -nE "\| *(tail|head)" .github/workflows/*.y*ml`. A `run:` that pipes a
     check into `tail` or `head` without `set -o pipefail` is a no. Run `grep -nE -e "continue-on-error" -e "\|\| *true" .github/workflows/*.y*ml`.
     A check step with `continue-on-error`, or with a `|| true` that can hide the check's own failure, is a no, unless a
     comment or a record says that it is advisory. A `|| true` on a log print, a count, or a read that a later line fails
-    on is no finding. Read each hit. A version print that decides no verdict is not a finding. <!-- hand:ci-pipe-exit -->
+    on is no finding. Read each hit. A version print that decides no verdict is not a finding. <!-- hand:ci-pipe-exit reads: * -->
 15. Does an audit step run in CI, with a pinned version? Run
     `grep -n "zizmor" .github/workflows/*.y*ml`, then read each zizmor step to the next `- ` step line. A
     version given as `zizmor==<x.y.z>`, or as that step's own `with:` input such as `version: <x.y.z>`,
     is a yes. A `version:` in another step is not the zizmor pin. A step
     that runs the shared action (`actions/zizmor@stable`, `$/actions/zizmor`, or a SHA that item 8 lets stand) is also a yes: its
-    `run.sh` holds the pin. No version and no shared action is a no. <!-- hand:ci-audit-step -->
+    `run.sh` holds the pin. No version and no shared action is a no. <!-- hand:ci-audit-step reads: .github -->
 16. Does each `fetch-depth: 0` name the step that reads history? Run
     `grep -n -B4 "fetch-depth: 0" .github/workflows/*.y*ml`. A checkout with no reader named is a no
     (step 21). <!-- hand:ci-fetch-depth -->
@@ -594,7 +605,7 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     recorded? A `missing-test` or `pick-miss` line is a finding. Any other non-zero exit is
     unknown. <!-- probe:test-pick -->
 18. Does each sharded suite use its runner's shard flag, or every n-th file of the tree, or a guard
-    that proves each case runs in exactly one shard (step 16)? n/a with no shards. <!-- hand:ci-shard-guard n/a -->
+    that proves each case runs in exactly one shard (step 16)? n/a with no shards. <!-- hand:ci-shard-guard n/a reads: * :!*.md -->
 19. For each run kind (draft, ready, merge queue, daily), is the job that the run waits on to end measured over
     several runs (step 1, `snippets.md`, section 1), and is it split where that ends the run sooner (step 15), or explained? Read the times
     from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
@@ -602,12 +613,16 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     run waits on, with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
 20. Does each of these keep item 7: a remote reusable workflow that a job calls, and a tracked action that no
     job uses? Read its jobs or steps. n/a with neither. A third-party action has no hang stop, and that is no
-    finding (decision `hang-stop`). <!-- hand:ci-hang-unread n/a -->
+    finding (decision `hang-stop`). <!-- hand:ci-hang-unread n/a reads: .github *action.yml *action.yaml -->
 21. Does a draft push run the test files that the pull request edits (`snippets.md`, "Child's edited-tests job")?
     The `ci` probe's `edited-tests` item reads each tracked workflow. A repo with no test file answers n/a. A repo with no replay profile is unknown. <!-- probe:ci -->
 22. Does a job run each test folder, and build each thing the repo ships (an app scheme, a Docker image)? List them,
-    and name the job for each. One with no job is a no. <!-- hand:ci-coverage -->
+    and name the job for each. One with no job is a no. <!-- hand:ci-coverage reads: * :!*.md -->
 23. Where a scope output narrows a queue run: does an unread or empty diff, or a failed match command, turn everything
     on, does the script treat merge_group as a diff event, and does a check compare each path list with the files the
     suite loads, both ways? A strict run reads this row as `unknown - no reading` until the row is read, and that is meant.
     <!-- hand:ci-queue-narrowing n/a -->
+24. In a public repo, does no job run on a self-hosted runner? Read each `runs-on:`, its matrix and its variables. One that
+    does passes only where a record holds the owner's grant for it, and
+    `gh api repos/<owner>/<repo>/actions/permissions/fork-pr-contributor-approval` reads `all_external_contributors`
+    (decision `mac-runner-try`). A private repo answers n/a. <!-- hand:ci-self-hosted n/a -->

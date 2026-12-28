@@ -53,6 +53,7 @@ def _temp_file_failed(done):
     return (done.returncode == 128 and not err.strip()) or (done.returncode != 0 and "No space left on device" in err)
 
 
+READ_TOTAL_SECONDS = 10  # time-pinned-ok: with no hang stop, one git read keeps the total-time cap it had
 READ_SILENCE_ROW = "hook-read-silence-seconds"  # the row of hooks/limits.json that holds a hook read's silence window
 _process_bound = None  # (timeout, hang) for a read that names neither, inside `reads_bounded`; None in a hook
 
@@ -117,7 +118,7 @@ def _git(where: str, *args, stdin=None, timeout=None, env=None, why=None, hang=N
     named = hang is not None  # the caller's own hang= runs as _until_hang; a default window runs as _nowindow.run(hang=)
     pipe_timeout = timeout  # the bound of this read where no hang stop applies
     if pipe_timeout is None and capped:
-        pipe_timeout = 10  # time-pinned-ok: with no hang stop, one git read keeps the total-time cap it had
+        pipe_timeout = READ_TOTAL_SECONDS
     if timeout is None and hang is None:
         timeout, hang = _default_bound()
         if timeout is None and hang is None:
@@ -1313,9 +1314,10 @@ SESSION_LIVE_TOLERANCE_MS = 60000
 PROCESS_START_UNREADABLE = object()
 
 
-def session_records():
+def session_records(strict=False):
     """Return this machine's session records, or None when the session directory exists but
-    cannot be listed at all."""
+    cannot be listed at all. A record file that cannot be read or parsed is left out; with `strict`,
+    it too gives None, for a caller that must not take a hidden record for no record."""
     folder = os.path.join(config_dir(), "sessions")
     if not os.path.isdir(folder):
         return []
@@ -1329,8 +1331,13 @@ def session_records():
             continue
         try:
             with open(os.path.join(folder, name), encoding="utf-8") as handle:
-                records.append(json.load(handle))
+                record = json.load(handle)
+            if strict and not isinstance(record, dict):
+                return None
+            records.append(record)
         except Exception:
+            if strict:
+                return None
             continue  # one bad record does not make the whole directory unreadable
     return records
 
