@@ -43,6 +43,7 @@ Measured 2026-12-28.
 ## Unmeasured
 
 - How often a claimable tree exists when `create` runs. A tree becomes claimable when its newest `index`, `HEAD` or `logs/HEAD` mtime is 30 minutes old. The next agent end reaps it.
+- Limit: `create` never claims a tree whose host claude process still runs. While the host lives, its agent lock stays live. Only the agent-end reap may lift a live lock: it proves the agent finished with `agent_end_reap.agent_finished`. That proof needs the payload's `background_tasks`, and a `WorktreeCreate` payload has none (Haiku probe, 2026-12-28 15:15 CST). So `create` reuses only trees from sessions that have ended. Reuse within one session needs a new proof.
 - Defender CPU before and after the change. Files written is the proxy.
 
 ## Scope
