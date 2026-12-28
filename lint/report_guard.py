@@ -2834,9 +2834,8 @@ def consult_problem(records, turn, text, hook):
     section = reply_input_needed(text)
     if not section.strip() or not reply_offers_a_pick(section):
         return ""
-    mailed = _mailed(records)
-    uses, sends = _turn_acts(records, turn, _turn_acks(records, hook), mailed)
     root = repo_root(hook.get("cwd"))
+    uses, sends = _turn_acts(records, turn, _turn_acks(records, hook), _mailed(records, root))
     writes = [u for u in uses if is_page_call(u.get("name"), u.get("input")) and isinstance(u.get("input"), dict)
               and items_write(u["input"], tool_verb(u.get("name")))]
     if writes:
@@ -2844,8 +2843,7 @@ def consult_problem(records, turn, text, hook):
             return ""
     if _stored_item(records, uses):
         return ""
-    role = _triage_role_addr(root, mailed)
-    if any(t & ({page_writer_id(records), role} - {None, ""} | PARENT_TARGETS) for t in sends):
+    if any(t & ({page_writer_id(records), MAILED_TO_TRIAGE} - {None} | PARENT_TARGETS) for t in sends):
         return ""
     _hooks_on_path()
     import guard_search_claim
@@ -2971,7 +2969,7 @@ def mail_claim_problem(records, turn, text):
     take, else ''. A reply that says it is not yet received passes."""
     if not _claims_receipt(text):
         return ""
-    sent = [mid for sends in mail_sends(turn).values() for mid, _, _ in sends]
+    sent = [mid for sends in mail_sends(turn).values() for mid, _ in sends]
     if not sent:
         return ""
     taken = mail_taken_ids(records)
@@ -3013,21 +3011,24 @@ def _is_page_writer(root):
         return False
 
 
-def _mailed(records):
-    """{tool_use id: the targets its mail named} for each `mail send` shown `sent` (_transcript.mail_sends)."""
-    return {use_id: set().union(*(mail_targets(addr) for _, addr, _ in sends))
-            for use_id, sends in mail_sends(records).items()}
+# A target only a mail can name: the mail went to this repo's triage role address, the page writer's by role. A
+# send_message cannot hold it, so a failed one to that address never counts.
+MAILED_TO_TRIAGE = object()
 
 
-def _triage_role_addr(root, mailed):
-    """This repo's triage role address, the page writer's by role, or "" with no mail, no checkout or no origin. Cost:
-    one read of the git config; no process."""
-    if not (root and mailed):
-        return ""
-    _hooks_on_path()
-    from mail import page_addr
-    page = page_addr(root)
-    return "%s/%s" % (page, PAGE_WRITER_ROLE) if page else ""
+def _mailed(records, root):
+    """{tool_use id: the targets its mail named} for each `mail send` shown `sent` (_transcript.mail_sends), with
+    MAILED_TO_TRIAGE for a mail to the triage role address of the checkout `root`. Cost: with mail, one read of the git
+    config; no process."""
+    sends = mail_sends(records)
+    role = None
+    if sends and root:
+        _hooks_on_path()
+        from mail import page_addr
+        page = page_addr(root)
+        role = "%s/%s" % (page, PAGE_WRITER_ROLE) if page else None
+    return {use_id: set().union(*(mail_targets(addr) | ({MAILED_TO_TRIAGE} if addr == role else set())
+                                  for _, addr in lines)) for use_id, lines in sends.items()}
 
 
 def _turn_acts(records, turn, acks, mailed):
@@ -3181,8 +3182,7 @@ def _question_route(records, turn, hook, text=None):
         return "" if text is None else on_page_form_problem(text)
     writer = page_writer_id(records)
     acks = {writer: {writer}} if writer else {}
-    mailed = _mailed(records)
-    role = _triage_role_addr(repo_root(hook.get("cwd")), mailed)
+    mailed = _mailed(records, repo_root(hook.get("cwd")))
     uses, sends = _turn_acts(records, turn, acks, mailed)
     undelivered = undelivered_tool_use_ids(records)
     queued, confirmed = _queued_to(records, uses, sends, {writer}) if writer else (set(), set())
@@ -3190,7 +3190,7 @@ def _question_route(records, turn, hook, text=None):
     # (inactive_tool_use_ids), as on the key path. A failed result that still reports delivery keeps main's verdict.
     failed = (failed_tool_use_ids(records) - inactive_tool_use_ids(records)
               - delivered_tool_use_ids(records, include_failed=True))
-    to_writer = {writer, role} - {None, ""}
+    to_writer = {writer, MAILED_TO_TRIAGE} - {None}
     sent_to_writer = bool(writer) and any(t & to_writer and (u.get("id") in confirmed or u.get("id") not in undelivered | failed)
                                           for u, t in zip(uses, sends))
     form = chat_form() if sent_to_writer else ""
@@ -3241,7 +3241,7 @@ def _question_route(records, turn, hook, text=None):
             # it. Any other failure, and no send at all, still refuse.
             queued, confirmed = _queued_to(records, uses, sends, {writer})
             delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed | set(mailed)
-            if any(t & {writer, role} - {""} and u.get("id") in delivered for u, t in zip(uses, sends)):
+            if any(t & {writer, MAILED_TO_TRIAGE} and u.get("id") in delivered for u, t in zip(uses, sends)):
                 return chat_form(), ""
     page = layout.waiting_page(root) if root else "unknown"
     here = None if page == "unknown" else page
@@ -3252,7 +3252,7 @@ def _question_route(records, turn, hook, text=None):
             return ("" if here is None else chat_form()), ""
     if _stored_item(records, uses):
         return ("" if here is None else chat_form()), ""
-    if role and any(role in t for t in sends):  # mailed to triage by role, with no writer id known
+    if any(MAILED_TO_TRIAGE in t for t in sends):  # mailed to triage by role, with no writer id known
         return ("" if here is None else chat_form()), ""
     if here is None:
         # No page: the question is asked in the reply or the box, so the box counts.

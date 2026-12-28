@@ -720,11 +720,13 @@ def last_incoming_index(records, acks=None, queued=False, after_reply=False, not
     message record starts a turn as before, except a Stop hook's feedback record, which starts none: the correction answers
     the turn the hook refused.
 
-    `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
+    `acks` maps a sender id to the send targets that reach it (a `mail send` shown `sent` targets its address,
+    mail_targets). A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
     sends before it stay in the turn. The ack uses up that sender's targets, so only its first reply is an
     ack; a later message from it starts a turn."""
     found, sent, between_calls = None, set(), False
+    mails = mail_sends(records) if acks else {}
     for i, rec in enumerate(records):
         queued_here = queued and queued_prompt(rec) is not None
         if is_incoming(rec) or queued_here:
@@ -738,6 +740,8 @@ def last_incoming_index(records, acks=None, queued=False, after_reply=False, not
         elif acks and not rec.get("isSidechain"):
             for use in tool_uses(rec):
                 sent |= send_targets(use)
+                for _, addr in mails.get(use.get("id"), ()):
+                    sent |= mail_targets(addr)
         if rec.get("isSidechain") or rec.get("type") == BLOB_TYPE:
             continue
         if rec.get("type") == "assistant":
@@ -1009,37 +1013,34 @@ _SHELL_TOOLS = getattr(_SHARED_NAMES, "SHELL_TOOLS", ())
 
 
 def _shell_results(records, command_re):
-    """(use, cwd, output) of each main-session shell call whose command matches `command_re` and that did not fail, in
-    result order."""
-    failed = failed_tool_use_ids(records)
-    calls = {u.get("id"): (u, r.get("cwd") or "") for r in records if not r.get("isSidechain") for u in tool_uses(r)
+    """(use, output) of each main-session shell call whose command matches `command_re` and that did not fail, in result
+    order."""
+    calls = {u.get("id"): u for r in records if not r.get("isSidechain") for u in tool_uses(r)
              if u.get("name") in _SHELL_TOOLS and isinstance(u.get("input"), dict)
-             and command_re.search(str(u["input"].get("command", ""))) and u.get("id") not in failed}
-    return [calls[b["tool_use_id"]] + (result_text(b),) for r in records if r.get("type") == "user"
-            for b in tool_results(r) if b.get("tool_use_id") in calls]
+             and command_re.search(str(u["input"].get("command", "")))}
+    if not calls:
+        return []
+    failed = failed_tool_use_ids(records)
+    return [(calls[b["tool_use_id"]], result_text(b)) for r in records if r.get("type") == "user"
+            for b in tool_results(r) if b.get("tool_use_id") in calls and b.get("tool_use_id") not in failed]
 
 
 def mail_sends(records):
-    """{tool_use id: [(mail id, address, body)]} for the mail each call of `records` sent: the call did not fail, is from
-    no sidechain, and its result holds the `sent <id> to <addr>` line. The body is hooks/send_text.py's reading, and None
-    where it cannot be paired with its line whole: such a send proves no content. The caller has hooks/ on its path.
-    Cost: one pass over the records; a `--body-file` body is read from disk; no process."""
+    """{tool_use id: [(mail id, address)]} for the mail each call of `records` sent: the call did not fail, is from no
+    sidechain, and its result holds the `sent <id> to <addr>` line. What a mail says is read from the stored mail
+    (hooks/mail.py `stored_body`), never from the call. Cost: one pass over the records, a second when one holds a
+    `mail send`; no file, no process."""
     sends = {}
-    for use, cwd, out in _shell_results(records, MAIL_SEND_CMD_RE):
+    for use, out in _shell_results(records, MAIL_SEND_CMD_RE):
         lines = MAIL_SENT_LINE_RE.findall(out)
-        if not lines:
-            continue
-        from send_text import mail_send_bodies  # the one reader of a mail send's body
-        bodies = mail_send_bodies(use["input"]["command"], cwd, use.get("name") == "PowerShell")
-        if len(bodies) != len(lines):
-            bodies = [None] * len(lines)
-        sends[use.get("id")] = [(mid, addr, body) for (mid, addr), body in zip(lines, bodies)]
+        if lines:
+            sends[use.get("id")] = lines
     return sends
 
 
 def mail_taken_ids(records):
     """The mail ids a `mail status` result in `records` shows taken."""
-    return {mid for _, _, out in _shell_results(records, MAIL_STATUS_CMD_RE) for mid in MAIL_TAKEN_LINE_RE.findall(out)}
+    return {mid for _, out in _shell_results(records, MAIL_STATUS_CMD_RE) for mid in MAIL_TAKEN_LINE_RE.findall(out)}
 
 
 def mail_targets(addr):

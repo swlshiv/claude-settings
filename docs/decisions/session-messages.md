@@ -55,11 +55,14 @@ Ruling: owner, 13:26 CST Dec 26, 2026: "ensures that git messaging has the same 
 - Before the take, a session claims only "sent, not yet received". It never says the other session has it or that work waits on it.
 - The report guard (`mail_claim_problem`) refuses such a claim about a mail the turn sent, until a `mail status` result shows `taken` or the claim's own sentence says it is not yet received. A claim in a later turn is not judged.
 - `stale_pages.py --delivered-to` records a mail id only once it is taken.
-- The report and feedback guards count a mail as a send at `sent`; the consult guard counts it only at the take (owner, page item 1426, option a, closed 15:48 CST Dec 27, 2026: its Goal line reads "a question a session mails counts as asked, and cloud sessions can message each other through git").
-  - A send counts when its shell call did not fail, is from no sidechain, and its result holds the `sent <id> to <addr>` line (`lint/_transcript.py` `mail_sends`, the one reader).
-  - Feedback and report duties take it where they take a delivered `send_message`, with the same content test on the body. An unreadable body proves no content.
-  - A question duty takes a mail to the page writer's or the parent's own address (`cloud/<id>`, `pc/<host>/<owner>-<repo>/<id>`), or to this repo's triage role address `repo/<owner>-<repo>/triage`. The guard compares the address's last part with the ids it holds and maps no id to another. Where the two forms differ, the role address is the route.
-  - A consult counts a mail to the consultant only once a `mail status` result shows it taken. A refuter run still clears that duty.
+- A question a session mails counts as asked (owner, page item 1426, option a, closed 15:48 CST Dec 27, 2026).
+- A feedback duty counts a mail at `sent`: the lane's reading, not the ruling. A take needs the other session to wake, so the sender could not clear its own duty.
+- A consult counts a mail to the consultant only once a `mail status` result shows it taken: the lane's reading, not the ruling. An answer needs a reader. A refuter run still clears that duty.
+- A send counts when its shell call did not fail, is from no sidechain, and its result holds the `sent <id> to <addr>` line (`lint/_transcript.py` `mail_sends`, the one reader). The line alone gives the address.
+- Feedback duties take a mail where they take a delivered `send_message`, with the same content test on the body. The body is the stored mail's (`hooks/mail.py` `stored_body`), never the command or its file. `mail send` moves the local cache's mail ref to its own commit, so no fetch is needed. A mail that is not in the cache proves no content.
+- A question duty takes a mail to the page writer's or the parent's own address, or to this repo's triage role address `repo/<owner>-<repo>/triage`. A reply from the parent or the page writer to a mail at its own address is the ack of that send, as for a native send.
+- A mail to a desktop session's own `pc/` address does not count for the question duty yet: that address ends in its `CLAUDE_CODE_SESSION_ID`, and the session is known by `local_<uuid>`. Use the role address, which counts.
+- A pick mailed to the parent, the page writer or the triage role owes no consult.
 
 ## Exception for `/intercom`: local sessions only
 

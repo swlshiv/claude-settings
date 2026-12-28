@@ -689,7 +689,7 @@ def consultant_sent(records, where):
         return True
     taken = _transcript.mail_taken_ids(records)
     return any(mid in taken and sid in _transcript.mail_targets(addr)
-               for sends in _transcript.mail_sends(records).values() for mid, addr, _ in sends)
+               for sends in _transcript.mail_sends(records).values() for mid, addr in sends)
 
 
 def consult_gap(records, questions, where=""):

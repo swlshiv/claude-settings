@@ -1050,6 +1050,7 @@ class Pages:
         self.failed, self.queued, self.delivered, self.cleared = set(), set(), set(), {}
         self.stored = {}  # the store writer's runs, as the page writes they made (_transcript.store_writes)
         self.mails = {}  # the mail each call sent, proved as a send is (_transcript.mail_sends)
+        self.bodies = {}  # the stored body of each mail judged so far, by mail id
 
     def _load(self):
         if self.records is None:
@@ -1117,13 +1118,14 @@ class Pages:
         "resend" is a send of the same text to the same target after a held send, and is itself not delivered: a delivered
         resend keeps its own verdict. Only a send (a call `_send_key` reads) enters the held or resend state, never a
         call whose result merely quotes a queued state. A failed or undelivered send proves nothing and is not yielded. A send with no result yet still counts. A `mail send`
-        shown `sent` is yielded as a SendMessage of its body, "ok"."""
+        shown `sent` is yielded as a SendMessage of its stored body, "ok"; a mail the cache does not hold yields none."""
         held = set()
         for r in self.records[start:]:
             if r.get("type") != "assistant":
                 continue
             for use in _transcript.tool_uses(r):
-                for _, addr, body in self.mails.get(use.get("id"), ()):
+                for mid, addr in self.mails.get(use.get("id"), ()):
+                    body = self._mail_body(mid, addr)
                     # A sent mail counts as a delivered send of its body; it is never queued, so it takes no held state.
                     if body:
                         yield {"id": use["id"], "name": "SendMessage", "input": {"to": addr, "message": body}}, "ok"
@@ -1140,6 +1142,13 @@ class Pages:
                         yield use, "held"
                 elif use_id not in self.failed:
                     yield use, "ok"
+
+    def _mail_body(self, mid, addr):
+        """The stored body of a sent mail, read once: one git start (hooks/mail.py `stored_body`)."""
+        if mid not in self.bodies:
+            import mail  # here: only a turn that sent mail needs it
+            self.bodies[mid] = mail.stored_body(os.environ, addr, mid)
+        return self.bodies[mid]
 
     def _cleared(self, use_id):
         if use_id not in self.cleared:
