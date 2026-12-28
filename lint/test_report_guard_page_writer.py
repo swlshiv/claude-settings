@@ -787,6 +787,27 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                     refusal = self.question_refusal(root, acts)
                     self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time check-in with %s" % shape)
 
+    def test_desktop_queued_send_with_a_checkin_moved_to_a_past_time_is_refused(self):
+        # Catches: an update_trigger whose run_once_at is before its own call read as fired at once, so an escalation right
+        # after it cleared a queued desktop send. It set no timer. The same call that moves to a later time is the control.
+        root = self.desktop_root()
+        moved = "mcp__claude-code-remote__update_trigger"
+
+        def move(seconds):
+            when = datetime.fromtimestamp(EPOCH + seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return stamped(self.call(moved, {"trigger_id": "trig_01", "run_once_at": when}, result="Updated."), 20)
+
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label, moved_to="a time before the call"):
+                acts = [*self.queued_at(marker, 10), *move(10), *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                self.assertNotEqual(self.question_refusal(root, acts), "", "a check-in moved to a past time, then an escalation "
+                                    "that names the target, cleared a queued desktop send")
+            with self.subTest(wording=label, moved_to="a later time, fired"):
+                acts = [*self.queued_at(marker, 10), *move(60), *self.escalation(at=70)]
+                refusal = self.question_refusal(root, acts)
+                self.assertEqual(refusal, "", "a moved check-in that fired, then the escalation, was refused: %s" % refusal)
+
     def test_desktop_queued_send_with_a_recurring_checkin_past_its_fire_time_is_refused(self):
         # Catches: a recurring CronCreate counted as fired once its result's fire time passed, then an escalation named the
         # target. A recurring check-in repeats, is never one-time, and never clears a queued send.

@@ -427,17 +427,20 @@ jobs:
 
 When the edited files take too long in one job, split them over runners. The input `shard` is `<i>/<n>`: part `i` of `n`. The
 `n` parts together hold each edited test file once, whatever `n` is, so the count changes only the speed. Any other value is red.
-The `count` job starts one shard per edited file under the test folder, three at most. In a folder that holds only test files,
-no shard is then empty. A folder that also holds helpers, or test files that the profile does not pick, can start an empty
-shard. A `batch-` head that edits tests starts shards that run nothing. Both stay green. The `count` job has a
-`run:` step, so the file takes the hang stop's `defaults:` too ("Hang stop in a child repo"). Replace `touched` with these two jobs:
+The `touched` job only counts: it starts one shard per edited file under the test folder, three at most. It runs no test and
+needs no job, so a check named `touched` exists from the start of the run. The parts are named `run (ubuntu, i of n)`. The
+merge tool reads these two names, and a part under any other name is not judged. In a folder that holds only test files,
+no shard is then empty when a test was edited. A change with no edited test starts one
+empty part. A folder that also holds helpers, or test files that the profile does not pick, can start an empty
+shard. A `batch-` head that edits tests starts shards that run nothing. Both stay green. The `touched` job has a
+`run:` step, so the file takes the hang stop's `defaults:` too ("Hang stop in a child repo"). Replace the one `touched` job with these two jobs:
 
 ```yaml
 defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 jobs:
-  count:
+  touched:
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     outputs:
@@ -454,14 +457,15 @@ jobs:
           n=$(printf '%s\n' "$files" | grep -c . || true)
           if [ "$n" -lt 1 ]; then n=1; elif [ "$n" -gt 3 ]; then n=3; fi
           echo "shards=$(seq 1 "$n" | jq -cs .)" >> "$GITHUB_OUTPUT"
-  touched:
-    needs: count
+  parts:
+    name: run (ubuntu, ${{ matrix.shard }} of ${{ strategy.job-total }})
+    needs: touched
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.count.outputs.shards) }}  # the only axis
+        shard: ${{ fromJSON(needs.touched.outputs.shards) }}  # the only axis
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {fetch-depth: 2, persist-credentials: false}
