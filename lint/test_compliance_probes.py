@@ -12143,9 +12143,9 @@ class HandFresh(HandSteps, unittest.TestCase):
         return parent, repo
 
     def said(self, repo, parent):
-        """(exit code, lines, {id whose own line says stale}, {id the kept note names})."""
+        """(exit code, lines, {id whose own line says stale, a `warn` row's warning included}, {id the kept note names})."""
         code, lines, _ = self.strict(repo, parent=parent.root)
-        stale = {found.group(1) for found in (re.match(r"hand: ([\w.-]+): unknown - stale:", line) for line in lines)
+        stale = {found.group(1) for found in (re.match(r"(?:warning: )?hand: ([\w.-]+): unknown - stale:", line) for line in lines)
                  if found}
         kept = set()
         for found in filter(None, map(KEPT.fullmatch, lines)):
