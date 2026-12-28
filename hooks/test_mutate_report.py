@@ -16,6 +16,7 @@ the score. The failure classes under test:
 - a suite that stays green on a wholly broken copy of the target never loaded it, so it is listed as unloaded.
 """
 import ast
+import io
 import os
 import sys
 import tempfile
@@ -243,6 +244,24 @@ class ScoreTests(unittest.TestCase):
                 self.assertIn("# the caller's page", text, "%s lost the file's comment" % label)
         self.assertIn("compare", asked, "no mutant was made through _edit")
         self.assertEqual((row["status"], row["made"], row["killed"]), ("OK", len(sites), len(sites)), row)
+
+        reprint = mutate_shared._reprint_site
+
+        def wrong_reprint(source, position):
+            if mutate_shared._sites(ast.parse(source))[position][0] == "compare":
+                return source
+            return reprint(source, position)
+
+        with mock.patch.object(mutate_shared, "_edit", edit), \
+                mock.patch.object(mutate_shared, "_reprint_site", wrong_reprint), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as said:
+            made = mutate_shared.ast_mutants(PAGE)
+        self.assertEqual([ast.dump(ast.parse(text)) for _label, text in made],
+                         [tree for label, _s, tree in sites if "compare" not in label],
+                         "a reprint with the wrong tree was given as a mutant")
+        for label, _span, _tree in sites:
+            if "compare" in label:
+                self.assertIn("SITE LEFT OUT %s" % label, said.getvalue(), "the site left out is not named")
 
 
 class PartsTests(unittest.TestCase):
