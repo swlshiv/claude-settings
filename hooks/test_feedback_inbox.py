@@ -4125,6 +4125,13 @@ def case_queued_page_send_clears_on_an_answer_read_back():
                          + [used_rec(CLAUDE_ARTIFACTS + verb, inp, tool_id="rb1"), result_rec("rb1", content)], cwd=repo)
             expect_silent("queued answer, read-back: a claude-artifacts %s by slug returns item 98 closed; the %s send "
                           "clears" % (verb, name), p)
+    for verb, inp, content in connector_reads(OTHER_SLUG, answered, (beside,)):
+        for name, send_input in desktop_sends(SENT):
+            p = page_run(new_cfg(), "queued-answer-other-slug-%s-%s" % (verb, name), [(NEUTRAL, (PAGE_ITEM,))],
+                         [owner_rec(NEUTRAL, at=OWNER_AT)] + queued_send(name, send_input)
+                         + [used_rec(CLAUDE_ARTIFACTS + verb, inp, tool_id="rb1"), result_rec("rb1", content)], cwd=repo)
+            expect_held("queued answer, read-back: a claude-artifacts %s of another page's slug returns item 98 closed; "
+                        "the %s send stays held" % (verb, name), p)
 
 
 def case_queued_page_send_clears_on_an_answer_at_the_owner_time():
