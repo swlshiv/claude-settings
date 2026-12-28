@@ -32,6 +32,7 @@ decision_watch.emit_judge_alert). The object is the whole of stdout, so no line 
 The US rule is coded here, not read from zoneinfo: Windows Python often has no tz database.
 Advisory, fail-open: any error prints one stderr line and exits 0.
 
+A typed prompt that says "prior work" also prints the search command (decision check-before-add, "The words trigger the search").
 This hook is also the owner feedback inbox's capture (decision owner-feedback-inbox). Each UserPromptSubmit prompt that
 passes the skips below is appended verbatim, less any app block ahead of the typed words, to <config dir>/handoffs/<session_id>.inbox.md, with its Central time, in a
 backtick fence longer than any backtick run in the text. No word opens or closes capture. Three prompts are never saved.
@@ -71,6 +72,8 @@ save prints a PostToolUse `additionalContext` saying the note was not saved. Cos
 per ArtifactData call. Files are written only when a read of `answers` returns a new note: the inbox
 and the pagenotes file. `bin/mail take` saves a captured answer's note through the same function (save_page_notes),
 with the mail's address in the key.
+
+Each UserPromptSubmit also prints the behind-main line when clean_forward.behind_line, which states the cost, gives one.
 
 Each UserPromptSubmit in a repo with a waiting page also prints the page-behind or freshness-unknown line, once per session
 per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
@@ -489,6 +492,22 @@ def title_line(raw, titles=()):
         return None
 
 
+# The owner's words for the search of what already exists (GLOSSARY.md "prior work", decision check-before-add).
+PRIOR_WORK_WORDS = re.compile(r"\bprior[- ]work\b", re.I)
+PRIOR_WORK_LINE = ('The owner said "prior work": before you build or answer, run `~/.claude/bin/item-search --prior-work '
+                   '"<a few words for the job>"` and say what it found.')
+
+
+def prior_work_line(raw):
+    """The search command, when an owner's typed message says "prior work", or None. A quoted line and a leading app
+    block are not his words. No process and no file."""
+    prompt = json.loads(raw.decode("utf-8")).get("prompt")
+    if not isinstance(prompt, str):
+        return None
+    typed = "\n".join(ln for ln in _past_app_blocks(prompt)[0].splitlines() if not ln.lstrip().startswith(">"))
+    return PRIOR_WORK_LINE if PRIOR_WORK_WORDS.search(typed) else None
+
+
 def checkout_move_line(raw):
     """An owner prompt fast-forwards the session's clean checkout to origin/main (hooks/clean_forward.py, decision
     fast-forward-clean-start). Prints its line when it moved. Advisory: an error goes to stderr."""
@@ -769,6 +788,19 @@ def page_behind_line(raw):
         sys.path[:] = saved  # stale_pages puts lint folders first; no later import of this hook may resolve there
 
 
+def behind_main_line(raw):
+    """Prints clean_forward.behind_line for the payload's session, which states the cost. Every prompt, a notice too: a
+    lane is mostly driven by those. Advisory: an error goes to stderr."""
+    try:
+        import clean_forward
+        hook = json.loads(raw.decode("utf-8"))
+        text = clean_forward.behind_line(hook, _session_base(hook.get("session_id")))
+        if text:
+            print(text)
+    except Exception as e:
+        print("local_time: behind line: %s" % e, file=sys.stderr)
+
+
 def cwd_gone_line(raw):
     """Prints one line when the payload's cwd no longer exists: the session's worktree was removed under it.
     A regular file is no folder a session stands in, so it counts as gone. A newline in the path shows as a
@@ -853,9 +885,13 @@ def main(argv):
                     rename = title_line(raw, titles)
                     if rename:
                         print(rename)
+                    search = prior_work_line(raw)
+                    if search:
+                        print(search)
                     checkout_move_line(raw)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
+            behind_main_line(raw)  # after any move, so a moved checkout says nothing
             try:
                 cwd_gone_line(raw)
             except Exception as e:  # a print error here (a path stdout cannot encode) never skips the later lines

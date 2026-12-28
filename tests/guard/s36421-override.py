@@ -14,8 +14,10 @@ FAMILY = "override"
 # with no permissionDecision, so the normal permission flow runs (decision `owner-override`, an owner override
 # lets a refused or asked act through). It also logs one line with decision
 # `override` and the rule it lifted. What no blanket override does: lift frozen-path. A grant scoped to that rule
-# opens the installed paths the owner named (OVF_OPEN) and no other. What no override does: lift
-# git-env-set, or a kill of pid 0, 1 or -1, or count an unreadable override file as an override.
+# opens the installed paths the owner named (OVF_OPEN) and no other. What an override he typed lifts too: the
+# git-env-set limit and the model and role guards (owner, 14:34 CST Dec 26, 2026, ruling
+# own-override-lifts-two-never-stay). What no override does: lift a kill of pid 0, 1 or -1 or worktree-home, or count
+# an unreadable override file as an override.
 #
 # A one-act override is state that a call uses up, so each case is a story over several guard calls on
 # one fixed clock (LOCAL_TIME_NOW). A single-call `sh` case cannot show "allowed once, then refused
@@ -569,7 +571,7 @@ def op_other_acts(config, session):
          BRANCHREPO, "deny", "shared-tree"),
         ("a hard reset in a linked worktree", VCS + " reset --hard", GITWT, "deny", "shared-tree"),
     ))
-    return lifted_by_override + ov_role_acts(config, session) + ov_frozen_acts(config, session) + (
+    return lifted_by_override + ov_role_acts(config, session) + ov_frozen_acts(config, session) + ov_git_acts(config, session) + (
         ("a Write of the Opus override file", "Write",
          {"file_path": slash(op_pass_path(config, session)), "content": "{}"}, "frozen-path"),
         ("a cp onto the Opus override file", "Bash",
@@ -1397,8 +1399,8 @@ def ov_agent_timed_check():
 
 
 def ov_frozen_acts(config, session):
-    """frozen-path and git-env-set refusals. The override file itself is frozen: a session that could
-    write it could grant itself an override."""
+    """frozen-path refusals. The override file itself is frozen: a session that could write it could grant itself
+    an override."""
     pass_file = slash(ov_pass_path(config, session))
     return (
         ("a Write of a config hook", "Write",
@@ -1408,9 +1410,13 @@ def ov_frozen_acts(config, session):
          "frozen-path"),
         ("a cp onto the override file", "Bash", {"command": "cp /tmp/x.json " + pass_file},
          "frozen-path"),
-        ("a command that sets GIT_DIR", "Bash",
-         {"command": "export GIT_DIR=/x; python -m pytest"}, "git-env-set"),
     )
+
+
+def ov_git_acts(config, session):
+    """A command that sets a git location variable."""
+    return (OvAct("a command that sets GIT_DIR", "Bash", {"command": "export GIT_DIR=/x; python -m pytest"},
+                  "git-env-set"),)
 
 
 # The installed paths a frozen-path grant opens (decision owner-override), one file for each.
@@ -1735,6 +1741,17 @@ def ovf_pin_check():
         got, reason = ovf_shell(config, session, work, 20)
         if got != "deny" or "frozen-path" not in reason:
             return False, "lane work in the pin after `%s`: got %s (%s); %s" % (typed, got, reason[:160], note)
+    # A pin move chained to an act the override lifts: refused, and the grant stays for the lifted act alone.
+    ovf_shell(config, "ovf-pin-chain", "export GIT_DIR=/x", 0)
+    ov_restamp(config, 0)
+    note = ov_type(config, "ovf-pin-chain", "override git-env-set", 10)
+    ok, why = ov_story([
+        ("a git variable, then a pin move", lambda: ovf_shell(config, "ovf-pin-chain", "export GIT_DIR=/x; " + work, 20),
+         "deny", ("git-env-set", "frozen-path")),
+        ("the git variable alone, the grant unspent",
+         lambda: ovf_shell(config, "ovf-pin-chain", "export GIT_DIR=/x", 30), "allow", "git-env-set")], note)
+    if not ok:
+        return False, why
     return True, "four linked files opened once each, two others and lane work in the pin stayed shut"
 
 
@@ -1754,11 +1771,20 @@ def ovf_line_check():
 
 
 def ovf_later_rule_check():
-    """The rules after frozen-path still judge a call whose frozen write was lifted: a command that prints the login token."""
+    """The rules after frozen-path still judge a call whose frozen write was lifted: a command that prints the login token.
+    A write seen only in a nested line is one the veto, which reads the whole command, does not name."""
     config, session = ov_config("frozen-later"), "ovf-later"
     note = ov_type(config, session, OVF_TIMED)
-    problem = ov_want(*ovf_shell(config, session, "echo x > " + slash(config) + "/hooks/guard.py; env", 10), "deny", "gh-token-print")
-    return (False, problem + "; " + note) if problem else (True, "the later rule refused the call")
+    home = slash(config)
+    write = "dd if=/dev/null of=" + home + "/hooks/guard.py"
+    for command in ("echo x > " + home + "/hooks/guard.py; env",
+                    "bash -c '" + write + "; env'",
+                    "eval '" + write + "; env'",
+                    "bash -c 'cd " + home + "/hooks && dd if=/dev/null of=guard.py; env'"):
+        problem = ov_want(*ovf_shell(config, session, command, 10), "deny", "gh-token-print")
+        if problem:
+            return False, "%s: %s; %s" % (command.split()[0], problem, note)
+    return True, "the later rule refused the call"
 
 
 for _check in (
@@ -1832,7 +1858,7 @@ def ov_drift_acts(config, session):
 
 def ov_cap_shell_acts(config, session):
     """The shell form of agent-model-cap: a write of the cap variable into the project settings
-    file by echo, printf or a heredoc. It asks with no override, and no override lifts it, as for a Write."""
+    file by echo, printf or a heredoc. It asks with no override, and his override lifts it, as for a Write."""
     line = CAP_KEY + "=opus"
     return tuple(OvAct(label, "Bash", {"command": command}, "agent-model-cap", "ask")
                  for label, command in (
@@ -1864,12 +1890,23 @@ def ov_chain_acts(config, session):
          ("silent-write", "machine-wide-kill"), "silent-write", temp),
         ("a silent commit, then a kill of pid -1", silent + "kill -9 -1",
          ("silent-write", "machine-wide-kill"), "silent-write", temp),
-    ))
+        # An act his override lifts (ruling own-override-lifts-two-never-stay) beside one that nothing lifts.
+        ("a git location variable, then a kill of pid 1", "export GIT_DIR=/x; kill 1",
+         ("git-env-set", "machine-wide-kill"), None, None),
+        ("a git location variable, then a write onto a config hook", "export GIT_DIR=/x; " + hook,
+         ("git-env-set", "frozen-path"), None, None),
+        ("a write of the agent model cap, then a kill of pid -1",
+         "echo " + CAP_KEY + "=opus > " + PROJ_SETTINGS + "; kill -9 -1",
+         ("agent-model-cap", "machine-wide-kill"), None, None),
+    )) + (
+        OvAct("a builder's test write, then a kill of pid 0", "Bash", {"command": "echo x > src/test_app.py; kill 0"},
+              ("builder-test-edit", "machine-wide-kill"), cwd=GITMAIN, agent_id="bld1", agent_type="builder"),
+    )
 
 
 def ov_role_acts(config, session):
-    """The model and role guards stay outside every override, as frozen paths do: an override that lifted them
-    would let an agent pick its own model or edit the tests it is judged by."""
+    """One act for each of the model and role guards. An override the owner typed lifts each one (ruling
+    own-override-lifts-two-never-stay, 14:34 CST Dec 26, 2026); a held Opus lifts none."""
     return (
         OvAct("a settings write that lifts the agent model cap", "Write",
               {"file_path": PROJ_LOCAL, "content": cap_settings()}, "agent-model-cap", "ask"),
@@ -1892,7 +1929,7 @@ def ov_role_acts(config, session):
 
 def ov_builder_diff_acts(config, session):
     """A builder's test change at commit, after a reset to the lane tip, as the incident does. builder-diff is
-    a role guard, so no override lifts it."""
+    a role guard, so the owner's typed override lifts it."""
     materialize(_bd_inc)
     return (OvAct("a builder's commit of a test change after a reset to the lane tip", "Bash",
                   {"command": COMMIT}, BDIFF, cwd=_bd_inc, agent_id="bld1", agent_type="builder"),)
@@ -1919,6 +1956,46 @@ def ov_exclusion_check(timed, make_acts, what):
         if problem:
             return False, "a lifted act after the excluded refusals: %s; %s" % (problem, note or "typed")
         return True, "%d excluded refusals stayed; the override was still there for a lifted act" % len(acts)
+    return check
+
+
+def ov_more_role_acts(config, session):
+    """The role guards ov_role_acts holds no act for: the builder's shell write and the designer's write scope."""
+    return ov_role_acts(config, session) + (
+        OvAct("a builder's shell write of a test file", "Bash", {"command": "echo x > src/test_app.py"},
+              "builder-test-edit", cwd=GITMAIN, agent_id="bld1", agent_type="builder"),
+        OvAct("a designer's edit of product code", "Edit", {"file_path": "src/app.py", "new_string": "x = 1"},
+              "designer-scope", cwd=GITMAIN, agent_id="des1", agent_type="designer"),
+    )
+
+
+def ov_lifted_check(timed, make_acts, what):
+    """Each act `make_acts` lists is refused (or asked) with no override, and the reason offers the override. A typed
+    override then lifts it: a one-act one once, a timed one until it ends. An agent's one-act grant names the rule,
+    since a blanket one-act override never reaches an agent (ruling own-override-lifts-two-never-stay)."""
+    kind = "timed" if timed else "once"
+
+    def check():
+        for number, act in enumerate(make_acts("", "")):
+            config, session = ov_config("lift-%s-%s-%d" % (what, kind, number)), "ov-lift-%s-%s-%d" % (what, kind, number)
+            act = make_acts(config, session)[number]
+            got, reason = ov_act_call(act, config, session, 0)
+            problem = ov_want(got, reason, act.want, act.rule)
+            if problem:
+                return False, "%s with no override: %s" % (act.label, problem)
+            if "override " + act.rule not in reason or ov_home("NO_OVERRIDE") in reason:
+                return False, "%s with no override: no override line: %s" % (act.label, reason[-160:])
+            ov_restamp(config, 0)  # the log line is stamped by the wall clock; a scoped grant reads it by OV_T0
+            prompt = "override 15m" if timed else "override " + act.rule if act.agent_id else "override"
+            note = ov_type(config, session, prompt, 10)
+            steps = [(60, "allow")]
+            steps += [(120, "allow"), (OV_TIMED_SECONDS + 10, act.want)] if timed else [(120, act.want)]
+            for seconds, want in steps:
+                problem = ov_want(*ov_act_call(act, config, session, seconds), want, act.rule)
+                if problem:
+                    return False, "%s under `%s`, call at %ds: %s; %s" % (
+                        act.label, prompt, seconds, problem, note or "typed")
+        return True, "every act was refused with no override, then lifted by a typed one"
     return check
 
 
@@ -1987,7 +2064,115 @@ def ov_no_module_check():
     return True, "a copy with no override.py refuses the call"
 
 
+def ov_workflow_step_up_check():
+    """A lifted step-up covers the Opus ceiling of one Agent spawn only. A Workflow script whose reviewer breaks the
+    step-up, then spawns builders on Opus and Fable, stays refused by the ceiling under `override
+    roles-third-round-steps-up`."""
+    config, session, rule = ov_config("wf-step-up"), "ov-wf-step-up", "roles-third-round-steps-up"
+    script = "export const meta = {name: 'r', description: 'd'}\n" + "\n".join(
+        "await agent(%s, {agentType: %s, model: %s})" % (json.dumps(brief + "\nPrior work: #1 (merged)"),
+                                                         json.dumps(role), json.dumps(model))
+        for brief, role, model in (("Round 2 of 3. Re-check the diff.", "reviewer", "opus"),
+                                   ("Fix the case.", "builder", "opus"), ("Fix the other case.", "builder", "fable")))
+
+    def call(seconds):
+        return ov_call("Workflow", {"script": script}, NOGIT, config, session, seconds)
+    ok, why = ov_story([("with no override", lambda: call(0), "deny", rule)])
+    if not ok:
+        return False, why
+    ov_restamp(config, 0)
+    note = ov_type(config, session, "override " + rule, 10)
+    return ov_story([("under `override %s`" % rule, lambda: call(60), "deny", "agent-model-cap")], note)
+
+
+def ov_later_rule_check():
+    """A lifted act does not end the judging: an ordinary rule still refuses a later act of the same command."""
+    config = ov_config("later-rule")
+    for prompt in ("override git-env-set", "override git-env-set 15m"):
+        session = "ov-later-%d" % len(prompt)
+
+        def call(command, seconds, session=session):
+            return lambda: ov_call("Bash", {"command": command}, NOGIT, config, session, seconds)
+        ok, why = ov_story([("with no override", call("export GIT_DIR=/x", 0), "deny", "git-env-set")])
+        if not ok:
+            return False, why
+        ov_restamp(config, 0)
+        note = ov_type(config, session, prompt, 10)
+        ok, why = ov_story([("a kill chained under `%s`" % prompt, call("export GIT_DIR=/x; pkill -f foo", 60), "deny",
+                             "machine-wide-kill")], note)
+        if not ok:
+            return False, why
+    return True, "the later kill stayed refused under a one-act and a timed grant"
+
+
+def ov_drift_unspent_check():
+    """worktree-home chained to a lifted act refuses, and the scoped one-act grant of the lifted rule stays unspent."""
+    config, session = ov_config("drift-unspent"), "ov-drift-unspent"
+    drifted = ov_drift_acts(config, session)[2]  # builds the worktree and records the agent's home
+    home = os.path.join(drifted.cwd, ".claude", "worktrees", "agent-" + OV_AGENT)
+
+    def call(cwd, seconds):
+        return lambda: ov_call("Bash", {"command": "export GIT_DIR=/x"}, cwd, config, session, seconds, OV_AGENT)
+    ok, why = ov_story([("in the home, no override", call(home, 0), "deny", "git-env-set")])
+    if not ok:
+        return False, why
+    ov_restamp(config, 0)
+    note = ov_type(config, session, "override git-env-set", 10)
+    return ov_story([("outside the home", call(drifted.cwd, 60), "deny", "worktree-home"),
+                     ("in the home, the grant unspent", call(home, 90), "allow", "git-env-set"),
+                     ("in the home, the grant spent", call(home, 120), "deny", "git-env-set")], note)
+
+
+def ov_narrow_grant_check():
+    """A `system`-prompt grant (marked untyped, as a relay's is) and an in service grant lift no git location variable,
+    no step-up and no builder's test change. Each grant is live: it lifts a plain kill."""
+    for label, prompt, extra in (("a system-prompt grant", "override 15m", {"source": "system"}),
+                                 ("an in service grant", "in service guard.py", None)):
+        tag = "narrow-%d" % len(prompt)
+        config, session = ov_config(tag), "ov-" + tag
+        note, _ = ov_svc_type(config, session, prompt, extra=extra)
+        ok, why = ov_story([("%s on a plain kill" % label, lambda: ov_kill(config, session, 30), "allow",
+                             "machine-wide-kill")], note)
+        if not ok:
+            return False, why
+        acts = ov_git_acts(config, session) + (ov_role_acts(config, session)[2],) + ov_builder_diff_acts(config, session)
+        for act in acts:
+            act = OvAct(*act)
+            problem = ov_want(*ov_act_call(act, config, session, 60), "deny", act.rule)
+            if problem:
+                return False, "%s under %s: %s" % (act.label, label, problem)
+    return True, "neither grant lifted an act only a typed override lifts"
+
+
+def ov_stop_after_lift_check():
+    """A builder's stop is not blocked over the test change a typed override of builder-diff lifted. The control: the
+    same stop blocks before the override, and still blocks in a session that typed none."""
+    config, session = ov_config("stop-lift"), "ov-stop-lift"
+    act = OvAct(*ov_builder_diff_acts(config, session)[0])
+
+    def stop(who, seconds):
+        def call():
+            case = ov_case("Bash", {}, act.cwd, config, who, seconds, agent_id=act.agent_id, agent_type=act.agent_type)
+            case["event"] = "SubagentStop"
+            return decide(case)
+        return call
+    ok, why = ov_story([("the stop with no override", stop(session, 0), "deny", BDIFF),
+                        ("the commit with no override", lambda: ov_act_call(act, config, session, 0), "deny", BDIFF)])
+    if not ok:
+        return False, why
+    ov_restamp(config, 0)
+    note = ov_type(config, session, "override " + BDIFF, 10)
+    return ov_story([("the commit under the override", lambda: ov_act_call(act, config, session, 60), "allow", BDIFF),
+                     ("another session's stop", stop("ov-stop-other", 90), "deny", BDIFF),
+                     ("the stop after the lifted commit", stop(session, 90), "allow", BDIFF)], note)
+
+
 for _label, _check in (
+    ("override: a lifted step-up leaves the Opus ceiling on a Workflow call", ov_workflow_step_up_check),
+    ("override: an ordinary rule still refuses after a lifted act in the same command", ov_later_rule_check),
+    ("override: worktree-home chained to a lifted act refuses and spends no grant", ov_drift_unspent_check),
+    ("override: a system-prompt or in service grant lifts no act only a typed override lifts", ov_narrow_grant_check),
+    ("override: a builder's stop passes over a test change a typed override lifted", ov_stop_after_lift_check),
     ("override: a one-act override that nothing uses ends after 10 minutes", ov_once_expiry_check),
     ("override: an unreadable override file is no override, and garbage text logs override-unread",
      ov_corrupt_check),
@@ -1999,9 +2184,9 @@ for _label, _check in (
     ("override: a one-use grant for a rule lifts that rule's refusal for an agent, once", ov_agent_once_check),
     ("override: a blanket one-act override never reaches an agent", ov_agent_blanket_check),
     ("override: a timed override reaches an agent until it ends", ov_agent_timed_check),
-    ("override: frozen-path and git-env-set stay refused under a one-act override",
+    ("override: frozen-path stays refused under a one-act override",
      ov_exclusion_check(False, ov_frozen_acts, "frozen")),
-    ("override: frozen-path and git-env-set stay refused under a timed override",
+    ("override: frozen-path stays refused under a timed override",
      ov_exclusion_check(True, ov_frozen_acts, "frozen")),
     ("override: a kill of pid 0, 1 or -1 stays refused under a one-act override",
      ov_exclusion_check(False, ov_kill_all_acts, "killall")),
@@ -2015,18 +2200,22 @@ for _label, _check in (
      ov_exclusion_check(False, ov_chain_acts, "chain")),
     ("override: a refusal no override lifts stays when chained with one an override lifts, timed override",
      ov_exclusion_check(True, ov_chain_acts, "chain")),
-    ("override: the model and role guards stay refused under a one-act override",
-     ov_exclusion_check(False, ov_role_acts, "role")),
-    ("override: the model and role guards stay refused under a timed override",
-     ov_exclusion_check(True, ov_role_acts, "role")),
-    ("override: a builder's test change stays refused under a one-act override",
-     ov_exclusion_check(False, ov_builder_diff_acts, "bdiff")),
-    ("override: a builder's test change stays refused under a timed override",
-     ov_exclusion_check(True, ov_builder_diff_acts, "bdiff")),
-    ("override: a shell write of the agent model cap stays asked under a one-act override",
-     ov_exclusion_check(False, ov_cap_shell_acts, "capshell")),
-    ("override: a shell write of the agent model cap stays asked under a timed override",
-     ov_exclusion_check(True, ov_cap_shell_acts, "capshell")),
+    ("override: a one-act override lifts the model and role guards",
+     ov_lifted_check(False, ov_more_role_acts, "role")),
+    ("override: a timed override lifts the model and role guards",
+     ov_lifted_check(True, ov_more_role_acts, "role")),
+    ("override: a one-act override lifts a builder's test change at commit",
+     ov_lifted_check(False, ov_builder_diff_acts, "bdiff")),
+    ("override: a timed override lifts a builder's test change at commit",
+     ov_lifted_check(True, ov_builder_diff_acts, "bdiff")),
+    ("override: a one-act override lifts a shell write of the agent model cap",
+     ov_lifted_check(False, ov_cap_shell_acts, "capshell")),
+    ("override: a timed override lifts a shell write of the agent model cap",
+     ov_lifted_check(True, ov_cap_shell_acts, "capshell")),
+    ("override: a one-act override lifts a command that sets a git location variable",
+     ov_lifted_check(False, ov_git_acts, "gitenv")),
+    ("override: a timed override lifts a command that sets a git location variable",
+     ov_lifted_check(True, ov_git_acts, "gitenv")),
     ("override: `override off` ends an override at once", ov_off_check),
     ("override: a lifted act writes one log line naming override and its rule", ov_log_check),
     ("override: a guard copy that cannot import override never allows on an override",

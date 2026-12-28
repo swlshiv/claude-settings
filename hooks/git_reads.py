@@ -693,6 +693,15 @@ def _ref_from_files(common: str, ref: str):
     return text if _is_hex_id(text) else None
 
 
+def ref_from_files(top: str, ref: str):
+    """The commit REF names in TOP's clone, read from its loose file or packed-refs, or None. No git is spawned."""
+    try:
+        common = _common_dir_from_files(top)
+        return None if common is None else _ref_from_files(common, ref)
+    except Exception:
+        return None  # an unread file is no answer, never a wrong one
+
+
 def tips_from_files(top: str, ref: str):
     """(the commit of TOP's branch, the commit of REF), read from files alone, or None: a detached or unborn HEAD, no
     REF, or a layout or file that only git can read. No git is spawned."""
@@ -1314,9 +1323,10 @@ SESSION_LIVE_TOLERANCE_MS = 60000
 PROCESS_START_UNREADABLE = object()
 
 
-def session_records():
+def session_records(strict=False):
     """Return this machine's session records, or None when the session directory exists but
-    cannot be listed at all."""
+    cannot be listed at all. A record file that cannot be read or parsed is left out; with `strict`,
+    it too gives None, for a caller that must not take a hidden record for no record."""
     folder = os.path.join(config_dir(), "sessions")
     if not os.path.isdir(folder):
         return []
@@ -1330,8 +1340,13 @@ def session_records():
             continue
         try:
             with open(os.path.join(folder, name), encoding="utf-8") as handle:
-                records.append(json.load(handle))
+                record = json.load(handle)
+            if strict and not isinstance(record, dict):
+                return None
+            records.append(record)
         except Exception:
+            if strict:
+                return None
             continue  # one bad record does not make the whole directory unreadable
     return records
 

@@ -1051,6 +1051,8 @@ class Pages:
         self.last_message = last_message if isinstance(last_message, str) else ""
         self.failed, self.queued, self.delivered, self.cleared = set(), set(), set(), {}
         self.stored = {}  # the store writer's runs, as the page writes they made (_transcript.store_writes)
+        self.mails = {}  # the mail each call sent, proved as a send is (_transcript.mail_sends)
+        self.bodies = {}  # the stored body of each mail judged so far, by mail id
 
     def _load(self):
         if self.records is None:
@@ -1066,6 +1068,7 @@ class Pages:
             undelivered = _transcript.undelivered_tool_use_ids(self.records)
             self.failed = errored | undelivered
             self.stored = _transcript.store_writes(self.records)
+            self.mails = _transcript.mail_sends(self.records)
             # The queued ids are read only when a desktop send reports a state other than delivered: one more pass, once.
             self.queued = _transcript.queued_tool_use_ids(self.records, errored) if undelivered else set()
             self.delivered = _transcript.delivered_tool_use_ids(self.records) if undelivered else set()
@@ -1116,12 +1119,18 @@ class Pages:
         escalation): a queued send says only that the target holds the message, so it proves nothing by itself.
         "resend" is a send of the same text to the same target after a held send, and is itself not delivered: a delivered
         resend keeps its own verdict. Only a send (a call `_send_key` reads) enters the held or resend state, never a
-        call whose result merely quotes a queued state. A failed or undelivered send proves nothing and is not yielded. A send with no result yet still counts."""
+        call whose result merely quotes a queued state. A failed or undelivered send proves nothing and is not yielded. A send with no result yet still counts. A `mail send`
+        shown `sent` is yielded as a SendMessage of its stored body, "ok"; a mail the cache does not hold yields none."""
         held = set()
         for r in self.records[start:]:
             if r.get("type") != "assistant":
                 continue
             for use in _transcript.tool_uses(r):
+                for mid, addr in self.mails.get(use.get("id"), ()):
+                    body = self._mail_body(mid, addr)
+                    # A sent mail counts as a delivered send of its body; it is never queued, so it takes no held state.
+                    if body:
+                        yield {"id": use["id"], "name": "SendMessage", "input": {"to": addr, "message": body}}, "ok"
                 use_id, sent = use.get("id"), _send_key(use)
                 if use_id in self.stored:
                     use = {"id": use_id, "name": _transcript.DATA_TOOL, "input": dict(self.stored[use_id], url="")}
@@ -1135,6 +1144,13 @@ class Pages:
                         yield use, "held"
                 elif use_id not in self.failed:
                     yield use, "ok"
+
+    def _mail_body(self, mid, addr):
+        """The stored body of a sent mail, read once: one git start (hooks/mail.py `stored_body`)."""
+        if mid not in self.bodies:
+            import mail  # here: only a turn that sent mail needs it
+            self.bodies[mid] = mail.stored_body(os.environ, addr, mid)
+        return self.bodies[mid]
 
     def _cleared(self, use_id):
         if use_id not in self.cleared:

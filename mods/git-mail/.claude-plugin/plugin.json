@@ -1,0 +1,6 @@
+{
+  "name": "git-mail",
+  "version": "0.1.1",
+  "description": "Watches the git mailbox of an idle session, local or cloud, and sends new mail to it as one prompt.",
+  "author": { "name": "swlshiv" }
+}

@@ -22,7 +22,11 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
                                 (`ubuntu-latest, shard 1 of 3`, which the run job shows as its name), and a Linux one "commands" ({path: cmd}
                                 over its own files, as JSON text). The Windows and macOS shards are balanced by the seconds of SECONDS_TABLE, and a
                                 class unit that the table gives `parts` runs as `unit::i/parts` items (class-shard.py), each with its key in
-                                commands_windows; a table that cannot be read, or a picked entry's bad row, exits 1. Edited tests/guard
+                                commands_windows; a file that the table gives `shard` (its own shard variable) runs as
+                                `path::VAR=i/n` items (switch_split), each with its key in that leg's commands: on Windows from its
+                                `windows_units` row, else its `files` row, and on Linux and macOS from its `files` row; the Linux
+                                shards of a pick that holds such a file are balanced by seconds too;
+                                a table that cannot be read, or a picked entry's bad row, exits 1. Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
                                 with "env" ({"GUARD_SECTIONS": paths joined by commas} as JSON text) that the run job exports. A diff that
                                 holds MUTATE_GUARD or a .py file directly under MUTANTS_DIR adds one Linux entry, `ubuntu-latest, added
@@ -958,7 +962,7 @@ def command_for(test, runs, env_ok=False):
 LABELS = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
 
 # The draft run's Linux leg runs its pick in this many shards, one job each. Suite i of the pick, sorted by path, goes to shard i mod
-# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min, so the shards cut the wall
+# LINUX_SHARDS, so no list of suite times can go stale; a pick that holds a file with a shard switch is balanced by seconds. One leg ran about 70 min, so the shards cut the wall
 # time of the run: no job has a time cap (decision hang-stop), and the shard count is a speed choice. Raise it when one shard is the slowest
 # job of the run. Two shards were uneven: run 47372062971 gave shard 2 of 2 57.6 min with 43 of 45 files passed, while shard 1 took 40 min. Shard 2
 # held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
@@ -989,10 +993,29 @@ def shard_entries(runner, shards, commands=None):
 
 
 def linux_entries(files, commands):
-    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map."""
+    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map. A pick that holds a
+    file with a shard switch is split (switch_split) and balanced by the table's `files` rows. A file with no row counts the
+    `linux_s` of its `windows_units` row, else `windows_unlisted_s`; a `windows_units` row's `s` is a Windows time, never read here."""
     ordered = sorted(files)
-    shards = [shard for shard in (ordered[i::LINUX_SHARDS] for i in range(LINUX_SHARDS)) if shard]
-    return shard_entries("ubuntu-latest", shards, commands)
+    items, switched = {}, {}
+    if ordered:
+        table = seconds_table("Linux")
+        try:
+            for path in ordered:
+                unit = table["windows_units"].get(path, {})
+                row = table["files"].get(path, {"s": unit.get("linux_s", table["windows_unlisted_s"])})
+                items[path] = (row_seconds(path, row, "Linux"), path)
+                var = row_switch(path, row, "Linux")
+                if var:
+                    switched[path] = var
+        except (TypeError, AttributeError) as e:
+            fail(f"cannot read {SECONDS_TABLE}, so the Linux split is unknown ({type(e).__name__}: {e})")
+    if not switched:
+        shards = [shard for shard in (ordered[i::LINUX_SHARDS] for i in range(LINUX_SHARDS)) if shard]
+        return shard_entries("ubuntu-latest", shards, commands)
+    items = switch_split(items, switched, LINUX_SHARDS)
+    shards = balanced({item: items[item][0] for item in items}, LINUX_SHARDS)
+    return shard_entries("ubuntu-latest", shards, {item: commands[entry] for item, (_, entry) in items.items()})
 
 
 def seconds_table(leg):
@@ -1014,6 +1037,42 @@ def row_seconds(entry, row, leg):
     return seconds
 
 
+# A file's own shard variable, as a table row's `shard` names it. The run steps of lane-touched-tests.yml export only this form.
+SWITCH_NAME = re.compile(r"[A-Z][A-Z0-9_]*_SHARD")
+
+
+def row_switch(entry, row, leg):
+    """The shard variable that `row` gives the whole file `entry` under `shard`, or None. Any other `shard` value, and one on a class
+    unit, exits 1."""
+    if "shard" not in row:
+        return None
+    var = row["shard"]
+    if not isinstance(var, str) or not SWITCH_NAME.fullmatch(var) or UNIT_SEP in entry:
+        fail(f"{SECONDS_TABLE} gives {entry} the shard {var!r}, so the {leg} split is unknown")
+    return var
+
+
+def switch_split(items, switched, count):
+    """`items` ({item: (seconds, entry)}) with each file of `switched` ({path: shard variable}) cut into `path::VAR=i/n` items, each with
+    its share of the seconds. One n holds for every such file: the one that makes the longest of `count` shards shortest, and the
+    smallest of equals. It is at most twice `count`, since each more part costs one more start of the file. The shares leave out what a
+    file runs whole in every part, so a part of such a file takes longer than its share."""
+    if not switched:
+        return items
+    best = None
+    for n in range(1, 2 * count + 1):
+        plan = {}
+        for item, (seconds, entry) in items.items():
+            if item in switched:
+                plan.update({f"{item}{UNIT_SEP}{switched[item]}={i}/{n}": (seconds / n, entry) for i in range(1, n + 1)})
+            else:
+                plan[item] = (seconds, entry)
+        longest = max(sum(plan[i][0] for i in shard) for shard in balanced({i: plan[i][0] for i in plan}, count))
+        if best is None or longest < best[0] - 1e-6:
+            best = (longest, plan)
+    return best[1]
+
+
 def balanced(seconds, count):
     """shard_balance.balanced, the one home of the split by seconds (hooks/shard_balance.py). Imported on use: a copy of this script
     with no hooks folder beside it still loads."""
@@ -1026,10 +1085,11 @@ def balanced(seconds, count):
 
 def windows_items(files):
     """{item: (seconds, entry)} for the Windows pick `files`. An item is an entry, or, for a class unit whose `windows_units` row of
-    SECONDS_TABLE has `parts` over 1, each `unit::i/parts` of it, with its share of the seconds; class-shard.py runs one. An entry's
+    SECONDS_TABLE has `parts` over 1, each `unit::i/parts` of it, with its share of the seconds; class-shard.py runs one; or, for a
+    file whose row has `shard`, each part that switch_split cuts it into. An entry's
     seconds are its `windows_units` row's, else its `files` row's, else the table's `windows_unlisted_s`. A table that cannot be read, or a picked
     entry's row with no positive number of seconds or with `parts` it cannot run, exits 1. No files, and the table is not read."""
-    items = {}
+    items, switched = {}, {}
     if not files:
         return items
     table = seconds_table("Windows")
@@ -1040,11 +1100,14 @@ def windows_items(files):
             seconds, parts = row_seconds(entry, row, "Windows"), row.get("parts", 1)
             if type(parts) is not int or parts < 1 or (parts > 1 and not entry.startswith(CLASS_UNIT_SUITE + UNIT_SEP)):
                 fail(f"{SECONDS_TABLE} gives {entry} the parts {parts!r}, so the Windows split is unknown")
+            var = row_switch(entry, row, "Windows")
+            if var:
+                switched[entry] = var
             for i in range(1, parts + 1):
                 items[entry if parts == 1 else f"{entry}{UNIT_SEP}{i}/{parts}"] = (seconds / parts, entry)
     except (TypeError, AttributeError) as e:
         fail(f"cannot read {SECONDS_TABLE}, so the Windows split is unknown ({type(e).__name__}: {e})")
-    return items
+    return switch_split(items, switched, WINDOWS_SHARDS)
 
 
 def windows_entries(items):
@@ -1052,16 +1115,30 @@ def windows_entries(items):
     return shard_entries("windows-latest", balanced({item: items[item][0] for item in items}, WINDOWS_SHARDS))
 
 
-def macos_entries(files):
-    """The matrix entries of the macOS leg for the non-empty pick `files`: one per non-empty shard, balanced by the table's `files`
-    rows (a file with no row counts `windows_unlisted_s`). The `windows_units` rows are Windows times and class units, so they are
-    not read."""
+def macos_items(files):
+    """{item: (seconds, entry)} for the macOS pick `files`. An item is an entry, or, for a file whose `files` row has `shard`, each part
+    that switch_split cuts it into. An entry's seconds are its `files` row's `macos_s`, else that row's `s`, else `windows_unlisted_s`;
+    the `windows_units` rows are Windows times and class units, so they are not read. No files, and the table is not read."""
+    items, switched = {}, {}
+    if not files:
+        return items
     table = seconds_table("macOS")
     rows, unlisted = table["files"], {"s": table["windows_unlisted_s"]}
     if not isinstance(rows, dict):
         fail(f"{SECONDS_TABLE} holds no `files` map, so the macOS split is unknown")
-    seconds = {f: row_seconds(f, rows.get(f, unlisted), "macOS") for f in files}
-    return shard_entries("macos-latest", balanced(seconds, MACOS_SHARDS))
+    for entry in files:
+        row = rows.get(entry, unlisted)
+        timed = {**row, "s": row["macos_s"]} if isinstance(row, dict) and "macos_s" in row else row
+        items[entry] = (row_seconds(entry, timed, "macOS"), entry)
+        var = row_switch(entry, row, "macOS")
+        if var:
+            switched[entry] = var
+    return switch_split(items, switched, MACOS_SHARDS)
+
+
+def macos_entries(items):
+    """The matrix entries of the macOS leg: one per non-empty shard of `items` (macos_items), balanced by their seconds."""
+    return shard_entries("macos-latest", balanced({item: items[item][0] for item in items}, MACOS_SHARDS))
 
 
 def leg_command(suite, word, texts):
@@ -1135,15 +1212,15 @@ def write_outputs(windows, macos, cmds, linux=(), extra=()):
     files = sorted(set(windows) | set(macos))
     items = windows_items(windows)
     commands_windows = {**cmds["windows"], **{item: cmds["windows"][entry] for item, (_, entry) in items.items()}}
-    matrix = windows_entries(items)
-    if macos:
-        matrix += macos_entries(macos)
+    mac_items = macos_items(macos)
+    commands_macos = {**cmds["macos"], **{item: cmds["macos"][entry] for item, (_, entry) in mac_items.items()}}
+    matrix = windows_entries(items) + macos_entries(mac_items)
     matrix += linux_entries(linux, cmds.get("linux", {})) + list(extra)
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
              f"matrix={json.dumps({'include': matrix})}\n"
-             f"commands_windows={json.dumps(commands_windows)}\ncommands_macos={json.dumps(cmds['macos'])}\n"
+             f"commands_windows={json.dumps(commands_windows)}\ncommands_macos={json.dumps(commands_macos)}\n"
              f"commands_linux={json.dumps(cmds.get('linux', {}))}\n")
     target = os.environ.get("GITHUB_OUTPUT")
     if target:

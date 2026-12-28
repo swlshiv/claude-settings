@@ -227,6 +227,13 @@ class ScanScope(unittest.TestCase):
         self.assertEqual(retired_hits(repo), ["GLOSSARY.md.bak:1: %s" % PLANTED,
                                               "skills/impeccable-old/a.md:1: %s" % PLANTED])
 
+    def test_scan_of_another_repo_reads_the_given_table_the_kept_files_and_the_cut_lines(self):
+        parent = make_repo({GLOSSARY: retired_table([(OLD_ASK, "new-name", "—")])})
+        child = make_repo({"lib/a.py": "%s\n%s  # quoted\n" % (OLD_ASK, OLD_ASK), "docs/a.md": OLD_ASK + "\n"})
+        _rows, table, _pattern = check.scan(child, table=parent, keep=lambda rel: rel.startswith("lib/"),
+                                            cut=lambda line: "" if "# quoted" in line else line)
+        self.assertEqual(table, [(OLD_ASK, "lib/a.py", 1)])
+
     def test_marker_pair_in_another_file_is_still_a_hit(self):
         """The markers exempt lines of the check's own file only. A pair around a retired name in README.md is a hit."""
         repo = make_repo({"README.md": "%s\nNOTE = \"%s\"\n%s\n" % (BLOCK_BEGIN, PLANTED, BLOCK_END)})
@@ -798,6 +805,15 @@ class InsideWordsAndPaths(unittest.TestCase):
         path = "lib/my%s_tool.py" % OLD_WORD
         _rows, table, _pattern = self.scan_with(OLD_WORD + " (inside words)", {path: "x = 1\n"})
         self.assertEqual(table, [(OLD_WORD, path, None)], "an inside-words name inside a longer path word is not a hit")
+
+    def test_scan_of_another_repo_skips_an_inside_words_name_that_starts_inside_a_word(self):
+        """With the table of another folder, a name that starts inside a word is no hit. A capital starts a camel-case word."""
+        inside, camel = "my" + OLD_WORD, "my" + OLD_WORD.capitalize()
+        repo = make_repo({"lib/a.py": "x = '%s'\ny = '%s'\n" % (inside, camel), "lib/%s.py" % inside: "z = 1\n"})
+        _rows, own, _pattern = check.scan(repo)
+        self.assertEqual(len(own), 3, "control: the repo's own scan counts each of the three: %r" % own)
+        _rows, table, _pattern = check.scan(repo, table=repo)
+        self.assertEqual(table, [(OLD_WORD, "lib/a.py", 2)], "a name that starts inside a word was counted")
 
     def test_plain_name_is_a_path_hit_only_as_a_whole_word(self):
         """A plain name (a space, a hyphen or an underscore in it) is a path hit where no letter or digit sits next to it. In a

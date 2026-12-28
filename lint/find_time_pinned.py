@@ -12,11 +12,19 @@ This tool lists the ones that do. It fixes none, and it writes nothing. Each fin
   test holds the condition, in an `if` that only raises or fails, or
   `range(<literal>)` in a `for`. A bare sleep, `while True` with no exit, a condition with no cap, a cap
   with no condition and a sleep after the loop stay sleep.
-- elapsed-assert: an assert that reads a wall-clock reading or a difference of two. See "No fixed wait" below.
+- elapsed-assert: an assert that reads a wall-clock reading or a difference of two. See "No fixed wait" below. Also
+  a fixed upper bound on a value named for milliseconds (`ms`, `*_ms`, `*Ms`) in Python and Swift (in Python
+  unless the value is a written number or a field of an imported or literal settings object), and in Python a
+  clock put in place of `time.time`, `time.monotonic` or `time.perf_counter` that adds to the real one.
 - test-cap: a per-test or per-suite time limit.
 - wait-cap: a fixed time bound on a wait for a condition or a child process, or the poll interval of such
   a capped wait loop (a hang guard).
   Kept apart because it may be fine. The plan decides case by case.
+- ui-wait: a UI wait whose bound is not exactly `UIWait.hang`, the one shared hang bound. `waitForExistence(timeout:)`
+  and `waitForNonExistence(timeout:)` are UI waits in any Swift file. `wait(for:timeout:)`, `XCTWaiter().wait` and
+  `fulfillment(of:timeout:)` are UI waits in a file whose code names `XCUI...` or that lies under a folder whose name
+  ends `UITests`, else wait-cap. A bound that is a parameter of the enclosing `func` or `init` whose default is `UIWait.hang`
+  alone is none. A ui-wait is not listed as wait-cap. The file UIWait.swift holds none. `--check` does not fail on it.
 - retry: a rerun of a failed test (decision test-practices, P6). See "Test retries" below.
 - fixed-number: a number written in code, outside the tests, that is neither an outsider's limit nor the owner's
   (decision outsider-fixed-numbers). Only `--check --base REF` reads it. See "Fixed numbers" below.
@@ -43,7 +51,7 @@ on, so it is no condition. A `$( )` is read as commands, also inside double quot
 quotes, and text inside backticks and here-documents, is never read as commands, and a loop around a `$( )` does not
 reach a sleep inside it.
 
-No fixed wait. These shapes are not listed as sleep or elapsed-assert. A wait-cap stays a wait-cap.
+No fixed wait. These shapes are not listed as sleep or elapsed-assert. A wait-cap stays a wait-cap or a ui-wait.
 - Virtual clock. JS and TS: a `sleep(` or `setTimeout` between an `installClock()` that runs outside every function and
   the next such `uninstallClock()`, or anywhere in the block of a `beforeEach` that calls `installClock`. Python:
   `asyncio.sleep` in a file that makes a virtual event loop (a class on an `...EventLoop` whose `time()` returns a stored
@@ -51,6 +59,17 @@ No fixed wait. These shapes are not listed as sleep or elapsed-assert. A wait-ca
   its sleeps. So does a sleep in an `IsolatedAsyncioTestCase` class or under `pytest.mark.asyncio`: each runs on a loop
   of its own.
 - Capped poll in JS, TS and Swift: the Python rule. The innermost loop around the sleep has a condition and a cap.
+  Beyond the Python rule: a loop with no test (`for (;;)`, `while true`) that returns or breaks on its condition is
+  capped by an `if` that throws or fails at a clock; in Swift, a `for` over any range is capped, and so is `tries < 20`
+  beside another term of the while test when the body adds to `tries`; a function of the same Swift file that returns
+  one number that is a duration reads a clock.
+- A timer is a cap only when failing is all it does, else its wait is a sleep. A raced arm (below) is the exception.
+- A Swift alarm task beside a loop (`let t = Task { ... }`, cancelled by a `defer`, never awaited): its sleep is a
+  wait-cap when each statement after it fails the case (`XCTFail`, `Issue.record`, `throw`, `resume(throwing:)`) or
+  sets the flag or deadline that ends the loop. An `if`, `guard` or `do` holds to the same rule.
+- A JS `setTimeout` is a wait-cap when each statement of its callback rejects the promise, throws, calls `fail` or
+  `assert.fail`, or ends the process with an error; clearing a timer or a listener beside that is allowed. In a
+  `new Promise`, a listener must also resolve it.
 - A cap raced against the work, JS and TS: a `new Promise` timer arm of `Promise.race([...])` beside an arm that is work
   is a wait-cap.
 - Exact equality on data (`assertEqual`, `==`, `toBe`, `assert.equal`, `XCTAssertEqual` with no `accuracy:`): a value
@@ -59,9 +78,14 @@ No fixed wait. These shapes are not listed as sleep or elapsed-assert. A wait-ca
   from a clock that holds no date (`process.hrtime`, `performance.now`, `systemUptime`) stays listed too.
 - Swift `.timeIntervalSince` between two dates neither of which reads a clock (`Date()`, `.now`, a name that holds one).
 - A floor: an assert that elapsed time is at least a bound. Load only lengthens it (decision test-practices P5). A
-  ceiling beside it, or a negated floor, stays listed.
-- A bracket: `before <= stamp <= after` (in JS and Swift `a <= s && s <= b`) where both bounds are bare clock readings,
-  with no `+` or `-`, and the stamp reads no clock.
+  ceiling beside it, or a negated floor, stays listed. In Python also `r.end >= epoch`, where `r` comes from a call
+  that was handed the instant `epoch`, or a value bound with it.
+- A time stamp: in Python, `time.time() - age` where a call in the file passes `age` a fixed number
+  and none passes it a clock reading.
+- A bracket: `before <= stamp <= after` (in JS and Swift `a <= s && s <= b`) where both bounds are bare clock readings
+  and the stamp reads no clock. A Python chain may hold offsets that only widen it (`start - 60 <= at <= end + 60`).
+  In Python, and in Swift with `XCTAssert...`, two asserts may make one bracket: a lower one on the first of two bare
+  readings and an upper one on the second, with offsets that only widen.
 
 A stand-in's own sleep: every `sleep` that this tool lists counts, a stand-in's included, unless its own line carries
 `time-pinned-ok: <reason>`. The reason says what ends the stand-in (a kill, a cancel, a virtual clock), or why a longer
@@ -69,10 +93,12 @@ or late sleep cannot change the verdict. A stand-in with neither reason is mende
 only that the reason is not blank; the reviewer judges it.
 
 Known limits: a wait inside program text that a test runs, such as `python3 -c "..."` or a here-document given to a
-shell, is not read. A Swift task group that races a timer against the work has no one small pattern, so it stays listed
+shell, is not read. A call that passes its own number to a helper whose bound defaults to `UIWait.hang`, such as
+`appears(x, timeout: 5)`, is not seen. A Swift task group that races a timer against the work has no one small pattern, so it stays listed
 and takes a keep mark in its repo. A `Promise.race` whose timer is meant to win, such as a test that the work is still
 pending, reads as a cap, so its wait is a wait-cap. A Swift date held in a property that no `let` or `var` value fills from a clock, or
-appended to a list, is not known to hold a clock, so an interval on it is not listed.
+appended to a list, is not known to hold a clock, so an interval on it is not listed. Nor is a
+Swift duration held in a field of a struct that a helper gives back, or a JS clock that adds to the real one.
 
 Reading code, rule building-scanner-respects-strings: Python goes through `ast`, so a pattern
 inside a comment or a string is never a call. This tool runs from `~/.claude/lint` against any
@@ -99,7 +125,8 @@ hole are masked.
 Test retries, read apart from the files above, also from YAML:
 - A runner config (a playwright, vitest, jest, wdio or cypress `*.config.*` or `*.conf.*` file, `vitest.workspace.*`,
   a `*config.*` JS file that imports from one, or nextest.toml): `retries` or `retry` set to anything but 0 or false.
-- A test file, or a JS file that uses vitest: `retry` in an object that is an argument of `it`, `test` or `describe`.
+- A test file, or a JS file that uses vitest: `retry` in an object that is an argument of `it`, `test` or `describe`,
+  also with a type argument (`it<Ctx>`).
 - JS that is read and runner configs: `retryTimes(` above 0, and `retries` in a `describe.configure(` call.
   Every other JS and TS file: `jest.retryTimes(` above 0. Python tests: a `pytest.mark.flaky` or `flaky.flaky` mark.
 - An .xctestplan: `testRepetitionMode` set to `retryOnFailure`.
@@ -138,7 +165,8 @@ the root cannot be read, or nothing listed but some file unread, so the result i
 With `--check` the listing is the same, but the exit is 1 only when a sleep, an elapsed-assert or a retry is listed,
 2 when only an unread file remains, and 0 when nothing else is listed: a wait-cap or a test-cap is a hang
 guard the owner keeps (item 345), so it never fails the check. Its summary counts hang guards apart and leaves
-them out of the time-pinned total and the file count.
+them out of the time-pinned total and the file count. A ui-wait is a warning: it never fails the check, and the
+summaries name `ui-wait` as a count of its own, only when one is listed.
 With `--check --base REF` the check fails only on a sleep or an elapsed-assert that sits on a line the branch adds
 since its merge base with REF, so the old ones stay until a change touches their line. Each new one prints as the
 usual row, then a line that starts with `remedy`; the summary counts the rest as `N old`. This mode reads only the files the branch touches (a whole-tree read took 22 to 30 s on a small diff), so `N old`, the hang guard count and the unread count cover those files alone; the verdict reads only added lines, so it is the same. Added lines come from
@@ -164,14 +192,15 @@ does. YAML, JSON and shell constants are out of step one. Limit: a number reache
 (`n = 30; timeout = n`) is not read.
 The summary and the `--json` counts name `retry` only when one is listed.
 Cost: one `git ls-files` (or one folder walk outside a git tree), one read of each scanned file, one first-line
-read of each file with no extension, and one more read of each file read for a retry, every Python and JS file
-among them. It is parsed only when its text holds a retry word, and a script only when it holds a retry switch.
+read, once per run, of each file with no extension, and one more read of each file read for a retry, every Python and
+JS file among them. It is parsed only when its text holds a retry word, and a script only when it holds a retry switch.
 `--base` reads a touched Python check tool once more for fixed numbers. A Python test file that sleeps on the event
 loop and calls an imported name also reads that module file beside it. No process starts per file and none stays
 running.
 """
 import argparse
 import ast
+import functools
 import io
 import json
 import os
@@ -186,6 +215,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 
 MAX_BYTES = 8 * 1024 * 1024
 CATEGORIES = ("sleep", "elapsed-assert", "test-cap", "wait-cap")  # the listing's categories; fixed-number (FIXED) is read only under --base
+UI_WAIT = "ui-wait"  # listed, and graded by the fixed-wait group; not in CHECK_FAILS, so --check refuses none
 CHECK_FAILS = ("sleep", "elapsed-assert", "retry")  # the categories --check fails on, besides an unread file
 FIXED = "fixed-number"  # fails only under --check --base, on an added line of a non-test .py file
 NEW_FAILS = CHECK_FAILS + (FIXED,)  # the categories --check --base fails on
@@ -196,6 +226,7 @@ REMEDY = {
     "sleep": "remedy: wait on the event, or inject a fake clock; a real wait needs `time-pinned-ok: <reason>` in a comment on that line",
     "elapsed-assert": "remedy: inject a synthetic clock and assert on it; time-pinned-ok does not keep an elapsed-assert",
     "retry": "remedy: find the cause of the flake, or delete the test with its reason (decision test-practices, P6); time-pinned-ok does not keep a retry",
+    UI_WAIT: "remedy: wait with the shared hang bound, `timeout: UIWait.hang`; a check that a thing stays absent waits on an event instead",
     FIXED: "remedy: a time limit on a subprocess goes, and the run stops on a hang with _nowindow.run_until_hang; read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
 }
 
@@ -301,6 +332,21 @@ def find_close(m, i):
         if depth < 0:
             return -1
     return -1
+
+
+def bracket_pairs(m):
+    """({open: close}, {open: its top-level commas}) of every bracket of the masked m, paired in one pass as
+    find_close pairs them. A reader of many brackets asks this, so an unclosed one is not scanned to the end each time."""
+    closes, commas, open_at = {}, {}, []
+    for tok in _ARG_TOKEN.finditer(m):
+        if tok.group() in "([{":
+            open_at.append(tok.start())
+        elif open_at:
+            if tok.group() == ",":
+                commas.setdefault(open_at[-1], []).append(tok.start())
+            else:
+                closes[open_at.pop()] = tok.start()
+    return closes, commas
 
 
 def split_args(m, a, b):
@@ -638,10 +684,11 @@ def comparisons(m, a, b):
 
 
 class Lang:
-    """The clock reads of one masked JS or Swift text: what reads a clock, and what holds a duration."""
+    """The clock reads of one masked JS or Swift text: what reads a clock, and what holds a duration. `helper_re`
+    matches a call of a function of the file that returns a duration as one number."""
 
-    def __init__(self, m, decl_re, clock_re, pass_through, function_returns):
-        self.m, self.clock_re, self.pass_through = m, clock_re, pass_through
+    def __init__(self, m, decl_re, clock_re, pass_through, function_returns, helper_re=None):
+        self.m, self.clock_re, self.pass_through, self.helper_re = m, clock_re, pass_through, helper_re
         self.tainted = clock_taint(m, decl_re, clock_re, pass_through, function_returns)
         self.durations, self.later = {}, {}
         self.readings = {}  # names filled straight from a clock that holds no date: an exact check of one is no data check
@@ -703,6 +750,8 @@ class Lang:
         m, kinds = self.m, []
         if not self.reads(a, b):
             return None
+        if self.helper_re and self.helper_re.search(m, a, b):
+            kinds.append("later")
         if self.names_in(self.durations, a, b):
             kinds.append("later" if self.names_in(self.later, a, b) else "other")
         for hit in _SINCE.finditer(m, a, b):
@@ -812,11 +861,16 @@ class Lang:
 
 
 class Loop:
-    """One `for`, `while`, `repeat` or `do` loop: the span of its body, the terms of its tests, and whether its header
-    counts to a number."""
+    """One `for`, `while`, `repeat` or `do` loop: the span of its body, the terms of its tests, whether its header
+    counts to a bound, and whether it has no test at all (`for (;;)`, `while true`)."""
 
-    def __init__(self, body, terms, counted=False):
-        self.body, self.terms, self.counted = body, terms, counted
+    def __init__(self, body, terms, counted=False, endless=False):
+        self.body, self.terms, self.counted, self.endless = body, terms, counted, endless
+
+
+def test_loop(m, body, terms):
+    """The Loop of a `while` test."""
+    return Loop(body, terms, endless=all(m[a:b].strip() == "true" for a, b in terms))
 
 
 def block_at(m, i, end):
@@ -852,14 +906,14 @@ def js_loops(m):
             if tail:
                 close = find_close(m, tail.end() - 1)
                 tails.add(m.index("while", body[1]))
-                loops.append(Loop(body, split_top(m, tail.end(), close, ("&&", "||"))))
+                loops.append(test_loop(m, body, split_top(m, tail.end(), close, ("&&", "||"))))
             continue
         close = find_close(m, i) if m.startswith("(", i) else -1
         if close < 0 or kw.start() in tails:
             continue
         body = block_at(m, close + 1, len(m))
         if word == "while":
-            loops.append(Loop(body, split_top(m, i + 1, close, ("&&", "||"))))
+            loops.append(test_loop(m, body, split_top(m, i + 1, close, ("&&", "||"))))
             continue
         parts = m[i + 1:close].split(";")
         if len(parts) != 3:
@@ -872,12 +926,31 @@ def js_loops(m):
         counter = re.compile(r"(?<![\w$.])%s(?![\w$])" % re.escape(var.group(1))) if var else None
         rest = [t for t in terms if t not in counted and m[t[0]:t[1]].strip()  # `i < n` is the count, no condition
                 and not (counter and counter.search(m, *t) and comparisons(m, *trimmed(m, *t)))]
-        loops.append(Loop(body, rest, bool(counted)))
+        loops.append(Loop(body, rest, bool(counted), endless=not parts[1].strip()))
     return loops
 
 
 _SWIFT_COUNT = re.compile(r"\bin\s+(?:\(\s*)?(?:-?\d[\d_]*\s*\.\.[.<]\s*-?\d[\d_]*"
                           r"|stride\s*\(\s*from\s*:\s*-?\d[\d_]*\s*,\s*(?:to|through)\s*:\s*-?\d[\d_]*\s*,)")
+
+
+_SWIFT_IN_WORD = re.compile(r"(?<![\w$])in(?![\w$])")
+_SWIFT_COUNT_TERM = re.compile(r"\s*([A-Za-z_]\w*)\s*<=?\s*\d[\d_]*\s*")
+
+
+def holds_range(m, i, end):
+    """True when a `for` header walks a range, `a..<b` or `a...b`, whatever computes its bounds. A range inside a
+    bracket, such as `items[1...]`, is not the walk."""
+    head = _SWIFT_IN_WORD.search(m, i, end)
+    depth = 0
+    for tok in re.compile(r"[()\[\]{}]|\.\.[.<]").finditer(m, head.end() if head else end, end):
+        if tok.group() in "([{":
+            depth += 1
+        elif tok.group() in ")]}":
+            depth -= 1
+        elif depth == 0:
+            return True
+    return False
 
 
 def swift_loops(m):
@@ -892,15 +965,16 @@ def swift_loops(m):
             tail = re.compile(r"\}?\s*while\s+").match(m, body[1])
             if tail:
                 tails.add(m.index("while", body[1]))
-                loops.append(Loop(body, split_top(m, tail.end(), scan_expr(m, tail.end()), ("&&", "||", ","))))
+                loops.append(test_loop(m, body, split_top(m, tail.end(), scan_expr(m, tail.end()), ("&&", "||", ","))))
             continue
         body = block_at(m, brace, len(m))
         if word == "while":
-            loops.append(Loop(body, split_top(m, i, brace, ("&&", "||", ","))))
+            loops.append(test_loop(m, body, split_top(m, i, brace, ("&&", "||", ","))))
             continue
         where = re.compile(r"\bwhere\s+").search(m, i, brace)
         terms = split_top(m, where.end(), brace, ("&&", "||")) if where else []
-        loops.append(Loop(body, terms, _SWIFT_COUNT.search(m, i, brace) is not None))
+        counted = _SWIFT_COUNT.search(m, i, brace) is not None or holds_range(m, i, where.start() if where else brace)
+        loops.append(Loop(body, terms, counted))
     return loops
 
 
@@ -983,8 +1057,15 @@ class Polls:
             return False
         lang, m = self.lang, self.lang.m
         own = [t for t in loop.terms if m[t[0]:t[1]].strip() and m[t[0]:t[1]].strip() != "true"]
+        counts = []  # Swift: `tries < 20` beside another term, with `tries += 1` in the body, is a count cap
+        if self.language == "swift":
+            for t in own:
+                got = _SWIFT_COUNT_TERM.fullmatch(m, *t)
+                if got and re.compile(r"(?<![\w.])%s\s*\+=" % got.group(1)).search(m, *loop.body):
+                    counts.append(t)
+        own = [t for t in own if t not in counts]
         held = any(not lang.clock_term(*t) for t in own)
-        condition, cap = held, loop.counted or any(lang.clock_term(*t) for t in own)
+        condition, cap = held, loop.counted or bool(counts) or any(lang.clock_term(*t) for t in own)
         stops = False
         for at, terms, branch in self.branches(*loop.body):
             if not self.runs_in(loop.body[0], at):
@@ -996,7 +1077,7 @@ class Polls:
                 cap = cap or clock
             elif clock and re.compile(r"(?<![\w$])(?:throw|XCTFail|fail)(?![\w$])|Issue\s*\.\s*record").search(m, *branch):
                 stops = True
-        return condition and (cap or (held and stops))
+        return condition and (cap or ((held or loop.endless) and stops))
 
 
 def asserted_range(m, open_idx, close):
@@ -1090,6 +1171,31 @@ def target_names(t):
     return []
 
 
+# A Python file with none of these holds no sleep, clock, `.elapsed` or time limit, so it is only parsed.
+_PY_NEEDLE = re.compile(r"sleep|time|now|elapsed|alarm|itimer|perf_counter|monotonic", re.I)
+_PY_MS = re.compile(r"(?:(?<![A-Za-z0-9])ms|_MS|[a-z0-9]Ms)(?![A-Za-z0-9_])")  # a name for milliseconds
+
+
+def index_tree(tree):
+    """(every node of tree in `ast.walk` order, {id(node): its children}). Each node's children are read once here,
+    and every later step of a scan reads them from this index."""
+    order, children, fields, node_type = [tree], {}, {}, ast.AST
+    for node in order:  # the list grows while it is read
+        names = fields.get(node.__class__)
+        if names is None:  # a context or an operator is a leaf that no step visits: it is read off its parent
+            names = fields[node.__class__] = tuple(f for f in node._fields if f not in ("ctx", "op", "ops"))
+        kids = []
+        for name in names:
+            value = getattr(node, name, None)
+            if value.__class__ is list:
+                kids += [v for v in value if isinstance(v, node_type)]
+            elif isinstance(value, node_type):
+                kids.append(value)
+        children[id(node)] = kids
+        order += kids
+    return order, children
+
+
 def walk_scope(root):
     """Every node of root's own scope, not entering a nested function, so a name stays in its own scope."""
     todo = [root]
@@ -1143,11 +1249,10 @@ def virtual_loop_classes(tree):
     return found
 
 
-def uses_virtual_loop(tree, imports, names_of, folder):
+def uses_virtual_loop(tree, calls, imports, names_of, folder):
     """True when the file makes a virtual event loop: it calls a virtual loop class, or passes one as `loop_factory`.
     A class of an imported module is read from the module file in `folder`. A file that also calls `asyncio.run` runs
     some sleeps on the real loop, so it counts as none."""
-    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     if any("asyncio.run" in names_of(c) for c in calls):
         return False
     local, modules = virtual_loop_classes(tree), {}
@@ -1177,12 +1282,201 @@ def uses_virtual_loop(tree, imports, names_of, folder):
     return False
 
 
+PY_REAL_CLOCKS = ("time.time", "time.monotonic", "time.perf_counter")
+
+
+def mixed_clocks(order):
+    """The lines that put a clock in place of a real one which adds to what the real one reads, so a test's verdict
+    mixes real speed in. A clock that only returns a stored number is not one."""
+    real = set(PY_REAL_CLOCKS)
+    for node in order:
+        if isinstance(node, ast.Assign) and dotted(node.value) in PY_REAL_CLOCKS:
+            real.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    defs = {n.name: n for n in order if isinstance(n, ast.FunctionDef)}
+
+    def adds(node, clocks):
+        return (isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub))
+                and any(isinstance(side, ast.Call) and dotted(side.func) in clocks for side in (node.left, node.right)))
+
+    def mixes(value):
+        if isinstance(value, ast.Lambda):
+            return adds(value.body, real)
+        if isinstance(value, ast.Name) and value.id in defs:
+            return any(isinstance(n, ast.Return) and adds(n.value, real) for n in ast.walk(defs[value.id]))
+        if isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in defs:
+            if not any(dotted(a) in real for a in value.args):
+                return False
+            fn = defs[value.func.id]
+            clocks = real | {p.arg for p, a in zip(fn.args.args, value.args) if dotted(a) in real}
+            return any(adds(n.value if isinstance(n, ast.Return) else n.body, clocks)
+                       for n in ast.walk(fn) if isinstance(n, (ast.Return, ast.Lambda)))
+        return False
+
+    found = set()
+    for node in order:
+        new = None
+        if isinstance(node, ast.Assign) and any(dotted(t) in PY_REAL_CLOCKS for t in node.targets):
+            new = node.value
+        elif isinstance(node, ast.Call) and node.args:
+            name = dotted(node.func) or ""
+            first = node.args[0]
+            if name.endswith("patch") and isinstance(first, ast.Constant) and first.value in PY_REAL_CLOCKS:
+                new = node.args[1] if len(node.args) > 1 else None
+            elif (name.endswith(("patch.object", "setattr")) and len(node.args) > 2
+                  and isinstance(node.args[1], ast.Constant)
+                  and "%s.%s" % (dotted(first), node.args[1].value) in PY_REAL_CLOCKS):
+                new = node.args[2]
+        if new is not None and mixes(new):
+            found.add((node.lineno, "elapsed-assert"))
+    return found
+
+
+def ms_named(node):
+    """True for a value named for milliseconds: `ms`, `took_ms`, `tookMs`, `row.ms` or `row["ms"]`, also inside
+    `max(...)`, `int(...)` and the like."""
+    if isinstance(node, ast.Call) and dotted(node.func) in PY_PASS_THROUGH:
+        return any(ms_named(a) for a in node.args)
+    if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, str):
+        return _MS_NAME.search(node.slice.value) is not None
+    name = target_name(node)
+    return name is not None and _MS_NAME.search(name) is not None
+
+
+def fixed_bound(node):
+    """A budget: a number, an UPPER_CASE constant, a value named for milliseconds, or arithmetic on those."""
+    if isinstance(node, ast.BinOp):
+        return fixed_bound(node.left) and fixed_bound(node.right)
+    return py_number(node) or (target_name(node) or "").isupper() or ms_named(node)
+
+
+def ms_budgets(order):
+    """The lines of the asserts that put a fixed upper bound on a value named for milliseconds that may come from a
+    clock. It reads no clock only when it is a written number, or a field of an imported settings object or of one
+    written with numbers."""
+    given, assigned, imported = set(), {}, set()  # given: names a call, a loop or a parameter gave
+    for node in order:
+        if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.AugAssign)) and node.value is not None:
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for t in targets:
+                assigned.setdefault(dotted(t), []).append(node.value)
+            if isinstance(node.value, (ast.Call, ast.Await)):
+                given.update(dotted(x) for t in targets for x in (t.elts if isinstance(t, ast.Tuple) else [t]))
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            given.update(dotted(x) for x in ast.walk(node.target))
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            given.update(dotted(i.optional_vars) for i in node.items if i.optional_vars)
+        elif isinstance(node, ast.arg):
+            given.add(node.arg)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            imported.update(a.asname or a.name.split(".")[0] for a in node.names)
+    given.discard(None)
+
+    def literal(value):
+        return isinstance(value, ast.Dict) and all(map(py_number, value.values))
+
+    def settled(value, seen=()):
+        """True when `value` is a written number, or a field of an imported or literal settings object."""
+        if py_number(value):
+            return True
+        if isinstance(value, ast.BinOp):
+            return settled(value.left, seen) and settled(value.right, seen)
+        if isinstance(value, ast.Name):
+            values = assigned.get(value.id)
+            return (value.id not in given and value.id not in seen and bool(values)
+                    and all(settled(v, seen + (value.id,)) for v in values))
+        if not isinstance(value, (ast.Attribute, ast.Subscript)):
+            return False
+        root = value
+        while isinstance(root, (ast.Attribute, ast.Subscript)):
+            root = root.value
+        if not isinstance(root, ast.Name) or root.id in given:
+            return False
+        values = assigned.get(root.id)
+        return all(map(literal, values)) if values else root.id in imported
+
+    def measured(node):
+        if isinstance(node, ast.Call):
+            return any(measured(a) for a in node.args if ms_named(a))
+        if isinstance(node, ast.Name) and node.id not in assigned:
+            return True
+        return not settled(node)
+
+    def budget(value, bound):
+        return ms_named(value) and fixed_bound(bound) and measured(value)
+
+    def under(left, op, right):
+        if isinstance(op, (ast.Lt, ast.LtE)):
+            return budget(left, right)
+        return isinstance(op, (ast.Gt, ast.GtE)) and budget(right, left)
+
+    def bounds(test):
+        if isinstance(test, ast.BoolOp):
+            return any(bounds(v) for v in test.values)
+        if not isinstance(test, ast.Compare):
+            return False
+        sides = [test.left] + test.comparators
+        return any(under(*pair) for pair in zip(sides, test.ops, sides[1:]))
+
+    found = set()
+    for node in order:
+        hit = False
+        if isinstance(node, ast.Assert):
+            hit = bounds(node.test)
+        elif isinstance(node, ast.Call):
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if name == "assertTrue" and node.args:
+                hit = bounds(node.args[0])
+            elif name in PY_ORDERED and len(node.args) > 1:
+                op = ast.Lt() if name.startswith("assertLess") else ast.Gt()
+                hit = under(node.args[0], op, node.args[1])
+        if hit:
+            found.add((node.lineno, "elapsed-assert"))
+    return found
+
+
+def number_param_loads(order, walk, is_clock):
+    """The ids of the reads of each parameter that some call of its def in the file passes a fixed number and no call
+    passes a clock reading, so `time.time() - seconds` in it is a time stamp and no duration."""
+    def fixed(node):
+        if isinstance(node, ast.BinOp):
+            return fixed(node.left) and fixed(node.right)
+        return node is not None and (py_number(node) or (isinstance(node, ast.Name) and node.id.isupper()))
+
+    calls, clock_names = {}, set()
+    for node in order:
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            calls.setdefault(node.func.id, []).append(node)
+        elif isinstance(node, ast.Assign) and any(is_clock(n) for n in walk(node.value)):
+            clock_names.update(name for t in node.targets for name in target_names(t))
+    found = set()
+    for fn in order:
+        if not isinstance(fn, ast.FunctionDef) or fn.name not in calls:
+            continue
+        defaults = dict(default_pairs(fn.args))
+        for i, arg in enumerate(fn.args.posonlyargs + fn.args.args):
+            passed = [c.args[i] if i < len(c.args) else
+                      next((k.value for k in c.keywords if k.arg == arg.arg), defaults.get(arg.arg))
+                      for c in calls[fn.name]]
+            if not any(fixed(v) for v in passed) or any(
+                    is_clock(n) or (isinstance(n, ast.Name) and n.id in clock_names)
+                    for v in passed if v is not None for n in walk(v)):
+                continue
+            reads = [n for n in walk(fn) if isinstance(n, ast.Name) and n.id == arg.arg]
+            if all(isinstance(n.ctx, ast.Load) for n in reads):
+                found.update(id(n) for n in reads)
+    return found
+
+
 def scan_python(text, folder=None):
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")  # an odd escape in a string is a warning, not a reason to skip the file
         tree = ast.parse(text)
+    budgets = _PY_MS.search(text)
+    if not (_PY_NEEDLE.search(text) or budgets):
+        return set(), set()
+    order, children = index_tree(tree)
     imports = {}
-    for node in ast.walk(tree):
+    for node in order:
         if isinstance(node, ast.Import):
             for a in node.names:
                 imports[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
@@ -1190,13 +1484,27 @@ def scan_python(text, folder=None):
             for a in node.names:
                 imports[a.asname or a.name] = node.module + "." + a.name
 
+    def walk(node):
+        """`node` and every node under it."""
+        todo = [node]
+        while todo:
+            node = todo.pop()
+            yield node
+            todo.extend(children[id(node)])
+
+    called = {}
+
     def names_of(call):
-        d = dotted(call.func)
-        if d is None:
-            return set()
-        first, _, rest = d.partition(".")
-        resolved = imports[first] + ("." + rest if rest else "") if first in imports else d
-        return {d, resolved}
+        names = called.get(id(call))
+        if names is None:
+            d = dotted(call.func)
+            if d is None:
+                names = frozenset()
+            else:
+                first, _, rest = d.partition(".")
+                names = frozenset((d, imports[first] + ("." + rest if rest else "") if first in imports else d))
+            called[id(call)] = names
+        return names
 
     def is_clock(node):
         return isinstance(node, ast.Call) and bool(names_of(node) & PY_CLOCKS)
@@ -1204,16 +1512,22 @@ def scan_python(text, folder=None):
     def is_elapsed(node):
         return isinstance(node, ast.Attribute) and node.attr == "elapsed" and isinstance(node.ctx, ast.Load)
 
+    # With no clock call and no `.elapsed` in the file, no value reads a clock, so no name is tainted and no
+    # duration exists. Each reader below says no at once.
+    clocked = any(is_clock(n) or is_elapsed(n) for n in order)
+
     duration_names = set()  # names that hold a difference of two clock readings: the scope being read
     later_names = set()  # of those, the ones that hold time since an earlier reading, so a floor on one is safe
+    number_params = set()  # ids of the reads of a parameter that only ever holds a fixed number
     duration_defs, duration_parts = {}, {}  # a def's return: {name: kind}, and {name: {tuple position: kind}}
     part_counts, pair_names = {}, {}  # {def: length of its returned tuple}, {name in the scope being read: that def}
 
     def offset(node, tainted):
         """A fixed amount of time: a number, a `timedelta(...)`, an UPPER_CASE constant, or arithmetic on those. An
         UPPER_CASE name that holds a clock reading, here or at module level, is no constant."""
-        if py_number(node) or (isinstance(node, ast.Name) and node.id.isupper()
-                               and node.id not in tainted and node.id not in module_tainted):
+        if py_number(node) or id(node) in number_params or (
+                isinstance(node, ast.Name) and node.id.isupper()
+                and node.id not in tainted and node.id not in module_tainted):
             return True
         if isinstance(node, ast.UnaryOp):
             return offset(node.operand, tainted)
@@ -1226,7 +1540,7 @@ def scan_python(text, folder=None):
         to a deadline) for the duration that node reads. `elapsed` False leaves `.elapsed` out: an exact check of it
         bounds no clock. `inputs` False leaves out the arguments of a call that is no pass-through: a result that is
         only handed a duration, such as a record built from one, holds none under a name."""
-        if isinstance(node, ast.Lambda):
+        if not clocked or isinstance(node, ast.Lambda):
             return None
         if isinstance(node, ast.Name):
             if isinstance(node.ctx, ast.Load) and node.id in duration_names:
@@ -1244,12 +1558,12 @@ def scan_python(text, folder=None):
                 return part_kind(fn, node.slice)
         if (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and not offset(node.right, tainted)
                 and (holds_clock(node.left, tainted, True) or holds_clock(node.right, tainted, True))):
-            now = [any(is_clock(n) for n in ast.walk(side)) for side in (node.left, node.right)]
+            now = [any(is_clock(n) for n in walk(side)) for side in (node.left, node.right)]
             return "other" if now[1] and not now[0] else "later"
-        children = ast.iter_child_nodes(node)
+        parts = children[id(node)]
         if isinstance(node, ast.Call) and not inputs and not names_of(node) & PY_PASS_THROUGH:
-            children = [node.func]
-        kinds = [duration(c, tainted, elapsed, inputs) for c in children]
+            parts = [node.func]
+        kinds = [duration(c, tainted, elapsed, inputs) for c in parts]
         return next((k for k in kinds if k == "other"), next((k for k in kinds if k), None))
 
     def part_kind(fn, index):
@@ -1263,26 +1577,92 @@ def scan_python(text, folder=None):
             return parts.get(i + part_counts[fn] if i < 0 else i)
         return "other" if "other" in parts.values() else "later"
 
+    fed = {}  # {name: the names handed to the call it was assigned from}: the scope being read
+
     def floor(greater, lesser, tainted):
-        """True when `greater >= lesser` says that elapsed time is at least a bound."""
-        return duration(greater, tainted) == "later" and not holds_clock(lesser, tainted, True)
+        """True when `greater >= lesser` says that elapsed time is at least a bound, or that a value made by a call
+        that was handed an instant is not before that instant."""
+        if duration(greater, tainted) == "later" and not holds_clock(lesser, tainted, True):
+            return True
+        root = greater
+        while isinstance(root, (ast.Attribute, ast.Subscript)):
+            root = root.value
+        return (isinstance(root, ast.Name) and isinstance(lesser, ast.Name) and lesser.id in fed.get(root.id, ())
+                and holds_clock(lesser, tainted) and not holds_clock(greater, tainted, True))
+
+    def split_offsets(node, tainted):
+        """(the clock reading, [(sign, offset)]) of `reading + a - b`; the reading is None when node is not one."""
+        terms, todo = [], [(1, node)]
+        while todo:
+            sign, part = todo.pop()
+            if isinstance(part, ast.BinOp) and isinstance(part.op, (ast.Add, ast.Sub)):
+                todo += [(sign, part.left), (-sign if isinstance(part.op, ast.Sub) else sign, part.right)]
+            else:
+                terms.append((sign, part))
+        readings = [t for t in terms if not offset(t[1], tainted)]
+        if len(readings) != 1 or readings[0][0] < 0 or not holds_clock(readings[0][1], tainted) or any(
+                isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Sub)) for n in walk(readings[0][1])):
+            return None, []
+        return readings[0][1], [(s, ast.dump(t)) for s, t in terms if t is not readings[0][1]]
+
+    def widens(low, high):
+        """True when the offsets of a lower and an upper bound can only widen the range between the two readings."""
+        high = list(high)
+        rest = []
+        for term in low:
+            if term in high:
+                high.remove(term)
+            else:
+                rest.append(term)
+        return all(sign < 0 for sign, _ in rest) and all(sign > 0 for sign, _ in high)
 
     def bracket(node, tainted):
-        """`before <= stamp <= after`: both ends bare clock readings, the stamp no clock reading."""
-        if len(node.ops) != 2 or not (all(isinstance(o, (ast.Lt, ast.LtE)) for o in node.ops)
-                                      or all(isinstance(o, (ast.Gt, ast.GtE)) for o in node.ops)):
+        """`before <= stamp <= after`: both ends clock readings, with offsets that only widen, the stamp none."""
+        ascending = all(isinstance(o, (ast.Lt, ast.LtE)) for o in node.ops)
+        if len(node.ops) != 2 or not (ascending or all(isinstance(o, (ast.Gt, ast.GtE)) for o in node.ops)):
             return False
-        return not holds_clock(node.comparators[0], tainted, True) and all(
-            holds_clock(end, tainted) and not any(
-                isinstance(n, ast.BinOp) and isinstance(n.op, (ast.Add, ast.Sub)) for n in ast.walk(end))
-            for end in (node.left, node.comparators[1]))
+        low, high = (node.left, node.comparators[1]) if ascending else (node.comparators[1], node.left)
+        (low, low_terms), (high, high_terms) = split_offsets(low, tainted), split_offsets(high, tainted)
+        if isinstance(low, ast.Name) and isinstance(high, ast.Name) and low.id == high.id:
+            return False  # a window on one reading is a bound on time
+        return (low is not None and high is not None and widens(low_terms, high_terms)
+                and not holds_clock(node.comparators[0], tainted, True))
+
+    def split_brackets(nodes, tainted):
+        """The ids of the asserts that pair into one bracket: `x >= before + a` and `x <= after + b`, where `before`
+        and `after` are bare clock readings taken in that order and the offsets only widen."""
+        def reading(value):
+            while isinstance(value, ast.Call) and dotted(value.func) in PY_PASS_THROUGH and len(value.args) == 1:
+                value = value.args[0]
+            return is_clock(value)
+
+        taken = {t.id: n.lineno for n in nodes if isinstance(n, ast.Assign) and reading(n.value)
+                 for t in n.targets if isinstance(t, ast.Name)}
+        if len(taken) < 2:
+            return set()
+        lows, highs = [], []
+        for n in nodes:
+            if isinstance(n, ast.Assert) and isinstance(n.test, ast.Compare) and len(n.test.ops) == 1:
+                op, value, bound = n.test.ops[0], n.test.left, n.test.comparators[0]
+                up = isinstance(op, (ast.Gt, ast.GtE))
+                if not up and not isinstance(op, (ast.Lt, ast.LtE)):
+                    continue
+            elif isinstance(n, ast.Call) and getattr(n.func, "attr", "") in PY_ORDERED and len(n.args) > 1:
+                up, value, bound = n.func.attr.startswith("assertGreater"), n.args[0], n.args[1]
+            else:
+                continue
+            core, terms = split_offsets(bound, tainted)
+            if isinstance(core, ast.Name) and core.id in taken and not holds_clock(value, tainted, True):
+                (lows if up else highs).append((id(n), ast.dump(value), taken[core.id], terms))
+        return {i for low in lows for high in highs
+                if low[1] == high[1] and low[2] < high[2] and widens(low[3], high[3]) for i in (low[0], high[0])}
 
     def exact_read(node, tainted):
         """True when an exact check of node bounds a clock: it compares a duration, or holds an ordering compare."""
         if duration(node, tainted, False):
             return True
         return any(isinstance(n, ast.Compare) and any(isinstance(o, (ast.Lt, ast.LtE, ast.Gt, ast.GtE)) for o in n.ops)
-                   and holds_clock(n, tainted, True) for n in ast.walk(node))
+                   and holds_clock(n, tainted, True) for n in walk(node))
 
     def holds_clock(node, tainted, durations=False, elapsed=True, bound=False, negated=False):
         """True when node reads a clock call or a tainted name. The arguments of a call count only when that
@@ -1290,6 +1670,8 @@ def scan_python(text, folder=None):
         clock in it. A lambda reads what it returns. An `.elapsed` attribute is a measured duration, except
         under an exact `==` (`elapsed` False): that checks one value and bounds no clock. Under an ordering
         compare (`bound`), an `.elapsed` inside a helper call's arguments is a bound on a duration too."""
+        if not clocked:
+            return False
         if isinstance(node, ast.Lambda):
             return holds_clock(node.body, tainted, durations, elapsed, bound, negated)
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
@@ -1325,7 +1707,7 @@ def scan_python(text, folder=None):
             return isinstance(node.ctx, ast.Load) and node.id in tainted
         if elapsed and is_elapsed(node):
             return True  # a result's measured duration, such as `run_child().elapsed`
-        return any(holds_clock(c, tainted, durations, elapsed, bound, negated) for c in ast.iter_child_nodes(node))
+        return any(holds_clock(c, tainted, durations, elapsed, bound, negated) for c in children[id(node)])
 
     def holds_difference(node, tainted, elapsed=True, bound=False):
         """True when node, an input to a call, holds `a - b` with a clock or a tainted name in a or b, or,
@@ -1338,9 +1720,28 @@ def scan_python(text, folder=None):
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub) and (
                 holds_clock(node.left, tainted, True, elapsed) or holds_clock(node.right, tainted, True, elapsed)):
             return True
-        return any(holds_difference(c, tainted, elapsed, bound) for c in ast.iter_child_nodes(node))
+        return any(holds_difference(c, tainted, elapsed, bound) for c in children[id(node)])
 
-    infos = {}
+    infos, scopes, returned = {}, {}, {}
+
+    def scope_nodes(root):
+        """The nodes of root's own scope, not entering a nested function, in walk_scope's order."""
+        nodes = scopes.get(id(root))
+        if nodes is None:
+            nodes, todo = [], [root]
+            while todo:
+                node = todo.pop()
+                nodes.append(node)
+                todo.extend(c for c in children[id(node)] if not isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)))
+            scopes[id(root)] = nodes
+        return nodes
+
+    def returns_of(fn):
+        values = returned.get(id(fn))
+        if values is None:
+            values = returned[id(fn)] = [r.value for r in scope_nodes(fn)
+                                         if isinstance(r, ast.Return) and r.value is not None]
+        return values
 
     def bound_names(root, nodes):
         """The names root's own scope binds: its parameters, stores, defs, classes, imports and `except as`."""
@@ -1357,7 +1758,7 @@ def scan_python(text, folder=None):
                 names.update((x.asname or x.name.split(".")[0]) for x in n.names)
             elif isinstance(n, ast.ExceptHandler) and n.name:
                 names.add(n.name)
-            for child in ast.iter_child_nodes(n):
+            for child in children[id(n)]:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     names.add(child.name)
         return names
@@ -1370,8 +1771,8 @@ def scan_python(text, folder=None):
         key = (id(root), outer)
         if key in infos:
             return infos[key]
-        nodes = list(walk_scope(root))
-        helpers = set(outer - bound_names(root, nodes))
+        nodes = scope_nodes(root)
+        helpers = set(outer - bound_names(root, nodes)) if outer else set()
         tainted = set(helpers)
         assigns = []
         kids = []
@@ -1382,18 +1783,17 @@ def scan_python(text, folder=None):
                 assigns.append((target_names(n.target), n.value))
             elif isinstance(n, (ast.AugAssign, ast.NamedExpr)):
                 assigns.append((target_names(n.target), n.value))
-            for child in ast.iter_child_nodes(n):
+            for child in children[id(n)]:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     kids.append((child, isinstance(n, ast.ClassDef)))
-        pending = list(kids)
+        pending = list(kids) if clocked else []
         changed = True
         while changed:  # a def may call a sibling def that a later pass shows to return a clock
             changed = False
             for entry in list(pending):
                 kid, method = entry
                 inner = scope_info(kid, frozenset(helpers))[0]
-                if any(isinstance(r, ast.Return) and r.value is not None and holds_clock(r.value, inner)
-                       for r in walk_scope(kid)):
+                if any(holds_clock(value, inner) for value in returns_of(kid)):
                     tainted.add(kid.name)
                     if not method:
                         helpers.add(kid.name)
@@ -1422,8 +1822,8 @@ def scan_python(text, folder=None):
     module_tainted = scope_info(tree, frozenset())[0]
 
     parents = {}
-    for n in ast.walk(tree):
-        for child in ast.iter_child_nodes(n):
+    for n in order:
+        for child in children[id(n)]:
             parents[id(child)] = n
 
     def terms_of(test):
@@ -1438,7 +1838,7 @@ def scan_python(text, folder=None):
         while todo:
             node = todo.pop()
             yield node
-            for child in ast.iter_child_nodes(node):
+            for child in children[id(node)]:
                 if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
                     todo.append(child)
 
@@ -1554,17 +1954,18 @@ def scan_python(text, folder=None):
                    and marked_asyncio(getattr(n.value, "elts", [n.value])) for n in tree.body)
 
     isolated, isolated_names = set(), {"IsolatedAsyncioTestCase"}
-    for node in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+    for node in (n for n in order if isinstance(n, ast.ClassDef)):
         if any((dotted(b) or "").split(".")[-1] in isolated_names for b in node.bases):
             isolated.add(node)
             isolated_names.add(node.name)
 
     found = set()
     virtual = None  # read once, and only for a file that sleeps on the event loop
-    decorator_calls = {id(d) for n in ast.walk(tree)
+    calls = [n for n in order if isinstance(n, ast.Call)]
+    decorator_calls = {id(d) for n in order
                        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                        for d in n.decorator_list if isinstance(d, ast.Call)}
-    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+    for call in calls:
         names = names_of(call)
         first = call.args[0] if call.args else None
         # `["sleep", X]` handed to any call but Popen, which starts a stand-in process and waits for nothing, or an
@@ -1584,7 +1985,7 @@ def scan_python(text, folder=None):
                     and isinstance(first.value, (int, float)) and first.value == 0):
                 # sleep(0) is a yield, not a wait. A poll interval of a capped wait loop is a hang guard.
                 if "asyncio.sleep" in names and virtual is None:
-                    virtual = uses_virtual_loop(tree, imports, names_of, folder)
+                    virtual = uses_virtual_loop(tree, calls, imports, names_of, folder)
                 if is_hang_guard_poll(call):
                     found.add((call.lineno, "wait-cap"))
                 elif not ("asyncio.sleep" in names and virtual and not own_loop(call)):
@@ -1604,7 +2005,7 @@ def scan_python(text, folder=None):
         later_names.clear()
         pair_names.clear()
         assigns = []
-        for n in walk_scope(root):
+        for n in scope_nodes(root):
             if isinstance(n, ast.Assign):
                 assigns += [(t, n.value) for t in n.targets]
             elif isinstance(n, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)) and n.value is not None:
@@ -1634,13 +2035,26 @@ def scan_python(text, folder=None):
                         later_names.update([name] if kind == "later" else [])
                         changed = True
 
+    measures = {}  # {id(scope): (it subtracts or reads `.elapsed`, the names it calls)}
+
+    def may_measure(root):
+        """False when root's scope can hold no duration: it subtracts nothing, reads no `.elapsed` and calls no
+        def that returns one."""
+        if id(root) not in measures:
+            nodes = scope_nodes(root)
+            measures[id(root)] = (
+                any(is_elapsed(n) or (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub)) for n in nodes),
+                {dotted(n.func) for n in nodes if isinstance(n, ast.Call)})
+        own, names = measures[id(root)]
+        return own or not names.isdisjoint(duration_defs) or not names.isdisjoint(duration_parts)
+
     def note_duration_defs():
         """The defs that return a duration, repeated once per def so a def that calls another is read."""
-        defs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        defs = [n for n in order if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
         for _ in range(2):
             for fn in defs:
-                returns = [r.value for r in walk_scope(fn) if isinstance(r, ast.Return) and r.value is not None]
-                if not returns:
+                returns = returns_of(fn)
+                if not returns or not may_measure(fn):
                     continue
                 tainted = scope_info(fn, outers.get(id(fn), frozenset()))[0]
                 note_durations(fn, tainted)
@@ -1655,11 +2069,25 @@ def scan_python(text, folder=None):
 
     def visit(root, outer):
         tainted, helpers, kids = scope_info(root, outer)
-        nodes = list(walk_scope(root))
+        nodes = scope_nodes(root)
         if any(isinstance(n, ast.Assert) or (isinstance(n, ast.Call) and getattr(
                 n.func, "attr", getattr(n.func, "id", "")).startswith("assert")) for n in nodes):
             note_durations(root, tainted)
+        fed.clear()
+        beside = {}  # {name: the names bound with it, as in `epoch, text = ahead(2)`}
+        for n in sorted((x for x in nodes if isinstance(x, ast.Assign)), key=lambda x: x.lineno):
+            if isinstance(n.value, ast.Call):
+                handed = {a.id for arg in n.value.args + [k.value for k in n.value.keywords] for a in walk(arg)
+                          if isinstance(a, ast.Name)}
+                handed = handed.union(*(beside.get(name, ()) for name in handed))
+                for t in n.targets:
+                    names = target_names(t)
+                    for name in names:
+                        fed[name], beside[name] = handed, names
+        paired = split_brackets(nodes, tainted)
         for n in nodes:
+            if id(n) in paired:
+                continue
             if isinstance(n, ast.Assert) and holds_clock(n.test, tainted, True):
                 found.add((n.lineno, "elapsed-assert"))
             elif isinstance(n, ast.Call):
@@ -1680,9 +2108,14 @@ def scan_python(text, folder=None):
         for kid in kids:
             visit(kid, frozenset(helpers))
 
-    note_duration_defs()
-    visit(tree, frozenset())
-    return found, python_kept(text)
+    if clocked:
+        number_params.update(number_param_loads(order, walk, is_clock))
+        note_duration_defs()
+        visit(tree, frozenset())
+    found |= mixed_clocks(order)
+    if budgets:
+        found |= ms_budgets(order)
+    return found, python_kept(text) if found else set()
 
 
 def python_kept(text):
@@ -2215,6 +2648,103 @@ def raced_timer_arms(m):
     return found
 
 
+_JS_LISTEN = re.compile(r"\.\s*(?:on|once|addListener|addEventListener)\s*\(")
+_JS_CALLBACK = re.compile(r"(?:async\s+)?(?:(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=;{}]*)?=>|function\s*[\w$]*\s*\([^()]*\)(?=\s*\{))\s*")
+_JS_CLEARS = re.compile(r"(?:clearTimeout|clearInterval|[\w$.?]+\.\s*(?:off|removeListener|removeEventListener|removeAllListeners))\s*\(")
+
+
+def statements(m, a, b):
+    """Trimmed spans of the statements of m[a:b]: each ends at a `;`, or at a line end that nothing continues, outside
+    every bracket."""
+    found, depth, start = [], 0, a
+    for tok in re.compile(r"[()\[\]{};\n]").finditer(m, a, b):
+        ch = tok.group()
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        elif depth == 0:
+            if ch == "\n":
+                before = m[start:tok.start()].rstrip()
+                after = re.compile(r"\s*").match(m, tok.end()).end()
+                if not before or before[-1] in "+-*/%&|=<?:.," or re.compile(
+                        r"[.?:&|+*/=]|else(?![\w$])|catch(?![\w$])").match(m, after, b):
+                    continue
+            found.append(trimmed(m, start, tok.start()))
+            start = tok.end()
+    found.append(trimmed(m, start, b))
+    return [(x, y) for x, y in found if x < y]
+
+
+def whole_call(m, head, a, b):
+    """The match of `head`, a pattern that ends at a `(`, when m[a:b] is that one call and nothing else."""
+    hit = head.match(m, a, b)
+    return hit if hit and find_close(m, hit.end() - 1) == b - 1 else None
+
+
+def only_fails(m, a, b, reject):
+    """True when failing is all the timer callback m[a:b] does: each statement rejects the promise, throws, calls
+    `fail` or `assert.fail`, or ends the process with an error. Clearing a timer or a listener beside that is allowed."""
+    a, b = trimmed(m, a, b)
+    fails = (r"%s|" % re.escape(reject) if reject else "") + r"assert\s*\.\s*fail|fail"
+    if re.fullmatch(fails, m[a:b]):
+        return True
+    head = _JS_CALLBACK.match(m, a, b)
+    if not head:
+        return False
+    a = head.end()
+    if m.startswith("{", a) and find_close(m, a) == b - 1:
+        a, b = a + 1, b - 1
+    call = re.compile(r"(?:(?:return|void)\s+)?(?:(?<![\w$.])(?:%s)|process\s*\.\s*(exit))\s*(?:\?\.)?\s*\(" % fails)
+    failed = False
+    for x, y in statements(m, a, b):
+        hit = whole_call(m, call, x, y)
+        code = m[hit.end():y - 1].strip() if hit else ""
+        if re.compile(r"throw(?![\w$])").match(m, x, y) or (hit and (not hit.group(1) or (is_num(code) and code != "0"))):
+            failed = True
+        elif not whole_call(m, _JS_CLEARS, x, y):
+            return False
+    return failed
+
+
+def capped_timers(m):
+    """The positions of each `setTimeout` that only caps a wait: its callback only fails, and what is awaited can still
+    end the wait the good way: in a `new Promise` executor, a listener of the same executor resolves it."""
+    promises = []  # (start of the executor, its close, the name of reject, True when a listener resolves)
+    for promise in re.finditer(r"(?<![\w$.])new\s+Promise(?![\w$])\s*", m):
+        i = skip_generics(m, promise.end(), len(m))
+        close = find_close(m, i) if m.startswith("(", i) else -1
+        if close < 0:
+            continue
+        head = re.compile(r"\s*(?:async\s+)?(?:function\s*)?(?:\(([^()]*)\)|([A-Za-z_$][\w$]*))").match(m, i + 1, close)
+        if not head:
+            continue
+        names = [p.split(":")[0].strip() for p in (head.group(1) or head.group(2) or "").split(",") if p.strip()]
+        heard = False
+        if names:
+            resolve = re.compile(r"(?<![\w$.])%s(?![\w$])" % re.escape(names[0]))
+            timers = [(t.start(), find_close(m, t.end() - 1))
+                      for t in re.compile(r"(?<![\w$.])setTimeout\s*\(").finditer(m, head.end(), close)]
+            for hit in _JS_LISTEN.finditer(m, head.end(), close):
+                end = find_close(m, hit.end() - 1)
+                if end >= 0 and any(not any(s <= use.start() < e for s, e in timers)
+                                    for use in resolve.finditer(m, hit.end(), end)):
+                    heard = True
+                    break
+        promises.append((i, close, names[1] if len(names) > 1 else "", heard))
+
+    found = set()
+    for timer in re.finditer(r"(?<![\w$.])setTimeout\s*\(", m):
+        close = find_close(m, timer.end() - 1)
+        if close < 0:
+            continue
+        around = max((p for p in promises if p[0] < timer.start() < p[1]), default=None)
+        heard = around is None or around[3]
+        if heard and only_fails(m, *split_args(m, timer.end(), close)[0], around[2] if around else ""):
+            found.add(timer.start())
+    return found
+
+
 def scan_js(text):
     comments = []
     m = mask_js(text, comments)
@@ -2224,6 +2754,7 @@ def scan_js(text):
     lang = Lang(m, JS_DECL, JS_CLOCK, JS_PASS_THROUGH, js_function_returns)
     polls = Polls(lang, js_loops, js_opens_function, "js")
     virtual = virtual_spans(m)
+    capped = capped_timers(m)
     raced = raced_timer_arms(m)
 
     def wait(pos, on_virtual_clock=False):
@@ -2249,7 +2780,7 @@ def scan_js(text):
             awaited = re.search(r"(?<![\w$])await\s+(?:[\w$]+\s*\.\s*)*$", before) is not None
             if (awaited and is_num(m[spans[0][0]:spans[0][1]], True)) or (
                     len(spans) >= 2 and is_num(m[spans[-1][0]:spans[-1][1]], True)):
-                if any(a <= mm.start() < b for a, b in raced):
+                if mm.start() in capped or any(a <= mm.start() < b for a, b in raced):
                     hits.add(mm.start(), "wait-cap")
                 else:
                     wait(mm.start(), True)
@@ -2295,9 +2826,10 @@ def scan_js(text):
     for mm in re.finditer(r"(?<![\w$])testTimeout\s*:", m):
         if not any(a <= mm.start() < b for a, b in claimed):
             hits.add(mm.start(), "test-cap")
+    closes = bracket_pairs(m)[0]
     for head in JS_TEST_HEAD.finditer(m):
         open_idx = parse_test_head(m, head.end())
-        got = args_of(open_idx) if open_idx is not None else None
+        got = args_of(open_idx) if open_idx in closes else None
         if not got:
             continue
         spans = got[1]
@@ -2434,6 +2966,8 @@ def swift_opens_function(m, o):
     """True when the `{` at m[o] opens a closure or a function body, not the block of a control statement."""
     k = o - 1
     while k >= 0 and m[k] not in "\n;{}":
+        if m[k] in ")]":  # step over the bracket, and any closure or line break in it
+            k = max(find_open(m, k), 0)
         k -= 1
     return not _SWIFT_CONTROL.match(m[k + 1 if k < 0 or m[k] != "}" else k:o])
 
@@ -2490,7 +3024,261 @@ def swift_asserted(lang, mm, a, b, close):
     return lang.reads(a, b)
 
 
-def scan_swift(text):
+_SWIFT_FUNC = re.compile(r"(?<![\w$.])func\s+([A-Za-z_]\w*)")
+# A helper gives back one number: a struct or a tuple that holds a time would make each of its fields a clock.
+_SWIFT_SCALAR = re.compile(r"->\s*(?:Double|Float|Int|Duration|TimeInterval|CFTimeInterval|CFAbsoluteTime)\s*\??\s*$")
+
+
+def swift_lang(m):
+    """The Lang of a Swift text, which also reads a clock through a function of the file that returns a duration."""
+    lang = Lang(m, SWIFT_DECL, SWIFT_CLOCK, SWIFT_PASS_THROUGH, swift_function_returns)
+    if not SWIFT_CLOCK.search(m):
+        return lang
+    helpers = set()
+    for func in _SWIFT_FUNC.finditer(m):
+        brace = header_brace(m, func.end())
+        close = find_close(m, brace) if brace >= 0 else -1
+        if close >= 0 and _SWIFT_SCALAR.search(m, func.end(), brace) and any(lang.duration(a, b) for a, b in swift_function_returns(m, brace, close + 1) or ()):
+            helpers.add(func.group(1))
+    if not helpers:
+        return lang
+    call = r"(?:(?<![\w$.])|(?<=self\.)|(?<=Self\.))(?<!func )(?:%s)\s*\(" % "|".join(sorted(helpers))
+    return Lang(m, SWIFT_DECL, re.compile(SWIFT_CLOCK.pattern + "|" + call), SWIFT_PASS_THROUGH,
+                swift_function_returns, re.compile(call))
+
+
+_SWIFT_ALARM = re.compile(r"(?<![\w$.])let\s+([A-Za-z_]\w*)\s*=\s*Task(?:\s*\.\s*detached)?\s*(?:\([^()]*\))?\s*(?=\{)")
+
+
+_SWIFT_FAILS = re.compile(r"(?:XCTFail|fatalError|preconditionFailure|assertionFailure|Issue\s*\.\s*record)\s*\(")
+
+
+_SWIFT_NAP = re.compile(r"(?<![\w$.])(?:(?:Task|Thread)\s*\.\s*)?u?sleep\s*\(")
+_SWIFT_NAP_LINE = re.compile(r"(?:_\s*=\s*)?(?:try\s*[?!]?\s*)?(?:await\s+)?(?:(?:Task|Thread)\s*\.\s*)?u?sleep\s*\(")
+_SWIFT_CLOSURE_HEAD = re.compile(r"\s*(?:@\w+\s+)*(?:\[[^\]]*\]\s*)?(?:@\w+\s+)*in(?![\w$])")
+
+
+def exit_setters(m, start, brace):
+    """A pattern for each assignment that ends the loop whose test is m[start:brace]: a flag that is one way out,
+    beside what the loop awaits, or a deadline that the test compares the clock with."""
+    terms = [m[a:b].strip() for a, b in split_top(m, start, brace, ("&&", ","))]
+    name = r"(?<![\w$.])(?:self\s*\.\s*)?%s\s*=(?!=)\s*"
+    found = []
+    if len(terms) > 1:
+        for term in terms:
+            flag = re.fullmatch(r"(!?)\s*(?:self\s*\.\s*)?([A-Za-z_]\w*)", term)
+            if flag:
+                found.append(name % flag.group(2) + ("true" if flag.group(1) else "false"))
+    for term in terms:
+        for one, other in re.findall(r"<=?\s*([A-Za-z_]\w*)$|^([A-Za-z_]\w*)\s*>", term):
+            found.append(name % (one or other) + r"[\w.]*(?:\(\s*\))?")
+    return found
+
+
+def alarm_only_fails(m, a, b, setters, slept=False):
+    """(True when each statement of the alarm task m[a:b] after its sleep fails the case or ends the loop, and does
+    nothing else; True when one of them does; True when the sleep is passed). An `if`, `guard` or `do` holds to the same
+    rule, so a failure inside one with more work after it is no cap."""
+    did = False
+    for x, y in statements(m, a, b):
+        word = re.compile(r"(if|guard|do)(?![\w$])").match(m, x, y)
+        if word:
+            blocks, i = [], word.end()
+            while i < y:
+                brace = header_brace(m, i)
+                close = find_close(m, brace) if brace >= 0 else -1
+                if close < 0 or close >= y:
+                    return False, did, slept
+                slept = slept or _SWIFT_NAP.search(m, i, brace) is not None
+                blocks.append((brace + 1, close))
+                i = close + 1
+            after = slept
+            for block in blocks:
+                ok, more, got = alarm_only_fails(m, *block, setters, slept)
+                if not ok:
+                    return False, did, slept
+                did, after = did or more, after or got
+            slept = after
+        elif not slept:
+            slept = whole_call(m, _SWIFT_NAP_LINE, x, y) is not None
+        elif (whole_call(m, _SWIFT_FAILS, x, y) or re.compile(r"throw(?![\w$])").match(m, x, y)
+              or re.compile(r"[\w.?!]+\.\s*resume\s*\(\s*throwing\s*:").match(m, x, y)
+              or any(re.compile(p).fullmatch(m, x, y) for p in setters)):
+            did = True
+        elif m[x:y] != "return":
+            return False, did, slept
+    return True, did, slept
+
+
+def alarm_spans(m):
+    """The bodies of each alarm task beside a loop: `let t = Task { ... }`, cancelled by a `defer`, never awaited, with
+    a `while` after it in the same block. Its sleep only caps that loop when failing the case or ending the loop is all
+    the task does after it. A task that makes the awaited thing happen is a delay, not a cap."""
+    spans = []
+    for task in _SWIFT_ALARM.finditer(m):
+        close = find_close(m, task.end())
+        if close < 0:
+            continue
+        name = re.escape(task.group(1))
+        end = block_ranges(m, [task.start()])[task.start()][1]
+        if not re.compile(r"\bdefer\s*\{\s*%s\s*\.\s*cancel\s*\(" % name).search(m, close, end):
+            continue
+        if re.compile(r"(?<![\w$.])%s\s*\.\s*(?:value|result)\b" % name).search(m, close, end):
+            continue
+        head = _SWIFT_CLOSURE_HEAD.match(m, task.end() + 1, close)
+        body = head.end() if head else task.end() + 1
+        for loop in re.compile(r"(?<![\w$.])while(?![\w$])").finditer(m, close, end):
+            brace = header_brace(m, loop.end())
+            if brace < 0:
+                continue
+            ok, did, _ = alarm_only_fails(m, body, close, exit_setters(m, loop.end(), brace))
+            if ok and did:
+                spans.append((task.end(), close))
+                break
+    return spans
+
+
+_MS_NAME = re.compile(r"(?:^ms|_ms|_MS|[a-z0-9]Ms)$")
+_SWIFT_ORDERED = re.compile(r"XCTAssert(Greater|Less)Than(?:OrEqual)?")
+
+
+def swift_upper_bounds(m, a, b):
+    """(value span, bound span) of each upper bound that the condition m[a:b] states."""
+    a, b, negated = unwrap(m, a, b)
+    parts = split_top(m, a, b, ("&&",))
+    if len(parts) > 1:
+        return [bound for x, y in parts for bound in swift_upper_bounds(m, x, y)]
+    ops = comparisons(m, a, b)
+    if negated or len(ops) != 1 or ops[0][1][0] not in "<>":
+        return []
+    at, op = ops[0]
+    left, right = (a, at), (at + len(op), b)
+    return [(left, right) if op[0] == "<" else (right, left)]
+
+
+def ms_budget(m, value, bound):
+    """True when `value <= bound` is a budget in milliseconds: the value is named for them and the bound is fixed, or
+    the bound is a named constant in them."""
+    value, bound = m[value[0]:value[1]].strip(), m[bound[0]:bound[1]].strip()
+    if is_num(value):
+        return False
+    named = [bool(_MS_NAME.search(t.rsplit(".", 1)[-1])) for t in (value, bound)]
+    if bound.rsplit(".", 1)[-1].startswith("now"):
+        return False  # `stamp <= nowMs` checks a time stamp, no budget
+    constant = re.fullmatch(r"(?:[A-Z]\w*\s*\.\s*)?[A-Za-z_]\w*", bound) and (
+        "." in bound or _CONSTANT.fullmatch(bound))
+    return (named[0] and (is_num(bound) or named[1] or bool(constant))) or (named[1] and bool(constant))
+
+
+def swift_bracketed(lang, asserts):
+    """The positions of the asserts that pair into one bracket: `value >= f(before) - slack` and
+    `value <= f(after) + slack`, where `before` and `after` are bare clock readings in that order."""
+    m = lang.m
+    readings = {}
+    for name, pos, start, end in declarations(m, SWIFT_DECL):
+        if SWIFT_CLOCK.match(m[start:end].strip()) and re.fullmatch(
+                r"(?:ContinuousClock\s*\.\s*now|SuspendingClock\s*\.\s*now|Date\s*\(\s*\)|Date\.now)", m[start:end].strip()):
+            readings[name] = pos
+    if len(readings) < 2:
+        return set()
+    halves = {"lower": [], "upper": []}
+    for pos, name, args in asserts:
+        ordered = _SWIFT_ORDERED.fullmatch(name)
+        if not ordered or len(args) < 2 or lang.reads(*args[0]):
+            continue
+        side = "lower" if ordered.group(1) == "Greater" else "upper"
+        core = m[args[1][0]:args[1][1]].strip()
+        slack = re.search(r"\s*([-+])\s*\d[\d_.]*$", core)
+        if slack:
+            if slack.group(1) != ("-" if side == "lower" else "+"):
+                continue
+            core = core[:slack.start()]
+        for reading, at in readings.items():
+            word = r"(?<![\w$.])%s(?![\w$])" % re.escape(reading)
+            if re.search(word, core):
+                subject = re.sub(r"\[\s*\d+\s*\]", "[]", m[args[0][0]:args[0][1]].strip())
+                halves[side].append((pos, subject, re.sub(word, "_", core), at))
+    found = set()
+    for low in halves["lower"]:
+        for high in halves["upper"]:
+            if low[1:3] == high[1:3] and low[3] < high[3] and block_ranges(m, [low[0]])[low[0]] == block_ranges(
+                    m, [high[0]])[high[0]]:
+                found |= {low[0], high[0]}
+    return found
+
+
+_SWIFT_XCUI = re.compile(r"(?<![\w$])XCUI")
+_SWIFT_TIMEOUT_ARG = re.compile(r"\s*timeout\s*:(.*)", re.S)
+
+
+_SWIFT_PARAM = re.compile(r"\s*(?:@\w+\s+)*(?:\w+\s+)?(\w+)\s*:[^=]*(?:=(.*))?", re.S)
+
+
+_SWIFT_HEAD = re.compile(r"(?<![\w$.])(?:func\s+[A-Za-z_]\w*|init\s*[?!]?(?=\s*[<(]))")
+# What no signature holds between its `)` and its body: the next declaration, or the end of the enclosing block
+_SWIFT_NO_BODY = re.compile(r"\}|(?<![\w$.])(?:func|init|deinit|subscript|var|let|typealias|associatedtype|case|class"
+                            r"|struct|enum|protocol|extension|actor)(?![\w$])")
+
+
+def is_hang(expr):
+    return "".join(expr.split()) == "UIWait.hang"
+
+
+def hang_defaults(m):
+    """(body start, body end, {parameter name: its default is the hang bound}) of each `func` and `init` of the masked m
+    that has a body. A protocol's requirement has none."""
+    found = []
+    for func in _SWIFT_HEAD.finditer(m):
+        open_idx = m.find("(", func.end())
+        close = find_close(m, open_idx) if open_idx >= 0 else -1
+        brace = header_brace(m, close + 1) if close >= 0 else -1
+        end = find_close(m, brace) if brace >= 0 else -1
+        if end < 0 or _SWIFT_NO_BODY.search(m, close + 1, brace):
+            continue
+        params = {}
+        for a, b in split_args(m, open_idx + 1, close):
+            param = _SWIFT_PARAM.fullmatch(m, a, b)
+            if param:
+                params[param.group(1)] = is_hang(param.group(2) or "")
+        found.append((brace, end, params))
+    return found
+
+
+def forwards_hang(m, funcs, pos, name):
+    """True when `name` at pos is a parameter, with the hang bound as default, of the innermost `func` or `init`
+    around pos that declares it, and no local of that name hides it."""
+    around = [f for f in funcs if f[0] < pos < f[1] and name in f[2]]
+    if not around:
+        return False
+    brace, _, params = max(around)
+    binding = re.compile(r"(?<![\w$.])(let|var|for)\s+%s(?![\w$])" % re.escape(name))
+    return params[name] and not any(hides(m, x, pos) for x in binding.finditer(m, brace, pos))
+
+
+def hides(m, binding, pos):
+    """True when the local that `binding` declares is in scope at pos. An `if`, `while` or `for` binds it for its
+    own block, every other statement for the rest of the block around it."""
+    at = binding.start()
+    head = m[max(m.rfind(c, 0, at) for c in "{};") + 1:at]
+    if binding.group(1) == "for" or re.search(r"(?<![\w$.])(?:if|while)(?![\w$])", head):
+        brace = header_brace(m, binding.end())
+        return brace >= 0 and at <= pos <= find_close(m, brace)
+    a, b = block_ranges(m, [at])[at]
+    return a <= pos <= b
+
+
+def own_bound(body, forwarded):
+    """True when the masked arguments `body` pass a `timeout:` that is not the shared hang bound. `forwarded` tells
+    whether a bare name is a helper's parameter that defaults to it."""
+    for a, b in split_args(body, 0, len(body)):
+        arg = _SWIFT_TIMEOUT_ARG.fullmatch(body, a, b)
+        if arg:
+            bound = arg.group(1).strip()
+            return not (is_hang(bound) or (bound.isidentifier() and forwarded(bound)))
+    return False
+
+
+def scan_swift(text, rel=""):
     comments = []
     m = mask_swift(text, comments)
     hits = Hits(m)
@@ -2502,31 +3290,51 @@ def scan_swift(text):
     def declared(pos):
         return re.search(r"\bfunc\s+$", m[max(0, pos - 20):pos]) is not None
 
-    lang = Lang(m, SWIFT_DECL, SWIFT_CLOCK, SWIFT_PASS_THROUGH, swift_function_returns)
+    lang = swift_lang(m)
     polls = Polls(lang, swift_loops, swift_opens_function, "swift")
+    alarms = alarm_spans(m)
     for mm in re.finditer(r"(?<![\w.])(?:sleep|usleep)\s*\(|(?<![\w])(?:Thread|Task)\s*\.\s*sleep\s*\(", m):
         if not declared(mm.start()):
-            hits.add(mm.start(), "wait-cap" if polls.capped(mm.start()) else "sleep")
+            capped = polls.capped(mm.start()) or any(a <= mm.start() < b for a, b in alarms)
+            hits.add(mm.start(), "wait-cap" if capped else "sleep")
 
+    asserts = []  # (match, asserted range, its close)
     for mm in SWIFT_ASSERT.finditer(m):
         close = find_close(m, mm.end() - 1)
         if close >= 0:
-            a, b = asserted_range(m, mm.end() - 1, close)
-            if swift_asserted(lang, mm, a, b, close):
-                hits.add(mm.start(), "elapsed-assert")
+            asserts.append((mm, asserted_range(m, mm.end() - 1, close), close))
+    heads = [(mm.start(), mm.group().rstrip("( \t\r\n"), split_args(m, a, b)) for mm, (a, b), _ in asserts]
+    bracketed = swift_bracketed(lang, heads)
+    for (mm, (a, b), close), (pos, name, args) in zip(asserts, heads):
+        ordered = _SWIFT_ORDERED.fullmatch(name)
+        if ordered and len(args) > 1:
+            bounds = [(args[0], args[1]) if ordered.group(1) == "Less" else (args[1], args[0])]
+        elif name in ("XCTAssert", "XCTAssertTrue", "#expect", "#require") and len(args) == 1:
+            bounds = swift_upper_bounds(m, a, b)
+        else:
+            bounds = []
+        if pos not in bracketed and (swift_asserted(lang, mm, a, b, close)
+                                     or any(ms_budget(m, *bound) for bound in bounds)):
+            hits.add(pos, "elapsed-assert")
 
     for mm in re.finditer(r"(?<![\w.])measure\s*[({]|(?<![\w])self\s*\.\s*measure\s*[({]|executionTimeAllowance"
                           r"|\.timeLimit\s*\(", m):
         if not declared(mm.start()):
             hits.add(mm.start(), "test-cap")
 
-    for mm in re.finditer(r"(?<![\w])(wait|fulfillment|waitForExpectations|waitForExistence)\s*\(", m):
-        body = args_of(mm.end() - 1)
+    judged = os.path.basename(rel) != "UIWait.swift"
+    ui_file = _SWIFT_XCUI.search(m) is not None or any(p.endswith("UITests") for p in rel.split("/")[:-1])
+    funcs = hang_defaults(m)
+    for mm in re.finditer(r"(?<![\w])(wait|fulfillment|waitForExpectations|waitForExistence|waitForNonExistence)\s*\(", m):
+        name, body = mm.group(1), args_of(mm.end() - 1)
         if body is None or declared(mm.start()) or not re.search(r"(?<![\w])timeout\s*:", body):
             continue
-        label = {"wait": r"(?<![\w])for\s*:", "fulfillment": r"(?<![\w])of\s*:"}.get(mm.group(1))
+        label = {"wait": r"(?<![\w])for\s*:", "fulfillment": r"(?<![\w])of\s*:"}.get(name)
         if label is None or re.search(label, body):
-            hits.add(mm.start(), "wait-cap")
+            # XCUIElement alone has the two existence waits, so they are UI waits in any file
+            ui = name in ("waitForExistence", "waitForNonExistence") or (ui_file and name != "waitForExpectations")
+            own = judged and ui and own_bound(body, lambda word: forwards_hang(m, funcs, mm.start(), word))
+            hits.add(mm.start(), UI_WAIT if own else "wait-cap")
     return hits.found, kept_lines(text, comments, KEEP_MARKER["swift"])
 
 
@@ -2859,8 +3667,15 @@ def finder_kind(root, rel):
     ext = os.path.splitext(rel.rsplit("/", 1)[-1])[1]
     if ext:
         return "python" if ext == ".py" else "shell" if ext in SHELL_EXTS else "js"
+    return shebang_kind(os.path.join(root, rel))
+
+
+@functools.lru_cache(maxsize=None)
+def shebang_kind(path):
+    """The language that the `#!` line of the file at `path` names, else None. A file that cannot be read is "shell",
+    so its reader lists it unread. Read once per run; main clears it."""
     try:
-        with open(os.path.join(root, rel), "rb") as f:
+        with open(path, "rb") as f:
             first = f.readline(200)
     except OSError:
         return "shell"
@@ -2885,14 +3700,28 @@ _TEST_RUNNER = re.compile(r"playwright|nextest|vitest|jest|mocha|pytest")  # `--
 _RETRY = re.compile(r"""(?<![\w-])--retry(?:\s+|=)["']?(\d+|\$)""")  # vitest's spelling; curl has it too
 # Flags and a workspace may stand before the script name. `workspace` is never a flag's value: that would let the two
 # alternatives read one text in exponentially many ways.
-_SCRIPT_FLAGS = r"(?:(?:-\S+(?:\s+(?!workspace(?![\w.:-]))[^-\s]\S*)?|workspace\s+[^-\s]\S*)\s+)*"
-_SCRIPT_RUN = re.compile(r"(?<![\w.-])(?:npm|pnpm|yarn|bun)\s+" + _SCRIPT_FLAGS
-                         + r"(?:run(?:-script)?\s+" + _SCRIPT_FLAGS + r")?"
+# The count is bounded, or a long line of package-manager words reads quadratically.
+def _script_flags(valued, bare=None):
+    """The flags before a script name. Each of `valued` takes the next word, even one that reads as a script name;
+    each of `bare` takes none."""
+    own = "|".join(f for f in (valued, bare) if f)
+    return (r"(?:(?:(?:" + valued + r")\s+[^-\s]\S*|" + (r"(?:" + bare + r")|" if bare else "")
+            + r"(?!(?:" + own + r")\s)-\S+(?:\s+(?!workspace(?![\w.:-]))[^-\s]\S*)?|workspace\s+[^-\s]\S*)\s+){0,32}")
+
+
+def _script_call(managers, flags):
+    return r"(?:" + managers + r")\s+" + flags + r"(?:run(?:-script)?\s+" + flags + r")?"
+
+
+# pnpm's `-w` (the workspace root) takes no value; npm's `-w <name>` does.
+_SCRIPT_RUN = re.compile(r"(?<![\w.-])(?:"
+                         + _script_call("npm|yarn|bun", _script_flags("--prefix|--filter|-w|-C")) + "|"
+                         + _script_call("pnpm", _script_flags("--prefix|--filter|-C", "-w")) + ")"
                          r"(?:t|[\w:.-]*(?:test|e2e|spec|playwright|vitest|jest)[\w:.-]*)(?![\w:.-])")
 # A command that downloads or installs: its retries are network retries, and a runner it names is a package.
 _FETCH = re.compile(r"(?<![\w.-])(?:(?:curl|wget|yt-dlp)(?![\w.-])"
-                    r"|(?:pip[\d.]*|\$\{?PIP3?\}?|npm|pnpm|yarn|bun|brew|apt|apt-get|cargo|gem|poetry|uv)[\"']?"  # "$PIP", "${VENV}/bin/pip"
-                    r"(?:\s+(?:global(?![\w.:-])|-\S+(?:\s+(?!(?:global|install|add|i|ci|download)(?![\w.:-]))[^-\s]\S*)?))*"
+                    r"|(?:pip[\d.]*|\$\{?PIP3?\}?|\$\(PIP3?\)|npm|pnpm|yarn|bun|brew|apt|apt-get|cargo|gem|poetry|uv)[\"']?"  # "$PIP", "${VENV}/bin/pip"
+                    r"(?:\s+(?:global(?![\w.:-])|-\S+(?:\s+(?!(?:global|install|add|i|ci|download)(?![\w.:-]))[^-\s]\S*)?)){0,32}"  # bounded as _SCRIPT_FLAGS is
                     r"\s+(?:install|add|i|ci|download)(?![\w.:-]))")
 _TEST_COMMAND = re.compile(r"(?<![\w.-])(?:pytest|unittest|playwright\s+test|vitest|jest|mocha|xcodebuild\b.*\stest"
                            r"|(?:swift|go|cargo)\s+(?:test|nextest)|make\s+[\w.-]*test[\w.-]*)(?![\w.-])|"
@@ -2945,14 +3774,7 @@ def retry_reader(root, rel):
     path = os.path.join(root, rel)
     if ext or not os.path.isfile(path):
         return None
-    try:
-        with open(path, "rb") as f:
-            first = f.readline(200)
-    except OSError:
-        return "shell"
-    words = first[2:].decode("ascii", "replace").split() if first.startswith(b"#!") else []
-    kind = next((kind for w in words for name, kind in SHEBANGS.items()
-                 if re.fullmatch(name + r"[\d.]*", w.rsplit("/", 1)[-1])), None)
+    kind = shebang_kind(path)
     return {"shell": "shell", "python": "pyscript", "js": "jsscript"}.get(kind)
 
 
@@ -2991,6 +3813,20 @@ def vitest_retries(rel, text):
         return set()
     m = mask_js(text)
     hits = Hits(m)
+    closes, commas = bracket_pairs(m)
+
+    def args(i):
+        """(start, end) of each top-level argument or property inside the bracket at m[i], outer space left out."""
+        edges = [i] + commas.get(i, []) + [closes[i]]
+        for a, b in zip(edges, edges[1:]):
+            a += 1
+            while a < b and m[a].isspace():
+                a += 1
+            while b > a and m[b - 1].isspace():
+                b -= 1
+            if a < b:
+                yield a, b
+
     for call in _TEST_CALL.finditer(m):
         pos, name = call.end(), ""
         while True:  # `.only`, `.each(rows)`, `.each`table``
@@ -3000,27 +3836,23 @@ def vitest_retries(rel, text):
                 continue
             while pos < len(m) and m[pos].isspace():
                 pos += 1
+            typed = skip_generics(m, pos, min(len(m), pos + 300))  # `it<Ctx>(`; the bound keeps `it < n` cheap
+            if typed != pos and m[typed:typed + 1] in ("(", "`"):
+                pos = typed
             if name not in _TABLE_CALLS or pos >= len(m) or m[pos] not in "(`":
                 break
-            end = find_close(m, pos) if m[pos] == "(" else m.find("`", pos + 1)
+            end = closes.get(pos, -1) if m[pos] == "(" else m.find("`", pos + 1)
             if end < 0:
                 break
             pos, name = end + 1, ""
-        close = find_close(m, pos) if m[pos:pos + 1] == "(" else -1
-        if close < 0:
+        if m[pos:pos + 1] != "(" or pos not in closes:
             continue
-        for a, b in split_args(m, pos + 1, close):
-            arg = m[a:b].strip()
-            if not (arg.startswith("{") and arg.endswith("}")):
+        for a, b in args(pos):
+            if not (m[a] == "{" and m[b - 1] == "}" and a in closes):
                 continue
-            first = m.index("{", a)
-            for start, end in split_args(m, first + 1, find_close(m, first)):
-                while start < end and text[start].isspace():
-                    start += 1
-                key = _JS_RETRY_KEY.search(text, start, end)
-                while key and m[key.start()] != text[key.start()]:
-                    key = _JS_RETRY_KEY.search(text, key.end(), end)  # a comment before the property
-                if key and not m[start:key.start()].strip() and retries_on(m, key):
+            for start, end in args(a):
+                key = _JS_RETRY_KEY.match(text, start, end)  # a comment is blank in m, so start is past it
+                if key and retries_on(m, key):
                     hits.add(key.start(), "retry")
     return hits.found
 
@@ -3074,6 +3906,8 @@ def js_script_retries(text):
 
 def python_retries(text):
     """A `flaky` mark that reruns: `pytest.mark.flaky`, or `flaky` from the flaky package. A string is never one."""
+    if "flaky" not in text:  # either spelling holds the word
+        return set()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         tree = ast.parse(text)
@@ -3159,8 +3993,8 @@ def reruns_on_failure(command):
 
 
 def action_retries(code):
-    """{`uses:` line: (first, last) line of its step} of each retry action whose step runs a test command and may
-    run it more than once."""
+    """{`uses:` line: the code lines of its step, its `name:` left out} of each retry action whose step runs a test
+    command and may run it more than once."""
     found = {}
     for n, line in enumerate(code):
         if not _RETRY_ACTION.search(line):
@@ -3171,12 +4005,11 @@ def action_retries(code):
         dash = len(code[start]) - len(code[start].lstrip())
         end = next((k for k in range(start + 1, len(code))
                     if code[k].strip() and len(code[k]) - len(code[k].lstrip()) <= dash), len(code))
-        step = [c for c in code[start:end] if not re.match(r"\s*(?:-\s+)?name:", c)]
-        if (any(_TEST_COMMAND.search(c) for c in step)
-                and not any(re.search(r"""\bmax_attempts:\s*["']?1(?!\d)""", c) for c in step)):
-            while end - 1 > n and not code[end - 1].strip():
-                end -= 1
-            found[n + 1] = (start + 1, end)
+        step = {k + 1: code[k] for k in range(start, end)
+                if code[k].strip() and not re.match(r"\s*(?:-\s+)?name:", code[k])}
+        if (any(_TEST_COMMAND.search(c) for c in step.values())
+                and not any(re.search(r"""\bmax_attempts:\s*["']?1(?!\d)""", c) for c in step.values())):
+            found[n + 1] = sorted(step)
     return found
 
 
@@ -3188,7 +4021,7 @@ def folded_lines(lines):
 
     folds = set()
     for n, line in enumerate(lines):
-        header = re.match(r"(\s*(?:-\s+)?)[\w.\"'-]+:\s*>[+-]?\s*(?:#.*)?$", line)
+        header = re.match(r"(\s*(?:-\s+)?)[\w.\"'-]+:\s*(?:&[\w.-]+\s+)?>(?:[+-]?\d?|\d[+-]?)\s*(?:#.*)?$", line)
         if not header:
             continue
         base = None
@@ -3207,8 +4040,8 @@ def folded_lines(lines):
 def line_retries(rel, text, reader, steps):
     """A retry in a file read line by line, comments cut by workflow_steps.uncommented. Backslash-continued lines, and
     the lines of a folded block, are one command, listed at the line that holds the switch. A shell test's quoted strings and here-documents
-    are its fixtures, so only its bare words count. `steps` is filled with {line: (first, last)} for a retry action,
-    whose finding covers its whole step."""
+    are its fixtures, so only its bare words count. `steps` is filled with {line: the code lines of its step} for a
+    retry action, whose finding covers its whole step."""
     import workflow_steps  # the one home of the comment cut for workflows, Makefiles and shell
     lines = text.split("\n")
     parts = rel.split("/")
@@ -3324,7 +4157,7 @@ def scan_file(root, rel, kind):
     except UnicodeDecodeError:
         return None, "not UTF-8", set()
     try:
-        scan = {"python": lambda t: scan_python(t, os.path.dirname(path)), "js": scan_js, "swift": scan_swift,
+        scan = {"python": lambda t: scan_python(t, os.path.dirname(path)), "js": scan_js, "swift": lambda t: scan_swift(t, rel),
                 "shell": scan_shell, "python-source": scan_fixed_numbers}[kind]
         found, kept = scan(text)
     except SyntaxError as e:
@@ -3347,6 +4180,12 @@ def read_added(root, base):
         return None, 2
 
 
+def ui_count(findings):
+    """The summary's `ui-wait` part, only when there is one."""
+    n = sum(f["category"] == UI_WAIT for f in findings)
+    return f", {UI_WAIT} {n}" if n else ""
+
+
 def retry_count(findings):
     """The summary's `retry` part, only when there is one."""
     n = sum(f["category"] == "retry" for f in findings)
@@ -3367,10 +4206,9 @@ def report_new_only(root, added, findings, unread, counts, kept_total):
         for line, category in sorted(found):
             src = detail[line - 1].strip() if 0 < line <= len(detail) else ""
             findings.append({"path": rel, "line": line, "category": category, "lang": "python", "text": src[:TEXT_MAX]})
-    def is_new(f):  # a finding with a step is new when any line of that step is added
-        first, last = f.get("step", (f["line"], f["line"]))
+    def is_new(f):  # a finding with a step is new when any code line of that step is added
         lines = added.get(f["path"], (None, ()))[1]
-        return any(n in lines for n in range(first, last + 1))
+        return any(n in lines for n in f.get("step", (f["line"],)))
 
     new = [f for f in findings if f["category"] in NEW_FAILS and is_new(f)]
     old = sum(1 for f in findings if f["category"] in NEW_FAILS) - len(new)
@@ -3386,7 +4224,7 @@ def report_new_only(root, added, findings, unread, counts, kept_total):
           f"(sleep {sum(f['category'] == 'sleep' for f in new)}, "
           f"elapsed-assert {sum(f['category'] == 'elapsed-assert' for f in new)}, "
           f"fixed-number {sum(f['category'] == FIXED for f in new)}{retry_count(new)}); {old} old (allowed until a change touches the line); "
-          f"hang guards {hang} (allowed); {len(unread)} unread{kept}")
+          f"hang guards {hang} (allowed){ui_count(findings)}; {len(unread)} unread{kept}")
     if new:
         return 1
     return 2 if touched else 0
@@ -3401,6 +4239,7 @@ def main(argv=None):
     ap.add_argument("--base", metavar="REF",
                     help="with --check: fail only on a sleep or an elapsed-assert on a line added since the merge base with REF")
     args = ap.parse_args(argv)
+    shebang_kind.cache_clear()
     if args.base is not None and (not args.check or args.json):
         ap.error("--base needs --check and takes no --json")
     root = os.path.abspath(args.root)
@@ -3436,6 +4275,8 @@ def main(argv=None):
         add_retries(root, rel, findings, unread)
     findings.sort(key=lambda f: (f["path"], f["line"]))
     counts = {c: sum(1 for f in findings if f["category"] == c) for c in CATEGORIES}
+    if any(f["category"] == UI_WAIT for f in findings):
+        counts[UI_WAIT] = sum(f["category"] == UI_WAIT for f in findings)
     if any(f["category"] == "retry" for f in findings):
         counts["retry"] = sum(f["category"] == "retry" for f in findings)
     if args.base is not None:
@@ -3455,12 +4296,12 @@ def main(argv=None):
             print(f"{len(pinned)} time-pinned in {nfiles} files (sleep {counts['sleep']}, "
                   f"elapsed-assert {counts['elapsed-assert']}{retry_count(pinned)}); hang guards "
                   f"{counts['test-cap'] + counts['wait-cap']} (allowed; check each cap sits well above the run); "
-                  f"{len(unread)} unread{kept}")
+                  f"{len(unread)} unread{ui_count(findings)}{kept}")
         else:
             nfiles = len({f["path"] for f in findings})
             print(f"{len(findings)} time-pinned in {nfiles} files (sleep {counts['sleep']}, "
                   f"elapsed-assert {counts['elapsed-assert']}, test-cap {counts['test-cap']}, "
-                  f"wait-cap {counts['wait-cap']}{retry_count(findings)}); {len(unread)} unread{kept}")
+                  f"wait-cap {counts['wait-cap']}{ui_count(findings)}{retry_count(findings)}); {len(unread)} unread{kept}")
     if args.check:
         # A wait-cap or a test-cap is a hang guard the owner keeps (item 345), so it never fails the check.
         if any(f["category"] in CHECK_FAILS for f in findings):

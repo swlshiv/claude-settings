@@ -75,5 +75,5 @@ ROWS = [
     ('page-call-unread: the check of the name as sent is off, so an agent writes through an unlisted server',
      'not mcp_allow_covers(sent_tool, mcp_allow_entries())):',
      'False):',
-     'guard', "an agent's page write on an unlisted server is judged by the name sent"),
+     'guard', "an agent's page write on an unlisted server is refused by the name sent"),
 ]

@@ -391,6 +391,12 @@ MUTATIONS = [
     ("frozen-path: PowerShell keeps the opening cd's folder",
      'and not is_powershell(cmd) and _opens_with', 'and _opens_with', "guard",
      'frozen: from the pin, a PowerShell write after an opening cd stays refused'),
+    ("frozen-path: a wrapper in front of a script reads as a shell",
+     '        if runner is _SHELL_RUNNER:\n', '        if False:\n', "guard",
+     'frozen: from the pin, a script file that timeout 110 python3 -I runs is no shell text'),
+    ("frozen-path: a wrapper in front of any command is skipped",
+     'if command and _SCRIPT_RUNNER(basename(words[at + command])):', 'if command:', "guard",
+     'frozen: a file that timeout 5 make -f runs is still shell text'),
     ("frozen-path: freeze nothing",
      '    if not path:\n        return False\n    try:\n        literal = _literal_resolved(path, cwd)\n'
      '        resolved = _resolved(path, cwd)',
@@ -3326,15 +3332,15 @@ MUTATIONS = [
     ("frozen override: a blanket override opens a frozen path, so one typed for another act does too",
      'if (scoped_only or rule == FROZEN_RULE) and scope is None:',
      'if scoped_only and scope is None:',
-     "override", 'override: frozen-path and git-env-set stay refused under a timed override'),
-    ("frozen override: a lifted frozen write ends the judging, so a later rule never reads the call",
+     "override", 'override: frozen-path stays refused under a timed override'),
+    ("frozen override: a lifted nested frozen write ends the judging, so a later rule never reads the call",
      '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
      '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
      "guard", 'override: a frozen-path grant lifts no other refusal in the same command'),
-    ("never-lifted: the no-model refusal is liftable, so an owner override lifts it",
-     'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
-     'or False',
-     "guard", 'role-model: the no-model refusal stays under an owner override, and spends none'),
+    ("frozen override: a lifted typed-only frozen write ends the judging, so a later rule never reads the call",
+     '        continue_on_lift = continue_on_lift or narrow',
+     '        continue_on_lift = False if rule == "frozen-path" else continue_on_lift or narrow',
+     "guard", 'override: a frozen-path grant lifts no other refusal in the same command'),
     # The take anchor follows take's call form, which passes the rule and the lifted set. Re-pointing a mutation
     # anchor to a changed call form is a test-only change (decision owner-override).
     ("take: a one-act override is never read, so no refusal is lifted",
@@ -3365,16 +3371,15 @@ MUTATIONS = [
      '    if rule == OPUS_RULE and spawn_role is not None:\n        return ("The owner lifts this by naming',
      '    if False:\n        return ("The owner lifts this by naming',
      "override", 'override: a refusal an override lifts ends with the opus override line'),
-    # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse(); an Explore spawn
-    # on a model that is neither Sonnet nor Opus is a model guard that no override lifts.
-    ("call judge: the veto is dropped, so an override lifts the Explore model guard",
-     'guard_core.set_override_veto(lambda: vetoed)',
-     'guard_core.set_override_veto(lambda: False)',
-     "calljudge", 'explore: a flagged spawn on haiku stays denied under a timed override'),
-    ("call judge: an Opus Explore spawn is vetoed too",
-     'return "sonnet" not in model and "opus" not in model',
-     'return "sonnet" not in model',
-     "calljudge", 'explore: an Explore spawn on opus is not vetoed'),
+    ("typed only: a `system` grant counts as typed, so it lifts an act only a typed override lifts",
+     'if (typed_only or rule == FROZEN_RULE) and json.loads(raw.decode("utf-8")).get("untyped"):',
+     'if rule == FROZEN_RULE and json.loads(raw.decode("utf-8")).get("untyped"):',
+     "override", 'override: a system-prompt or in service grant lifts no act only a typed override lifts'),
+    # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse().
+    ("call judge: a grant of another rule carries the Explore row",
+     'blanket_only=off_model and rule != SPAWN_RULE)',
+     'blanket_only=False)',
+     "calljudge", 'privacy: a one-act grant of its rule does not lift an Explore on haiku'),
     ("call judge: the agent id is not passed, so a one-act override lifts an agent's call",
      'guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="call_judge.py")',
      'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
@@ -4372,6 +4377,10 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_send_verdict.py holds the verdict-claim rule: a send that forecasts a check's verdict needs its run this turn
     # or a cite. Its mutants meet that family's section (tests/guard/s43896-verdict-claim-send.py).
     "hooks/guard_send_verdict.py": ["verdict-claim-needs-run"],
+    # hooks/guard_agent_tools.py holds the agent-mcp-kind rule. Its mutants meet that family's section.
+    "hooks/guard_agent_tools.py": ["agent-mcp-kind"],
+    # hooks/guard_holder.py holds the one-driver rule. Its mutants meet that family's section.
+    "hooks/guard_holder.py": ["one-driver"],
 }
 # Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
 # source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each
@@ -4482,7 +4491,7 @@ if not passed:
 BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
 MAILAUDIT_SELECT = ["python3", SHARED_PICKER, "--profile", "mailaudit", "{path}"]
-DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
+DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{paths}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
 HOME_ADDON_RUNNER = """\
@@ -4540,7 +4549,7 @@ REPLAY_PROFILES = {
         "argv": ["node", "--test", "--test-reporter=tap", "{suite}"], "classify": "node_tap",
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
         "lockfile": "package-lock.json", "sparse_skip": [],
-        "select": ["node", "harness/tests-for.mjs", "{path}"],
+        "select": ["node", "harness/tests-for.mjs", "{paths}"],
     },
     "banchi": {"parts": {
         "ts": {
@@ -4784,7 +4793,8 @@ def load_profile(args) -> dict:
 
 def changed_main(argv) -> int:
     """The CI report of a change: mutate the product lines it adds past the merge base, run the suites the profile's `select`
-    lists for each file, print the replay row, `catch share: K/R`, each `untested: path:line` and each `not scored:` line. Exit 1 when mutants were made
+    lists for each file, print the replay row, `catch share: K/R`, each `untested: path:line`, each `not scored:` line and each `not read:` line
+    (a changed file or part that was not read). Exit 1 when mutants were made
     and none ran, or when none ran because the run stopped first (`no_run_cause` in `replay_pr`'s row), after a
     `no mutant ran: ...` line that names the cause. Exit 0 otherwise, whatever the share: a low share is a report, never a
     failure. `--budget` is a wall deadline (see `replay_pr`, `wall_deadline`). A bad argument, or a ref the repository cannot read, exits 2."""

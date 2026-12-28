@@ -38,6 +38,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "testing"))
 import cpu_wait  # noqa: E402  the one list of the queue's caller variables (testing/cpu_wait.py)
 import own_session  # noqa: E402  the one reader of a lease record's send id
+import lease_fixture  # noqa: E402  the lease record texts, one home (testing/lease_fixture.py)
 
 try:
     import lease  # noqa: E402  the one lease home (hooks/lease.py)
@@ -149,6 +150,18 @@ case " $* " in
     : > "$MOVE_MARK"
     echo "fixture: the tracking fetch failed" >&2
     echo "fixture: second line of the failure" >&2
+    exit 128
+    ;;
+esac
+exec "$REAL_GIT" "$@"
+'''
+
+# LIST_FAILS_SHIM fails each ls-remote that names a pattern (a listing), and runs every other git call, the take's own reads too.
+LIST_FAILS_SHIM = r'''#!/bin/sh
+case "$*" in
+  *ls-remote*'*'*)
+    : > "$MOVE_MARK"
+    echo "fixture: the listing failed" >&2
     exit 128
     ;;
 esac
@@ -1168,9 +1181,10 @@ class LeaseHatTrackingRefTest(LeaseCase):
                 self.assert_current("a %s that read UNKNOWN left the hat's tracking ref missing" % verb)
 
     def test_a_take_of_each_hat_the_load_brake_spares_writes_its_tracking_ref(self):
-        """The brake reads the tracking ref only, so a hat that no take refreshes would spare nobody."""
+        """The brake reads the tracking ref only, so a hat that no take refreshes would spare nobody. The mail reader
+        reads it first too, so a take of a step writes one (decision session-messages, "Mail to a role")."""
         self.need()
-        for hat in lease.BRAKE_HATS:
+        for hat in (*lease.BRAKE_HATS, "step-alpha"):
             with self.subTest(hat=hat):
                 self.ran(0, "take", hat, "--holder", ALPHA)
                 self.assertIs(own_session.lease_held_by(self.repo, hat, (ALPHA,)), True, "the take left the hat unread here")
@@ -4149,9 +4163,13 @@ class LeaseActLeaseTest(LeaseCase):
         self.need()
         proc, act_pid = self.start_sleeping_act()
         self.assertIn("pid", lease.read(self.repo, "origin", NAME).fields, "control: the act's lease record has no pid line before the plain take")
+        files = ["hooks/some_long_module_name_%02d.py" % n for n in range(12)]
+        self.put_record(self.ref_message().rstrip() + "\nfiles: " + json.dumps(files))
         taken = self.command("take", NAME, "--holder", ALPHA)
         self.assertEqual(taken.returncode, 0, "the plain take by the act's own holder was refused: " + taken.stdout + taken.stderr)
         self.assertNotIn("pid", lease.read(self.repo, "origin", NAME).fields, "the plain take by the act's own holder kept the act's pid: the lease is not standing")
+        self.assertEqual(json.loads(lease.read(self.repo, "origin", NAME).fields.get("files", "null")), files,
+                         "the act lease made standing lost its files: line")
         kill_quiet(act_pid)
         proc.wait(timeout=HANG_S)
         other = self.clone("other")
@@ -4198,6 +4216,120 @@ class LeaseActLeaseTest(LeaseCase):
         kill_quiet(act_pid)
         proc.wait(timeout=HANG_S)
         self.assertTrue(self.is_free(), "the lease was not given back when its killed act ended")
+
+
+class LeaseFilesTest(LeaseCase):
+    """add_files: the lease holds the files its holder edits, on one uncut JSON `files:` line."""
+
+    BRANCH = "lane/fixture-branch"
+
+    def add(self, repo, paths, holder=ALPHA):
+        add_files = getattr(lease, "add_files", None)  # absent: nothing is written, and the case fails on the record it reads
+        if add_files:
+            add_files(repo, "origin", NAME, holder, paths, branch=self.BRANCH)
+
+    def files(self):
+        fields = lease.read(self.repo, "origin", NAME).fields
+        self.assertIn("files", fields, "the record holds no files: line")
+        return sorted(json.loads(fields["files"]))
+
+    def test_the_holders_files_are_unioned_into_one_uncut_line_that_keeps_the_other_fields(self):
+        self.need()
+        os.environ["CLAUDE_CODE_HOST_SESSION_ID"] = HOST_LOCAL_ID
+        lease.take(self.repo, "origin", NAME, HOST_UUID, roster="triage", topic="fix the guard")
+        before = lease.read(self.repo, "origin", NAME).fields
+        self.assertTrue({"roster", "topic", "local", "taken"} <= set(before), "control: the take wrote too few fields: %r" % before)
+        first = ["hooks/some_long_module_name_%02d.py" % n for n in range(12)] + ["docs/two  spaces.md"]
+        self.assertGreater(len(json.dumps(first)), 200, "control: the list is not over the 200-character field cap")
+        self.add(self.repo, first, HOST_UUID)
+        self.assertEqual(self.files(), sorted(first), "a list over 200 characters did not read back whole")
+        self.add(self.repo, [first[0], "new.py"], HOST_UUID)
+        self.assertEqual(self.files(), sorted(first + ["new.py"]), "a second add did not union the paths, each once")
+        self.assertEqual(sum(line.startswith("files: ") for line in self.ref_message().splitlines()), 1,
+                         "the record does not hold exactly one files: line")
+        after = lease.read(self.repo, "origin", NAME).fields
+        self.assertEqual({key: after.get(key) for key in before}, before, "add_files changed or dropped a field of the take")
+        self.assertEqual(after.get("branch"), self.BRANCH, "add_files wrote no branch: line")
+        self.assertTrue(after.get("touched"), "add_files wrote no touched: line")
+        sha = self.ref_sha()
+        self.add(self.repo, ["theirs.py"], BETA)
+        self.assertEqual(self.ref_sha(), sha, "a session that does not hold the lease wrote to it")
+        lease.give(self.repo, "origin", NAME, HOST_UUID)
+        sha = self.ref_sha()
+        self.add(self.repo, ["late.py"], HOST_UUID)
+        self.assertEqual(self.ref_sha(), sha, "add_files wrote to a given-back lease")
+
+    @unittest.skipIf(os.name == "nt", "the race is a POSIX shell shim on PATH")
+    def test_two_clones_that_add_at_once_both_keep_their_files(self):
+        """The second clone's add runs in the gap between the first add's read and its push, so that push loses and must union again."""
+        self.need()
+        lease.take(self.repo, "origin", NAME, ALPHA)
+        other = self.clone("other")
+        folder = write_shim(os.path.join(self.base, "race"), RACE_SHIM)
+        script, marker = os.path.join(folder, "race_add.py"), os.path.join(folder, "fired")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write("import sys\nsys.path.insert(0, %r)\nimport lease\n"
+                         "lease.add_files(%r, 'origin', %r, %r, ['b.py'], branch=%r)\n" % (HERE, self.repo, NAME, ALPHA, self.BRANCH))
+        env = {"PATH": folder + os.pathsep + os.environ.get("PATH", ""), "REAL_GIT": REAL_GIT, "RACE_MARK": marker,
+               "RACE_PY": sys.executable, "RACE_SCRIPT": script, "RACE_OUT": os.path.join(folder, "out.txt")}
+        with mock.patch.dict(os.environ, env):
+            self.add(other, ["a.py"])
+        self.assertTrue(os.path.isfile(marker), "no add pushed, so the second clone's add never ran in the gap")
+        self.assertEqual(self.files(), ["a.py", "b.py"], "two clones that added different files did not both survive")
+
+
+class LeaseStepListTest(LeaseCase):
+    """`lease take step-<x>` tells the taker of every other live step lease. It holds nothing back."""
+
+    MINE = "step-own-work"
+
+    def plant(self, name, holder, topic, ago_s=60):
+        lease_fixture.plant(self.remote, name, lease_fixture.step_text(name, holder, topic, ago_s))
+
+    def plant_not_listed(self):
+        """A given-back step lease and a live lease that is no step: neither is another live step lease."""
+        lease_fixture.plant(self.remote, "step-given-back", lease_fixture.released_text("step-given-back"))
+        self.plant("triage", "session_delta", "triage-topic")
+
+    def test_a_step_take_lists_each_other_live_step_lease_with_topic_holder_and_age(self):
+        self.need()
+        self.plant_not_listed()
+        self.plant("step-fan-motor", BETA, "thermal-cutout", 3 * 86400 + 3600)
+        self.plant("step-valve-seat", "session_gamma", "leaks", 5 * 3600 + 600)
+        run = self.command("take", self.MINE, "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "the listing changed the take's exit code: " + run.stdout + run.stderr)
+        for slug, topic, holder, age in (("fan-motor", "thermal-cutout", BETA, r"\b3 ?d"),
+                                         ("valve-seat", "leaks", "session_gamma", r"\b5 ?h")):
+            rows = [line for line in run.stdout.splitlines() if slug in line]
+            self.assertEqual(len(rows), 1, "the take does not list the live lease step-%s on one line: %r" % (slug, run.stdout))
+            self.assertIn(topic, rows[0], "the listed lease does not name its topic")
+            self.assertIn(holder, rows[0], "the listed lease does not name its holder")
+            self.assertRegex(rows[0], age, "the listed lease does not give its age")
+        self.assertNotIn("given-back", run.stdout, "a given-back lease is listed")
+        self.assertNotIn("session_delta", run.stdout, "a lease that is no step is listed")
+        self.assertEqual(len([line for line in run.stdout.splitlines() if "own-work" in line and "taken by" not in line]), 0,
+                         "the take lists the lease it took as another one")
+        other = self.command("take", "pr-7", "--holder", ALPHA)
+        self.assertNotIn("fan-motor", other.stdout + other.stderr, "a take of a lease that is no step lists the step leases")
+
+    def test_a_step_take_with_no_other_live_step_lease_prints_no_list(self):
+        self.need()
+        self.plant_not_listed()
+        run = self.command("take", self.MINE, "--holder", ALPHA)
+        self.assertEqual(run.stdout.splitlines(), ["lease %s: taken by %s" % (self.MINE, ALPHA), "mail to this role: `~/.claude/bin/mail read`"],
+                         "a take with no other live step lease printed more than its own result")
+        self.assertNotIn("unknown", run.stderr.lower(), "a good listing read printed unknown")
+
+    @unittest.skipIf(os.name == "nt", "the failing git is a POSIX shell shim on PATH")
+    def test_a_failed_listing_read_says_unknown_and_keeps_the_takes_exit_code(self):
+        self.need()
+        self.plant("step-fan-motor", BETA, "thermal-cutout")
+        with mock.patch.dict(os.environ, self.shim_env(LIST_FAILS_SHIM)):
+            run = self.command("take", self.MINE, "--holder", ALPHA)
+        self.assertEqual(run.returncode, 0, "a failed listing read changed the take's exit code: " + run.stdout + run.stderr)
+        self.assertEqual(lease.read(self.repo, "origin", self.MINE).fields.get("holder"), ALPHA, "control: the take did not land")
+        said = [line for line in (run.stdout + run.stderr).splitlines() if "unknown" in line.lower()]
+        self.assertEqual(len(said), 1, "a failed listing read did not print one unknown line: %r" % (run.stdout + run.stderr))
 
 
 class LeaseGitEnvTest(LeaseBase):

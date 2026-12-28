@@ -6,11 +6,10 @@ import {
   AGENTS_TIMEOUT_MS, GC_MS, GIT_IDLE_MS, GIT_TIMEOUT_MS, GRACE_MS, HEARTBEAT_MS, MAX_KEYS, MAX_PATH, MAX_POLLS, READ_BUDGET_MS,
   bandText, baseName, clean, cleanPath, detailLines, gitArgs, headerText, isSessionId, isUserOrigin, makeTracker,
   agentRows, configDir, mergeRows, num, parseStatus, readDetail, readEntry, rowText, safeStopMessage, safeStopPlan,
-  BRAKE_PY, START_LOAD_PY, LANE_START_TOOL, LOCAL_START_TOOLS, takeLanePass, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeWindDown, parseLinesText,
+  BRAKE_PY, START_LOAD_PY, AGENT_MCP_PY, agentMcpInput, LANE_START_TOOL, LOCAL_START_TOOLS, takeLanePass, BRAKE_RULE, BRAKE_LEVELS, BRAKE_LEVELS_KEY, BRAKE_DEFAULT_LINES, SAFE_STOP_SENT, brakeLines, brakeLowest, brakeReading, brakeLevelAt, brakeReadout, brakeRefusal, brakeRows, brakeSource, brakeWindDown, parseLinesText,
   accountReading, readSaved, resumeMessage, isPersonPrompt,
   INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, matchCounts, intercomList, INTERCOM_STATES, activeText, byRepo, clockText, intercomClock, intercomLate, intercomState, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
-  MAIL_FRESH_MS, MAIL_TIMEOUT_MS, MAIL_TIP_KEY, mailText,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
 } from './lib.mjs'
 
@@ -42,15 +41,16 @@ let usageWindows = [] // each window read then: { kind, percentUsed, resetsAt }
 let own // this session's own last reading, { at, windows }: null when it held no window, undefined before any
 let resuming = false // a resume prompt is being sent
 let brake = { lines: BRAKE_DEFAULT_LINES.slice(), custom: false, rows: BRAKE_LEVELS } // the lines in force, set at each session.measure
+let sharedLines = null // the userConfig option brake_lines as five numbers, or null when it is missing or bad
 let windLine = 0 // the wind-down line the marker was set under: a crossing ends under the lower of this and the line now
 let windFor = '' // the id whose wind-down marker (store key brake:<id>) is known to be set
 let windClear = '' // the id whose wind-down marker is known to be absent
 let winding = false // a wind-down is being sent
 let delivering = false // an intercom message is being sent
-let mailing = false // a mail check is running
-let watchesMail = false // a local session with a mailbox, read once at session start: a beat reads no variable for it
-let mailTip = '' // the mail tip this session last dealt with
-let mailFor = '' // the id mailTip belongs to
+let marking = false // the do-not-wake mark is being synced
+let markAgain = false // a change landed during that sync
+let markIs = '' // '<id>:<held>' as last synced, '' when unknown
+let mailbox = false // MAILBOX_REPO is set, read once at session start: with none the mark has no reader
 let intercomOpen = false // the /intercom pane is open: a command and a beat redraw it
 let intercomData = null // the pane's one read of the store, as a promise: null reads again at the next render
 let intercomPending = false // that read held a message with a state that can still change
@@ -66,7 +66,10 @@ let brakeNote = { lines: '', mode: '', refused: false } // the last press's answ
 let loadedAt = null // when this process first started the mod: a session open at a message's due time gets it
 const cleared = new Set() // ids a /clear left behind: a message listed under one still reaches this session
 
-export function register(on) {
+export function register(on, options) {
+  sharedLines = parseLinesText(options?.brake_lines)
+  const atLoad = brakeLines(null, sharedLines).lines // in force until the first reading reads the store
+  brake = { lines: atLoad, custom: false, rows: brakeRows(atLoad) }
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     try { await startUp($) } catch (err) { note($, 'start failed: ' + (err && err.message)) } // never breaks a session
@@ -86,6 +89,7 @@ export function register(on) {
         await $.store.delete('stopped:' + e.sessionId)
         await $.store.delete('resume:' + e.sessionId)
         await $.store.delete('intercom-draft:' + e.sessionId)
+        await soon($, dropHoldMark($, e.sessionId))
       }
       if (e.reason === 'clear' || e.reason === 'resume') redrawIntercom($) // after the deletes, so an open pane drops the draft
       if (e.reason === 'clear' || e.reason === 'resume') {
@@ -120,7 +124,6 @@ export function register(on) {
     const result = await next(e)
     if (!e.agentId) {
       gen++
-      mailTip = '' // a turn can change the folder or a lease: the next mail check reads the mailbox whole
       tracker.turnStart() // working first: the clock read below can wait, and a beat in between must not write waiting
       tracker.touch(await clockAt($))
       // All run on their own; the hook waits at most GRACE_MS.
@@ -198,6 +201,13 @@ export function register(on) {
           }
         } catch { /* a brake that fails refuses nothing */ }
       }
+      // Rule agent-mcp-kind, for an agent's MCP call: the guard's matcher cannot name a tool it does not know.
+      try {
+        if (e.agentId && String(e.tool).startsWith('mcp__')) {
+          const deny = await agentMcpRefusal($, await ident($), e)
+          if (deny) return { deny }
+        }
+      } catch { /* a check that fails refuses nothing */ }
       if (e.tool === LANE_START_TOOL) lanePasses.add(e)
       let result
       try { result = await next(e) } catch (err) {
@@ -230,6 +240,7 @@ export function register(on) {
     if (brakeOpen) $.ui.invalidate('ui.render')
     const result = await next(e)
     try { await soon($, windDown($)) } catch (err) { note($, 'wind-down failed: ' + (err && err.message)) }
+    try { await soon($, syncHoldMark($)) } catch (err) { note($, 'do-not-wake mark failed: ' + (err && err.message)) }
     return result
   }).catch(($, e, next) => next(e))
 
@@ -314,7 +325,7 @@ export function register(on) {
       const edit = word === 'usage' ? parseLineEdit(given) : null
       let lines = parseLinesText(given)
       if (edit) {
-        const next = brakeLines(await bounded($, $.store.get(BRAKE_LEVELS_KEY))).lines // a failed read saves nothing
+        const next = brakeLines(await bounded($, $.store.get(BRAKE_LEVELS_KEY)), sharedLines).lines // a failed read saves nothing
         next[edit.row] = edit.n
         lines = parseLines(next)
       }
@@ -419,12 +430,12 @@ async function windDown($) {
 }
 
 // The lines in force, read from the store at each reading: one bounded store read, no process, no timer. A value that is
-// missing, bad or out of order, or a read that fails, gives the defaults, so the brake never turns off.
-// With strict set, a failed read throws instead: a pane press must never build or save lines from the defaults it fell back to.
+// missing, bad or out of order, or a read that fails, gives the shared lines, else the defaults, so the brake never turns off.
+// With strict set, a failed read throws instead: a pane press must never act on the lines it fell back to.
 async function readLines($, strict = false) {
   let raw = null
   try { raw = await bounded($, $.store.get(BRAKE_LEVELS_KEY)) } catch (err) { if (strict) throw err }
-  const { lines, custom } = brakeLines(raw)
+  const { lines, custom } = brakeLines(raw, sharedLines)
   brake = { lines, custom, rows: brakeRows(lines) }
 }
 
@@ -1121,58 +1132,58 @@ async function deliverIntercom($) {
   } catch (err) { note($, 'intercom failed: ' + (err && err.message)) } finally { delivering = false }
 }
 
-// The git mailbox of a local session (decision session-messages, "The doorbell: mail wait"): the beat is its watcher, so no
-// session has to start one again. The tip is shared in the store, so an unmoved mailbox costs one check per beat for the
-// whole machine. A session that is working, stopped, or at or over the wind-down line checks nothing. A cloud session keeps
-// `mail wait`. Ids are marked only after the host takes the prompt, so a failed send is tried again.
-async function deliverMail($) {
-  if (mailing || !tracker.isIdle()) return
-  mailing = true
+// The do-not-wake mark (decision session-messages, "The doorbell: mail wait"): at a usage limit or after a safe stop nothing
+// wakes this session. This mod is its one writer, `mail peek` (hooks/mail.py) its one reader. It stands while the stop
+// mark stands or the level is at or over the wind-down line. It is written and removed only on a change, and only where a
+// mailbox is set.
+async function syncHoldMark($) {
+  if (!mailbox) return
+  if (marking) { markAgain = true; return }
+  marking = true
   try {
-    if (!watchesMail) return
-    const id = await ident($)
-    if (ended || !isSessionId(id) || id === staleId) return
-    if (id !== mailFor) { mailFor = id; mailTip = '' }
-    const now = await $.clock.now()
-    const shared = await bounded($, $.store.get(MAIL_TIP_KEY))
-    if (mailTip && shared && shared.tip === mailTip && now - shared.at >= 0 && now - shared.at < MAIL_FRESH_MS) return
-    if (await bounded($, $.store.get('stopped:' + id))) return
-    await readLines($)
-    // A session with no reading of its own yet takes its peers' newest: a limit is the account's.
-    let windows = usageWindows
-    if (!windows.length) windows = [...(await savedReadings($)).values()].sort((a, b) => b.at - a.at)[0]?.windows ?? []
-    const { level } = brakeLevelAt(windows, now)
-    if (level !== null && level >= brakeWindDown(brake.rows)) return
-    const found = await mailRun($, ['peek', '--session', id, ...(mailTip ? ['--tip', mailTip] : [])])
-    if (!found) return
-    const { tip, lines, keys } = JSON.parse(found)
-    if (tip) await bounded($, $.store.set(MAIL_TIP_KEY, { tip, at: now }))
-    if (keys.length) {
-      if (ended || !tracker.isIdle()) return
-      const sent = await $.prompt.submit({ text: mailText(lines) })
-      if (sent && sent.drop) return note($, 'mail prompt dropped: ' + clean(sent.drop, 80))
-      await mailRun($, ['mark', '--session', id, ...keys])
-    }
-    mailTip = tip || ''
-  } catch (err) { note($, 'mail check failed: ' + (err && err.message)) } finally { mailing = false }
+    do {
+      markAgain = false
+      const id = await ident($)
+      if (ended || !isSessionId(id) || id === staleId) return
+      let held = !!(await bounded($, $.store.get('stopped:' + id)))
+      if (!held) {
+        await readLines($)
+        // A session with no reading of its own yet takes its peers' newest: a limit is the account's.
+        let windows = usageWindows
+        if (!windows.length) windows = [...(await savedReadings($)).values()].sort((a, b) => b.at - a.at)[0]?.windows ?? []
+        const { level } = brakeLevelAt(windows, await $.clock.now())
+        held = level !== null && level >= brakeWindDown(brake.rows)
+      }
+      if (markIs === id + ':' + held) continue
+      if (held) {
+        const path = await holdMarkPath($, id)
+        if (!path) continue
+        await $.fs.write(path, 'held')
+        if (gone(id)) await dropHoldMark($, id) // the session ended while the write ran
+      } else if (!(await dropHoldMark($, id))) continue
+      markIs = id + ':' + held
+    } while (markAgain)
+  } catch (err) { note($, 'do-not-wake mark failed: ' + (err && err.message)) } finally { marking = false }
 }
 
-// bin/mail's stdout, or null when it did not exit 0 (exit 3: this session's own `mail wait` watches).
-async function mailRun($, args) {
+async function holdMarkPath($, id) {
   const { config, win } = await configFolder($)
-  if (!config) return null
-  const sep = win ? '\\' : '/'
-  const cwd = await $.session.cwd()
-  for (const py of win ? ['python', 'python3'] : ['python3', 'python']) {
-    try {
-      const r = await bounded($, $.process.run([py, '-I', '-B', config + sep + 'bin' + sep + 'mail', ...args], { cwd, timeoutMs: MAIL_TIMEOUT_MS }), MAIL_TIMEOUT_MS + 1000)
-      if (r.exitCode === 0) return String(r.stdout)
-      if (r.exitCode === 3) return null
-      note($, 'mail unknown: ' + clean(String(r.stderr).trim().split('\n').pop(), 120))
-      if (r.exitCode === 2) return null
-    } catch (err) { note($, 'mail did not run: ' + clean(err && err.message, 100)) }
+  return config ? [config, 'state', 'do-not-wake', id].join(win ? '\\' : '/') : ''
+}
+
+// Removes the mark, if one is there. False when it stays: only a missing file counts as no mark.
+async function dropHoldMark($, id) {
+  if (!mailbox) return true
+  markIs = ''
+  const path = await holdMarkPath($, id)
+  if (!path) return false
+  try {
+    if (await bounded($, $.fs.exists(path))) await bounded($, $.fs.remove(path))
+    return true
+  } catch (err) {
+    note($, 'do-not-wake mark not removed: ' + clean(err && err.message, 100))
+    return false
   }
-  return null
 }
 
 // The stop mark (stopped:<id>) the board reads. A new stop drops an older resume request.
@@ -1181,6 +1192,7 @@ async function markStopped($, id) {
     await bounded($, $.store.set('stopped:' + id, { at: await $.clock.now() }))
     await bounded($, $.store.delete('resume:' + id))
   } catch (err) { note($, 'stop mark not written: ' + (err && err.message)) }
+  await syncHoldMark($)
 }
 
 async function unmarkStopped($) {
@@ -1188,6 +1200,7 @@ async function unmarkStopped($) {
     const id = await ident($)
     if (!ended && isSessionId(id) && id !== staleId) await $.store.delete('stopped:' + id)
   } catch (err) { note($, 'stop mark not cleared: ' + (err && err.message)) }
+  await syncHoldMark($)
 }
 
 // The rows marked stopped, and the unmarked ones at or over the wind-down line by the newest reading of their own account.
@@ -1209,7 +1222,7 @@ async function boardMarks($, rows, now) {
   return { stopped, untold }
 }
 
-const brakeText = now => brakeReadout(usageWindows, now, brake.lines, brake.custom)
+const brakeText = now => brakeReadout(usageWindows, now, brake.lines, brake.custom, !!sharedLines)
 
 // The mode file and hooks/limits.json, read once each: two file reads, no process. limits is '' where no CPU row applies.
 async function loadState($) {
@@ -1273,12 +1286,14 @@ async function startUp($) {
   await $.command.register({ name: 'safe-stop', description: 'Reach a stopping point and write this session\'s handoff', argumentHint: '[plan]' })
   await $.command.register({ name: 'intercom', description: 'Tell every other local session something, now or at a time', argumentHint: '[at 7am | in 30m] [to repo:a,waiting,active:30m,skip:a3f1] [wind down] <text> | confirm | cancel' })
   await setRepo($)
-  try { watchesMail = (await $.env.get('CLAUDE_CODE_REMOTE')) !== 'true' && !!(await $.env.get('MAILBOX_REPO')) } catch (err) { note($, 'mailbox not read: ' + (err && err.message)) }
   if (beat) beat.cancel()
   beat = $.clock.every(HEARTBEAT_MS, () => { void tick($) })
   // The first reading reads the start record back first. It and the sweep of killed sessions'
   // entries share one wait of GRACE_MS.
+  markIs = ''
+  try { mailbox = !!(await $.env.get('MAILBOX_REPO')) } catch (err) { note($, 'mailbox not read: ' + (err && err.message)) }
   await soon($, Promise.all([refreshAll($, true), sweepAll($)]))
+  await soon($, syncHoldMark($))
 }
 
 // Once per load and per resume, when the id is bound: the count from this id's start record.
@@ -1352,7 +1367,7 @@ async function tick($) {
     await resume($)
     await deliverIntercom($)
     if (intercomPending) redrawIntercom($) // the open pane's states can still change
-    await deliverMail($) // last: it may wait on the network
+    await syncHoldMark($) // last: the reading and the stop mark above are in
   } catch { /* the next beat tries again */ }
 }
 
@@ -1650,6 +1665,8 @@ const stepLine = ($, i, dir) => brakePress($, 'lines', async () => {
   return ''
 })
 
+const LINES_SAVED = 'Saved. The lines reach every session on this machine at its next reading.'
+
 // pick is read inside the press, so a press from a tree drawn before the draft closed (or before the lines were reset) finds
 // nothing to save, writes nothing and keeps the last answer.
 const saveLines = ($, pick) => brakePress($, 'lines', async () => {
@@ -1658,7 +1675,18 @@ const saveLines = ($, pick) => brakePress($, 'lines', async () => {
   try { await readLines($, true) } catch (err) { return unreadable(err) }
   if (!(await linesSave($, lines))) return refusal('Not saved. The lines must be five ascending numbers from 1 to 100.')
   brakeDraft = null
-  return 'Saved. The lines reach every session on this machine at its next reading.'
+  return LINES_SAVED
+})
+
+// Deletes the saved lines, so the shared lines, else the defaults, apply. Only while brake.custom holds, so a press from an
+// older tree does nothing.
+const resetLines = $ => brakePress($, 'lines', async () => {
+  if (!brake.custom) return KEEP
+  try { await readLines($, true) } catch (err) { return unreadable(err) }
+  await $.store.delete(BRAKE_LEVELS_KEY)
+  await readLines($)
+  brakeDraft = null
+  return LINES_SAVED
 })
 
 const cancelLines = $ => brakePress($, 'lines', async () => {
@@ -1733,8 +1761,8 @@ async function brakePaneTree($, surface, Box, Text, Button) {
     ...(brakeDraft && brakeDraft.sel === i ? { variant: 'primary' } : {}),
     onPress: () => openLine($, i),
   })))
-  // Drawn only while the saved lines differ from the defaults, so a press from an older tree finds no difference and writes nothing.
-  const reset = brake.custom ? Button({ key: 'reset-lines', label: 'Reset to defaults', onPress: () => saveLines($, () => (brake.custom ? BRAKE_DEFAULT_LINES.slice() : null)) }) : null
+  // Drawn while a saved line holds over the shared lines, else only while it differs from the defaults.
+  const reset = brake.custom ? Button({ key: 'reset-lines', label: 'Reset to defaults', onPress: () => resetLines($) }) : null
   const changed = !!brakeDraft && brakeDraft.lines.some((v, i) => v !== brake.lines[i])
   const edit = brakeDraft ? (() => {
     const i = brakeDraft.sel
@@ -1748,7 +1776,7 @@ async function brakePaneTree($, surface, Box, Text, Button) {
       changed ? text('Not saved yet. Saved lines reach every session on this machine at its next reading.', { dimColor: true }) : null)
   })() : null
   const lineBlock = box({ flexDirection: 'column', gap: 'xs' },
-    text(`Lines (${brake.custom ? 'saved with /brake' : 'default'})`, { bold: true }),
+    text(`Lines (${brakeSource(brake.custom, !!sharedLines)})`, { bold: true }),
     ticks,
     edit,
     reset,
@@ -1824,6 +1852,28 @@ async function brakeLift($, id, agentId, tool, matched) {
     note($, 'usage brake override not read: ' + why.join('; '))
   } catch (err) { note($, 'usage brake override not read: ' + (err && err.message)) }
   return { lifted: false, offer: '' }
+}
+
+// The refusal of an agent's MCP call (AGENT_MCP_PY), else ''. A run that fails lets the call through.
+async function agentMcpRefusal($, id, e) {
+  const why = []
+  try {
+    const { config, hooks } = await configFolder($)
+    for (const py of ['python3', 'python']) {
+      try {
+        const args = [py, '-I', '-B', '-c', AGENT_MCP_PY, hooks, id, e.agentId, e.tool, agentMcpInput(e)]
+        const r = await bounded($, $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs: 5000 }), 6000)
+        if (r.exitCode === 0) {
+          const out = String(r.stdout).trim()
+          const verdict = out ? JSON.parse(out).hookSpecificOutput : null
+          return verdict && verdict.permissionDecision === 'deny' ? String(verdict.permissionDecisionReason) : ''
+        }
+        why.push(clean(String(r.stderr).trim().split('\n').pop(), 100))
+      } catch (err) { why.push(clean(err && err.message, 100)) }
+    }
+  } catch (err) { why.push(clean(err && err.message, 100)) }
+  note($, 'agent MCP call not judged: ' + why.join('; '))
+  return ''
 }
 
 // The refusal text when the machine is Full (START_LOAD_PY), else ''. `python` is tried when `python3` does not start,

@@ -1016,6 +1016,27 @@ def _step_git(repo_dir, args, text=None):
     return None, NOT_STARTED if isinstance(why[0], OSError) else "unreadable: " + type(why[0]).__name__
 
 
+def why_unread(repo_dir):
+    """Why the step read of `repo_dir` that answered "absent" could not read the record branch, or None when that branch
+    is not there or holds no steps folder: git says the same of a ref that is there and cannot be read. One or two git
+    starts more, so only a check that must not pass on an unread branch asks; a hook does not."""
+    refs, why = record_refs(repo_dir)
+    if why:
+        return why
+    ref = refs[0]
+    done, why = _step_git(repo_dir, ["for-each-ref", "--format=%(objectname)", ref])
+    if why:
+        return why
+    if done.returncode != 0 or done.stderr.strip():  # a ref to a lost object, or a ref file git skips as broken
+        return "unreadable: git cannot read " + ref
+    if not done.stdout.strip():
+        return None
+    done, why = _step_git(repo_dir, ["ls-tree", "--full-tree", ref, "--", STEP_DIR.rstrip("/")])
+    if why:
+        return why
+    return None if done.returncode == 0 and not done.stdout.strip() else "unreadable: git gave no tree of " + ref
+
+
 def _read_step_bytes(repo_dir):
     """({file name: raw bytes}, state) for each `*.json` file in STEP_DIR on origin's record branch: the one reader
     below step_records and step_texts. state is as step_records gives it; the dict is empty unless it is "ok"."""
@@ -1028,7 +1049,8 @@ def _read_step_bytes(repo_dir):
         if why:
             return {}, why
         if done.returncode != 0:
-            # A .git entry that is no repository holds no roadmap, and neither does a missing ref or folder.
+            # A .git entry that is no repository holds no roadmap, and neither does a missing ref or folder. git says the
+            # same of a ref that is there and cannot be read: why_unread tells the two apart.
             if any(words in done.stderr for words in NO_STEPS_STDERR):
                 return {}, "absent"
             return {}, "unreadable: git gave no tree"

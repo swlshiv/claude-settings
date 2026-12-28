@@ -35,6 +35,8 @@ import test_report_guard_stalled as trs  # noqa: E402  the triage session's own 
 import test_report_guard_cannot as trc  # noqa: E402  the act words a remedy must not name (one home)
 import _transcript as transcript  # noqa: E402  the send and peer readers the guard uses (lint/_transcript.py)
 import own_session  # noqa: E402  the one reader of the lease rows the check reads (hooks/own_session.py)
+import mail as hooks_mail  # noqa: E402  the one reader of a repo's mail addresses (hooks/mail.py)
+import mail_fixture  # noqa: E402  the mail calls and output lines (testing/mail_fixture.py)
 import lease_fixture  # noqa: E402  the lease record fixtures, one home (testing/lease_fixture.py)
 import cost_probe  # noqa: E402  the one home of the child-start counter (testing/cost_probe.py)
 
@@ -46,6 +48,10 @@ REMOTE_ENV = "CLAUDE_CODE_REMOTE_SESSION_ID"  # set only in a lane; unset here, 
 DESKTOP_WRITER = "local_6f1c2a7e-0b8d-4c3e-9a51-2d7f4e8b9c01"  # the page writer id of a desktop session, as the extras key names it
 DESKTOP_PEER = "local_3e4d5c6b-7a89-4b0c-9d1e-2f3a4b5c6d7e"  # a desktop session that sends a peer message
 CLOUD_PEER = "session_peer1"  # a cloud session that sends a peer message
+# The last part of a local `pc/` mail address: the session's CLAUDE_CODE_SESSION_ID, a bare uuid (hooks/mail.py own_addrs).
+CLI_SESSION = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
+OTHER_CLI_SESSION = "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e"
+REPLY_ID = "99a2934857cc"  # a mail reply's id
 SELF_ID = "session_01LeaseSelf1"  # a cloud id as the app names it (session_<digit>...), so the lease row's send id is this id
 SELF_ENV = "cse_01LeaseSelf1"  # the remote id override.remote_session_id() reads as SELF_ID
 REMOTE_TRIGGER = "mcp__claude-code-remote__create_trigger"  # the one-time check-in on the remote server: it counts
@@ -116,6 +122,8 @@ class PickFixture(trg.SameTurnWriter):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop(REMOTE_ENV, None)
+        os.environ.pop("MAILBOX_REPO", None)
+        os.environ["MAILBOX_CACHE"] = os.path.join(self.run_dir, "no-mail-cache")  # never the real ~/.claude/mail.git
 
     def git(self, *args, where=None):
         """Runs git with `args`, in `where` when given, and returns its stripped stdout. A git that fails fails the case
@@ -127,8 +135,8 @@ class PickFixture(trg.SameTurnWriter):
         self.assertEqual(answer.returncode, 0, "scope: git %s failed: %s" % (args[0], answer.stderr.strip()))
         return answer.stdout.strip()
 
-    def lease_root(self, name, lease, writer=FIXTURE_WRITER):
-        """A real git repo in this case's run folder. Its extras key holds `writer` (NO_KEY leaves it out), and its triage
+    def lease_root(self, name, lease, writer=FIXTURE_WRITER, hat="triage"):
+        """A real git repo in this case's run folder. Its extras key holds `writer` (NO_KEY leaves it out), and its `hat`
         tracking ref holds the lease record `lease`, or no ref when `lease` is None. make_repo's empty .git folder is
         replaced: a folder that is no repo gives no ref to read."""
         root = self.make_repo(name, writer=writer)
@@ -136,7 +144,7 @@ class PickFixture(trg.SameTurnWriter):
         self.git("init", "-q", root)
         if lease is not None:
             sha = self.git("commit-tree", lease_fixture.EMPTY_TREE, "-m", lease, where=root)
-            self.git("update-ref", lease_fixture.lease_ref("triage"), sha, where=root)
+            self.git("update-ref", lease_fixture.lease_ref(hat), sha, where=root)
         return root
 
     def assert_row(self, root, sid):
@@ -761,6 +769,27 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                     refusal = self.question_refusal(root, acts)
                     self.assertNotEqual(refusal, "", "a queued desktop send counted on a same-turn one-time check-in with %s" % shape)
 
+    def test_desktop_queued_send_with_a_checkin_moved_to_a_past_time_is_refused(self):
+        # Catches: an update_trigger whose run_once_at is before its own call read as fired at once, so an escalation right
+        # after it cleared a queued desktop send. It set no timer. The same call that moves to a later time is the control.
+        root = self.desktop_root()
+        moved = "mcp__claude-code-remote__update_trigger"
+
+        def move(seconds):
+            when = datetime.fromtimestamp(EPOCH + seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            return stamped(self.call(moved, {"trigger_id": "trig_01", "run_once_at": when}, result="Updated."), 20)
+
+        for label, marker in QUEUED_WORDINGS:
+            with self.subTest(wording=label, moved_to="a time before the call"):
+                acts = [*self.queued_at(marker, 10), *move(10), *self.escalation(at=70)]
+                self.assertEqual(len(transcript.queued_tool_use_ids(acts)), 1, "scope: the send is not read as queued")
+                self.assertNotEqual(self.question_refusal(root, acts), "", "a check-in moved to a past time, then an escalation "
+                                    "that names the target, cleared a queued desktop send")
+            with self.subTest(wording=label, moved_to="a later time, fired"):
+                acts = [*self.queued_at(marker, 10), *move(60), *self.escalation(at=70)]
+                refusal = self.question_refusal(root, acts)
+                self.assertEqual(refusal, "", "a moved check-in that fired, then the escalation, was refused: %s" % refusal)
+
     def test_desktop_queued_send_with_a_recurring_checkin_past_its_fire_time_is_refused(self):
         # Catches: a recurring CronCreate counted as fired once its result's fire time passed, then an escalation named the
         # target. A recurring check-in repeats, is never one-time, and never clears a queued send.
@@ -1053,6 +1082,286 @@ class DesktopSendTests(PickFixture, unittest.TestCase):
                     self.assertIn("one-time", refusal, "the refusal for a queued send lost the word one-time (%s)" % path)
                     self.assertIn("recurring false", refusal, "the refusal for a queued send does not say a CronCreate "
                                   "check-in needs recurring false (%s)" % path)
+
+
+class MailSendTests(PickFixture, unittest.TestCase):
+    """A question mailed with `mail send` counts as sent at its `sent` line (page item 1426), for the triage role
+    address, the page writer's own address and the parent's own address."""
+
+    ROLE = "repo/acme-widgets/triage"
+
+    def mail_root(self, name, writer):
+        """A git repo whose origin is acme/widgets and whose extras file names `writer`."""
+        root = self.lease_root(name, None, writer=writer)
+        self.git("remote", "add", "origin", "https://github.com/acme/widgets.git", where=root)
+        self.assertEqual(hooks_mail.page_addr(root), "repo/acme-widgets", "scope: the fixture's repo has no role address")
+        return root
+
+    def mail(self, to, command=None, out=None, is_error=False, side=False):
+        """The records of one `mail send` of the question to `to`. `command` and `out` replace its call and output."""
+        return self.call("Bash", {"command": mail_fixture.send_command(to, "Two ways") if command is None else command},
+                         result=mail_fixture.sent_out(to) if out is None else out, is_error=is_error, side=side)
+
+    def parent_session(self, parent):
+        """This session's own record, which names `parent`, with its remote id set."""
+        os.environ[REMOTE_ENV] = trs.TRIAGE_ENV
+        return trs.own_record(trs.TRIAGE_ID, [], parent=parent)
+
+    def test_ms_red_a_question_mailed_to_a_counted_address_passes(self):
+        # Each row: the address, the extras key's writer, the parent the own record names, and the native target whose
+        # delivered send passes the same turn today (scope).
+        rows = (("triage role address", self.ROLE, FIXTURE_WRITER, None, FIXTURE_WRITER),
+                ("writer, cloud", "cloud/" + FIXTURE_WRITER, FIXTURE_WRITER, None, FIXTURE_WRITER),
+                ("writer, pc", "pc/host1/acme-widgets/" + CLI_SESSION, CLI_SESSION, None, CLI_SESSION),
+                ("parent, cloud", "cloud/" + PARENT_ID, FIXTURE_WRITER, PARENT_ID, PARENT_ID),
+                ("parent, pc", "pc/host1/acme-widgets/" + CLI_SESSION, FIXTURE_WRITER, CLI_SESSION, CLI_SESSION))
+        for n, (label, to, writer, parent, native) in enumerate(rows):
+            with self.subTest(address=label):
+                os.environ.pop(REMOTE_ENV, None)
+                root = self.mail_root("counted%d" % n, writer)
+                own = self.parent_session(parent) if parent else []
+                control = self.send(to=native, result=desktop_result("delivered", target=native))
+                if native.startswith("session_"):
+                    control = self.send(session_id=native, result=self.DELIVERED)
+                self.assertEqual(self.question_refusal(root, [*own, *control]), "",
+                                 "scope: a delivered native send to %s was refused" % native)
+                refusal = self.question_refusal(root, [*own, *self.mail(to)])
+                self.assertEqual(refusal, "", "a question mailed to %s was refused: %s" % (to, refusal))
+
+    def test_ms_green_a_mail_to_another_address_is_refused(self):
+        root = self.mail_root("wrong", FIXTURE_WRITER)
+        for to in ("cloud/" + OTHER_ID, "repo/acme-other/triage", "repo/acme-widgets/coordinator",
+                   "pc/host1/acme-widgets/" + OTHER_CLI_SESSION):
+            with self.subTest(to=to):
+                self.assertNotEqual(self.question_refusal(root, self.mail(to)), "",
+                                    "a question mailed to %s counted as sent to the page writer" % to)
+
+    def test_ms_red_the_refusal_of_an_unsent_question_names_a_mail_address(self):
+        # Catches: a refusal that leaves a session with no mail route, or names an address no session reads (a
+        # `cloud/` address for a parent that is not a cloud session).
+        for n, (label, parent) in enumerate((("owner question", None), ("lane, cloud parent", PARENT_ID),
+                                             ("lane, computer parent", "local_parent1"))):
+            with self.subTest(session=label):
+                os.environ.pop(REMOTE_ENV, None)
+                root = self.mail_root("named%d" % n, FIXTURE_WRITER)
+                own = []
+                if parent:
+                    own = self.parent_session(parent)
+                    trg.checkout_on(root)
+                refusal = self.question_refusal(root, own)
+                self.assertIn("not sent to " + ("its parent" if parent else "the page writer"), refusal,
+                              "scope: the unsent question did not get this session's refusal")
+                with self.subTest(names="mail send"):
+                    self.assertIn("mail send", refusal, "the refusal does not name `mail send`")
+                with self.subTest(names="triage address"):
+                    self.assertIn(self.ROLE, refusal, "the refusal does not name the triage address")
+                if parent == PARENT_ID:
+                    with self.subTest(names="parent address"):
+                        self.assertIn("cloud/" + PARENT_ID, refusal, "the refusal does not name the cloud parent's address")
+                elif parent:
+                    with self.subTest(names="no parent address"):
+                        self.assertNotIn("cloud/" + parent, refusal,
+                                         "the refusal names a cloud address for a computer parent")
+        with self.subTest(session="no origin"):
+            os.environ.pop(REMOTE_ENV, None)
+            refusal = self.question_refusal(self.lease_root("noorigin", None), [])
+            self.assertIn("not sent to the page writer", refusal, "scope: the unsent question was not refused")
+            self.assertNotRegex(refusal, r"repo/\S*triage|mail send", "a checkout with no origin was given a mail address")
+
+    def test_ms_green_a_mail_that_sends_nothing_is_refused(self):
+        root = self.mail_root("unsent", FIXTURE_WRITER)
+        sent_line = mail_fixture.sent_out(self.ROLE).split("\n")[0]
+        rows = (("echo with no send", self.mail(self.ROLE, command="echo '%s'" % sent_line, out=sent_line)),
+                ("a failed send", self.mail(self.ROLE, is_error=True)),
+                ("a send with no sent line", self.mail(self.ROLE, out="not sent: push refused")),
+                ("a send in a sidechain", self.mail(self.ROLE, side=True)))
+        for label, acts in rows:
+            with self.subTest(shape=label):
+                self.assertNotEqual(self.question_refusal(root, acts), "", "%s counted as a sent question" % label)
+
+
+    def test_ms_red_a_mail_elsewhere_beside_a_failed_native_send_is_refused(self):
+        # Catches: the question duty judged over a list that also holds native sends, so a mail to someone else lets a
+        # failed native send to the triage address count.
+        failed = self.send(to=self.ROLE, result='{"success":false,"message":"no such session"}', is_error=True)
+        for label, parent in (("owner-facing", None), ("lane", PARENT_ID)):
+            with self.subTest(session=label):
+                os.environ.pop(REMOTE_ENV, None)
+                root = self.mail_root("beside" + label[0], FIXTURE_WRITER)
+                own = []
+                if parent:
+                    own = self.parent_session(parent)
+                    trg.checkout_on(root)
+                self.assertNotEqual(self.question_refusal(root, [*own, *failed]), "",
+                                    "scope: a failed native send alone was counted")
+                refusal = self.question_refusal(root, [*own, *failed, *self.mail("cloud/" + OTHER_ID)])
+                self.assertNotEqual(refusal, "", "a mail to %s let a failed send to %s count" % (OTHER_ID, self.ROLE))
+
+    def test_ms_green_a_relayed_pick_is_no_consult_pick(self):
+        # A pick mailed to the parent, the writer or the triage role, or sent natively to the parent's raw id, is
+        # another session's to consult on (rule consult-before-ask).
+        def refusal(root, acts):
+            text = self.reply(self.PICK)
+            records = [trg.human("decide"), *acts, trg.assistant_text(text)]
+            hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
+                    "stop_hook_active": False, "cwd": root}
+            return trg.RG.consult_problem(records, records[1:], text, hook)
+
+        rows = (("mailed to the parent, cloud", PARENT_ID, self.mail("cloud/" + PARENT_ID)),
+                ("mailed to the parent, pc", CLI_SESSION, self.mail("pc/host1/acme-widgets/" + CLI_SESSION)),
+                ("native to the parent's raw id", PARENT_ID, self.send(session_id=PARENT_ID, result=self.DELIVERED)),
+                ("mailed to the writer", None, self.mail("cloud/" + FIXTURE_WRITER)),
+                ("mailed to the triage role", None, self.mail(self.ROLE)))
+        for n, (label, parent, acts) in enumerate(rows):
+            with self.subTest(route=label):
+                os.environ.pop(REMOTE_ENV, None)
+                root = self.mail_root("relay%d" % n, FIXTURE_WRITER)
+                own = self.parent_session(parent) if parent else []
+                self.assertIn("consult-before-ask", refusal(root, own), "scope: an unsent pick owes no consult")
+                self.assertEqual(refusal(root, [*own, *acts]), "", "a pick %s still owes a consult" % label)
+
+
+    def test_ms_red_an_ack_after_a_mail_to_the_parent_keeps_the_turn(self):
+        # Catches: the ack readers seeing native send targets only, so the parent's "got it" after a mail starts a turn
+        # that holds no send, and the pick is refused.
+        root = self.mail_root("ack", FIXTURE_WRITER)
+        own = self.parent_session(PARENT_ID)
+
+        def refusal(acts, sender):
+            """consult_problem as the Stop hook calls it: the turn starts after the last incoming message."""
+            text = self.reply(self.PICK)
+            records = [trg.human("decide"), *own, *acts, trg.peer_msg("got it", from_session=sender),
+                       trg.assistant_text(text)]
+            turn = records[transcript.last_incoming_index(records) + 1:]
+            hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
+                    "stop_hook_active": False, "cwd": root}
+            return trg.RG.consult_problem(records, turn, text, hook)
+
+        self.assertEqual(refusal(self.send(session_id=PARENT_ID, result=self.DELIVERED), PARENT_ID), "",
+                         "scope: a native send to the parent then its ack was refused")
+        for label, sender in (("the parent acks", PARENT_ID), ("the other session acks", OTHER_ID)):
+            with self.subTest(control=label):
+                self.assertIn("consult-before-ask", refusal(self.mail("cloud/" + OTHER_ID), sender),
+                              "a mail to %s, not the parent, passed once %s" % (OTHER_ID, label))
+        self.assertEqual(refusal(self.mail("cloud/" + PARENT_ID), PARENT_ID), "",
+                         "the parent's ack after a mail to it started a new turn")
+
+
+    def job(self, kind):
+        """The records that start one background job of `kind` ("wait" for `mail wait`, "build" or "agent"), and the
+        summary its task notification holds. A notice names the job's description, never its command: its tool-use-id is
+        what leads to the call."""
+        if kind == "agent":
+            acts = self.call("Agent", {"description": "review", "prompt": "Review.", "run_in_background": True},
+                             result="Async agent launched successfully.")
+            return acts, 'Agent "review" completed'
+        command, description = {"wait": ("~/.claude/bin/mail wait", "Wait for mail to this session"),
+                                "build": ("make build", "Run the build")}[kind]
+        acts = self.call("Bash", {"command": command, "description": description, "run_in_background": True},
+                         result="Command running in background with ID: bjob1.")
+        return acts, 'Background command "%s" completed (exit code 0)' % description
+
+    def listing_lines(self, env):
+        """The turn start's lines for this session's open mail, listed and rendered from the cache of `env`."""
+        return hooks_mail.render(hooks_mail.open_messages(env, hooks_mail.REF, ["cloud/" + SELF_ID], grep_bound=None,
+                                                          log_bound=None), 0)
+
+    def mail_wake(self, env, kind="wait", listed=False):
+        """The records a mail reply leaves in an idle session: the background job of `kind`, its task notification that
+        starts the turn, and the turn start hook's lines for the open mail, as hooks/mail.py lists and renders them from
+        the cache of `env`. `listed` gives the lines in the form of the hook's JSON `additionalContext` output
+        (hooks/local_time.py): a hook_additional_context attachment whose content is a list."""
+        line = self.listing_lines(env)
+        self.assertEqual(sum("mail: %s from " % REPLY_ID in one for one in line), 1,
+                         "scope: the cache does not list the reply: %r" % line)
+        acts, summary = self.job(kind)
+        notice = ("<task-notification>\n<task-id>bjob1</task-id>\n<tool-use-id>%s</tool-use-id>\n"
+                  "<status>completed</status>\n<summary>%s</summary>\n</task-notification>"
+                  % (acts[0]["message"]["content"][0]["id"], summary))
+        text = "\n".join(line)
+        return [*acts, {"type": "user", "isSidechain": False, "origin": {"kind": "task-notification"},
+                        "message": {"role": "user", "content": notice}},
+                {"type": "attachment", "isSidechain": False,
+                 "attachment": {"type": "hook_additional_context" if listed else "hook_success",
+                                "hookName": "UserPromptSubmit", "hookEvent": "UserPromptSubmit",
+                                "content": [text] if listed else text}}]
+
+    def stop_after_reply(self, name, to, re_id, request=False, seen=False, **wake):
+        """The Stop hook's output for a pick mailed to `to`, then the writer's mail reply `re <re_id>` saying "got it",
+        then the reply that offers the pick. With `re_id` None, no reply arrives. With `request` true, an open mail of kind
+        request to this session is listed beside the reply, and with `seen` an earlier turn start listed that request too.
+        `wake` goes to mail_wake."""
+        root = self.mail_root(name, FIXTURE_WRITER)
+        acts = self.mail(to)
+        stored = [(to, mail_fixture.MAIL_ID, "Two ways\n", "mail")]
+        if request:
+            stored.append(("cloud/" + SELF_ID, "77aa77aa77aa", "Fix the build\n", "mail"))
+        replies = []
+        if re_id is not None:
+            sender = "cloud/" + FIXTURE_WRITER
+            replies = [("cloud/" + SELF_ID, REPLY_ID, sender, re_id, "got it")]
+        env = dict(os.environ, **mail_fixture.cache_env(os.path.join(self.run_dir, name + "-cache"), stored, replies))
+        if re_id is not None:
+            acts += self.mail_wake(env, **wake)
+        env[REMOTE_ENV] = SELF_ENV
+        earlier = []
+        if seen:
+            old = [one for one in self.listing_lines(env) if "77aa77aa77aa" in one]
+            self.assertEqual(len(old), 1, "scope: the cache does not list the request: %r" % old)
+            earlier = [{"type": "attachment", "isSidechain": False,
+                        "attachment": {"type": "hook_success", "hookName": "UserPromptSubmit",
+                                       "hookEvent": "UserPromptSubmit", "content": old[0]}}]
+        records = [trg.human("decide"), *earlier, *acts, trg.assistant_text(self.reply(self.PICK))]
+        hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
+                "stop_hook_active": False, "cwd": root}
+        run = trg.run_guard(trg.REPORT_GUARD, hook, env=env)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return run.stdout
+
+    def test_ms_red_a_mail_reply_that_names_the_send_is_its_ack(self):
+        # Catches: a mail reply read as a new turn, so a pick mailed to the triage role and answered "got it" by the
+        # page writer is refused as unsent and unconsulted.
+        sent = self.stop_after_reply("role_alone", self.ROLE, None)
+        for guard in ("consult-before-ask", "Pick guard"):
+            self.assertNotIn(guard, sent, "scope: a pick mailed to the triage role with no reply was refused")
+        out = self.stop_after_reply("role_acked", self.ROLE, mail_fixture.MAIL_ID)
+        for guard in ("consult-before-ask", "Pick guard"):
+            with self.subTest(guard=guard):
+                self.assertNotIn(guard, out, "the writer's reply re the sent mail started a turn with no send")
+
+    def test_ms_red_another_jobs_notice_with_the_reply_listed_starts_a_turn(self):
+        # Catches: any task notice read as `mail wait` ending, so a build or an agent that ends while the reply is still
+        # listed joins the turn before it.
+        for kind in ("build", "agent"):
+            with self.subTest(job=kind):
+                self.assertIn("consult-before-ask",
+                              self.stop_after_reply("job" + kind, self.ROLE, mail_fixture.MAIL_ID, kind=kind),
+                              "the %s notice that listed the reply started no turn" % kind)
+
+    def test_ms_red_a_new_request_beside_the_reply_starts_a_turn(self):
+        # Catches: a wake read as an ack alone when it also brings a request, which is new work.
+        out = self.stop_after_reply("with_request", self.ROLE, mail_fixture.MAIL_ID, request=True)
+        self.assertIn("consult-before-ask", out, "a wake that listed a new request started no turn")
+        out = self.stop_after_reply("old_request", self.ROLE, mail_fixture.MAIL_ID, request=True, seen=True)
+        self.assertNotIn("consult-before-ask", out, "a request listed at an earlier turn start hid the reply's ack")
+
+    def test_ms_red_a_reply_listed_by_the_json_hook_output_is_its_ack(self):
+        # Catches: a list content read as its repr, where no listing line starts a line.
+        out = self.stop_after_reply("listed", self.ROLE, mail_fixture.MAIL_ID, listed=True)
+        for guard in ("consult-before-ask", "Pick guard"):
+            with self.subTest(guard=guard):
+                self.assertNotIn(guard, out, "a reply line in a list content was not read")
+
+    def test_ms_green_a_mail_reply_that_names_no_counted_send_is_no_ack(self):
+        other = "cloud/" + OTHER_ID
+        rows = (("re another id, after a mail elsewhere", other, "f5e4d3c2b1a0"),
+                ("no re, after a mail elsewhere", other, "-"),
+                ("re the send, but the send was elsewhere", other, mail_fixture.MAIL_ID),
+                ("re another id, after a mail to the triage role", self.ROLE, "f5e4d3c2b1a0"))
+        for n, (label, to, re_id) in enumerate(rows):
+            with self.subTest(reply=label):
+                self.assertIn("consult-before-ask", self.stop_after_reply("noack%d" % n, to, re_id),
+                              "a mail reply %s let the pick pass" % label)
 
 
 class BoxProblemTests(PickFixture, unittest.TestCase):

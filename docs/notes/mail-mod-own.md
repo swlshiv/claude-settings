@@ -1,0 +1,1 @@
+- mail-mod-own: the cloud wake of mods/git-mail is unmeasured: in a real cloud session, check that its beat fires while idle and for how long, that bin/mail runs after add_repo, and that its prompt wakes the session (decision session-messages, "Own mod"). Seen: 2026-12-28 x1

@@ -314,9 +314,8 @@ except Exception as e:
     AUDIT_SILENCE_SECONDS = None
     sys.stderr.write("reread_check: cannot read the audit silence window from limits: %s\n" % e)
 AUDIT_PAUSED_NOTICE = (
-    "The handoff audit is paused: its agent was silent, stopped or lost, and no release by time follows. The session "
-    "stays stopped until the owner acts. `override compaction-audit`, typed by the owner, lifts one refusal; the audit "
-    "stays paused. "
+    "The handoff audit is paused: its agent was silent, stopped or lost. No time releases it, and a plain message "
+    "lifts nothing. `override compaction-audit`, typed by the owner, lifts one refusal; the audit stays paused. "
     "(decision precompact-handoff, item 21)")
 
 

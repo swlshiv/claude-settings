@@ -270,6 +270,9 @@ jobs:
               test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               # 77 is a skip: on Windows the PowerShell step below runs it.
               *.test.ps1) if [ "$RUNNER_OS" = Windows ]; then return 77; fi; echo "no PowerShell step on $RUNNER_OS"; return 1 ;;
+              # A unit `path::VAR=i/n` is one part of a whole file with its own shard switch (the selector's switch_split): the word is
+              # checked, then exported for that file alone.
+              *.py::*=*) switch="${1#*::}"; [[ "$switch" =~ ^[A-Z][A-Z0-9_]*_SHARD=[0-9]+/[0-9]+$ ]] || { echo "not a shard switch: $switch"; return 1; }; pick_cmd "$2" && (export "$switch" && "$verdict" "${cmd[@]}" "${1%%::*}") ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
               # A unit `path::Class::i/n` is one shard of that class: class-shard.py checks i/n and runs it (the selector's Windows split).
               *.py::*) unit="${1#*::}"; cls="${unit%%::*}"; shard="${unit#"$cls"}"; shard="${shard#::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" || return 1; if [ -n "$shard" ]; then "$verdict" "${cmd[@]}" .github/scripts/class-shard.py "${1%%::*}" "$cls" "$shard"; else "$verdict" "${cmd[@]}" "${1%%::*}" "$cls"; fi ;;
@@ -323,6 +326,9 @@ jobs:
               skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "$verdict" "${cmd[@]}" "${1##*/}") ;;
               *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
+              # A unit `path::VAR=i/n` is one part of a whole file with its own shard switch (the selector's switch_split): the word is
+              # checked, then exported for that file alone.
+              *.py::*=*) switch="${1#*::}"; [[ "$switch" =~ ^[A-Z][A-Z0-9_]*_SHARD=[0-9]+/[0-9]+$ ]] || { echo "not a shard switch: $switch"; return 1; }; pick_cmd "$2" && (export "$switch" && "$verdict" "${cmd[@]}" "${1%%::*}") ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
               # A unit `path::Class::i/n` is one shard of that class: class-shard.py checks i/n and runs it (the selector's Windows split).
               *.py::*) unit="${1#*::}"; cls="${unit%%::*}"; shard="${unit#"$cls"}"; shard="${shard#::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" || return 1; if [ -n "$shard" ]; then "$verdict" "${cmd[@]}" .github/scripts/class-shard.py "${1%%::*}" "$cls" "$shard"; else "$verdict" "${cmd[@]}" "${1%%::*}" "$cls"; fi ;;
@@ -393,6 +399,9 @@ jobs:
               test_*.mjs) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ;;
               # 77 is a skip: the Windows PowerShell step runs a PowerShell test; this step has none.
               *.test.ps1) return 77 ;;
+              # A unit `path::VAR=i/n` is one part of a whole file with its own shard switch (the selector's switch_split): the word is
+              # checked, then exported for that file alone.
+              *.py::*=*) switch="${1#*::}"; [[ "$switch" =~ ^[A-Z][A-Z0-9_]*_SHARD=[0-9]+/[0-9]+$ ]] || { echo "not a shard switch: $switch"; return 1; }; pick_cmd "$2" && (export "$switch" && "$verdict" "${cmd[@]}" "${1%%::*}" ${extra[@]+"${extra[@]}"}) ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
               *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && "$verdict" "${cmd[@]}" "${1%%::*}" "$cls" ;;
               *.py) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ${extra[@]+"${extra[@]}"} ;;

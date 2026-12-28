@@ -11128,6 +11128,11 @@ def _read_run_log(path):
         return [json.loads(line) for line in handle if line.strip()]
 
 
+def _clock_ahead(hours):
+    """`time.time` stands still HOURS from now, so no idle age grows while a slow machine runs the sweep."""
+    return mock.patch("time.time", lambda now=time.time() + hours * 3600: now)
+
+
 @contextlib.contextmanager
 def _machine_quiet():
     """Stub the two machine-wide reapers the full sweep also runs (dead rooted servers and loose
@@ -11614,7 +11619,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
         out = io.StringIO()
         env = {"PATH": self.shim + os.pathsep + os.environ.get("PATH", ""),
                "NPM_STUB_LOG": self.npm_log, "JANITOR_RUN_LOG": self.run_log}
-        real, report = time.time, sweep.print_sweep_report
+        report = sweep.print_sweep_report
 
         def tee(*args, **kwargs):  # the report's `out=sys.stdout` default is bound at import
             kwargs["out"] = out
@@ -11622,7 +11627,7 @@ The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the 
 
         self.git_calls = []
         with mock.patch.dict(os.environ, env), _machine_quiet(), \
-                mock.patch("time.time", lambda: real() + hours * 3600), \
+                _clock_ahead(hours), \
                 mock.patch.object(sweep, "print_sweep_report", tee), \
                 _process_table(rows or {}), contextlib.redirect_stdout(out), \
                 contextlib.redirect_stderr(out), watch(self.git_calls, fail):
@@ -14660,6 +14665,34 @@ class SimulatorTierTests(unittest.TestCase):
         self.assertIn("held-by-process", decisions[SIM_U1]["reason"])
         self.assertEqual(self.world.shutdowns(), [])
 
+    def judge_locked(self, holder_pid, ps_rows=()):
+        """The confirmed decisions for an idle recorded device whose sim-test lock folder names HOLDER_PID, under a config
+        dir of this case."""
+        state = os.path.join(self.dir, "state")
+        self.record = os.path.join(state, "sim-boots.jsonl")
+        patch = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.dir})
+        patch.start()
+        self.addCleanup(patch.stop)
+        write(os.path.join(state, "sim-test.lock." + SIM_U1, "pid"), "%d\n" % holder_pid)
+        self.arm([(SIM_U1, "Idle Pro", "Booted")], ps_rows=[sim_launchd_row(SIM_U1), *ps_rows],
+                 records=[sim_record(SIM_U1, "Idle Pro", sim_iso_ago(2 * 3600))])
+        return {d["udid"]: d for d in sweep.sim_tier(True, record_path=self.record)} # glossary-ok: the sweep's own function name
+
+    def test_a_sim_test_lock_of_a_live_pid_keeps_the_device(self):
+        # A hold between two simctl calls: no command line names the device.
+        decisions = self.judge_locked(os.getpid(), [(os.getpid(), 1, "/bin/bash /x/bin/sim-test --device pro --hold")])
+        self.assertIn(SIM_U1, decisions, "the recorded booted device was not judged")
+        self.assertEqual(decisions[SIM_U1]["action"], "keep", "a live holder's device was taken")
+        self.assertEqual(self.world.shutdowns(), [])
+
+    def test_a_sim_test_lock_of_a_dead_pid_keeps_nothing(self):
+        gone = subprocess.Popen([sys.executable, "-c", ""])
+        gone.wait()
+        decisions = self.judge_locked(gone.pid)
+        self.assertIn(SIM_U1, decisions, "the recorded booted device was not judged")
+        self.assertEqual(decisions[SIM_U1]["action"], "shutdown", "a dead holder's lock kept the device")
+        self.assertEqual(self.world.shutdowns(), [SIM_U1])
+
     def test_the_launchd_sim_argv_naming_its_own_udid_is_not_a_holder(self):
         self.arm([(SIM_U1, "Idle Pro", "Booted")],
                  ps_rows=[sim_launchd_row(SIM_U1)],
@@ -15440,17 +15473,16 @@ def _run_main(root, flags, hours=0, fail=None):
     """`sweep.main([root, *flags, ...])` with the clock HOURS ahead and every machine-wide read
     stubbed. Returns (refused, results, calls). REFUSED is what argparse printed when `main` exited
     on its own arguments, else None. RESULTS is what the report was given: one dict per repository.
-    CALLS is the argv of every git child process. The clock moves, so no file is touched and a
+    CALLS is the argv of every git child process. The clock is set ahead, so no file is touched and a
     `git status` cannot rewrite an index and make a tree look active."""
     calls, results, err, refused = [], [], io.StringIO(), None
-    clock = time.time
 
     def capture(found, confirm, out=None):
         results.extend(found)
 
     env = {"JANITOR_RUN_LOG": os.path.join(ROOT, "fast-runs.jsonl")}
     with mock.patch.dict(os.environ, env), _machine_quiet(), \
-            mock.patch("time.time", lambda: clock() + hours * 3600), \
+            _clock_ahead(hours), \
             mock.patch.object(sweep, "print_sweep_report", capture), \
             mock.patch.object(sweep, "find_swept_listeners", return_value=[]), \
             _process_table({}), _git_children(calls, fail), contextlib.redirect_stderr(err):
@@ -17316,7 +17348,6 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
         """One sweep over ROOTS, the synthetic clock five hours on (the idle rule reads it), the fake gh
         first on PATH, and the GitHub environment names stripped. Returns the report text."""
         out = io.StringIO()
-        real = time.time
         report = sweep.print_sweep_report
 
         def tee(*args, **kwargs):  # the report's `out=sys.stdout` default is bound at import
@@ -17327,7 +17358,7 @@ class _DirtyTreeFixture(_BareOriginReads, unittest.TestCase):
         env = {"PATH": self.sweep_path(),
                "JANITOR_RUN_LOG": self.run_log, "GIT_TERMINAL_PROMPT": "0"}
         with mock.patch.dict(os.environ, env), _machine_quiet(), _process_table({}), \
-                mock.patch("time.time", lambda: real() + 5 * 3600), \
+                _clock_ahead(5), \
                 mock.patch.object(sweep, "print_sweep_report", tee), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             for key in ("GH_REPO", "GH_HOST", "GH_TOKEN"):

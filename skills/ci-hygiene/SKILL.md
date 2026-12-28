@@ -145,9 +145,10 @@ lint is owed.
    `.github/zizmor.yml` allows `swlshiv/claude-settings/*: ref-pin`, or its zizmor step is red. `bin/ste-changed` reads SHA pins of `ste-lint` and `zizmor`
    only (decision `action-pins-follow-sessions`), so it reads no `@stable` pin.
    Third-party actions keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
-   State each tool's version once, in the root `.tool-versions`. CI and the machines match it. Python is the newest
-   that passes, unless the repo records why (decisions `tool-pins` and `ci-pins-newest-interpreter`). No CI job checks
-   this yet. Check each interpreter and tool a script needs against the runner image you name. Pin a downloaded
+   State each tool's version once, in the root `.tool-versions`, `.python-version`, `.nvmrc` or `.node-version`. CI and the machines
+   match it. Python is the newest that passes, unless a comment `pinned: <reason>` says why (decisions `tool-pins` and
+   `ci-pins-newest-interpreter`). The strict run's `tool-versions` group reads a child's homes and workflows. No CI job
+   compares the machine's tools yet. Check each interpreter and tool a script needs against the runner image you name. Pin a downloaded
    program by version and SHA-256, and check it before you unpack it.
 8. **Batch lanes.** Every repo runs the per-lane flow (decision `all-repos-switch-together`): each PR merges alone
    through the merge tool, on its own proof and the review its risk needs, or joins a batch by the situation (rule
@@ -365,7 +366,7 @@ lint is owed.
     | `pick-miss: <defect id>: <file>: <suite>` | the pick of a planted defect's file leaves out the suite its `argv` catches | Fix `select`, or repair the defect's entry in `.github/known-defects.json` |
     | `stale-case: <run>: <path or test>` | a stored test or changed path is gone, so the run is not proven | Re-point the name in `skills/ci-hygiene/red_runs/<run>.json` in the checked repo's own checkout, never under `~/.claude`, or delete the file |
     | `stale-case: <defect id>: its file or catcher cannot be read` | a planted defect's `file` is not in the checkout, or its `argv` names no suite | Repair the entry in `.github/known-defects.json`. A defect has no `red_runs/<run>.json` |
-    | `ERROR no profile named <name>` | the repo has no profile | Pass `--profile-file` with `tests` (a regex of test paths) and `select` (an argument list that holds `{path}`; it prints one test path per line, from the repo root, and exits 0), or add the profile to `REPLAY_PROFILES` in `hooks/mutate_guard.py` |
+    | `ERROR no profile named <name>` | the repo has no profile | Pass `--profile-file` with `tests` (a regex of test paths) and `select` (an argument list that holds `{path}`; it prints one test path per line, from the repo root, and exits 0; with `{paths}` in place of `{path}` it takes many paths in one run, prints a `== <path>` line for each path asked and then that path's lines, and exits 0), or add the profile to `REPLAY_PROFILES` in `hooks/mutate_guard.py` |
     | `ERROR ... stale` or `... shallow` | the checkout lacks commits | Run it on a checkout at `origin/HEAD` with full history |
     | `ERROR no tracked file matches ...`, `ERROR the profile ...` | the profile is wrong | Correct its `tests`, `select` or `suite_filter` |
     | any other `ERROR` | the report could not be read | Unknown. Fix what the line names |
@@ -519,6 +520,9 @@ The other composite actions in `actions/`, in the same home:
 Run these checks against `.github/workflows/*.yml` and the branch protection. Answer yes or no, or
 n/a where an item says so. A no is a finding. A read that cannot run is unknown, never yes or no (rule
 `verification-report-unknown-reads`, report a read that cannot run as unknown).
+
+The `ci` probe reads items 8 and 9 in every tracked workflow and action. Of item 14 it reads the
+pipe, and of item 16 only that a comment is there.
 
 1. Does a job named `all-jobs-passed` exist? Read `.github/workflows/*.yml`. <!-- hand:ci-rollup-job reads: .github -->
 2. Does that job list every other job in `needs:`, with `if:` holding `always()` and

@@ -64,7 +64,8 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402  REPLAY_PROFILES, the banchi per-module runner among them
 import mutate_shared  # noqa: E402
-from test_mutate_js import git, unique_line  # noqa: E402  the one home of these two helpers
+import select_words  # noqa: E402  what a profile's `select` words mean
+from test_mutate_js import engine_copy, git, unique_line  # noqa: E402  the one home of these helpers
 
 RUN = ""  # this run's folder, made in setUpModule and removed in tearDownModule
 CACHE = {}  # built fixtures and replayed rows, per run: a replay runs once, not once per case
@@ -1783,8 +1784,18 @@ class ChildProfileTests(unittest.TestCase):
             label = child_label(key, part)
             with self.subTest(profile=label):
                 select = child_profile(key, part).get("select")
-                self.assertTrue(isinstance(select, list) and "{path}" in select,
-                                "%s: select is not a list holding {path}" % label)
+                self.assertTrue(isinstance(select, list) and ("{path}" in select or "{paths}" in select),
+                                "%s: select is not a list holding {path} or {paths}" % label)
+
+    def test_the_q_max_and_degen_selects_take_many_paths(self):
+        degen = ["python3", "scripts/tests-for.py"]
+        rows = [("q_max", mutate_guard.REPLAY_PROFILES["q_max"], ["node", "harness/tests-for.mjs"])]
+        rows += [("degen " + name, part, degen) for name, part in mutate_guard.REPLAY_PROFILES["degen"]["parts"].items()]
+        for label, row, command in rows:
+            with self.subTest(profile=label):
+                self.assertEqual(select_words.select_argv(row["select"], "a.py", "b.py"), command + ["a.py", "b.py"],
+                                 "%s: select does not take many paths" % label)
+                self.assertTrue(select_words.takes_many(row["select"]), "%s: select is asked path by path" % label)
 
     def test_each_child_row_pins_the_four_fields(self):
         for key, part, _, _, pins in CHILD_ROWS:
@@ -2006,6 +2017,125 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(handle.read(), "x", "the install must run once for this replay, not once per checkout")
 
 
+# A stand-in for `npm ci` of the typescript package: it writes node_modules/typescript in the folder it runs in,
+# from the package installed at the repository root.
+TS_PACKAGE_COPY = ("import os, shutil\n"
+                   "os.makedirs(os.path.join('node_modules', 'typescript', 'lib'), exist_ok=True)\n"
+                   "for name in ('package.json', os.path.join('lib', 'typescript.js')):\n"
+                   "    shutil.copy(os.path.join(%r, name), os.path.join('node_modules', 'typescript', name))\n"
+                   % os.path.join(REPO, "node_modules", "typescript"))
+
+
+def npm_stub(log):
+    """A folder holding an `npm` for PATH. Each call appends its arguments, and the package.json and lockfile of its
+    folder, to `log` as one JSON line, then writes the typescript package there."""
+    folder = fresh()
+    source = ("#!%s\nimport json, sys\n"
+              "read = lambda name: open(name, encoding='utf-8').read() if os.path.exists(name) else None\n"
+              % sys.executable + TS_PACKAGE_COPY
+              + "with open(%r, 'a', encoding='utf-8') as handle:\n"
+              "    handle.write(json.dumps([sys.argv[1:], read('package.json'), read('package-lock.json')]) + '\\n')\n"
+              % log)
+    path = os.path.join(folder, "npm")
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(source)
+    os.chmod(path, 0o755)
+    return folder
+
+
+def npm_calls(log):
+    if not os.path.exists(log):
+        return []
+    with open(log, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle.read().splitlines()]
+
+
+def ts_band():
+    """The band pull request of a child that holds a lockfile. Returns (repo, sha)."""
+    return band_pr("ts-home", 60, {"test/band.test.mjs": JS_BAND_TEST, "package.json": "{}\n",
+                                   "package-lock.json": "{}\n"})
+
+
+class TypescriptHomeTests(unittest.TestCase):
+    """Where the JavaScript mutant maker finds the typescript package when the tool has no node_modules of its own."""
+
+    def setUp(self):
+        self.log = os.path.join(fresh(), "npm.jsonl")
+        patch = mock.patch.dict(os.environ, {"PATH": npm_stub(self.log) + os.pathsep + os.environ["PATH"]})
+        patch.start()
+        self.addCleanup(patch.stop)
+        # A machine that sets NODE_PATH to a global typescript would load the package by that route.
+        os.environ.pop("NODE_PATH", None)
+
+    def bare_tool(self):
+        """From here on the tool is a copy with no node_modules."""
+        patch = mock.patch.object(mutate_shared, "JS_ENGINE", engine_copy(fresh()))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_childs_install_gives_the_package_ahead_of_node_path(self):
+        repo, sha = ts_band()
+        broken = fresh()
+        put(broken, {"typescript/index.js": "throw new Error('the wrong typescript');\n"})
+        os.environ["NODE_PATH"] = broken
+        counter = os.path.join(fresh(), "installs.txt")
+        source = TS_PACKAGE_COPY + "open(%r, 'a').write('x')\n" % counter
+        self.bare_tool()
+        row = replay(repo, sha, dict(JS_PROFILE, install=[sys.executable, "-c", source]))
+        self.assertEqual((row["status"], row["skipped"]), ("OK", {}),
+                         "the package of the child's install was not the one loaded: " + row["reason"])
+        self.assertGreater(min(row["made"], row["killed"]), 0, row)
+        self.assertEqual(runs_in(counter), 1, "the child's install must run once")
+        self.assertEqual(npm_calls(self.log), [], "npm ran although the child's install holds the package")
+
+    def test_a_child_without_the_package_gets_one_install_of_the_tools_own_lockfile(self):
+        repo, sha = ts_band()
+        own = replay(repo, sha, JS_PROFILE)
+        self.assertEqual((own["status"], npm_calls(self.log)), ("OK", []),
+                         "a tool with its own node_modules must use it and install nothing: " + own["reason"])
+        self.bare_tool()
+        python = py_fixture()
+        replay(python["repo"], python["sha"][1], PY_PROFILE)
+        self.assertEqual(npm_calls(self.log), [], "a Python-only change started npm")
+        deps = fresh()
+        counter = os.path.join(fresh(), "installs.txt")
+        # The first child has an install that brings no typescript, the second has no install at all.
+        for profile in (dict(JS_PROFILE, install=install_argv(counter)), JS_PROFILE):
+            row = api("replay_pr")(repo, sha, profile, limit=3, suite_timeout=60, jobs=2, deps=deps)
+            self.assertEqual((row["status"], row["skipped"]), ("OK", {}), "the file was not read: " + row["reason"])
+            self.assertGreater(row["made"], 0, row)
+        calls = npm_calls(self.log)
+        self.assertEqual([call[0] for call in calls], [["ci", "--ignore-scripts", "--no-audit", "--no-fund"]],
+                         "want one npm ci for both replays that share `deps`")
+        with open(os.path.join(REPO, "package.json"), encoding="utf-8") as handle:
+            package = handle.read()
+        with open(os.path.join(REPO, "package-lock.json"), encoding="utf-8") as handle:
+            lock = handle.read()
+        self.assertEqual(calls[0][1:], [package, lock], "npm ci did not run on the tool's own package.json and lockfile")
+
+    def test_a_file_with_no_package_and_no_npm_is_named_as_not_read(self):
+        repo, sha = ts_band()
+        tools = fresh()
+        for name in ("git", "node"):
+            os.symlink(shutil.which(name), os.path.join(tools, name))
+        os.environ["PATH"] = tools
+        self.bare_tool()
+        row = replay(repo, sha, JS_PROFILE)
+        why = "no typescript package: npm is not on PATH"
+        self.assertEqual(row["skipped"], {"src/band.mjs": why}, row["reason"])
+        self.assertEqual(mutate_shared.changed_summary([row]).get("not_read"), ["src/band.mjs (%s)" % why])
+        self.assertIn("not read: src/band.mjs (%s)" % why, mutate_shared.format_changed([row]).split("\n"))
+
+    def test_a_refused_child_install_is_the_cause_and_no_other_install_runs(self):
+        repo, sha = ts_band()
+        self.bare_tool()
+        row = replay(repo, sha, dict(JS_PROFILE, install=[sys.executable, "-c",
+                                                          "print('boom-registry'); raise SystemExit(1)"]))
+        self.assertEqual(row["skipped"], {"src/band.mjs": "no typescript package: install exited 1: boom-registry"},
+                         row["reason"])
+        self.assertEqual(npm_calls(self.log), [], "npm ran after the child's own install was refused")
+
+
 class PythonReplayTests(unittest.TestCase):
 
     def test_strong_python_pr_kills_every_mutant(self):
@@ -2055,6 +2185,231 @@ class EarlyStopTests(unittest.TestCase):
                          "the second suite must kill each mutant the first one misses")
         self.assertEqual(runs, 1 + row["made"], "the second suite must run on each mutant, plus the clean source")
 
+
+# The `--changed` mode (`select_all`): a suite runs on the clean source only after it went red on a mutant, the suite
+# named after the file runs first, the (mutant, suite) pairs run side by side, and a mutant's first confirmed kill stops
+# its other suites. Each suite here logs each of its starts, and whether the source it reads is a mutant.
+WAIT_JS = """const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const until = (done, ms) => {
+  const end = Date.now() + ms;
+  while (!done() && Date.now() < end) nap(20);
+  return done();
+};
+"""
+KILLS = "test('band', () => {\n  assert.equal(band(95), 'A');\n  assert.equal(band(89), 'B');\n});\n"
+MISSES = "test('pass', () => {\n  assert.equal(pass(60), true);\n});\n"
+
+
+def logged_suite(log, name, tests=MISSES, body=""):
+    """A suite of src/band.mjs: each start appends `name clean` or `name mutant` to `log`, then `body` runs (it reads
+    `src` and `mutant`, and may call `until`), then `tests`."""
+    return (JS_HEAD + "import fs from 'node:fs';\nimport os from 'node:os';\nimport path from 'node:path';\n"
+            "import { band, pass } from '../src/band.mjs';\n" + WAIT_JS
+            + "const src = fs.readFileSync(new URL('../src/band.mjs', import.meta.url), 'utf8').replace(/\\r/g, '');\n"
+            + "const mutant = src !== %s;\n" % json.dumps(JS_BAND_SRC)
+            + "fs.appendFileSync(%s, %s + (mutant ? ' mutant\\n' : ' clean\\n'));\n" % (json.dumps(log), json.dumps(name))
+            + body + tests)
+
+
+def starts_in(log):
+    """[(suite name, "clean" or "mutant")], one for each start a logged suite made, in order."""
+    if not os.path.exists(log):
+        return []
+    with open(log, encoding="utf-8") as handle:
+        return [tuple(line.split()) for line in handle.read().splitlines()]
+
+
+def changed_mode(repo, sha, profile=JS_PROFILE, **options):
+    """`replay_pr` as `--changed` calls it."""
+    options = dict(dict(limit=50, seed=0, suite_timeout=200, jobs=1, select_all=True), **options)
+    return api("replay_pr")(repo, sha, profile, **options)
+
+
+class ChangedModeSpreadTests(unittest.TestCase):
+
+    def test_the_files_own_suite_runs_first_and_only_the_suite_that_went_red_runs_clean(self):
+        """Eight suites, one mutant, and the file's own suite, last by name, kills it: two starts."""
+        log = os.path.join(fresh(), "starts.txt")
+        suites = {"test/a%d.test.mjs" % n: logged_suite(log, "a%d" % n) for n in range(1, 8)}
+        suites["test/band.test.mjs"] = logged_suite(log, "band", KILLS)
+        repo, sha = band_pr("own-first", 50, suites)
+        row = changed_mode(repo, sha, limit=1)
+        self.assertEqual((row["status"], row["made"], row["killed"], row["unusable"]), ("OK", 1, 1, {}), row)
+        self.assertEqual(starts_in(log), [("band", "mutant"), ("band", "clean")],
+                         "want the file's own suite on the mutant, then its one clean run, and no other start")
+
+    def test_a_family_suite_of_the_files_own_name_runs_first(self):
+        """`select` lists the file's own suite as `file::family`: its name is read from the file part."""
+        log = os.path.join(fresh(), "starts.txt")
+        lists = "console.log('test/band.test.mjs::zz');\nconsole.log('test/band-extra.test.mjs');\n"
+        suites = {"harness/tests-for.mjs": lists,
+                  "test/band.test.mjs": logged_suite(log, "band", KILLS, "nap(800);\n"),
+                  "test/band-extra.test.mjs": logged_suite(log, "extra", KILLS)}
+        repo, sha = band_pr("own-family", 51, suites)
+        row = changed_mode(repo, sha, SELECT_PROFILE, limit=1)
+        self.assertEqual((row["status"], row["killed"], row["unusable"]), ("OK", 1, {}), row)
+        self.assertEqual(starts_in(log), [("band", "mutant"), ("band", "clean")],
+                         "the family suite of the file's own name did not run first")
+
+    def test_a_suite_that_names_most_of_the_others_runs_after_them(self):
+        log = os.path.join(fresh(), "starts.txt")
+        hub = logged_suite(log, "hub", KILLS, "// runs mid.test.mjs and zz.test.mjs\n")
+        repo, sha = band_pr("hub-last", 52, {
+            "test/hub.test.mjs": hub, "test/mid.test.mjs": logged_suite(log, "mid", KILLS, "nap(800);\n"),
+            "test/zz.test.mjs": logged_suite(log, "zz", KILLS, "nap(800);\n")})
+        row = changed_mode(repo, sha, limit=1)
+        self.assertEqual((row["status"], row["killed"], row["unusable"]), ("OK", 1, {}), row)
+        self.assertEqual(starts_in(log), [("mid", "mutant"), ("mid", "clean")],
+                         "the suite that names the other two must run after them")
+
+    def test_one_mutants_suites_run_side_by_side_each_in_its_own_temp_folder(self):
+        """Two suites, one mutant, two jobs. Each waits for the other, then writes and reads one fixed name in the temp
+        folder. A shared temp folder turns one of them red on the mutant only, which would read as a kill."""
+        folder = fresh()
+        log, met = os.path.join(folder, "starts.txt"), os.path.join(folder, "met.txt")
+
+        def suite(me, peer):
+            body = ("""const at = (name) => path.join(%s, name);
+let fixed = null;
+if (mutant) {
+  fs.writeFileSync(at('ready-%s'), '');
+  if (until(() => fs.existsSync(at('ready-%s')), 20000)) {
+    fs.appendFileSync(%s, '%s\\n');
+    const one = path.join(os.tmpdir(), 'band-fixed-name');
+    fs.writeFileSync(one, '%s');
+    fs.writeFileSync(at('wrote-%s'), '');
+    until(() => fs.existsSync(at('wrote-%s')), 20000);
+    fixed = fs.existsSync(one) ? fs.readFileSync(one, 'utf8') : 'gone';
+    fs.rmSync(one, { force: true });
+  }
+}
+""" % (json.dumps(folder), me, peer, json.dumps(met), me, me, me, peer))
+            own = "test('own temp', () => {\n  if (fixed !== null) assert.equal(fixed, '%s');\n});\n" % me
+            return logged_suite(log, me, own, body)
+
+        repo, sha = band_pr("side-by-side", 53, {"test/band.test.mjs": suite("a", "b"),
+                                                 "test/other.test.mjs": suite("b", "a")})
+        row = changed_mode(repo, sha, limit=1, jobs=2)
+        said = []
+        if os.path.exists(met):
+            with open(met, encoding="utf-8") as handle:
+                said = sorted(handle.read().split())
+        self.assertEqual(said, ["a", "b"], "the two suites of one mutant did not run at the same time")
+        self.assertEqual((row["status"], row["killed"], row["survived"], row["unusable"]), ("OK", 0, 1, {}),
+                         "a suite read what the other suite wrote in the temp folder: %r" % row)
+
+    def test_a_kill_stops_the_mutants_other_suites_and_leaves_no_file_of_theirs(self):
+        """Mutant 1 alone is killed, while `slow` runs on it. `slow` has written an untracked file in its checkout, which
+        turns any later suite in that checkout red."""
+        folder = fresh()
+        log = os.path.join(folder, "starts.txt")
+        started, finished = os.path.join(folder, "started"), os.path.join(folder, "finished")
+        first = "const first = src.includes('!(score >= 90)');\n"
+        dirty = "test('no file left over', () => {\n  assert.equal(fs.existsSync('leftover'), false);\n});\n"
+        killer = first + ("if (first) until(() => fs.existsSync(%s), 30000);\n" % json.dumps(started))
+        kills = dirty + "test('first', () => {\n  assert.equal(first, false);\n});\n"
+        slow = first + ("""if (first) {
+  fs.writeFileSync('leftover', '');
+  fs.writeFileSync(%s, String(process.pid));
+  nap(60000);
+  fs.writeFileSync(%s, '');
+}
+""" % (json.dumps(started), json.dumps(finished)))
+        repo, sha = band_pr("stop-others", 54, {"test/band.test.mjs": logged_suite(log, "band", kills, killer),
+                                                "test/slow.test.mjs": logged_suite(log, "slow", dirty, slow)})
+        mutants = expected_mutants(repo, sha, "src/band.mjs", lines=changed(repo, sha, "src/band.mjs"))
+        self.assertEqual([n for n, (_label, text) in enumerate(mutants) if "!(score >= 90)" in text], [0],
+                         "scope: the killable mutant must be the first one")
+        self.assertGreater(len(mutants), 3, "scope: mutants must run after the stop")
+        row = changed_mode(repo, sha, jobs=2)
+        self.assertTrue(os.path.exists(started), "the second suite never ran beside the first")
+        self.assertFalse(os.path.exists(finished), "the second suite ran to its end after the first had killed")
+        with open(started, encoding="utf-8") as handle:
+            self.assertNotIn(int(handle.read()), live_pids(), "the stopped suite's process is alive")
+        self.assertEqual((row["status"], row["killed"], row["survived"], row["unusable"]),
+                         ("OK", 1, len(mutants) - 1, {}),
+                         "a file the stopped suite left turned a later run red: %r" % row)
+
+    def test_a_suite_red_on_the_clean_source_gets_one_clean_run_and_never_kills(self):
+        """A green suite that misses every mutant needs no clean run. A suite that fails on any source, and one that
+        throws on any source, each run clean once, and neither kills nor counts crashed."""
+        log = os.path.join(fresh(), "starts.txt")
+        red = "test('always red', () => {\n  assert.equal(1, 2);\n});\n"
+        repo, sha = band_pr("clean-red", 55, {
+            "test/band.test.mjs": logged_suite(log, "band"),
+            "test/yboom.test.mjs": logged_suite(log, "boom", body="throw new Error('boom');\n"),
+            "test/zred.test.mjs": logged_suite(log, "red", red)})
+        row = changed_mode(repo, sha)
+        made = row["made"]
+        self.assertGreater(made, 1, "scope: more than one mutant, so a second clean run would show")
+        self.assertEqual((row["status"], row["killed"], row["crashed"], row["survived"]), ("OK", 0, 0, made), row)
+        self.assertEqual(sorted(row["unusable"]), ["test/yboom.test.mjs", "test/zred.test.mjs"], row["unusable"])
+        clean = sorted(name for name, source in starts_in(log) if source == "clean")
+        self.assertEqual(clean, ["boom", "red"], "want one clean run for each suite that went red, and none for `band`")
+
+    def test_a_budget_that_ends_inside_a_clean_run_leaves_the_mutant_not_run(self):
+        """The suite kills at once and then hangs on the clean source, so the deadline falls inside its clean run."""
+        log = os.path.join(fresh(), "starts.txt")
+        repo, sha = band_pr("budget-clean", 56, {
+            "test/band.test.mjs": logged_suite(log, "band", KILLS, "if (!mutant) nap(120000);\n")})
+        row = changed_mode(repo, sha, limit=2, pr_budget=15, wall_deadline=True)
+        self.assertEqual(starts_in(log)[:2], [("band", "mutant"), ("band", "clean")],
+                         "scope: the deadline must fall inside the clean run that follows a red mutant run")
+        self.assertEqual((row["killed"], row["crashed"], row["survived"], row["not_run"], row["unusable"]),
+                         (0, 0, 0, 2, {}), "a clean run the deadline killed proves nothing either way: %r" % row)
+
+
+    def test_a_file_a_failed_suite_left_reaches_no_clean_run_and_no_later_mutant(self):
+        """The suite leaves a file only when it fails. The same pull request with a suite that leaves none gives the
+        counts: a clean run that met the file would drop the suite, and a later mutant that met it would read killed."""
+        log = os.path.join(fresh(), "starts.txt")
+        weak = "test('band', () => {\n  assert.equal(band(95), 'A');\n});\n"  # misses some mutants
+        locked = ("test('band', () => {\n  assert.equal(fs.existsSync('out.lock'), false);\n"
+                  "  fs.writeFileSync('out.lock', '');\n  assert.equal(band(95), 'A');\n  fs.rmSync('out.lock');\n});\n")
+        plain = changed_mode(*band_pr("lock-none", 57, {"test/band.test.mjs": logged_suite(log, "band", weak)}))
+        self.assertGreater(min(plain["killed"], plain["survived"]), 0, "scope: both a kill and a survivor: %r" % plain)
+        row = changed_mode(*band_pr("lock-left", 58, {"test/band.test.mjs": logged_suite(log, "band", locked)}))
+        self.assertEqual((row["status"], row["killed"], row["survived"], row["not_run"], row["unusable"]),
+                         ("OK", plain["killed"], plain["survived"], 0, {}),
+                         "a file the failed suite left turned a later run red: %r" % row)
+
+    def test_a_file_a_timed_out_clean_run_left_reaches_no_later_run(self):
+        """The file's own suite kills, then hangs on the clean source past its cap with an untracked file written. The
+        other suite is red only when it meets that file."""
+        log = os.path.join(fresh(), "starts.txt")
+        first = "const first = src.includes('!(score >= 90)');\n"
+        hangs = first + "if (!mutant) {\n  fs.writeFileSync('leftover', '');\n  nap(120000);\n}\n"
+        kills = "test('first', () => {\n  assert.equal(first, false);\n});\n"
+        dirty = "test('no file left over', () => {\n  assert.equal(fs.existsSync('leftover'), false);\n});\n"
+        repo, sha = band_pr("clean-hung", 59, {"test/band.test.mjs": logged_suite(log, "band", kills, hangs),
+                                               "test/other.test.mjs": logged_suite(log, "other", dirty)})
+        row = changed_mode(repo, sha, suite_timeout=15)
+        self.assertEqual(starts_in(log)[:3], [("band", "mutant"), ("band", "clean"), ("other", "mutant")],
+                         "scope: the other suite must run after the clean run that hangs")
+        self.assertEqual((row["status"], row["killed"], row["survived"], list(row["unusable"])),
+                         ("OK", 0, row["made"], ["test/band.test.mjs"]),
+                         "a file the timed-out clean run left turned a later run red: %r" % row)
+
+    def test_a_crash_stops_no_other_suite(self):
+        """Mutant 1 crashes one suite and fails the next. Every other mutant crashes that suite and passes the others."""
+        log = os.path.join(fresh(), "starts.txt")
+        first = "const first = src.includes('!(score >= 90)');\n"
+        crashes = "if (mutant) throw new Error('boom');\n"
+        kills = "test('first', () => {\n  assert.equal(first, false);\n});\n"
+        repo, sha = band_pr("crash-no-stop", 61, {"test/band.test.mjs": logged_suite(log, "crash", body=crashes),
+                                                  "test/kill.test.mjs": logged_suite(log, "kill", kills, first),
+                                                  "test/slow.test.mjs": logged_suite(log, "slow")})
+        mutants = expected_mutants(repo, sha, "src/band.mjs", lines=changed(repo, sha, "src/band.mjs"))
+        self.assertEqual([n for n, (_label, text) in enumerate(mutants) if "!(score >= 90)" in text], [0],
+                         "scope: the killable mutant must be the first one")
+        others = len(mutants) - 1
+        self.assertGreater(others, 0, "scope: a mutant that only crashes")
+        row = changed_mode(repo, sha)
+        self.assertEqual((row["status"], row["killed"], row["crashed"], row["unusable"]), ("OK", 1, others, {}),
+                         "a crash counted as the mutant's kill or stopped its other suites: %r" % row)
+        ran = [name for name, source in starts_in(log) if source == "mutant"]
+        self.assertEqual(sorted(ran), sorted(["crash", "kill"] + ["crash", "kill", "slow"] * others),
+                         "want crash then kill on mutant 1, and all three suites on each other mutant")
 
 # Selectors with an `all: <reason>` line: alone, and beside a list of suites.
 ALL_REASON = "cannot read x.toml"
@@ -2153,18 +2508,18 @@ class SelectTests(unittest.TestCase):
                                suite_timeout=60, jobs=2, select_all=True)
         return row, {suite: runs_in(path) for suite, path in fixture["logs"].items()}, fixture
 
-    def assert_every_suite_ran(self, row, runs, fixture):
-        """Both changed suites ran their clean run and every mutant of both files, and a note of each file gives the reason."""
+    def assert_every_suite_ran(self, row, runs, fixture, clean_runs):
+        """Both changed suites ran their `clean_runs` clean runs and every mutant of both files, and a note of each file gives the reason."""
         made = len(fixture["mutants"]["x"]) + len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", "an `all:` line ran no suite: %s %r" % (row["reason"], row["notes"]))
-        self.assertEqual(runs, dict.fromkeys(fixture["logs"], 1 + made), "an `all:` line must run every suite on "
+        self.assertEqual(runs, dict.fromkeys(fixture["logs"], clean_runs + made), "an `all:` line must run every suite on "
                          "each of the %d mutants" % made)
         for path in ("src/x.mjs", "src/y.mjs"):
             self.assertTrue([note for note in row["notes"] if path in note and ALL_REASON in note],
                             "no note names %s and the reason of the `all:` line: %r" % (path, row["notes"]))
 
     def test_a_selector_that_says_all_runs_every_changed_suite_and_names_why(self):
-        self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL))
+        self.assert_every_suite_ran(*select_run("says-all", selector=SELECTOR_SAYS_ALL), clean_runs=1)
 
     def test_an_all_line_beside_one_suite_leaves_the_list_standing(self):
         row, runs, fixture = select_run("all-beside", selector=SELECTOR_SAYS_ALL_BESIDE_A)
@@ -2177,7 +2532,7 @@ class SelectTests(unittest.TestCase):
     def test_a_list_then_an_all_line_in_select_all_mode_runs_only_the_listed_suites(self):
         row, runs, fixture = self.replay_select_all("hub-mode", SELECTOR_LISTS_THEN_HUB)
         made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
-        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 0},
+        self.assertEqual(runs, {"a": made_x, "b": made_y, "unchanged": 0},
                          "a list followed by an `all:` line did not run as the list: %r" % row["notes"])
         self.assertTrue([note for note in row["notes"] if "src/x.mjs is a hub" in note],
                         "no note gives the reason of the `all:` line: %r" % row["notes"])
@@ -2186,20 +2541,20 @@ class SelectTests(unittest.TestCase):
         row, runs, fixture = self.replay_select_all("all-mode", SELECTOR_SAYS_ALL)
         self.assertFalse([note for note in row["notes"] if "reaches it" in note],
                          "an `all:` line reads as no tests needed: %r" % row["notes"])
-        self.assert_every_suite_ran(row, runs, fixture)
+        self.assert_every_suite_ran(row, runs, fixture, clean_runs=0)
 
     def test_a_plain_list_in_select_all_mode_runs_only_the_listed_suites(self):
         row, runs, fixture = self.replay_select_all("plain-mode", SELECTOR_LISTS)
         made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", row["reason"])
-        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_y, "unchanged": 1 + made_x},
+        self.assertEqual(runs, {"a": made_x, "b": made_y, "unchanged": made_x},
                          "a plain list no longer runs exactly the suites it names for each file")
 
     def test_an_all_line_for_one_file_leaves_another_file_its_narrow_list_in_select_all_mode(self):
         row, runs, fixture = self.replay_select_all("all-for-x", SELECTOR_SAYS_ALL_FOR_X)
         made_x, made_y = len(fixture["mutants"]["x"]), len(fixture["mutants"]["y"])
         self.assertEqual(row["status"], "OK", "%s %r" % (row["reason"], row["notes"]))
-        self.assertEqual(runs, {"a": 1 + made_x, "b": 1 + made_x + made_y, "unchanged": 1 + made_x},
+        self.assertEqual(runs, {"a": made_x, "b": made_x + made_y, "unchanged": made_x},
                          "the `all:` line of src/x.mjs changed the suites of src/y.mjs, whose list names one")
 
     def test_a_selector_that_lists_nothing_runs_no_suite_on_a_file(self):
@@ -2327,6 +2682,8 @@ class ProgressTests(unittest.TestCase):
         self.assertGreater(row["made"], 0)
         self.assertEqual(len(progress), row["made"],
                          "want one progress line per finished mutant for PR 41, before its row")
+        self.assertEqual([line for line in lines if line.startswith(("  suite run", "  clean run"))], [],
+                         "`--replay` prints no suite line: only `--changed` does")
 
     def test_no_two_progress_lines_read_alike_once_numbers_are_replaced(self):
         """The hang stop ignores numbers when it asks whether a line is new (bin/verdict VARIES), so a long report whose lines

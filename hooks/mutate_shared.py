@@ -821,11 +821,52 @@ def ast_mutants(source: str, limit=None, seed: int = 0, lines=None):
 JS_ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mutate_js.mjs")
 
 
-def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
+TYPESCRIPT_INSTALL = ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+
+
+def _holds_typescript(folder: str) -> bool:
+    return os.path.isfile(os.path.join(folder, "node_modules", "typescript", "lib", "typescript.js"))
+
+
+def _typescript_dir(repo: str, sha: str, profile: dict, deps_root: str):
+    """Where the engine finds typescript: (a node_modules folder or None, why there is none). (None, "") is a tool
+    with its own. Else the child's install of `sha`, then one install of the tool's own lockfile under `deps_root`.
+    A child install that is refused ends the search with its cause."""
+    tool = os.path.dirname(os.path.dirname(JS_ENGINE))
+    if _holds_typescript(tool):
+        return None, ""
+    if profile.get("link", "node_modules") == "node_modules":
+        folder, why = _ensure_deps(repo, sha, profile, deps_root)
+        if why:
+            return None, why
+        if folder and _holds_typescript(folder):
+            return os.path.join(folder, "node_modules"), ""
+    files = {}
+    try:
+        for name in ("package.json", "package-lock.json"):
+            with open(os.path.join(tool, name), "rb") as handle:
+                files[name] = handle.read()
+    except OSError as error:
+        return None, "the tool's own lockfile cannot be read: %s" % error
+    key = hashlib.sha1(b"\0".join(files.values()))
+    folder = os.path.join(deps_root, "typescript-" + key.hexdigest()[:16])
+    npm = shutil.which(TYPESCRIPT_INSTALL[0])
+    if not os.path.exists(os.path.join(folder, "DONE")) and not npm:
+        return None, "npm is not on PATH"
+    os.makedirs(folder, exist_ok=True)
+    for name, data in files.items():
+        with open(os.path.join(folder, name), "wb") as handle:
+            handle.write(data)
+    why = _install_once(folder, [[npm] + TYPESCRIPT_INSTALL[1:]])
+    return (None, why) if why else (os.path.join(folder, "node_modules"), "")
+
+
+def js_mutants(path: str, limit=None, seed: int = 0, lines=None, typescript=None):
     """Return up to `limit` [(label, mutated source)] for one .js/.mjs/.cjs/.jsx/.ts/.mts/.cts/.tsx
     file, sampled as `ast_mutants` samples. `lines` keeps only the sites that start on those lines.
     Raises ValueError when the engine cannot run or the file does not parse: the caller reads that
-    as UNKNOWN, as it reads a SyntaxError from `ast_mutants`.
+    as UNKNOWN, as it reads a SyntaxError from `ast_mutants`. `typescript` is a node_modules folder put first in
+    the engine's NODE_PATH, which node reads only when no node_modules above the loader holds the package.
     """
     import _nowindow  # lazy: this module defines names only at import (see the docstring)
     if lines is not None and not set(lines):
@@ -836,9 +877,13 @@ def js_mutants(path: str, limit=None, seed: int = 0, lines=None):
     command = [node, JS_ENGINE, path]
     if lines is not None:
         command += ["--lines", ",".join(str(number) for number in sorted(set(lines)))]
+    env = None
+    if typescript:  # the engine's own env only: no suite inherits it
+        rest = os.environ.get("NODE_PATH")
+        env = dict(os.environ, NODE_PATH=typescript + (os.pathsep + rest if rest else ""))
     try:
         done = _nowindow.run(command, capture_output=True, text=True, encoding="utf-8",
-                             stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
+                             stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default(), env=env)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise ValueError("the JS engine did not run: %s" % error)
     if done.returncode != 0:
@@ -907,7 +952,8 @@ def split_suite(name: str):
     return file, (family or None)
 
 
-def run_suite_file(folder: str, rel: str, timeout: float = None, argv=None, classify=None, cwd=None):
+def run_suite_file(folder: str, rel: str, timeout: float = None, argv=None, classify=None, cwd=None,
+                   stop=None, temp=None):
     """Run one suite from `folder`. Return (class, seconds). By default the suite is `python3 <rel>`
     read by `classify_run`. A replay passes `argv` (the whole command), `classify` (a function of
     (code, output, timed_out)) and `cwd` (a folder inside `folder`). The child gets its own process
@@ -915,7 +961,8 @@ def run_suite_file(folder: str, rel: str, timeout: float = None, argv=None, clas
     caller passed. Output goes to a file: a grandchild that holds a pipe open would make a pipe read
     wait for it. `rel` may be `file::family` (see `split_suite`): the child gets
     GUARD_FAMILY=family. Any other suite runs with GUARD_FAMILY removed, since an inherited value would
-    narrow its cases."""
+    narrow its cases. `stop` is a `RunStop` that can end the run (see `run_in_group`), and `temp` a folder the
+    child gets as its temp folder."""
     file, family = split_suite(rel)
     env = {k: v for k, v in os.environ.items()
            if not k.endswith("_UNDER_TEST") and k not in ("MUTATE_ONLY", "MUTATE_SHARD", "MUTATE_SINCE", "GUARD_FAMILY", "CASE_TIMES")}
@@ -923,9 +970,11 @@ def run_suite_file(folder: str, rel: str, timeout: float = None, argv=None, clas
         env["GUARD_FAMILY"] = family
     # No bytecode: a mutant of the same size and second as the clean file would load the clean .pyc.
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if temp:
+        env.update(TMPDIR=temp, TEMP=temp, TMP=temp)
     command = argv or [sys.executable, os.path.join(folder, file)]
     started = time.time()
-    code, output, timed_out = run_in_group(command, cwd or folder, timeout, env)
+    code, output, timed_out = run_in_group(command, cwd or folder, timeout, env, stop=stop)
     return (classify or classify_run)(code, output, timed_out), time.time() - started
 
 
@@ -935,10 +984,30 @@ _STOP = threading.Event()  # set by `request_stop`: no child starts after it
 CUT = object()  # a mutant the budget cut: `_replay_in` scores it not_run and counts it in a note
 
 
+class RunStop:
+    """A stop for some runs only: `stop_runs` kills each child that carries it, and no later one starts."""
+
+    def __init__(self):
+        self.stopped = False
+        self.procs = set()
+
+
+class RunStopped(Exception):
+    """`run_in_group` refused a start because its `RunStop` is set. No RuntimeError, so it never reads as `request_stop`."""
+
+
+def stop_runs(stop: RunStop) -> None:
+    with _LIVE_LOCK:
+        stop.stopped = True
+        for proc in list(stop.procs):
+            _kill_group(proc.pid, proc)
+
+
 _VERDICT = {}  # bin/verdict as a module, loaded once: its hang_wait is the one hang check
 
 
-def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None, beat: bool = True):
+def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None, beat: bool = True,
+                 stop: RunStop = None):
     """Run `command` in its own process group and return (exit code, output, timed_out). Output goes to a file:
     a grandchild that holds a pipe open would make a pipe read wait for it. `stderr` None merges the error
     stream into the output; a file takes it apart. The child is registered while it runs, so `request_stop` kills it.
@@ -947,7 +1016,8 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
     `_nowindow.hang_seconds_default()`, which ends a child that prints nothing and uses no CPU for N seconds.
     A `timeout` in seconds is a cap a caller passed on purpose, and past it the group is killed. Either stop
     returns timed_out True. `beat` False keeps the wait's heartbeat lines off this process's stdout, for a caller
-    whose stdout is a report. Raises RuntimeError once `request_stop` has been called."""
+    whose stdout is a report. Raises RuntimeError once `request_stop` has been called, and RunStopped once
+    `stop_runs(stop)` has."""
     import _nowindow  # lazy: this module defines names only at import (see the docstring)
     hang = 0
     if timeout is None:
@@ -961,9 +1031,13 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
         with _LIVE_LOCK:
             if _STOP.is_set():
                 raise RuntimeError("the replay was stopped")
+            if stop is not None and stop.stopped:
+                raise RunStopped()
             proc = _nowindow.Popen(command, cwd=cwd, stdout=log, stderr=subprocess.STDOUT if stderr is None else stderr,
                                    stdin=subprocess.DEVNULL, env=env, **extra)
             _LIVE_GROUPS.add(proc)
+            if stop is not None:
+                stop.procs.add(proc)
         try:
             if timeout is not None:
                 proc.wait(timeout=timeout)
@@ -978,6 +1052,8 @@ def run_in_group(command, cwd: str, timeout: float = None, env=None, stderr=None
         finally:
             with _LIVE_LOCK:
                 _LIVE_GROUPS.discard(proc)
+                if stop is not None:
+                    stop.procs.discard(proc)
         if timed_out:
             _kill_group(proc.pid, proc)  # a process the stop's tree walk missed may still hold the group
         log.seek(0)
@@ -1337,12 +1413,8 @@ def _ensure_deps(repo: str, sha: str, profile: dict, deps_root: str):
         return None, "no lockfile %s at this commit" % lock
     key = hashlib.sha1(data + json.dumps([install, profile.get("link", "node_modules")]).encode("utf-8"))
     folder = os.path.join(deps_root, key.hexdigest()[:16])
-    failed, done_mark = os.path.join(folder, "FAILED"), os.path.join(folder, "DONE")
-    if os.path.exists(done_mark):
+    if os.path.exists(os.path.join(folder, "DONE")):
         return folder, ""
-    if os.path.exists(failed):
-        with open(failed, encoding="utf-8") as handle:
-            return None, handle.read()
     os.makedirs(folder, exist_ok=True)
     _write(os.path.join(folder, os.path.basename(lock)), data.decode("utf-8", "replace"))
     sibling = os.path.join(os.path.dirname(lock), "package.json")
@@ -1350,7 +1422,18 @@ def _ensure_deps(repo: str, sha: str, profile: dict, deps_root: str):
         _write(os.path.join(folder, "package.json"), _file_at(repo, sha, sibling).decode("utf-8", "replace"))
     except ValueError:
         pass
-    steps = install if isinstance(install[0], (list, tuple)) else [install]
+    why = _install_once(folder, install if isinstance(install[0], (list, tuple)) else [install])
+    return (None, why) if why else (folder, "")
+
+
+def _install_once(folder: str, steps) -> str:
+    """Run the install `steps` in `folder`, once: "" or why it is unusable, kept in its DONE or FAILED mark."""
+    failed, done_mark = os.path.join(folder, "FAILED"), os.path.join(folder, "DONE")
+    if os.path.exists(done_mark):
+        return ""
+    if os.path.exists(failed):
+        with open(failed, encoding="utf-8") as handle:
+            return handle.read()
     for step in steps:
         argv = [part.replace("{deps}", folder) for part in step]
         try:
@@ -1363,9 +1446,9 @@ def _ensure_deps(repo: str, sha: str, profile: dict, deps_root: str):
             why = "install did not run: %s" % error
         if why:
             _write(failed, why)
-            return None, why
+            return why
     _write(done_mark, "ok")
-    return folder, ""
+    return ""
 
 
 def _make_checkout(repo: str, sha: str, dest: str, skip, overrides: dict, deps, profile: dict) -> None:
@@ -1471,7 +1554,10 @@ def replay_pr(repo: str, sha: str, profile: dict, limit: int, seed: int = 0, sui
     `pr_budget` seconds, counted from the start of this call, had passed before it started. It is never
     a survivor. `progress(line)`, when given, gets one line as each mutant finishes.
     `deps` is a folder shared by many calls, for the installs; None makes one and removes it.
-    A run is read as in report mode: only an assertion kills, and an unusable suite is not a killer.
+    A run is read as in report mode: only an assertion kills, and an unusable suite is not a killer. Without
+    `select_all`, each suite runs on the clean source before any mutant. With it, a suite runs clean only after it went
+    red on a mutant, the (mutant, suite) pairs run side by side in `suite_order`, a mutant's first confirmed kill stops
+    its other suites, and `progress` also gets one line for each suite run and each clean run.
     `base` is the commit the added lines are read against (default: the first parent of `sha`), so a
     change that is no merge commit can be scored from its merge base. `select_all` (the `--changed` mode)
     runs, on the mutants of each file, every suite the profile's `select` lists for it, changed or not;
@@ -1598,11 +1684,52 @@ def _select_suites(profile: dict, dest: str, path: str, suites, timeout: float =
     return chosen, note
 
 
+NAME_WORDS_DROPPED = re.compile(r"tests?|unit|spec|selftest|t\d+")  # words that say "suite" and name no subject
+RUN_WORDS = {"pass": "green", "assert": "red", "crash": "crashed", "build": "build error", "timeout": "timeout"}
+
+
+def _name_words(rel: str) -> set:
+    stem = os.path.splitext(os.path.basename(rel))[0].lower()
+    return {word for word in re.split(r"[^a-z0-9]+", stem) if word and not NAME_WORDS_DROPPED.fullmatch(word)}
+
+
+def suite_order(path: str, suites, changed, read) -> list:
+    """`suites` in the order the `--changed` mode runs them against mutants of `path`, to meet a kill early with no run
+    up front: the suite named after the file, then the others, and last a suite whose text (`read(file)`) names at least
+    half of the other files listed. Within each, the larger share of name words in common, then a changed suite, then
+    the name."""
+    wanted = _name_words(path)
+    files = {split_suite(suite)[0] for suite in suites}
+
+    def key(suite):
+        file = split_suite(suite)[0]
+        words = _name_words(file)
+        rank = 1
+        if wanted and words == wanted:
+            rank = 0
+        else:
+            others = files - {file}
+            if others:
+                text = read(file)
+                if 2 * sum(os.path.basename(other) in text for other in others) >= len(others):
+                    rank = 2
+        share = len(words & wanted) / len(words | wanted) if words | wanted else 0
+        return rank, -share, suite not in changed, suite
+
+    return sorted(suites, key=key)
+
+
+def _progress_name() -> str:
+    """A name in letters for one progress line: the hang stop ignores numbers, so like lines would read as one repeating."""
+    return str(next(_PROGRESS_NAMES)).translate(str.maketrans("0123456789", "ghijklmnop"))
+
+
 def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, suite_timeout, jobs, deps,
                deadline=None, progress=None, select_all=False, wall_deadline=False):
     """The body of `replay_pr`, inside the temp folder `own`."""
     clean = {}  # path -> the text a clean run holds: the source, or its normalized form for Python
     found, parse_errors = [], {}
+    typescript = None  # asked once, at the first non-Python file with a changed line
     for path in code:
         try:
             text = _file_at(repo, sha, path).decode("utf-8")
@@ -1616,7 +1743,13 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                 with open(scratch, "w", encoding="utf-8", newline="") as handle:
                     handle.write(text)
                 clean[path] = text
-                made = js_mutants(scratch, lines=lines)
+                if lines and typescript is None:
+                    typescript = _typescript_dir(repo, sha, profile, deps)
+                folder, why = typescript if lines else (None, "")
+                if why:
+                    parse_errors[path] = "no typescript package: %s" % why
+                    continue
+                made = js_mutants(scratch, lines=lines, typescript=folder)
         except UnicodeDecodeError as error:
             parse_errors[path] = "not UTF-8: %s" % error
             continue
@@ -1631,6 +1764,7 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
                          else "no mutant on the lines the pull request added")
         if reasons:  # the files did not parse: no mutant ran because none could be made
             row["no_run_cause"] = row["reason"]
+            row["cause_in_skipped"] = True  # the skipped files are the whole cause
         return row
     mutants = _sample(found, limit, seed)
 
@@ -1642,20 +1776,32 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
     cwd_rel = profile.get("cwd", "")
     classify = CLASSIFIERS[profile["classify"]]
 
-    count = max(1, min(jobs, max(len(suites), len(mutants))))
+    # `--changed` sizes its checkouts by its (mutant, suite) pairs, known only after `select` ran in the first one.
+    count = 1 if select_all else max(1, min(jobs, max(len(suites), len(mutants))))
     spare = queue.Queue()
     made_dirs = []
-    try:
-        for number in range(count):
-            dest = os.path.join(own, "w%d" % number)
+    checkout_lock = threading.Lock()  # git's own worktree list takes one writer at a time
+
+    def new_checkout():
+        with checkout_lock:
+            dest = os.path.join(own, "w%d" % len(made_dirs))
             made_dirs.append(dest)
-            try:
-                _make_checkout(repo, sha, dest, set(profile.get("sparse_skip", [])), clean, folder, profile)
-            except (ValueError, OSError) as error:
-                row["reason"] = "checkout failed: %s" % error
-                row["no_run_cause"] = row["reason"]
-                return row
-            spare.put(dest)
+            _make_checkout(repo, sha, dest, set(profile.get("sparse_skip", [])), clean, folder, profile)
+        return dest
+
+    def add_checkouts(wanted):
+        try:
+            while len(made_dirs) < wanted:
+                spare.put(new_checkout())
+        except (ValueError, OSError) as error:
+            row["reason"] = "checkout failed: %s" % error
+            row["no_run_cause"] = row["reason"]
+            return False
+        return True
+
+    try:
+        if not add_checkouts(count):
+            return row
 
         def borrow(work):
             dest = spare.get()
@@ -1664,12 +1810,12 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
             finally:
                 spare.put(dest)
 
-        def run_one(dest, suite, bound):
+        def run_one(dest, suite, bound, **options):
             return run_suite_file(dest, suite, bound, argv=suite_command(profile, suite, folder), classify=classify,
-                                  cwd=os.path.join(dest, cwd_rel))
+                                  cwd=os.path.join(dest, cwd_rel), **options)
 
         # The suites that `select` lists for each file. None for a file means no list (no select, or it failed): the
-        # changed suites run. With `select_all` the listed suites are the ones to run, so they take the control run.
+        # changed suites run. With `select_all` the listed suites are the ones to run.
         changed = list(suites)
         paths = sorted({mutant[0] for mutant in mutants})
         head_copies = {}  # select argv part -> its copy at HEAD (None when HEAD has none), read once per replay
@@ -1705,43 +1851,69 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
             if lines:
                 suites = sorted(whole | lines)
 
-        with ThreadPoolExecutor(max_workers=count) as pool:
-            control = list(pool.map(lambda suite: borrow(lambda dest: run_one(dest, suite, suite_timeout)), suites))
-        usable = []
-        for suite, (kind, seconds) in zip(suites, control):
-            if kind == "pass":
-                usable.append((seconds, suite))
-            else:
-                row["unusable"][suite] = "not green on the clean source (%s)" % kind
-        if not usable and not select_all:
-            row["reason"] = "no suite is green on the clean source"
-            return row
-        usable = [suite for _seconds, suite in sorted(usable)]  # the quickest first: the first assertion ends a mutant
+        # `--replay` runs every suite on the clean source first, so it knows the usable ones and the quickest. The
+        # `--changed` mode takes every suite as usable and runs one clean only after it went red on a mutant.
+        if select_all:
+            usable = suites
+        else:
+            with ThreadPoolExecutor(max_workers=count) as pool:
+                control = list(pool.map(lambda suite: borrow(lambda dest: run_one(dest, suite, suite_timeout)), suites))
+            usable = []
+            for suite, (kind, seconds) in zip(suites, control):
+                if kind == "pass":
+                    usable.append((seconds, suite))
+                else:
+                    row["unusable"][suite] = "not green on the clean source (%s)" % kind
+            if not usable:
+                row["reason"] = "no suite is green on the clean source"
+                return row
+            usable = [suite for _seconds, suite in sorted(usable)]  # the quickest first: the first assertion ends a mutant
+
+        def read(file):
+            try:
+                with open(os.path.join(made_dirs[0], file), encoding="utf-8", errors="replace") as handle:
+                    return handle.read()
+            except OSError:
+                return ""
+
+        def unreached(path):
+            who = "suite" if select_all else "changed suite"
+            row["notes"].append("%s: %s" % (path, "no %s reaches it" % who if not listed_by[path] else
+                                            "the %ss that reach it are unusable" % who))
 
         # The suites to run on the mutants of each file: the usable suites that `select` lists for it, or the usable
         # changed ones when there is no list. A file no usable suite reaches gets none: its mutants are not_run.
         allowed = {}
         for path in paths:
             listed = listed_by[path]
+            allowed[path] = [suite for suite in usable if suite in (changed if listed is None else listed)]
+            if select_all:
+                allowed[path] = suite_order(path, allowed[path], changed, read)
             if listed is None:
-                allowed[path] = [suite for suite in usable if suite in changed]
                 continue
-            allowed[path] = [suite for suite in usable if suite in listed]
             if path in elsewhere:
                 row["notes"].append("%s: %s, not scored" % (path, elsewhere[path]))
             elif not allowed[path]:
-                who = "suite" if select_all else "changed suite"
-                row["notes"].append("%s: %s" % (path, "no %s reaches it" % who if not listed else
-                                                "the %ss that reach it are unusable" % who))
+                unreached(path)
 
         expired = threading.Event()  # set by the deadline timer, after it has stopped the live suites
         progress_lock = threading.Lock()  # print writes text and newline apart, so workers' lines would interleave
+
+        def say_mutant(path, label, kinds):
+            verdict = ("killed" if "assert" in kinds else "timeout" if "timeout" in kinds
+                       else "crashed" if kinds & NOT_RED_KINDS else "survived")
+            with progress_lock:
+                progress("  #%d mutant %s %s  %s:%d %s"
+                         % (row["pr"], _progress_name(), verdict, path, _line_of(label), label))
+
+        def passed_deadline():
+            return deadline is not None and (time.time() > deadline or expired.is_set())
 
         def score(dest, mutant):
             path, label, text = mutant
             if not allowed[path]:
                 return None
-            if deadline is not None and (time.time() > deadline or expired.is_set()):
+            if passed_deadline():
                 return CUT
             _write(os.path.join(dest, path), text)
             try:
@@ -1760,13 +1932,141 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
             if "assert" not in kinds and expired.is_set():
                 return CUT  # the deadline killed a suite part way: its exit says nothing about the mutant
             if progress:
-                verdict = ("killed" if "assert" in kinds else "timeout" if "timeout" in kinds
-                           else "crashed" if kinds & NOT_RED_KINDS else "survived")
-                with progress_lock:
-                    # Each line carries a name in letters: the hang stop ignores numbers, so like mutants would read as one line repeating
-                    name = str(next(_PROGRESS_NAMES)).translate(str.maketrans("0123456789", "ghijklmnop"))
-                    progress("  #%d mutant %s %s  %s:%d %s" % (row["pr"], name, verdict, path, _line_of(label), label))
+                say_mutant(path, label, kinds)
             return kinds
+
+        # `--changed`: one task for each (mutant, suite) pair. `count` mutants at a time take their suites in order, so
+        # a core with no mutant of its own runs the next suite of an open one.
+        def spread():
+            pairs = sorted((number // count, rank, number, suite) for number, mutant in enumerate(mutants)
+                           for rank, suite in enumerate(allowed[mutant[0]]))
+            states = [{"stop": RunStop(), "results": {}, "started": False, "killed": False, "cut": False,
+                       "left": len(allowed[mutant[0]])} for mutant in mutants]
+            clean_locks = {suite: threading.Lock() for suite in suites}
+            clean_kinds = {}
+            state_lock = threading.Lock()
+            done = [0]
+
+            def run_suite(dest, suite, **options):
+                temp = tempfile.mkdtemp(prefix="t", dir=own)
+                try:
+                    return run_one(dest, suite, suite_timeout, temp=temp, **options)
+                finally:
+                    shutil.rmtree(temp, ignore_errors=True)
+
+            def renew(box):
+                """A new checkout in place of `box[0]`. A suite that failed or was killed runs no clean-up, so what it
+                left there can turn a later run red. The new one is made first: a refused checkout must not leave the
+                queue empty."""
+                old, box[0] = box[0], new_checkout()
+                with checkout_lock:
+                    _drop_checkout(repo, old)
+
+            def clean_run(box, suite):
+                """The kind of `suite` on the clean source, run once in the checkout `box[0]`, which must be unused since
+                its last failed run. None when the deadline ended the run."""
+                with clean_locks[suite]:
+                    if suite not in clean_kinds:
+                        try:
+                            kind, seconds = run_suite(box[0], suite)
+                        except RuntimeError:
+                            if expired.is_set():
+                                return None
+                            raise
+                        if kind != "pass" and expired.is_set():
+                            return None
+                        clean_kinds[suite] = kind
+                        if kind != "pass":
+                            renew(box)
+                            row["unusable"][suite] = "not green on the clean source (%s)" % kind
+                        if progress:
+                            with progress_lock:
+                                progress("  clean run %s: %s  %s, %.1fs"
+                                         % (_progress_name(), RUN_WORDS[kind], suite, seconds))
+                    return clean_kinds[suite]
+
+            def pair(box, number, suite):
+                path, label, text = mutants[number]
+                state = states[number]
+                with state_lock:
+                    if state["killed"] or suite in row["unusable"]:
+                        return
+                    if not state["started"] and passed_deadline():
+                        state["cut"] = True
+                        return
+                    state["started"] = True
+                _write(os.path.join(box[0], path), text)
+                try:
+                    kind, seconds = run_suite(box[0], suite, stop=state["stop"])
+                except RunStopped:
+                    return
+                except RuntimeError:  # `run_in_group` refuses a start after `request_stop`
+                    if expired.is_set():
+                        state["cut"] = True
+                        return
+                    raise
+                finally:
+                    _write(os.path.join(box[0], path), clean[path])
+                stopped = state["stop"].stopped
+                if progress:
+                    with state_lock:
+                        left = len(pairs) - done[0] - 1
+                    with progress_lock:
+                        progress("  suite run %s: %s  %s  on %s:%d, %.1fs, %d of %d runs left"
+                                 % (_progress_name(), "stopped" if stopped else RUN_WORDS[kind], suite, path,
+                                    _line_of(label), seconds, left, len(pairs)))
+                if stopped or kind != "pass":
+                    renew(box)  # before any clean run, and before the next mutant takes this checkout
+                if stopped:
+                    return
+                if kind != "pass":
+                    if state["killed"]:
+                        return
+                    green = clean_run(box, suite)
+                    if green is None or (kind != "assert" and expired.is_set()):
+                        state["cut"] = True  # the deadline killed a run: it says nothing about the mutant
+                        return
+                    if green != "pass":
+                        return
+                state["results"][suite] = kind
+                if kind == "assert":
+                    state["killed"] = True
+                    stop_runs(state["stop"])
+
+            def task(item):
+                _group, _rank, number, suite = item
+
+                box = [spare.get()]
+                try:
+                    pair(box, number, suite)
+                finally:
+                    spare.put(box[0])  # `pair` may have put a new checkout in place of the one it took
+                state = states[number]
+                with state_lock:
+                    done[0] += 1
+                    state["left"] -= 1
+                    finished = not state["left"]
+                if finished and progress:
+                    kinds = outcome(number)
+                    if kinds is not None and kinds is not CUT:
+                        say_mutant(mutants[number][0], mutants[number][1], kinds)
+
+            def outcome(number):
+                state = states[number]
+                if state["killed"]:
+                    return {"assert"}
+                if state["cut"]:
+                    return CUT
+                return {kind for suite, kind in state["results"].items() if suite not in row["unusable"]} or None
+
+            with ThreadPoolExecutor(max_workers=count) as pool:
+                list(pool.map(task, pairs))
+            return [outcome(number) for number in range(len(mutants))]
+
+        if select_all:
+            count = max(1, min(jobs, sum(len(allowed[mutant[0]]) for mutant in mutants)))
+            if not add_checkouts(count):
+                return row
 
         timer = None
         if wall_deadline and deadline is not None:
@@ -1778,8 +2078,15 @@ def _replay_in(repo, sha, profile, row, code, suites, base, own, limit, seed, su
             timer.daemon = True
             timer.start()
         try:
-            with ThreadPoolExecutor(max_workers=count) as pool:
-                outcomes = list(pool.map(lambda mutant: borrow(lambda dest: score(dest, mutant)), mutants))
+            if select_all:
+                outcomes = spread()
+                for path in paths:
+                    if (listed_by[path] is not None and path not in elsewhere and allowed[path]
+                            and all(suite in row["unusable"] for suite in allowed[path])):
+                        unreached(path)
+            else:
+                with ThreadPoolExecutor(max_workers=count) as pool:
+                    outcomes = list(pool.map(lambda mutant: borrow(lambda dest: score(dest, mutant)), mutants))
         finally:
             if timer is not None:
                 timer.cancel()
@@ -1918,20 +2225,28 @@ def changed_summary(rows) -> dict:
     sorted unique `path:line` of each line with a mutant that survived or was not run. A line with one killed and one
     surviving mutant is untested: the share counts mutants, and the list names the lines where a wrong edit got through.
     A mutant that is not scored is counted in not_run, and its line is in `not_scored` (`path:line (why)`), not in
-    `untested`."""
+    `untested`. `not_read` names each skipped file, and each part with a `no_run_cause` its skipped files do not explain."""
     total = {key: sum(row.get(key, 0) for row in rows)
              for key in ("made", "killed", "crashed", "timeout", "survived", "not_run")}
     lines = {(path, line) for row in rows for path, line, _label in row.get("survivors", []) + row.get("not_run_at", [])}
     total["untested"] = ["%s:%d" % pair for pair in sorted(lines)]
     unscored = {(path, line, why) for row in rows for path, line, _label, why in row.get("not_scored_at", [])}
     total["not_scored"] = ["%s:%d (%s)" % where for where in sorted(unscored)]
+    not_read = []
+    for row in rows:
+        not_read += ["%s (%s)" % item for item in sorted(row.get("skipped", {}).items())]
+        if row.get("no_run_cause") and not row.get("cause_in_skipped"):
+            what = "the %s part" % row["part"] if row.get("part") else "the change"
+            not_read.append("%s (%s)" % (what, row["no_run_cause"]))
+    total["not_read"] = not_read
     return total
 
 
 def format_changed(rows) -> str:
     """The `--changed` report: each row as `format_replay_row` writes it, then one `catch share: K/R` line (K killed over R
     mutants that ran, a crash is no kill; a percentage only when R is above 0, so UNKNOWN never reads as a rate), then one
-    `untested: path:line` line for each untested line, then one `not scored: path:line (why)` line for each not scored."""
+    `untested: path:line` line for each untested line, then one `not scored: path:line (why)` line for each not scored,
+    then one `not read: what (why)` line for each changed file or part that was not read."""
     total = changed_summary(rows)
     ran = total["made"] - total["not_run"]
     lines = [format_replay_row(row) for row in rows]
@@ -1939,6 +2254,7 @@ def format_changed(rows) -> str:
     lines.append("catch share: %d/%d%s" % (total["killed"], ran, " (%s)" % share if share else ""))
     lines.extend("untested: %s" % where for where in total["untested"])
     lines.extend("not scored: %s" % where for where in total["not_scored"])
+    lines.extend("not read: %s" % what for what in total["not_read"])
     return "\n".join(lines)
 
 

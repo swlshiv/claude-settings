@@ -91,8 +91,9 @@ LOG_CHECKS_EXTRA.append(("rm-var: the taint spellings name the literal path at t
 LOG_CHECKS_EXTRA.append(("mask_script: unclosed double quote then 64 KB of escaped quotes "
                          "returns within 1 s", mask_long_case))
 # F2, a memory bound. A 64 KB script of deeply nested closed templates must scan within 200 MB. The
-# child sets RLIMIT_AS where the platform accepts it. macOS refuses that call (ValueError), so there
-# the child's peak RSS is the bound. Non-posix hosts skip the case with a note: no resource module.
+# child sets RLIMIT_AS where the platform accepts it, and then that limit alone is the bound: on
+# Linux a child's ru_maxrss starts at its parent's peak. macOS refuses that call (ValueError), so
+# there the child's peak RSS is the bound. Non-posix hosts skip the case with a note: no resource module.
 MASK_MEM_LIMIT_BYTES = 200 * 1024 * 1024
 MASK_MEM_SCRIPT = "`${" * 13000 + "1" + "}`" * 13000  # 65001 bytes, every template closed
 
@@ -125,10 +126,10 @@ def mask_memory_case():
     limit, rss = json.loads(got.stdout)
     # ru_maxrss is bytes on darwin and kilobytes elsewhere.
     peak = rss if sys.platform == "darwin" else rss * 1024
-    if peak > MASK_MEM_LIMIT_BYTES:
+    if limit == 'peak RSS' and peak > MASK_MEM_LIMIT_BYTES:
         return False, "peak %d MB, over the %d MB bound (%s)" % (
             peak // (1024 * 1024), MASK_MEM_LIMIT_BYTES // (1024 * 1024), limit)
-    return True, "64 KB of nested templates scanned, peak under %d MB (%s)" % (
+    return True, "64 KB of nested templates scanned within %d MB (%s)" % (
         MASK_MEM_LIMIT_BYTES // (1024 * 1024), limit)
 
 

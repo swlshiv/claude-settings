@@ -39,6 +39,7 @@ _page_db_method = getattr(_SHARED_NAMES, "page_db_method", lambda name: None)
 # With no readable shared_names, only the desktop tool is still a page call.
 is_page_call = getattr(_SHARED_NAMES, "is_page_call", lambda name, inp: name in (DATA_TOOL, "mcp__" + DATA_TOOL))
 _checkin_tool = getattr(_SHARED_NAMES, "checkin_tool", lambda name: None)
+_sets_wake = getattr(_SHARED_NAMES, "sets_wake", lambda short, inp: short != "update_trigger")
 
 # The keys of shared_names.SESSION_SENDS. The literal is a copy for a missing or old shared_names.py, without which no
 # send would be judged; hooks/test_shared_names.py holds it equal to the table.
@@ -570,7 +571,7 @@ def one_time_checkin(use, failed, checkin_tools):
     check-in tool is one-shot unless `recurring` is true."""
     name = _checkin_tool(str(use.get("name", "")))
     inp = use.get("input")
-    if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict):
+    if name not in checkin_tools or use.get("id") in failed or not isinstance(inp, dict) or not _sets_wake(name, inp):
         return False
     return inp.get("recurring") is False or (name != "CronCreate" and inp.get("recurring") is not True)
 
@@ -590,7 +591,7 @@ def _local_tzinfo():
 
 def checkin_wait_minutes(inp, when, default_tz=None):
     """How many minutes ahead a check-in set at epoch seconds `when` asks to wake: the larger of its delay_minutes (a number
-    or a string of digits), its delaySeconds / 60 and its `at` time (ISO-8601) minus `when`. `inp` is the check-in's input
+    or a string of digits), its delaySeconds / 60 and its `at` or `run_once_at` time (ISO-8601) minus `when`. `inp` is the check-in's input
     dict. An `at` with no offset reads in `default_tz`, and is skipped when that is None. None when no field reads. The home of
     this reader for transcript scans: hooks/stall_watch.py checkin_minutes_ahead calls it. hooks/guard_ci_wait.py
     ci_wait_minutes keeps its own reader, because its clock reads "now"."""
@@ -605,8 +606,9 @@ def checkin_wait_minutes(inp, when, default_tz=None):
     seconds = inp.get("delaySeconds")  # a ScheduleWakeup check-in
     if isinstance(seconds, (int, float)) and not isinstance(seconds, bool):
         waits.append(seconds / 60)
-    at = inp.get("at")
-    if isinstance(at, str) and when is not None:
+    for at in (inp.get("at"), inp.get("run_once_at")):
+        if not (isinstance(at, str) and when is not None):
+            continue
         from datetime import datetime
         raw = at.strip()
         try:
@@ -628,7 +630,7 @@ def checkin_delay(use, when):
     inp = use.get("input")
     if not isinstance(inp, dict):
         return None
-    minutes = checkin_wait_minutes(inp, when, _local_tzinfo() if isinstance(inp.get("at"), str) else None)
+    minutes = checkin_wait_minutes(inp, when, _local_tzinfo() if isinstance(inp.get("at") or inp.get("run_once_at"), str) else None)
     return None if minutes is None else max(minutes, 0) * 60
 
 
@@ -693,6 +695,9 @@ def queued_send_cleared(records, use_id, failed, checkin_tools, aliases=None):
             continue
         for use in uses:
             delay = checkin_delay(use, at)
+            # A check-in moved to a time that is not after its own call set no timer.
+            if delay == 0 and _checkin_tool(str(use.get("name", ""))) == "update_trigger":
+                continue
             if delay is not None and one_time_checkin(use, failed, checkin_tools):
                 fire_times.append(at + delay)
     return False
@@ -720,11 +725,19 @@ def last_incoming_index(records, acks=None, queued=False, after_reply=False, not
     message record starts a turn as before, except a Stop hook's feedback record, which starts none: the correction answers
     the turn the hook refused.
 
-    `acks` maps a sender id to the send targets that reach it. A peer message from that sender, after a
+    `acks` maps a sender id to the send targets that reach it (a `mail send` shown `sent` targets its address,
+    mail_targets). A peer message from that sender, after a
     send of the same turn to one of those targets, is the ack of that send: it starts no turn, and the
     sends before it stay in the turn. The ack uses up that sender's targets, so only its first reply is an
-    ack; a later message from it starts a turn."""
+    ack; a later message from it starts a turn.
+
+    With `acks` given, a mail reply is an ack too: a `mail wait` task notice (is_mail_wait_notice) whose turn start listing
+    names, as `re`, a mail this turn sent, and holds no request that no earlier listing held, starts no turn. It names no
+    sender, so the `re` id is its proof. Each mail is acked once."""
     found, sent, between_calls = None, set(), False
+    mails = None  # mail_sends, read only once a send or a reply line needs it
+    waits, requested = None, set()  # mail_wait_ids, read at the first notice; the request mail listed so far
+    uses, before, acked = [], None, set()  # this turn's tool_use ids, and the turn a task notice just ended
     for i, rec in enumerate(records):
         queued_here = queued and queued_prompt(rec) is not None
         if is_incoming(rec) or queued_here:
@@ -734,13 +747,34 @@ def last_incoming_index(records, acks=None, queued=False, after_reply=False, not
             if reach & sent:
                 sent -= reach
                 continue
-            found, sent = i, set()
-        elif acks and not rec.get("isSidechain"):
+            if acks is not None and waits is None:
+                waits = mail_wait_ids(records)
+            notice = acks is not None and is_mail_wait_notice(rec, waits)
+            before = (found, sent, uses) if notice else None
+            found, sent, uses = i, set(), []
+        elif acks is not None and not rec.get("isSidechain"):
             for use in tool_uses(rec):
+                uses.append(use.get("id"))
                 sent |= send_targets(use)
+                if acks:
+                    mails = mail_sends(records) if mails is None else mails
+                    for _, addr in mails.get(use.get("id"), ()):
+                        sent |= mail_targets(addr)
+            listing = _turn_start_listing(rec)
+            requests = set(MAIL_REQUEST_LINE_RE.findall(listing))
+            replies = MAIL_REPLY_LINE_RE.findall(listing) if before and requests <= requested else []
+            requested |= requests
+            if replies:
+                mails = mail_sends(records) if mails is None else mails
+                answered = {mid for use_id in before[2] for mid, _ in mails.get(use_id, ())} - acked
+                if answered.intersection(replies):
+                    acked |= answered.intersection(replies)
+                    found, sent, uses = before[0], before[1] | sent, before[2] + uses
+                    before = None
         if rec.get("isSidechain") or rec.get("type") == BLOB_TYPE:
             continue
         if rec.get("type") == "assistant":
+            before = None  # the turn start's lines come before the first answer
             between_calls = any(True for _ in tool_uses(rec))
         elif rec.get("type") == "user":
             between_calls = _holds_tool_result(rec)
@@ -996,6 +1030,93 @@ def send_targets(use):
     if use.get("name") not in SEND_TOOLS or not isinstance(inp, dict):
         return set()
     return {v for v in (inp.get("session_id"), inp.get("to")) if isinstance(v, str)}
+
+
+# `mail send` and `mail status` as a shell call runs them, and the lines bin/mail prints for them (decision
+# session-messages, "Receipt").
+MAIL_SEND_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+send\b")
+MAIL_STATUS_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+status\b")
+MAIL_SENT_LINE_RE = re.compile(r"^sent ([0-9a-f]{12}) to (\S+)", re.M)
+# A turn start's line for a mail that is a reply (hooks/mail.py `render`): group 1 is the mail id it answers.
+MAIL_REPLY_LINE_RE = re.compile(r"^mail: [0-9a-f]{12} from \S+ kind reply re ([0-9a-f]{12}),", re.M)
+MAIL_WAIT_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+wait\b")
+# A turn start's line for a mail that is a new piece of work: group 1 is its id.
+MAIL_REQUEST_LINE_RE = re.compile(r"^mail: ([0-9a-f]{12}) from \S+ kind request\b", re.M)
+# The call that started the job a task notice ends. The notice names the job's description, never its command.
+TOOL_USE_ID = re.compile(r"<tool-use-id>\s*([^<\s]+)\s*</tool-use-id>")
+# With no readable shared_names no record is a task notice, so no mail reply is an ack.
+_TASK_NOTICE = tuple(t for t in [getattr(_SHARED_NAMES, "TASK_NOTIFICATION_TAG", None)] if t)
+MAIL_TAKEN_LINE_RE = re.compile(r"^([0-9a-f]{12}) taken\b", re.M)
+# With no readable shared_names no shell call is read, so no mail counts.
+_SHELL_TOOLS = getattr(_SHARED_NAMES, "SHELL_TOOLS", ())
+
+
+def _shell_calls(records, command_re):
+    """{tool_use id: use} of each main-session shell call whose command matches `command_re`."""
+    return {u.get("id"): u for r in records if not r.get("isSidechain") for u in tool_uses(r)
+            if u.get("name") in _SHELL_TOOLS and isinstance(u.get("input"), dict)
+            and command_re.search(str(u["input"].get("command", "")))}
+
+
+def _shell_results(records, command_re):
+    """(use, output) of each main-session shell call whose command matches `command_re` and that did not fail, in result
+    order."""
+    calls = _shell_calls(records, command_re)
+    if not calls:
+        return []
+    failed = failed_tool_use_ids(records)
+    return [(calls[b["tool_use_id"]], result_text(b)) for r in records if r.get("type") == "user"
+            for b in tool_results(r) if b.get("tool_use_id") in calls and b.get("tool_use_id") not in failed]
+
+
+def mail_sends(records):
+    """{tool_use id: [(mail id, address)]} for the mail each call of `records` sent: the call did not fail, is from no
+    sidechain, and its result holds the `sent <id> to <addr>` line. What a mail says is read from the stored mail
+    (hooks/mail.py `stored_body`), never from the call. Cost: one pass over the records, a second when one holds a
+    `mail send`; no file, no process."""
+    sends = {}
+    for use, out in _shell_results(records, MAIL_SEND_CMD_RE):
+        lines = MAIL_SENT_LINE_RE.findall(out)
+        if lines:
+            sends[use.get("id")] = lines
+    return sends
+
+
+def mail_taken_ids(records):
+    """The mail ids a `mail status` result in `records` shows taken."""
+    return {mid for _, out in _shell_results(records, MAIL_STATUS_CMD_RE) for mid in MAIL_TAKEN_LINE_RE.findall(out)}
+
+
+def mail_wait_ids(records):
+    """The tool_use ids of the `mail wait` calls in `records`."""
+    return set(_shell_calls(records, MAIL_WAIT_CMD_RE))
+
+
+def is_mail_wait_notice(rec, waits):
+    """True when the message record `rec` is the task notice of a call in `waits` (mail_wait_ids). Another job's notice
+    is not."""
+    if not (_TASK_NOTICE and opens_with_frame(rec, _TASK_NOTICE)):
+        return False
+    named = TOOL_USE_ID.search(_record_text(rec))
+    return bool(named) and named.group(1) in waits
+
+
+def _turn_start_listing(rec):
+    """The text of `rec` when it is a UserPromptSubmit hook's output, else "". Its content is a string, or a list of
+    strings for the hook's `additionalContext`."""
+    att = rec.get("attachment") if rec.get("type") == "attachment" and not rec.get("isSidechain") else None
+    if not isinstance(att, dict) or att.get("hookEvent") != "UserPromptSubmit":
+        return ""
+    content = att.get("content")
+    if isinstance(content, list):
+        content = "\n".join(c for c in content if isinstance(c, str))
+    return content if isinstance(content, str) else ""
+
+
+def mail_targets(addr):
+    """What a mail address names, to compare with a send_message target: the address itself, and for a session's own
+    address (`cloud/<id>`, `pc/<host>/<repo>/<id>`) its last part, the id."""
+    return {addr, addr.rsplit("/", 1)[1]} if addr.startswith(("cloud/", "pc/")) else {addr}
 
 
 def result_text(block):
