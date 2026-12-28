@@ -13,7 +13,7 @@ The hold is lifted for three parts: a mailed send counting as a send, the cloud 
 
 - Owner, 15:38 CST Dec 27, 2026, in lane off-artifacts' chat: "Go", to "say 'lift the hold, rebuild the two parts'. I build them on today's code, then archive and close the old pull request."
 - Page item 1426, option a (Yes), closed 15:48 CST Dec 27, 2026. Its Goal line carries "a question a session mails counts as asked". How a feedback duty and a consult count a mail is the lane's reading (decision `session-messages`, "Receipt").
-- Page item 1415, option b, "Short names and step mail" (owner, 15:50 CST Dec 27, 2026: "Yes have this built as part of the session that's taking on the other question I just answered about git messaging include this"). Its build is on branch `lane/mail-short-names`.
+- Page item 1415, option b, "Short names and step mail" (owner, 15:50 CST Dec 27, 2026: "Yes have this built as part of the session that's taking on the other question I just answered about git messaging include this"). Its build is on main (PR 6017).
 
 ## Lane reading and plan (not the ruling)
 
