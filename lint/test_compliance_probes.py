@@ -10870,10 +10870,15 @@ class FixedWait(StrictSteps, unittest.TestCase):
 
     def unreadable(self, files):
         repo = self.tree(files)
+        self.bytes_file(repo)
+        return repo.run("fixed-wait")
+
+    def bytes_file(self, repo):
+        """Tracks a test file in `repo` that is not UTF-8, so the finder cannot read it."""
+        os.makedirs(os.path.join(repo.root, "t"), exist_ok=True)
         with open(os.path.join(repo.root, "t", "test_bytes.py"), "wb") as handle:
             handle.write(b"# \xe9\n")
         repo.git("add", "t/test_bytes.py")
-        return repo.run("fixed-wait")
 
     def item(self, lines, path, category, count, first):
         found = [line for line in lines if line.startswith("  %s: " % path)]
@@ -10931,14 +10936,45 @@ class FixedWait(StrictSteps, unittest.TestCase):
             self.assertIn("t/test_a.py: gap - ", out)
             self.assertIn("t/test_bytes.py", out)
 
-    def test_strict_counts_each_file_as_a_miss(self):
+    def warned(self, lines, *paths):
+        """One `warning: fixed-wait:` line of a strict run for each of `paths`, in order, and no other."""
+        found = [line for line in lines if line.startswith("warning: fixed-wait:")]
+        self.assertEqual(len(found), len(paths), "want a warning line per file: %r" % lines)
+        for path, line in zip(paths, found):
+            self.assertIn(path, line, lines)
+
+    def test_strict_warns_for_each_file_and_counts_no_miss(self):
         # Written before `child`, which commits them: a commit after the hand readings makes those stale.
         repo = Repo(self, origin=True).write("t/test_a.py", self.SLEEPS).write("t/test_b.py", self.ELAPSED)
         code, lines, _ = self.strict(self.child(repo=repo), real=("fixed-wait",))
-        self.assertEqual((code, len(lines)), (1, 3), "want a miss line per file and the last line: %r" % lines)
-        for path, line in zip(("t/test_a.py", "t/test_b.py"), lines):
-            self.assertIn(path, line, lines)
-        self.assertTrue(lines[-1].startswith(self.FAIL + "2 miss(es), 0 unknown;"), lines)
+        self.assertEqual(code, 0, "a warning group failed strict: %r" % lines)
+        self.warned(lines, "t/test_a.py", "t/test_b.py")
+        self.assertEqual(len(lines), 3, "want the two warnings and the last line: %r" % lines)
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+
+    def test_strict_warns_for_a_file_the_finder_cannot_read_and_passes(self):
+        repo = Repo(self, origin=True)
+        self.bytes_file(repo)
+        code, lines, _ = self.strict(self.child(repo=repo), real=("fixed-wait",))
+        self.assertEqual(code, 0, "a warning group's unread file failed strict: %r" % lines)
+        self.assertIn("t/test_bytes.py", "\n".join(line for line in lines if line.startswith("warning: ")),
+                      "no warning names the unread file: %r" % lines)
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+
+    def test_strict_counts_another_groups_miss_beside_the_warning(self):
+        repo = Repo(self, origin=True).write("t/test_a.py", self.SLEEPS)
+        code, lines, _ = self.strict(self.child(repo=repo), real=("fixed-wait",),
+                                     layout=("layout: out\n  src: gap - planted\n", 1))
+        self.counted((code, lines), 1)
+        self.warned(lines, "t/test_a.py")
+
+    def test_parent_warns_for_a_fixed_wait_and_does_not_go_red(self):
+        code, out = ParentRun.only(self, "fixed-wait", self.tree({"t/test_a.py": self.SLEEPS}))
+        self.assertEqual(code, 0, "a warning group turned the parent run red: " + out)
+        found = ReportOnly.warnings(out)
+        self.assertEqual(len(found), 1, "want one CI warning: " + out)
+        self.assertTrue(found[0].startswith("::warning title=fixed-wait (report only)::"), found[0])
+        self.assertIn("t/test_a.py", found[0])
 
     def test_the_group_is_registered_and_has_its_row_in_probes_md(self):
         probes = load_probes()
