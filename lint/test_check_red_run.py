@@ -1066,7 +1066,8 @@ import { readFileSync } from 'node:fs';
 test('value', () => assert.strictEqual(readFileSync('src/value.txt', 'utf8').trim(), '2'));
 """
 # A suite with its own runner: it prints one `FAIL <case name>` line per failed case, as hooks/case_runner_test.py does. %s: the cases,
-# (name, the value widget() must return); an empty name prints a bare `FAIL`, so the output holds no case name.
+# (name, the value widget() must return); an empty name prints a bare `FAIL`, so the output holds no case name. It ends with that
+# runner's summary line, so each name is its whole line.
 PRINTED_SUITE = """import os
 import sys
 
@@ -1076,8 +1077,23 @@ import widgets
 failed = [name for name, want in %s if widgets.widget() != want]
 for name in failed:
     print(("FAIL " + name).strip())
+print("%%d cases, %%d failed, 0 skipped" %% (%d, len(failed)))
 sys.exit(1 if failed else 0)
 """
+# A suite whose runner puts a detail on the `FAIL` line, in the forms of this repo's runners, and prints no summary line. The detail
+# holds the copy's own path, so it differs in each run. %%s: the cases, as above.
+DETAIL_SUITE = """import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+import widgets
+
+failed = [name for name, want in %s if widgets.widget() != want]
+for name in failed:
+    print("FAIL " + name.replace("@", os.path.abspath(__file__)))
+sys.exit(1 if failed else 0)
+"""
+EPSILON = "lint/test_epsilon.py"
 DELTA = "lint/test_delta.py"
 ALPHA, BETA, CRASH, OFF_LINUX, NODE_SUITE = ("lint/test_alpha.py", "lint/test_beta.py", "lint/test_crash.py", "lint/test_win.py",
                                              "lint/test_gamma.mjs")
@@ -1093,6 +1109,7 @@ jobs:
       - run: node --test lint/test_gamma.mjs
       - run: node --test skills/plain-english-map/tests/typescript-home.test.mjs
       - run: python3 lint/test_delta.py
+      - run: python3 lint/test_epsilon.py
   windows:
     runs-on: windows-latest
     steps:
@@ -1371,16 +1388,20 @@ class PendingRedRunsCase(Fixture):
     def test_a_new_red_case_is_proof_beside_one_that_was_red_at_the_parent(self):
         """Where the runner prints case names, each case that fails now is compared with the same case at the parent: one new red
         proves the line, and the cases red at the parent too are listed. Controls: every red case red at the parent, and output
-        with no case name, are refused."""
+        with no case name, are refused. So is a line whose cases are red at the parent and print a detail that differs in each run."""
         unittest_old = MARKED_SUITE % self.mark(ALPHA)
         unittest_new = unittest_old.replace('if __name__ == "__main__":', "class GadgetCase(unittest.TestCase):\n    def test_widget(self):\n"
                                             "        self.assertEqual(widgets.widget(), 3)\n\n\n" 'if __name__ == "__main__":')
         old_case, new_case, green_case, unnamed = ("CI01 old case", 2), ("CI02 new case", 3), ("CI03 green case", 1), ("", 2)
-        self.start({ALPHA: unittest_old, BETA: PRINTED_SUITE % [old_case], CRASH: PRINTED_SUITE % [old_case], DELTA: PRINTED_SUITE % [unnamed]})
+        printed_suite = lambda *cases: PRINTED_SUITE % (list(cases), len(cases))
+        detailed = [("CI04 slash case :: got @", 2), ("CI05 colon case: got @", 2), ("- CI06 dash case: missing in @", 2)]
+        self.start({ALPHA: unittest_old, BETA: printed_suite(old_case), CRASH: printed_suite(old_case), DELTA: printed_suite(unnamed),
+                    EPSILON: DETAIL_SUITE % detailed})
         same_method = self.pend(ALPHA, text=unittest_new)
-        printed = self.pend(BETA, text=PRINTED_SUITE % [old_case, new_case])
-        none_new = self.pend(CRASH, text=PRINTED_SUITE % [old_case, green_case])
-        no_names = self.pend(DELTA, text=PRINTED_SUITE % [unnamed, ("", 3)])
+        printed = self.pend(BETA, text=printed_suite(old_case, new_case))
+        none_new = self.pend(CRASH, text=printed_suite(old_case, green_case))
+        no_names = self.pend(DELTA, text=printed_suite(unnamed, ("", 3)))
+        new_detail = self.pend(EPSILON, text=DETAIL_SUITE % [*detailed, green_case])
         rc, out = self.prove()
         for sha, rel, listed, new in ((same_method, ALPHA, ("WidgetCase", "test_widget"), "GadgetCase"), (printed, BETA, ("CI01 old case",), "CI02")):
             with self.subTest(new_red=rel):
@@ -1390,7 +1411,8 @@ class PendingRedRunsCase(Fixture):
                 for word in listed:
                     self.assertIn(word, text, "the line does not list the case that was red at the parent too: " + text)
                 self.assertNotIn(new, text, "the line lists the new case as red at the parent: " + text)
-        for sha, label in ((none_new, "every red case is red at the parent"), (no_names, "no case name in the output")):
+        for sha, label in ((none_new, "every red case is red at the parent"), (no_names, "no case name in the output"),
+                           (new_detail, "the same cases, each with a detail that differs from the parent run")):
             with self.subTest(control=label):
                 text = self.line_of(sha, out)
                 self.assertTrue(text.startswith("FAIL:") and "parent" in text, "want the refusal of a run red at the parent: " + text)

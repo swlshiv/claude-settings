@@ -405,6 +405,38 @@ class ReadyChecks(tl.CiJobStub, tm.RecordsEnv):
                 rc, out = self.pre_ready()
             self.assertGreater(len(self.lint_calls()), ran, "a PASS read that failed was taken as no PASS, so no row ran: " + out)
             self.assertIn("could not be read", out, "a PASS read that failed is not named as unknown: " + out)
+        def fetch_fails(cwd, *a, **k):
+            if a[0] == "fetch" and "+refs/heads/feat:refs/remotes/origin/feat" in a:
+                failed.append(a)
+                return 128, "fatal: the branch fetch failed"
+            return real_git(cwd, *a, **k)
+
+        def source_unread(number):
+            failed.append(number)
+            raise merge.Stop("HTTP 502: the source comments read failed")
+
+        real_git, body = merge.git, self.host.body
+        for carry in ("the branch fetch for an older head's PASS", "the comments of the source the body replaces"):
+            with self.subTest("a carried PASS whose read fails is unknown, not missing", read=carry):
+                self.host.posted, self.host.readies[:], self.host.draft, self.host.comments, failed = [], [], True, [], []
+                patches = []
+                if carry.startswith("the branch"):
+                    self.host.comments = [tm.lint_comment(2, self.head("feat"))]
+                    self.on("feat", {"carry-unread.txt": "a commit the lint never read\n"})
+                    patches.append(unittest.mock.patch.object(merge, "git", side_effect=fetch_fails))
+                else:
+                    self.host.body = body + "\nReplaces #5\n"
+                    patches.append(unittest.mock.patch.object(self.host, "source_comments", source_unread, create=True))
+                self.use_ci_job([("PASS", name) for name in READY_WITH_ACTION], 0)
+                ran = len(self.lint_calls())
+                try:
+                    with patches[0]:
+                        rc, out = self.pre_ready()
+                finally:
+                    self.host.body = body
+                self.assertTrue(failed, "premise: the run never made the read that fails: " + out)
+                self.assertGreater(len(self.lint_calls()), ran, "a failed read of a carried PASS was taken as no PASS, so no row ran: " + out)
+                self.assertIn("could not be read", out, "a failed read of a carried PASS is not named as unknown: " + out)
         with self.subTest("control: a repo whose CI is on runs its rows with no lane-lint PASS"):
             self.host.posted, self.host.readies[:], self.host.draft, self.host.comments = [], [], True, []
             self.declare(list(READY_WITH_ACTION))
