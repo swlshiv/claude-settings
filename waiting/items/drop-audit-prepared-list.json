@@ -4,6 +4,12 @@
   "context": "Goal: a faster handoff audit that misses nothing\nProblem (goal): the trial showed no clear saving, and you asked to decide before any build, so should it stop here?\nBased on (notes): the trial session reports 175 seconds of model time with the list, against 163 and 215 without it\nDeparts from: the roadmap has this step as work in hand \u2014 it closes with nothing built\nWaiting on: nothing stopped; the trial session waits to close or build the step\nOne compaction, two plain runs and one list run. All three found the 3 planted items. The list run found 29 of the 30 other items that both plain runs found.\nSeparate gap the trial found: the opened pull request scan found none in a session that opened its pull requests with gh api.",
   "home": "handoff-audit-prepared-list",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-28T00:42:47.059Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "\"Separate gap the trial found: the opened pull request scan found none in a session that opened its pull requests with gh api.\" Have it fix the gaps in the audit first. Then, even if the savings are marginable IF there's a way to mechanically get the audit done marginally faster let's do it?"
+  },
   "n": 1431,
   "options": [
     {
@@ -31,6 +37,8 @@
   "rankWhy": "A session on your computer waits for this answer.",
   "recommended": "a",
   "ref": "step handoff-audit-prepared-list, a script prepares the handoff audit's list",
+  "replied": "2026-12-28T00:44:15Z",
+  "reply": "Taken as: fix the pull request gap first, then build the faster mechanical audit even if the saving is small. I sent that to the session on your computer that ran the trial.",
   "repo": "swlshiv/claude-settings",
   "short": "Drop the audit list?",
   "shown": [

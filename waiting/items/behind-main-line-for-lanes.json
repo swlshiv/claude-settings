@@ -73,15 +73,25 @@
       },
       "replied": "2026-12-27T22:04:00Z",
       "reply": "The plan is ready after 2 refuters: a line at a prompt, by age, that moves nothing. Pick C (1 day) or D (2 days)."
+    },
+    {
+      "answer": {
+        "at": "2026-12-27T22:11:14.942Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "on A, does a checkout not get notified new PRs have merged? should it be upon x amount of prs merged?"
+      },
+      "replied": "2026-12-27T22:11:38Z",
+      "reply": "No: a lane with its own work is not told when pull requests merge, only at start and after a compaction. A count could work, but main took 40 to 168 merges a day (a reviewer's count, Dec 23 to 27), so a small count fires within hours. Age is steadier. Name a count if you still want one."
     }
   ],
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T22:11:14.942Z",
+    "at": "2026-12-28T00:42:47.059Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "on A, does a checkout not get notified new PRs have merged? should it be upon x amount of prs merged?"
+    "note": "Verify there's currently nothing that brings a lane's checkout/work back up to main and no given time like are u usre lanes go that stale and there's no hceck on them that we should remold?"
   },
   "n": 1108,
   "options": [
@@ -130,8 +140,8 @@
   "rankWhy": "Nothing is stopped; it is your own question, and the lane builds only after your yes.",
   "recommended": "c",
   "ref": "step lane-brings-main-in-when-behind (the session start lane's plan, 13:50 CST Dec 11, for your 13:48 CST question)",
-  "replied": "2026-12-27T22:11:38Z",
-  "reply": "No: a lane with its own work is not told when pull requests merge, only at start and after a compaction. A count could work, but main took 40 to 168 merges a day (a reviewer's count, Dec 23 to 27), so a small count fires within hours. Age is steadier. Name a count if you still want one.",
+  "replied": "2026-12-28T00:44:15Z",
+  "reply": "Partly. At a session start, and at a prompt you type, a clean checkout with no commits of its own moves up to main; this session moved 160 commits that way today. A lane with its own commits or unsaved work never moves, and is told it is behind only at a start. The plan remolds that start line to also print at a prompt. How stale lanes get was last measured Dec 11: 3 of 33 over a day, longest 46 hours.",
   "repo": "swlshiv/claude-settings",
   "short": "Behind-main line for lanes",
   "shown": [

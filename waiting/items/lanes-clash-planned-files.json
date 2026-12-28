@@ -20,15 +20,25 @@
     {
       "replied": "2026-12-27T21:59:20Z",
       "reply": "Started: a session is running planners and refuters on it, and brings you the result before anything is built."
+    },
+    {
+      "answer": {
+        "at": "2026-12-27T21:57:57.937Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Let's spawn a session get 2-3 planners and refuters on it and go from there. I definitely want this addressed."
+      },
+      "replied": "2026-12-27T22:14:00Z",
+      "reply": "Yes, step locks fall short: they were built for one holder per step and hold no files. The plan is ready after 3 refuters. Pick C (tell and go on) or D (hold the start). First measure: step notes rarely name files, so the starter would have to write the list."
     }
   ],
   "home": "lanes-clash-same-files",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T21:57:57.937Z",
+    "at": "2026-12-28T00:42:47.059Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Let's spawn a session get 2-3 planners and refuters on it and go from there. I definitely want this addressed."
+    "note": "I need more ideas on this, i imagine it can be near the leasing vein. I do know that B and D are not correct already e"
   },
   "n": 1414,
   "options": [
@@ -75,8 +85,8 @@
   "rankWhy": "A plan stops until you answer.",
   "recommended": "c",
   "ref": "step:lanes-clash-same-files, a new session sees who is already in its files",
-  "replied": "2026-12-27T22:14:00Z",
-  "reply": "Yes, step locks fall short: they were built for one holder per step and hold no files. The plan is ready after 3 refuters. Pick C (tell and go on) or D (hold the start). First measure: step notes rarely name files, so the starter would have to write the list.",
+  "replied": "2026-12-28T00:44:15Z",
+  "reply": "Noted: not B and not D. I asked the planning session for more ideas built on the leases, and they come back to this card.",
   "repo": "swlshiv/claude-settings",
   "short": "Planned folders",
   "shown": [

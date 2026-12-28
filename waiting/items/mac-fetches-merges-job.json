@@ -4,6 +4,12 @@
   "context": "Goal: a merged change reaches your Mac by itself, for Claude's rules and for Chrome's folders\nProblem (rule): Should a small job on your Mac fetch merged changes every 15 minutes, since your Nov 17 ruling rules out a timer that asks GitHub?\nBased on (read): no lookup runs on any prompt and no fallback timer asks on a clock (docs/decisions/stale-install-cost.md:5)\nBased on (ruling): decisions/stale-install-cost (2026-11-17 09:34), may be stale: it was made for Claude's rules, before Chrome's folders needed updates.\nBased on (notes): the asking session reports that two refuters checked the design and both said revise\nDeparts from: main has no fallback timer asking GitHub on a clock \u2014 a job on the Mac asks every 15 minutes\nWaiting on: nothing built yet; that session acts next\nThe same question is in that session's chat, and an answer there closes this: https://claude.ai/code/session_017No8sesbDSALRtrXK83jCo",
   "home": "step mac-gets-merges-by-itself",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-28T00:42:47.059Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "How does fetching currently work?"
+  },
   "n": 1430,
   "options": [
     {
@@ -40,6 +46,8 @@
   "rankWhy": "A session waits on it before it builds.",
   "recommended": "a",
   "ref": "step:mac-gets-merges-by-itself, a merged change reaches your Mac by itself",
+  "replied": "2026-12-28T00:44:15Z",
+  "reply": "Nothing fetches on a clock, and typing a prompt makes no network call. A fetch happens when a session starts or resumes (it pulls main and reinstalls the rules if they changed) and when a session or a merge runs a fetch. Between those, a prompt only reads what was last fetched. So a merge can sit unseen on your Mac until one of those happens.",
   "repo": "swlshiv/claude-settings",
   "short": "Mac fetches merges",
   "shown": [

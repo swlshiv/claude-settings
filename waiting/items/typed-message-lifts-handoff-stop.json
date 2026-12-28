@@ -36,15 +36,25 @@
     {
       "replied": "2026-12-27T21:59:20Z",
       "reply": "Started: a session plans the speed work, refutes the plan and runs one trial check, then brings it to you before building."
+    },
+    {
+      "answer": {
+        "at": "2026-12-27T21:58:42.693Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Ok so make a session to tackle that first?"
+      },
+      "replied": "2026-12-28T00:38:51Z",
+      "reply": "The trial ran. Its result and the pick to close the step are on card 1431. This card's own question stands."
     }
   ],
   "home": "typed-message-lifts-handoff-stop",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T21:58:42.693Z",
+    "at": "2026-12-28T00:42:47.059Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Ok so make a session to tackle that first?"
+    "note": "if there's a new question then why isn't this one closed?"
   },
   "n": 1398,
   "options": [
@@ -71,8 +81,8 @@
   "rankWhy": "A session reported that your own request had to wait.",
   "recommended": "b",
   "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-  "replied": "2026-12-28T00:38:51Z",
-  "reply": "The trial ran. Its result and the pick to close the step are on card 1431. This card's own question stands.",
+  "replied": "2026-12-28T00:44:15Z",
+  "reply": "It is a different question. This card asks whether a message you type may lift the audit's stop. Card 1431 asked whether to build the trial's script. Pick B to keep the stop as it is and this card closes.",
   "repo": "swlshiv/claude-settings",
   "short": "Typed message and stop",
   "shown": [

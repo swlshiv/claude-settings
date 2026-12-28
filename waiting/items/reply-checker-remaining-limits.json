@@ -22,15 +22,25 @@
       },
       "replied": "2026-12-27T21:51:42Z",
       "reply": "I read the log here: one session, about 2 hours, 19 replies, 2 notes, no restarts, so it settles none of the four. Your computer's log could show skipped restarts and cut lines. It cannot show what the 1 in 5 share or the 120-character distance missed."
+    },
+    {
+      "answer": {
+        "at": "2026-12-27T21:57:57.937Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "ok give me a prompt to carry into a local sesison to read far more logs on this question"
+      },
+      "replied": "2026-12-27T21:59:20Z",
+      "reply": "Merged: card 1349's question now sits on this card. Paste this into a local session:\n\nRead the reply checker's logs on this computer for claude-settings waiting-page card 1405. Change nothing. Read every guard.log under ~/.claude, old copies too, and ~/.claude/state/reply-judge/. For each of the four limits (all 13 rules run on only 1 reply in 5; the 120-character distance for a search word beside a total; a stopped session is restarted once per prompt; log lines cut short) say how often it bit, with counts and dates, and what it hid. Where the log cannot show it, replay saved replies from the session transcripts. Also count how often a reply named a cause it never checked (card 1349). Give one line per limit, keep or remove."
     }
   ],
   "home": "fixed-number-limits-census",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-27T21:57:57.937Z",
+    "at": "2026-12-28T00:42:47.059Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "ok give me a prompt to carry into a local sesison to read far more logs on this question"
+    "note": "I had a local session run this did it ever git message back or no "
   },
   "n": 1405,
   "options": [
@@ -60,16 +70,25 @@
       "label": "Remove all four",
       "lose": "More restarts, each costing a model turn, when about 2 warnings in 5 were wrong.",
       "source": "docs/decisions/keep-going-check-one-concept.md:60"
+    },
+    {
+      "gain": "No reply skips rules, and a log line can be read in full.",
+      "how": "All 13 rules run on every reply, and the checker's log keeps whole lines.",
+      "id": "remove-share-and-cut",
+      "key": "d",
+      "label": "Remove the 1 in 5 share and the log cut; keep the other two",
+      "lose": "Every reply costs a full check.",
+      "source": "unmeasured: checked the local session's study; it reports no cost figure for running all rules"
     }
   ],
   "port": false,
   "rank": 45,
   "rankAt": "2026-12-26T19:28:30Z",
   "rankWhy": "You asked to see every limit nobody approved.",
-  "recommended": "a",
+  "recommended": "d",
   "ref": "step:fixed-number-limits-census, the census of fixed limits",
-  "replied": "2026-12-27T21:59:20Z",
-  "reply": "Merged: card 1349's question now sits on this card. Paste this into a local session:\n\nRead the reply checker's logs on this computer for claude-settings waiting-page card 1405. Change nothing. Read every guard.log under ~/.claude, old copies too, and ~/.claude/state/reply-judge/. For each of the four limits (all 13 rules run on only 1 reply in 5; the 120-character distance for a search word beside a total; a stopped session is restarted once per prompt; log lines cut short) say how often it bit, with counts and dates, and what it hid. Where the log cannot show it, replay saved replies from the session transcripts. Also count how often a reply named a cause it never checked (card 1349). Give one line per limit, keep or remove.",
+  "replied": "2026-12-28T00:44:15Z",
+  "reply": "No, it sent no message; its results sat in its own chat, and I read them there. It says: remove the 1 in 5 share, keep the 120 character distance, keep the one restart, remove the log cut. That is now option D, which I recommend. For replies that name an unchecked cause, it counts about 11 in 100 with words like \"because\", and says they need their own rule.",
   "repo": "swlshiv/claude-settings",
   "short": "Reply checker limits",
   "shown": [
@@ -87,9 +106,14 @@
       "id": "drop-all",
       "key": "c",
       "label": "Remove all four"
+    },
+    {
+      "id": "remove-share-and-cut",
+      "key": "d",
+      "label": "Remove the 1 in 5 share and the log cut; keep the other two"
     }
   ],
   "status": "open",
   "title": "Which of the reply checker's four remaining limits stay?",
-  "why": "The distance has no yes and no measure, and the other three each hold back a cost."
+  "why": "It follows the study of the logs on your computer."
 }
