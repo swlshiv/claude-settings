@@ -690,6 +690,13 @@
     "session-board@claude-settings": true,
     "start-lane@claude-settings": true
   },
+  "pluginConfigs": {
+    "session-board@claude-settings": {
+      "options": {
+        "brake_lines": "92 93 95 96 98"
+      }
+    }
+  },
   "extraKnownMarketplaces": {
     "compass-claude-plugins": {
       "source": {
