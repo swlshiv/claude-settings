@@ -6,6 +6,8 @@ Question: how does a merge reach a checkout on the owner's computer that a progr
 
 Owner, 14:22 CST Dec 27, 2026, relayed by his Mac session: "Have that be mechanized if possible please". The main follower (`hooks/follow_main.py`) does it. No repo name is in the code: `<config dir>/follow-main.txt` lists one checkout path per line, and a session on that computer writes it. A machine with no list does nothing and says nothing.
 
+Owner, 18:50 CST Dec 27, 2026, relayed by triage: he picked C on page item 1430, "keep fetching as it is, no scheduled job on the Mac" (triage's words for the option). His note: "Oh that's fine". So a merge made in the cloud waits for one of the events under "When".
+
 ## What it does
 
 - Where: local sessions only.
@@ -40,6 +42,8 @@ What it saves against this cost is unmeasured.
 ## Considered
 
 The merge tool's `afterMerge` setting (`merge/merge_after_land.py`) runs a command after a local merge and prints a failure to the merging session. It misses every merge made from the cloud, so it cannot do this alone.
+
+Two refuters (Dec 27, 2026) proposed a job on the Mac that fetches every 15 minutes, or a prompt that starts a background fetch and never waits. The owner picked neither (see Ruling).
 
 ## Proof
 

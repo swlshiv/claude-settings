@@ -249,7 +249,7 @@ class Results(unittest.TestCase):
         first = self.shown(fx, "a")
         self.assertEqual(len(first), 1, "the held folder did not print as one line: %r" % first)
         self.assertIn("open-inline", first[0], "the line does not name the held folder")
-        self.assertIn("uncommitted changes", first[0], "the line does not say why")
+        self.assertIn("local changes", first[0], "the line does not say why")
         self.assertEqual(self.shown(fx, "a"), [], "the held line printed twice in one session")
 
     def test_broken_state_file_is_one_line_and_the_next_run_rewrites_it(self):
