@@ -1117,8 +1117,8 @@ def windows_entries(items):
 
 def macos_items(files):
     """{item: (seconds, entry)} for the macOS pick `files`. An item is an entry, or, for a file whose `files` row has `shard`, each part
-    that switch_split cuts it into. An entry's seconds are its `files` row's, else `windows_unlisted_s`; the `windows_units` rows are
-    Windows times and class units, so they are not read. No files, and the table is not read."""
+    that switch_split cuts it into. An entry's seconds are its `files` row's `macos_s`, else that row's `s`, else `windows_unlisted_s`;
+    the `windows_units` rows are Windows times and class units, so they are not read. No files, and the table is not read."""
     items, switched = {}, {}
     if not files:
         return items
@@ -1128,7 +1128,8 @@ def macos_items(files):
         fail(f"{SECONDS_TABLE} holds no `files` map, so the macOS split is unknown")
     for entry in files:
         row = rows.get(entry, unlisted)
-        items[entry] = (row_seconds(entry, row, "macOS"), entry)
+        timed = {**row, "s": row["macos_s"]} if isinstance(row, dict) and "macos_s" in row else row
+        items[entry] = (row_seconds(entry, timed, "macOS"), entry)
         var = row_switch(entry, row, "macOS")
         if var:
             switched[entry] = var
