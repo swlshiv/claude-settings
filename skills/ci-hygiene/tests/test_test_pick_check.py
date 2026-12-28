@@ -610,7 +610,7 @@ class Excused(ReportCase):
 # A select that notes each ask and each overlap: it holds a marker file in `folder` while it runs.
 TIMED_SELECT = """\
 import os, sys, time
-if len(sys.argv) > 2:  # a run of many paths, answered with no `== ` line: each path is then asked alone
+if len([word for word in sys.argv[1:] if word != "--each"]) > 1:  # a run of many paths, answered with no `== ` line: each path is then asked alone
     print("harness/tests/a.test.mjs")
     sys.exit(0)
 path, folder = sys.argv[-1], %(folder)r
