@@ -4,11 +4,11 @@
  "blockedBy": [
   "platform-adapters-here"
  ],
- "status": "doing",
- "updatedAt": "2026-12-27T14:02:00-06:00",
+ "status": "done",
+ "updatedAt": "2026-12-27T23:48:00-06:00",
  "id": "adapters-reach-child-repos",
  "title": "Compliance-check and ci-hygiene carry the adapter pattern to the child repos",
  "why": "The child repos get the same protection.",
  "source": "Owner, translator lane chat, 13:16 CST Dec 26.",
- "note": "Page item 1421: Yes. Owner, 13:46 CST Dec 27, typed in the new tool-name-translator session (session_017No8sgwST6Joh6WyQCWkWc), relayed by that session: \"My answer is YES\". One branch and one pull request in each of banchi, degen and q_max, branch lane/adapters-one-home. Handoff: handoff/tool-name-translator.md on lane/tool-name-translator, 6d7d1cb17a."
+ "note": "Page item 1421: Yes. Owner, 13:46 CST Dec 27, typed in the new tool-name-translator session (session_017No8sgwST6Joh6WyQCWkWc), relayed by that session: \"My answer is YES\". One branch and one pull request in each of banchi, degen and q_max, branch lane/adapters-one-home. Handoff: handoff/tool-name-translator.md on lane/tool-name-translator, 6d7d1cb17a. Done, reported by that lane 23:47 CST Dec 27 (those repos are out of triage's reach, not re-read): banchi PR 1427 (582c2500c), q_max PR 44 (73b025a16), degen PR 1246 (b094ce240)."
 }
