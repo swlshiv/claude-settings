@@ -1,6 +1,6 @@
 # Concept: owner-questions
 
-Built from commit ef0c7a7b31a97e8574eff6e7b26fade41b460b9f
+Built from commit b349ce2ae5fcdfbcfc7715288087994859bea599
 
 Owner-questions covers questions to the owner, their form, and the waiting page. A ruling or record belongs here when it governs whether, where and in what form a session asks the owner, how a question is vetted, or how the waiting page shows, stores, wakes on and reads back items and answers. Picks that stand in for a question belong too. Each ruling or record that does is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -81,9 +81,9 @@ Owner-questions covers questions to the owner, their form, and the waiting page.
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit e90e7868044554fdf6f6c12e05f651f0ea68a2e9
+Built from store commit 5cc2a1fff54dc125254deb0cb3f94e5430ce385b
 
-Built from records commit ef0c7a7b31a97e8574eff6e7b26fade41b460b9f
+Built from records commit b349ce2ae5fcdfbcfc7715288087994859bea599
 
 - owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
 - owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
