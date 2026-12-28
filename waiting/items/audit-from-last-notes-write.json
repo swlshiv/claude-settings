@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T06:52:00Z",
+  "alone": true,
+  "context": "Goal: a faster notes audit at the same effort\nProblem (rule): the test cut the audit's model time about in half but missed a few small things, and nothing is built without your yes, so may a session build it?\nBased on (notes): the speed-test session reports that on four old records the shorter audit found most of what the full audits found and took about half the model time, counted by hand on Dec 28\nDeparts from: main has the audit read from the previous compaction on \u2014 it reads from the last full notes write on, or from the previous compaction when there is none\nWaiting on: nothing stopped; a build session starts on your yes",
+  "home": "step handoff-audit-prepared-list",
+  "kind": "decision",
+  "n": 1445,
+  "options": [
+    {
+      "gain": "About half the audit's work goes, so the wait after a compaction should fall.",
+      "how": "The audit still runs once after each compaction and reads all your messages, but reads the rest of the record only from the last full notes write.",
+      "id": "read-from-last-notes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "The audit may miss a few small older things.",
+      "source": "the speed-test session's test of Dec 28 on four old records, where a few small finds were missed"
+    },
+    {
+      "gain": "The audit keeps reading everything.",
+      "how": "The audit keeps reading from the previous compaction on.",
+      "id": "read-as-now",
+      "key": "b",
+      "label": "No",
+      "lose": "The wait after each compaction stays as long as now.",
+      "source": "the speed-test session's measure of Dec 28 on its Mac"
+    }
+  ],
+  "port": false,
+  "rank": 17,
+  "rankAt": "2026-12-28T06:52:00Z",
+  "rankWhy": "You asked for a faster audit and the test is done.",
+  "recommended": "a",
+  "ref": "step handoff-audit-prepared-list, a faster notes audit",
+  "repo": "swlshiv/claude-settings",
+  "short": "Faster audit?",
+  "shown": [
+    {
+      "id": "read-from-last-notes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "read-as-now",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May the audit read the record only from the last full notes write on?",
+  "why": "It cuts about half the audit's work and keeps every message you typed."
+}
