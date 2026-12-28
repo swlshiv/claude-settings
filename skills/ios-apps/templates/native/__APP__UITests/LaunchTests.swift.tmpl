@@ -1,10 +1,16 @@
 import XCTest
 
 final class LaunchTests: XCTestCase {
+    override func setUpWithError() throws {
+        // A failed wait has already spent the whole hang bound, so the test stops there.
+        continueAfterFailure = false
+    }
+
     @MainActor
     func testLaunchShowsTheGreeting() {
         let app = XCUIApplication()
         app.launch()
-        XCTAssertTrue(app.staticTexts["Hello from __APP__"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Hello from __APP__"].waitForExistence(timeout: UIWait.hang),
+                      "the greeting is not on the screen")
     }
 }

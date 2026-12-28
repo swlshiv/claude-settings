@@ -344,6 +344,7 @@ MAIN_KINDS = {
     "session-start-body-cut-chars": "owner-ruling",
     "stale-install-run-seconds": "owner-ruling",
     "transcript-cleanup-days": "outside-doc",
+    "ui-wait-hang-seconds": "outside-measured",
     "windows-cmdline-chars": "outside-doc",
 }
 
