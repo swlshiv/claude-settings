@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-27T20:59:00-06:00",
+ "status": "doing",
+ "updatedAt": "2026-12-28T00:28:00-06:00",
  "id": "page-ask-takes-images",
  "title": "The Ask box on the waiting page takes screenshots and files",
  "why": "The owner wants to show, not only type.",
  "source": "Owner, ask ask-my6ou1p2tb, 20:58 CST Dec 27",
- "note": "Owner: \"I should be allowed to send screenshots here in this blurb (like take images/fiels not just text).\" Start after the five-hour usage limit resets. Feasibility unchecked: how the claude.ai page stores an upload, and the hosted page (step page-moves-off-artifacts)."
+ "note": "Owner: \"I should be allowed to send screenshots here in this blurb (like take images/fiels not just text).\" Start after the five-hour usage limit resets. Feasibility unchecked: how the claude.ai page stores an upload, and the hosted page (step page-moves-off-artifacts). Lane started 00:26 CST Dec 28: session_017No8sduBvoSJvcURFSUq2h."
 }

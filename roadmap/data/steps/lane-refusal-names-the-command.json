@@ -2,11 +2,11 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-27T20:59:00-06:00",
+ "status": "doing",
+ "updatedAt": "2026-12-28T00:28:00-06:00",
  "id": "lane-refusal-names-the-command",
  "title": "A lane refused a merge is told the command that records its step",
  "why": "Cloud lanes hand their pull requests to triage because the refusal does not say how to fix it.",
  "source": "Owner, ask ask-my6otf7ds6, 20:58 CST Dec 27",
- "note": "hooks/guard_merge.py _step_note returns only \"For this session, no lane step is on record.\" when no step is recorded, and names `merge --role lane --step <slug>` only when another step is recorded. Lanes of #6020 and #6033 gave up on it. Triage's lane briefs also left the command out; name it in each brief."
+ "note": "hooks/guard_merge.py _step_note returns only \"For this session, no lane step is on record.\" when no step is recorded, and names `merge --role lane --step <slug>` only when another step is recorded. Lanes of #6020 and #6033 gave up on it. Triage's lane briefs also left the command out; name it in each brief. Lane started 00:26 CST Dec 28: session_017No8sdYKZaQbK36tREVHdJ."
 }
