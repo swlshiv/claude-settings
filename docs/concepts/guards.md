@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 1f412975dc2a3d0e8e4e14b063283e7e28633b96
+Built from commit 5973b155cdd4a128eecead8f7e93c963b759cf80
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -152,7 +152,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit b108bd43812c8f9708cd5a11e2c9817bfa407165
 
-Built from records commit 1f412975dc2a3d0e8e4e14b063283e7e28633b96
+Built from records commit 5973b155cdd4a128eecead8f7e93c963b759cf80
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -244,7 +244,7 @@ Built from records commit 1f412975dc2a3d0e8e4e14b063283e7e28633b96
 - record, no date: "An owner override lifts it" — lanes-start-in-tool-worktrees, no step
 - record, no date: "Readings." — machine-load-brake, no step
 - record, 2026-12-09: "The CPU limit (one home)." — machine-load-brake, no step
-- record, 2026-12-13: "Modes" — machine-load-brake, no step
+- record, 2026-12-28: "Modes" — machine-load-brake, no step
 - record, 2026-12-04: "Who reads the CPU today." — machine-load-brake, no step
 - record, 2026-10-22: "Busy." — machine-load-brake, no step
 - record, 2026-11-19: "Full." — machine-load-brake, no step
