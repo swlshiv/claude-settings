@@ -19,7 +19,7 @@ Run with:
     python3 lint/test_report_guard_stamped.py -v
 
 The run folder, the module set-up and the report_guard path come from lint/test_report_guard.py (trg), borrowed
-by name. The install tree's module list comes from hooks/mutate_shared.py module_files, the one home.
+by name. The install tree's module and data lists come from hooks/mutate_shared.py module_files and data_files.
 """
 import importlib.util
 import json
@@ -119,9 +119,10 @@ def _copy_lint(dest):
 
 
 def _copy_hooks(dest, install_id):
-    """The hooks' modules copied into dest. guard.py and each guard_*.py take the stamp when install_id is given."""
+    """The hooks' modules and JSON data files copied into dest, as an install holds them: a module such as mail reads
+    limits.json at import. guard.py and each guard_*.py take the stamp when install_id is given."""
     os.makedirs(dest)
-    for path in mutate_shared.module_files(HOOKS_SRC):
+    for path in mutate_shared.module_files(HOOKS_SRC) + mutate_shared.data_files(HOOKS_SRC):
         name = os.path.basename(path)
         target = os.path.join(dest, name)
         if install_id is None or not (name == "guard.py" or name.startswith("guard_")):
@@ -190,22 +191,37 @@ class StampedCopyTests(unittest.TestCase):
                         "scope: report_guard loaded shared_names from outside the install tree: %s" % loaded)
         return got
 
-    def stop_run(self, root, report_guard, reply, what, acts=(), cwd=None, isolated=True):
+    def stop_run(self, root, report_guard, reply, what, acts=(), cwd=None, isolated=True, env_id=None):
         """report_guard run as the Stop hook runs it: a fresh process, one human turn and the reply, the hook JSON on
         stdin. Returns the opens of hooks/guard.py in that run and whether question_form re-imported report_guard, and
         under 'out' the guard's own output. `acts` are the turn's records before the reply; `cwd` is the session's folder.
+        `env_id` is the session's remote id, as a lane has it; None strips the caller's own.
         `isolated` False drops -I, so PYTHONPATH loads trg's model stub for a reply that reaches a model check."""
         turn = [trg.human("do the task"), *acts, trg.assistant_text(reply)]
         path = trg.write_transcript(turn, tempfile.mkdtemp(dir=trg.RUN_FOLDER))
         # cwd is the install tree, so a past-ruling read stays inside this run's folder.
         hook = {"hook_event_name": "Stop", "transcript_path": path, "stop_hook_active": False, "cwd": cwd or root}
         flags = ["-I"] if isolated else []
+        env = dict(os.environ)
+        env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        if env_id:
+            env["CLAUDE_CODE_REMOTE_SESSION_ID"] = env_id
         run = subprocess.run([sys.executable, *flags, "-c", STOP_RUN_CODE, report_guard, root], input=json.dumps(hook),
-                             capture_output=True, text=True, timeout=30)
+                             capture_output=True, text=True, timeout=30, env=env)
         self.assertEqual(run.returncode, 0, "%s: %s" % (what, run.stderr[-400:]))
         lines = run.stdout.strip().splitlines()
         self.assertTrue(lines, "the Stop run printed nothing")
         return dict(json.loads(lines[-1]), out="\n".join(lines[:-1]))
+
+    def page_repo(self, root, writer):
+        """A repo in the tree with an origin, whose extras file names the waiting page and its writer."""
+        repo = os.path.join(root, "repo")
+        os.makedirs(os.path.join(repo, ".claude"))
+        for args in (["init", "-q"], ["remote", "add", "origin", "https://github.com/acme/widgets.git"]):
+            subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, timeout=60)
+        _write(os.path.join(repo, ".claude", "layout-extras.json"),
+               json.dumps({"kinds": {}, "waiting-page": trg.QuestionReachesPageTests.PAGE, "page-writer": writer}))
+        return repo
 
     def plant_byte(self, root, marker, replace_at=None):
         """Plant one non-UTF-8 byte in hooks/guard.py, in its first 64 KB, where report_guard reads the stamp. marker
@@ -281,14 +297,9 @@ class StampedCopyTests(unittest.TestCase):
         # Catches: the mail reading broken in the installed layout, where the hooks modules come from the stamped folder.
         root, report_guard = self.tree("mailed", flat_id=FLAT_ID, folder_id=FLAT_ID)
         self.assert_state(root, FLAT_ID, FLAT_ID)
-        repo = os.path.join(root, "repo")
-        os.makedirs(os.path.join(repo, ".claude"))
-        for args in (["init", "-q"], ["remote", "add", "origin", "https://github.com/acme/widgets.git"]):
-            subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, timeout=60)
         page = trg.QuestionReachesPageTests
         writer = "session_pagewriter1"
-        _write(os.path.join(repo, ".claude", "layout-extras.json"),
-               json.dumps({"kinds": {}, "waiting-page": page.PAGE, "page-writer": writer}))
+        repo = self.page_repo(root, writer)
         reply = page.reply(None, page.CHAT_PICK)
         sender = trg.SameTurnWriter()
         to = "repo/acme-widgets/triage"
@@ -303,6 +314,38 @@ class StampedCopyTests(unittest.TestCase):
         mailed = sender.call("Bash", {"command": mail_fixture.send_command(to, "Two ways")},
                              result=mail_fixture.sent_out(to))
         self.assertNotIn("Pick guard", output(mailed), "the stamped copy refused a question mailed to %s" % to)
+
+    def test_rgs_red_unreadable_mail_address_keeps_both_refusals(self):
+        # Catches: a mail address that cannot be read (the mail import or page_addr raises) takes the whole question
+        # refusal with it, the owner's or a lane's.
+        breaks = (("readable", ""),
+                  ("import-raises", "\n\nraise OSError('fixture: mail cannot be imported')\n"),
+                  ("page-addr-raises",
+                   "\n\ndef page_addr(cwd):\n    raise OSError('fixture: no page address')\n"))
+        page = trg.QuestionReachesPageTests
+        lane = page("lane_record")  # an instance, for the lane's own get_session record
+        reply = page.reply(None, page.CHAT_PICK)
+        for name, broken in breaks:
+            root, report_guard = self.tree("address-" + name, flat_id=FLAT_ID, folder_id=FLAT_ID)
+            self.assert_state(root, FLAT_ID, FLAT_ID)
+            for folder in (os.path.join(root, "hooks"), os.path.join(root, "hooks", "guard.d", FLAT_ID)):
+                with open(os.path.join(folder, "mail.py"), "a", encoding="utf-8") as handle:
+                    handle.write(broken)
+            repo = self.page_repo(root, "session_pagewriter1")
+            sessions = (("owner", "Pick guard", (), None),
+                        ("lane", "Lane pick guard", lane.lane_record(), page.LANE_ENV))
+            for who, guard, acts, env_id in sessions:
+                if env_id:
+                    trg.checkout_on(repo)
+                with self.subTest(address=name, session=who):
+                    out = self.stop_run(root, report_guard, reply, "report_guard did not run as the Stop hook", acts,
+                                        repo, isolated=False, env_id=env_id)["out"]
+                    if not broken:  # the control: this tree and session do name an address when it can be read
+                        self.assertIn(guard, out, "scope: the question was not refused")
+                        self.assertIn("mail send", out, "scope: the refusal names no address")
+                        continue
+                    self.assertIn(guard, out, "the refusal vanished when the mail address could not be read (%s)" % name)
+                    self.assertNotIn("mail send", out, "the refusal names an address it could not read (%s)" % name)
 
     def test_rgs_red_non_utf8_byte_in_guard_does_not_crash_import(self):
         # Catches: hooks/guard.py decoded as strict UTF-8 for its stamp, so one bad byte in its first 64 KB stops
