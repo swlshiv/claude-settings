@@ -634,17 +634,17 @@ class ScanCli(unittest.TestCase):
         self.assertEqual(code, 1, "settings scope did not flag a .ps1 under tools/ (exit %d)" % code)
         self.assertTrue(named(lines, "tools/red.ps1", 1), "settings scope did not name tools/red.ps1:1: %r" % lines)
 
-    def test_unreadable_file_under_ci_exits_one_and_is_named(self):
-        code, lines = check_run("--root", git_repo({"toolchain/unclosed_probe.py": b'x = """\nstart never closed\n'}), "--scope", "child", ci=True)
-        out = "\n".join(lines).replace("\\", "/")
-        self.assertEqual(code, 1, "an unreadable file under CI=true exits %d; a repo not fully read is not clean" % code)
-        self.assertIn("UNKNOWN", out, "the check did not print UNKNOWN for the unreadable file: %s" % first_line(out))
-        self.assertIn("toolchain/unclosed_probe.py", out, "the check did not name the unreadable file")
-        self.assertNotIn("Traceback", out, "the check crashed on an unreadable file under CI=true")
-
-    def test_unreadable_file_outside_ci_is_not_a_failed_run(self):  # control: local runs keep their exit
-        code, lines = check_run("--root", git_repo({"toolchain/unclosed_probe.py": b'x = """\nstart never closed\n'}), "--scope", "child")
-        self.assertEqual(code, 0, "an unreadable file outside CI exits %d; it exits 0 outside CI: %s" % (code, first_line("\n".join(lines))))
+    def test_unreadable_file_exits_two_unknown_and_is_named_under_ci_or_not(self):
+        """Main's rule holds in child scope too: an unreadable file prints UNKNOWN and exits 2, with CI set or not."""
+        root = git_repo({"toolchain/unclosed_probe.py": b'x = """\nstart never closed\n'})
+        for ci in (False, True):
+            with self.subTest(ci=ci):
+                code, lines = check_run("--root", root, "--scope", "child", ci=ci)
+                out = "\n".join(lines).replace("\\", "/")
+                self.assertEqual(code, 2, "an unreadable file (CI=%s) exits %d; it must exit 2" % (ci, code))
+                self.assertIn("UNKNOWN", out, "the check did not print UNKNOWN for the unreadable file: %s" % first_line(out))
+                self.assertIn("toolchain/unclosed_probe.py", out, "the check did not name the unreadable file")
+                self.assertNotIn("Traceback", out, "the check crashed on an unreadable file")
 
     def test_unknown_scope_exits_two(self):  # control
         code, lines = check_run("--root", git_repo({"toolchain/ok.ps1": b"$x = 1\n"}), "--scope", "nope")
