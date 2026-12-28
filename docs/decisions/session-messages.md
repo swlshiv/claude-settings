@@ -20,8 +20,8 @@ session-messaging-plan and peer-message-turn-cap.
 ## One route (owner, 2026-11-10 09:33 CST)
 
 Ruling: every message between sessions goes through the git mailbox, cloud to cloud included.
-The doorbell is a background `mail wait` (owner, 2026-11-12 14:17 CST, "I'm okay with A for Q1"; section "The doorbell: mail wait"). The owner rejected a `send_message` doorbell and a trusted-device route at 14:14 CST: a cloud-only doorbell would not reach every device.
-The mailbox is read at turn start, and `mail wait` wakes an idle session.
+The doorbell is a background `mail wait`, or the session-board mod for a local session that has it (owner, 2026-11-12 14:17 CST, "I'm okay with A for Q1"; section "The doorbell: mail wait"). The owner rejected a `send_message` doorbell and a trusted-device route at 14:14 CST: a cloud-only doorbell would not reach every device.
+The mailbox is read at turn start, and the doorbell wakes an idle session.
 The design is device-neutral (owner, 2026-11-10 09:34 CST, "the device shouldn't matter"): local sessions are addressed `pc/<host>/<owner>-<repo>/<session id>` on any Mac or Windows computer.
 Local-computer checks: measured on a Mac only; the mail round trip alone is also measured on Windows (11:52 CST Nov 12), and the other Windows checks are unmeasured.
 
@@ -69,7 +69,7 @@ Who watches. A session remembers nothing where it can (owner, 13:21 CST Dec 26, 
 - A cloud session, and a local session without the mod, run `mail wait` (the rest of this section). A cloud session keeps it because the mod's `$.process` and `$.prompt.submit` are unmeasured there.
 
 Local: the mod. On each 30 s beat of an idle session, `mods/session-board` runs `mail peek --session <id>` and sends any new message as one prompt, never as the owner's words. `mail mark` records the ids only after the host takes the prompt, so a refused send is tried on the next beat. A live `mail wait` of the session keeps the mod quiet, and both read one set of seen files, so a message wakes once. The mod sends nothing for a working or stopped session, or at or over the wind-down usage line. The first check after a turn reads the mailbox whole, so a lease taken or a folder changed in that turn is seen.
-Addresses. `peek` finds the session's address by its id under every repo of this computer, so a session idle in a folder with no repo still hears. In a repo it adds the shared repo address, the role addresses it holds and, while it holds `lease/triage`, the page address. The shared repo address takes a quiet baseline: what is open there at the first check wakes nobody. Open mail on the other addresses wakes at the first check.
+Addresses. `peek` finds the session's address by its id under every repo of this computer, so a session idle in a folder with no repo still hears. In a repo it adds the shared repo address, the role addresses it holds and, while it holds `lease/triage`, the page address. The shared repo address takes a quiet baseline: what is open there at the first check wakes nobody. Open mail on the other addresses wakes at the first check. Code: `peek` in `hooks/mail.py`. Test: `hooks/test_mail_wait.py`, class `Peek`.
 Mod cost: no process of its own. A check is one python start and one `git ls-remote`; a moved tip adds one fetch, one `ls-tree` and one grep, in a repo one local `git for-each-ref` for the triage lease, and a wake adds what `mail wait`'s wake adds and one `mail mark`. The mod keeps one store key, `mailtip` `{tip, at}`: a session that already dealt with that tip starts nothing while another session read it under 20 s ago. So a quiet mailbox costs each idle session at most one check per beat. No file is written by a check on a quiet mailbox. A wake is at most about 60 s late. Measured on a Mac, 2026-12-26 (not pinned): a check of an unmoved mailbox took 0.19 s of CPU and 0.56 to 0.64 s of wall time, 3 runs. It saves one hand restart, and the model turn that does it, for each delivery, and the empty wake every 110 minutes. Tests: `hooks/test_mail_wait.py`, class `Peek`; `mods/session-board/session-board.test.mjs`, the `mail:` cases.
 Unmeasured: the mod's check on Windows and in a cloud session; whether the sent prompt also runs the turn-start mail line.
 
@@ -215,8 +215,8 @@ Design:
     `pc/<host-slug>/<owner>-<repo>`. The host slug is the lower-case hostname, with each run of other
     characters as `-`. The repo slug is `<owner>-<repo>` from the origin URL in `.git/config`, found by
     walking up.
-  - Page address: `repo/<owner>-<repo>`, with no host. Its reader is the page writer, which starts its doorbell as
-    `mail wait --also repo/<owner>-<repo>` and runs `mail read --addr repo/<owner>-<repo>` at each turn start. No
+  - Page address: `repo/<owner>-<repo>`, with no host. Its reader is the page writer. Its doorbell is the
+    session-board mod, or without the mod `mail wait --also repo/<owner>-<repo>`. It runs `mail read --addr repo/<owner>-<repo>` at each turn start. No
     session lists it as its own address.
   A hook cannot read session tags (`hooks/session_start.sh`). So an address uses only what the hook gets
   from the payload and the environment.

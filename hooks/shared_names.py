@@ -516,9 +516,11 @@ def mailbox_attach(slug: str = MAILBOX_SLUG) -> str:
 
 
 def lane_mail_line() -> str:
-    """The prompt line that follows the lease line: create_session gives a session its source_url's repository only."""
-    return ("Then attach the mailbox, since this session starts with its own repository only: " + mailbox_attach() + ". No clone is needed. "
-            "Then keep `~/.claude/bin/mail wait` running in the background.")
+    """The prompt line that follows the lease line. It binds only a session the session-board mod does not watch (decision
+    session-messages, "The doorbell: mail wait"): create_session gives a session its source_url's repository only."""
+    return ("Then, only in a cloud session or a local one without the session-board mod (with the mod, skip this line), "
+            "attach the mailbox, since such a session may start with its own repository only: " + mailbox_attach() + ". "
+            "No clone is needed. Then keep `~/.claude/bin/mail wait` running in the background.")
 
 
 def lane_head_refs(slug: str) -> tuple[str, str]:
