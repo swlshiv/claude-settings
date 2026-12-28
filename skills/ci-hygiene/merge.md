@@ -29,7 +29,7 @@ the head: it reads its pull request's CI run (decision `cloud-lint-goes-to-ci`).
 A lane-lint PASS counts for nothing here. Only CI proves the head.
 
 1. Get a green ready run. It holds no heavy job, so it does not prove the suites.
-2. Run `merge <pr> --confirm`. It only enqueues. It refuses a head that clashes with an entry ahead.
+2. Run `merge <pr> --confirm`. It only enqueues. It refuses a head that clashes with an entry ahead, or whose one merge base with that line is the head of an unmerged entry. Queue a stacked pull request after the one below it has merged.
 3. GitHub starts the `merge_group` run, on the PR merged with main and with the entries ahead. That run proves what
    lands. A watch wakes you when the PR merges, goes red or drops.
 4. Once the PR reads MERGED, run `merge <pr> --confirm` again. That call does the after-merge steps.
