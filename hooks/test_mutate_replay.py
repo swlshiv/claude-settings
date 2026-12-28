@@ -1632,6 +1632,7 @@ CHILD_ROWS = [
         "lockfile": "requirements-all.txt", "link": None}),
     ("ofci", None, "supply_demand.py", "tests/test_supply_demand.py", {
         "classify": "fail_line", "argv": ["python", "-c", mutate_guard.OFCI_SUITE_RUNNER, "{suite}"],
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
         "install": ["python", "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"],
         "lockfile": "requirements.txt", "link": None,
         # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
