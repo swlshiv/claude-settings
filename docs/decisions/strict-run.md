@@ -93,7 +93,7 @@ Session picks, 2026-12-26, after a refuter read the plan. Not owner rulings. Eac
 - A strict run adds `pick_check.py --every-code-file`. It asks code files, not every path that is not Markdown: whole trees give mostly false `no-rule` lines on icons, images and data files.
 - Code is a language of `lint/code_check_standard.json`, `sql` and `jinja` aside, or what a replay profile's `code` matches. The design folder and the profile's tests are left out.
 - No time cap (decision `hang-stop`). The pickers of ios-adblock, home, mailaudit, degen and q_max take many paths in one run. banchi's takes one path per process, so banchi is the longest run. q_max's row needs a picker that knows `--each`: on 2026-12-27 it was on q_max's branch `lane/picker-each-path`, not on its main.
-- Measured 2026-12-27 with `pick_check.py` on a fresh clone of each child (q_max at that branch), one at a time, on a 4-core machine at load 9 to 17, wall time.
+- Measured 2026-12-27 with `pick_check.py` on a fresh clone of each child (q_max at that branch), one at a time, on a 4-core machine at load 14 to 17, wall time.
 
 | Child | Files asked | Time |
 | --- | --- | --- |
