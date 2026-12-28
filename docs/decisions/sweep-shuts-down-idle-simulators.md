@@ -10,6 +10,7 @@ This extends `sweep-stops-proven-orphans`. It adds a new act: a per-device shutd
    - The boot matches the record: the live launchd_sim has the pid and start time of the newest record line. If not, the owner booted it again by hand (code `boot-record-mismatch`).
    - No process outside that device's launchd_sim tree names its UDID, its name or `booted`.
    - Simulator.app and Xcode.app (Xcode-beta.app too) are not running.
+   - No run holds its lock: `state/sim-test.lock.<UDID>` names no live pid, read as `bin/sim-test` reads it (code `held-by-lock`). A hold's command may name no device. A lock with no pid file counts as held for 60 s.
    - All reads succeeded.
 
    Any read that cannot tell means keep. Each device gets one `xcrun simctl shutdown <UDID>`. Never `all`. Never erase. A run stops at most 4 devices (`janitor/sweep.py: SIM_SHUTDOWN_CAP = 4`). The rest wait for the next run.
