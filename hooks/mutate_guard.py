@@ -4794,7 +4794,8 @@ def load_profile(args) -> dict:
 
 def changed_main(argv) -> int:
     """The CI report of a change: mutate the product lines it adds past the merge base, run the suites the profile's `select`
-    lists for each file, print the replay row, `catch share: K/R`, each `untested: path:line` and each `not scored:` line. Exit 1 when mutants were made
+    lists for each file, print the replay row, `catch share: K/R`, each `untested: path:line`, each `not scored:` line and each `not read:` line
+    (a changed file or part that was not read). Exit 1 when mutants were made
     and none ran, or when none ran because the run stopped first (`no_run_cause` in `replay_pr`'s row), after a
     `no mutant ran: ...` line that names the cause. Exit 0 otherwise, whatever the share: a low share is a report, never a
     failure. `--budget` is a wall deadline (see `replay_pr`, `wall_deadline`). A bad argument, or a ref the repository cannot read, exits 2."""
