@@ -1257,8 +1257,8 @@
       "rankWhy": "You asked about it twice tonight.",
       "recommended": "d",
       "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-      "replied": "2026-12-28T06:54:39Z",
-      "reply": "Starting a cloud session now to test D. I will report the result here.",
+      "replied": "2026-12-28T07:01:00Z",
+      "reply": "D could not be tested yet: the mail add-on does not load in cloud sessions, because the saved cloud setup was built before the add-on was added. A rebuild of that setup should fix it, and it needs your approval. Type rebuild it in the triage chat and an approval box appears there. Whether the add-on then wakes a cloud session is still unmeasured.",
       "repo": "swlshiv/claude-settings",
       "short": "Listen longer?",
       "shown": [
