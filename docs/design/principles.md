@@ -118,13 +118,13 @@ banchi `docs/DESIGN.md` UX-118 (one icon, one meaning) and `CLAUDE.md` "Register
 An icon stands alone only when the person reads its act at once. A risky press whose icon does not
 read at once carries a word beside it. A risky press is one that spends money or cannot be undone.
 Check: a reviewer who has not read the code names the act of each icon-only press, with no tooltip
-shown. Pass when the reviewer names each act, or the press is not risky, or the risky press shows a
-word. Judge icon by icon: a clear icon stays alone, even on a risky press, such as a sale mark or a
-trash icon that reads at once.
+shown. Pass when the reviewer names the act of each icon-only press, with no tooltip shown.
+Judge icon by icon: a clear icon stays alone, even on a risky press, such as a sale mark or a trash
+icon that reads at once.
 Source: owner, 2026-12-27 16:18-16:22 CST: a word on the risky presses, and each icon judged on its
-own; he said the sale mark looks right, and the trash icon is pretty good for delete. Owner, 2026-12-27 15:37 CST,
-picture 1: three bare icons stood side by side. The count of three and the reading that one did not
-say its act are the design record's reading, not his words.
+own; he said the sale mark looks right, and the trash icon is pretty good for delete. Owner, 2026-12-27
+15:37 CST, picture 1: bare icons side by side. That the icons are three, and that one did not say its
+act, is the design record's reading, not his words.
 
 ## ux-label-once
 
@@ -136,9 +136,9 @@ The script reads words only, so a count or a stop that shows twice is a hand che
 names each one. Pass when no one fact (a count, a stop, a status word) shows twice on one screen.
 Per-row acts and per-row states pass, and two equal numbers for different facts pass.
 Source: owner, Oct 26 20:40 CDT, on the waiting page ("Blocking", "Upcoming" and "Whenever" three
-times or more: too much verbiage). Owner, 2026-12-27 15:37 CST, pictures 1 and 6: a count said
-twice, and a stop said twice. The count's row and the act name on three places are the design
-record's reading of picture 1, not his words.
+times or more: too much verbiage). Owner, 2026-12-27 15:37 CST, pictures 1 and 6: he sent them. The
+repeats the design record reads in them (a count and a stop said twice) are the design record's
+reading, not his words.
 
 ## ux-fewest-words
 
@@ -147,18 +147,18 @@ lines and no label, button or heading wraps awkwardly.
 Check: at each changed size, read each label and sentence on the screen. Pass when a reviewer names
 no sentence that a shorter one would carry, no word breaks mid-word, and no label, button or heading
 wraps awkwardly.
-Source: owner, 2026-12-27 15:37 CST: brevity and awkward text wrapping, in his words. Owner,
-2026-12-27 16:18-16:22 CST: yes to "fewest words".
+Source: owner, 2026-12-27 15:37 CST: brevity and text wrapping. Owner, 2026-12-27 16:18-16:22 CST: yes
+to fewest words. The reading that no label, button or heading wraps awkwardly is the design record's.
 
 ## ux-estimate-tilde
 
-An estimate in an interface's figures starts with "~", never with the word "about", because a screen
-reader reads "about" aloud. This covers figures, not prose.
-Check: search each changed screen's figures, such as its money, times and counts, for "about" before
-a number. Pass when none stands there, and each estimate starts with "~", for example "~$4.50" or
-"~20 min".
-Source: owner, 2026-12-27 19:01 CST: in his design language, use ~ in place of the word about. The
-screen-reader reason is the design record's reading, not his words.
+An estimate in a figure shows "~" on screen, and a screen reader hears "about". This covers figures,
+not prose.
+Check: search each changed screen's figures, such as its money, times and counts, for an estimate.
+Pass when each estimate in a figure on screen starts with "~", for example "~$4.50" or "~20 min",
+and no figure puts the word "about" before a number.
+Source: owner, 2026-12-27 19:01 CST: in his design language, use ~ instead of the word about. The
+screen-reader half is the design record's reading, not his words.
 
 ## ux-a11y-floor
 
@@ -183,24 +183,26 @@ Source: banchi D118 and UX-058, q_max D-640.
 
 ## ux-opens-where-pressed
 
-Nothing opens as a side panel. Details open where the person pressed. A form or a tool opens in the
-page, as a screen, or as a centred window.
+Nothing slides in from a side edge as a panel over the page. Details open under or beside the press
+that opened them. A form or a tool opens in the page, as a screen, as a phone's bottom sheet, or as a
+centred window.
 Check: press each control that opens something: a card, a row's details, a form, a tool, a list of
-choices. Pass when each opens where it was pressed, or as a phone's bottom sheet, a navigation menu,
-a screen pushed in, or a centred window. A panel that slides in from a side edge over the page fails.
-Source: owner, 2026-12-27 15:37 CST, picture 3: a plus opened a side shelf over a third of the
-window, and he dislikes that shelf throughout the app. Owner, 2026-12-27 16:18-16:22 CST: yes to
-nothing coming in from the side, forms and tools too. The centred window is the design record's
-reading, not his words. The window's share of the screen is the design record's reading of picture 3.
+choices. Pass when each details part opens under or beside its press, or as a fixed part of the page,
+and each form or tool opens as a page, a screen, a phone's bottom sheet or a centred window. A side
+navigation menu passes as navigation. A panel that slides in from a side edge over content fails.
+Source: owner, 2026-12-27 15:37 CST, picture 3: he dislikes the side shelf that the plus opened, and
+dislikes that shelf throughout the app. The shelf's size is the design record's reading. Owner,
+2026-12-27 16:18-16:22 CST: yes to nothing coming in from the side, forms and tools too. The bottom
+sheet, the screen and the centred window are the design record's reading, not his words.
 
 ## ux-error-beside-what-failed
 
-An error shows beside the thing that failed. A banner that covers usable work fails. When one item
-failed, its error stands beside that item. Only a failure of the whole page may use a banner, and
-that banner covers nothing usable.
+An error shows beside the thing that failed. One failed item's error stands beside that item. A banner
+or summary that covers usable work fails. A form's error summary, or a page-wide failure, may stand at
+the top of its page when it covers nothing usable.
 Check: force each error state on each changed screen. Pass when a failed item's error sits beside
-that item, and no banner covers a control, a field or content that the person can still use. A
-page-wide failure passes with a banner that covers nothing usable.
+that item, and no error covers a control, a field or content that the person can still use. A form's
+error summary or a page-wide banner passes when it covers nothing usable.
 Source: owner, 2026-12-27 15:37 CST, picture 6: he finds an overtly large banner error unwelcome.
 The banner's covering of the tiles and the last capture is the design record's reading of picture 6.
 

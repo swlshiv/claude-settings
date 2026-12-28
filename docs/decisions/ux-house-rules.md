@@ -17,8 +17,8 @@ The owner's grant (owner, 2026-12-27 19:01 CST), exact words: "let me know if an
   2026-11-06 11:22 CST, picks 13:11 CST). Each id has its entry in `principles.md` (P) or
   `layout.md` (L) in `docs/design/`:
   - `ux-answer-at-press` (P): the answer to a press shows at the control.
-  - `ux-opens-where-pressed` (P): nothing opens as a panel from the side; details open where pressed, and a form or tool opens in the page or as a centred window.
-  - `ux-error-beside-what-failed` (P): an error shows beside what failed and covers no work the person can still do.
+  - `ux-opens-where-pressed` (P): nothing slides in from a side edge as a panel; details open under or beside their press; a form or tool opens in the page, as a screen, as a phone's bottom sheet, or as a centred window.
+  - `ux-error-beside-what-failed` (P): one failed item's error stands beside that item; a banner or summary that covers usable work fails, and a form's error summary or a page-wide failure may stand at the top when it covers nothing usable.
   - `ux-long-run-stops` (P): a run of more than a few seconds has a Stop control.
   - `ux-all-is-well` (P): a status summary names only what is not normal.
   - `ux-thumb-zone` (P): on a phone, the main input and action are in thumb reach.
@@ -39,8 +39,8 @@ The owner's grant (owner, 2026-12-27 19:01 CST), exact words: "let me know if an
   - `ux-control-earns-place` (P): a control that changes nothing is absent; an off one says why.
   - `ux-one-plain-name` (P): one name per screen and act, one meaning per icon.
   - `ux-icon-reads-at-once` (P): an icon stands alone only when it reads at once; a risky press (spends money or cannot be undone) whose icon does not read at once carries a word.
-  - `ux-fewest-words` (P): each label and sentence uses the fewest words that say the thing, and no word wraps awkwardly.
-  - `ux-estimate-tilde` (P): an estimate before a number is "~", never the word "about".
+  - `ux-fewest-words` (P): each label and sentence uses the fewest words that say the thing; no word splits across lines, and no label, button or heading wraps awkwardly.
+  - `ux-estimate-tilde` (P): an estimate in a figure shows "~" on screen, and a screen reader hears "about".
   - `ux-gap-on-parent` (L): the parent spaces its children with `gap`; the rows of one group share one gap.
   - `ux-row-edges-line-up` (L): the end marks of the rows in one list share one edge.
   - `ux-layout-primitives` (L): a page is built from named layout primitives.

@@ -30,8 +30,9 @@ stack with the larger gap. Do not give that item a margin.
 Source: mailaudit record spacing-on-4px-grid (claim 14 reads margin, padding and gap). q_max
 `src/index.css` `.aq-stack` spaces its children with `margin-top` and a larger margin before
 `.aq-section-divided`. That is the pattern this rule replaces. Do not migrate it on sight: move it
-when a lane changes that screen. Owner, 2026-12-27 15:37 CST, pictures 2 and 4: he called the
-whitespacing persistently wrong. The gap sizes named in the review are the design record's reading.
+when a lane changes that screen. Owner, 2026-12-27 15:37 CST: "persistently
+incorrect/weird whitespacings", in his words. That the gaps come in several sizes is the design record's reading of
+pictures 2 and 4.
 
 ## ux-row-edges-line-up
 
@@ -39,8 +40,8 @@ The end marks (a count, an arrow, a cross) of the rows in one list share one edg
 ends on one line.
 Check: measure each end mark's edge against the rows above it in the browser's layout boxes. Pass
 when the edges share one x position and no end mark wraps. A visual ruler is a hand check.
-Source: owner, 2026-12-27 15:37 CST, picture 4: a filter list whose counts stood at different places.
-The reading that the counts sit under no mark above is the design record's reading.
+Source: owner, 2026-12-27 15:37 CST: poor filtering centerings, in his words. That the counts of picture
+4 stand at different places is the design record's reading.
 
 ## ux-row-controls-share-height
 
