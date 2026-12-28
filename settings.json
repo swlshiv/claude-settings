@@ -680,6 +680,7 @@
     "token-weather@claude-settings": true,
     "desktop-statusline@claude-settings": true,
     "plain-diff@claude-settings": true,
+    "git-mail@claude-settings": true,
     "session-board@claude-settings": true,
     "start-lane@claude-settings": true
   },

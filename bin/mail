@@ -9,8 +9,8 @@
 # --also adds one address to the wait, after the session's own; the wait lock stays on the first own address.
 # A role's mail goes to repo/<owner>-<repo>/<coordinator|triage|consultant>: read, take and wait in that repo's checkout
 # see it while this session holds that lease (decision session-messages, "Mail to a role").
-# mail peek --session <id> [--tip <sha>]   one check for a local session, as JSON; mail mark --session <id> <addr/id>...   record
-# what the host took as a prompt. The session-board mod runs both.
+# mail peek --session <id> [--tip <sha>]   one check for an idle session, as JSON; mail mark --session <id> <addr/id>...   record
+# what the host took as a prompt. The git-mail mod runs both.
 # --addr names the folder the message sits in, as the turn-start line prints it. Without it, the session's own address.
 # The git mailbox (decision session-messages). The plumbing and the addresses live in hooks/mail.py.
 # send, read, take and wait put no total time bound on a git call, since no prompt waits on them: only the hang stop ends one (decision hang-stop). The turn-start check keeps the short bounds.
@@ -245,7 +245,7 @@ def main(argv):
             print("mail unknown: %s" % error, file=sys.stderr)
             return 2
         if found is None:
-            return 3  # this session's own `mail wait` is running
+            return 3  # this session's own `mail wait` is running, or its do-not-wake mark stands
         print(json.dumps(found))
         return 0
     if args.command == "wait":
