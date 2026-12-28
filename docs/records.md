@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 493c21b315738935fd13dceffa30c13ce4f80130
+Built from commit f39456c4c60b4f1295b7505213a8c80e22ef4ee1
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -763,6 +763,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `long-replay-tests-slow-mac` | Three cases in `lint/test_report_guard.py` took 401 s on the Mac. | [`docs/debts/long-replay-tests-slow-mac.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/long-replay-tests-slow-mac.md) |
 | `lowercase-pick-no-send-passes` | A reply whose Input Needed offers a pick in lowercase shapes the pick check does not read passes with no send to the page writer: `a.` lines, `**a**)` lines, a lowercase `a:` list (not read as a pick either; the gap is named here, not closed), or one line `a) x; b) y`. | [`docs/debts/lowercase-pick-no-send-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lowercase-pick-no-send-passes.md) |
 | `m365-allow-entries-unpinned` | No test pins the Microsoft 365 entries in `autoMode.allow` one by one. | [`docs/debts/m365-allow-entries-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/m365-allow-entries-unpinned.md) |
+| `mac-light-mode-tests-full-speed` | Status: open. | [`docs/debts/mac-light-mode-tests-full-speed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mac-light-mode-tests-full-speed.md) |
 | `mac-runner-state-persists` | Code from a same-repository pull request runs on the owner's Mac as the runner's guest account, not the owner's main account. | [`docs/debts/mac-runner-state-persists.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mac-runner-state-persists.md) |
 | `mail-state-claim-unchecked` | A session can send a git mail that says an act is done while the act still runs. | [`docs/debts/mail-state-claim-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-state-claim-unchecked.md) |
 | `mail-wait-outlives-app-restart` | On Windows, a background `mail wait` kept running after the Claude desktop app was quit and reopened. | [`docs/debts/mail-wait-outlives-app-restart.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/mail-wait-outlives-app-restart.md) |
@@ -1014,6 +1015,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `wake-clear-rule-import-unknown` | At 06:37 CST on 2026-12-20 the CI watcher woke with `main run eb93e56cd: unknown. No module named 'clear_rule'`, though GitHub's checks for that commit were all success or skipped. | [`docs/debts/wake-clear-rule-import-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wake-clear-rule-import-unknown.md) |
 | `wf-tree-limits` | A `wf_<run>-<n>` tree follows the agent rules less far than an `agent-<id>` tree, because its name holds no agent id. | [`docs/debts/wf-tree-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/wf-tree-limits.md) |
 | `whole-tree-census-coarse` | A merge queue run on a code change adds every suite of `WHOLE_TREE_SUITES` to its picks, whatever the diff changes. | [`docs/debts/whole-tree-census-coarse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/whole-tree-census-coarse.md) |
+| `win-defender-scans-our-churn` | Status: open. | [`docs/debts/win-defender-scans-our-churn.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-defender-scans-our-churn.md) |
 | `win-orphans-dead-parent` | `run(..., tree=True)` and `kill_tree` end a Windows tree with `taskkill /F /T /PID <root>`, which walks parent pids from a root that is alive (`hooks/_nowindow.py` `taskkill_tree`). | [`docs/debts/win-orphans-dead-parent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-orphans-dead-parent.md) |
 | `win-per-call-brake-blind-to-cpu` | Status: open. | [`docs/debts/win-per-call-brake-blind-to-cpu.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/win-per-call-brake-blind-to-cpu.md) |
 | `windows-git-stub-log-empty` | On a Windows PC, `lint/test_item_search.py` cases that read git call counts from the stand-in's log (`test_prior_work_saves_an_index_and_a_run_with_nothing_new_reads_refs_only`, `test_prior_work_reads_only_the_commits_since_the_index`) fail on unmodified main: zero calls logged where `for-each-ref` is expected. | [`docs/debts/windows-git-stub-log-empty.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/windows-git-stub-log-empty.md) |
