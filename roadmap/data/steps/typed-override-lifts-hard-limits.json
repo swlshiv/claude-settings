@@ -1,12 +1,12 @@
 {
  "id": "typed-override-lifts-hard-limits",
  "title": "The owner's typed override lifts the never-lifted hard limits",
- "status": "doing",
+ "status": "done",
  "phase": "now",
  "repo": "swlshiv/claude-settings",
  "blockedBy": [],
- "updatedAt": "2026-12-27T14:14:55-06:00",
+ "updatedAt": "2026-12-28T05:58:00-06:00",
  "why": "The owner approved it (ruling own-typed-override-lifts-hard-limits); docs/decisions/owner-override.md \"Outside every override\" still holds on main.",
- "note": "Not built. The ruling says the grants-list lane does not write the change, so who builds it is the owner's own act.\nDec 24: hold the pid 0, 1 and -1 part. The owner's Oct 18 'Never pass them' meets the Dec 23 approval; the grants review is asking him. Card 1409: lift two, keep the Never ones (ruling own-override-lifts-two-never-stay). The grants review builds it. Page item 1423: Yes. Owner, 14:14 CST Dec 27, typed in the grants review session (session_017No8scLxuhdPuf1ohSEEPn), relayed by that session: \"yes approved go\". That session builds it.",
+ "note": "Not built. The ruling says the grants-list lane does not write the change, so who builds it is the owner's own act.\nDec 24: hold the pid 0, 1 and -1 part. The owner's Oct 18 'Never pass them' meets the Dec 23 approval; the grants review is asking him. Card 1409: lift two, keep the Never ones (ruling own-override-lifts-two-never-stay). The grants review builds it. Page item 1423: Yes. Owner, 14:14 CST Dec 27, typed in the grants review session (session_017No8scLxuhdPuf1ohSEEPn), relayed by that session: \"yes approved go\". That session builds it. Merged #5999 (4af257e5f) 05:54 CST Dec 28.",
  "source": "mail c748b1f2ffe0; card 1288"
 }
