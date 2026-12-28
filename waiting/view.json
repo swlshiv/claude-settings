@@ -957,6 +957,57 @@
       "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
       "why": "One day catches the stale lanes that were measured, and 2 days catches none."
     },
+    "drop-audit-prepared-list": {
+      "added": "2026-12-28T00:38:51Z",
+      "alone": true,
+      "context": "Goal: a faster handoff audit that misses nothing\nProblem (goal): the trial showed no clear saving, and you asked to decide before any build, so should it stop here?\nBased on (notes): the trial session reports 175 seconds of model time with the list, against 163 and 215 without it\nDeparts from: the roadmap has this step as work in hand \u2014 it closes with nothing built\nWaiting on: nothing stopped; the trial session waits to close or build the step\nOne compaction, two plain runs and one list run. All three found the 3 planted items. The list run found 29 of the 30 other items that both plain runs found.\nSeparate gap the trial found: the opened pull request scan found none in a session that opened its pull requests with gh api.",
+      "home": "handoff-audit-prepared-list",
+      "kind": "decision",
+      "n": 1431,
+      "options": [
+        {
+          "gain": "No new script to maintain for a saving nobody could see.",
+          "how": "The step closes and no script is written.",
+          "id": "close-unbuilt",
+          "key": "a",
+          "label": "Yes, close it unbuilt",
+          "lose": "A small saving may go unfound.",
+          "source": "(measured 2026-12-27, one trial run with the list)"
+        },
+        {
+          "gain": "Each audit starts with the running jobs and open feedback items in hand.",
+          "how": "A script hands each audit the running jobs and open feedback items first.",
+          "id": "build-anyway",
+          "key": "b",
+          "label": "No, build it anyway",
+          "lose": "The prepared list can leave out pull requests.",
+          "source": "hooks/stall_watch.py, OpenedPRs"
+        }
+      ],
+      "port": false,
+      "rank": 36,
+      "rankAt": "2026-12-28T00:38:51Z",
+      "rankWhy": "A session on your computer waits for this answer.",
+      "recommended": "a",
+      "ref": "step handoff-audit-prepared-list, a script prepares the handoff audit's list",
+      "repo": "swlshiv/claude-settings",
+      "short": "Drop the audit list?",
+      "shown": [
+        {
+          "id": "close-unbuilt",
+          "key": "a",
+          "label": "Yes, close it unbuilt"
+        },
+        {
+          "id": "build-anyway",
+          "key": "b",
+          "label": "No, build it anyway"
+        }
+      ],
+      "status": "open",
+      "title": "Should the prepared list for the handoff audit be dropped, unbuilt?",
+      "why": "The trial showed no clear saving."
+    },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
       "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): The merge tool does not name a red daily run in this repo (merge/merge_host.py:1106).\nDeparts from: main reads no daily run when the page writer wakes \u2014 it reads the newest one, in place of the note you picked.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
@@ -1477,8 +1528,8 @@
       "rankWhy": "A session reported that your own request had to wait.",
       "recommended": "b",
       "ref": "step:typed-message-lifts-handoff-stop, a typed message during the handoff check",
-      "replied": "2026-12-27T22:07:00Z",
-      "reply": "Planned and refuted, not yet tried: the trial needs a past transcript that only your computer holds, and the saving looks small (unmeasured). Paste this into a local session:\n\nRun the trial for claude-settings step handoff-audit-prepared-list. Change nothing and build nothing. 1. Time 5 or more recent audit agents (their subagent transcripts): where the time goes. 2. Take a past compaction with 3 or more opened pull requests (one made by gh api), a running job and a relayed ruling; copy its transcript cut after the summary, the extract, state file, feedback log and the handoff before the rewrite to a scratch folder, and remove the ruling, that pull request and the job from the handoff copy. 3. Build the prepared list from the real job and pull request scans plus open feedback items, headed 'Not complete, still read the whole window'. 4. Start three audit runs together: two with today's brief, one with today's brief plus the list. 5. Report time, turns, tokens and what each found, counting only the planted items and items both plain runs found. Then ask me before any build.",
+      "replied": "2026-12-28T00:38:51Z",
+      "reply": "The trial ran. Its result and the pick to close the step are on card 1431. This card's own question stands.",
       "repo": "swlshiv/claude-settings",
       "short": "Typed message and stop",
       "shown": [
@@ -1499,7 +1550,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-27T22:24:15.881Z",
+    "lastSend": "2026-12-27T22:11:14.942Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-27 on a new account",
       "identity": {

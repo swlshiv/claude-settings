@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T00:38:51Z",
+  "alone": true,
+  "context": "Goal: a faster handoff audit that misses nothing\nProblem (goal): the trial showed no clear saving, and you asked to decide before any build, so should it stop here?\nBased on (notes): the trial session reports 175 seconds of model time with the list, against 163 and 215 without it\nDeparts from: the roadmap has this step as work in hand \u2014 it closes with nothing built\nWaiting on: nothing stopped; the trial session waits to close or build the step\nOne compaction, two plain runs and one list run. All three found the 3 planted items. The list run found 29 of the 30 other items that both plain runs found.\nSeparate gap the trial found: the opened pull request scan found none in a session that opened its pull requests with gh api.",
+  "home": "handoff-audit-prepared-list",
+  "kind": "decision",
+  "n": 1431,
+  "options": [
+    {
+      "gain": "No new script to maintain for a saving nobody could see.",
+      "how": "The step closes and no script is written.",
+      "id": "close-unbuilt",
+      "key": "a",
+      "label": "Yes, close it unbuilt",
+      "lose": "A small saving may go unfound.",
+      "source": "(measured 2026-12-27, one trial run with the list)"
+    },
+    {
+      "gain": "Each audit starts with the running jobs and open feedback items in hand.",
+      "how": "A script hands each audit the running jobs and open feedback items first.",
+      "id": "build-anyway",
+      "key": "b",
+      "label": "No, build it anyway",
+      "lose": "The prepared list can leave out pull requests.",
+      "source": "hooks/stall_watch.py, OpenedPRs"
+    }
+  ],
+  "port": false,
+  "rank": 36,
+  "rankAt": "2026-12-28T00:38:51Z",
+  "rankWhy": "A session on your computer waits for this answer.",
+  "recommended": "a",
+  "ref": "step handoff-audit-prepared-list, a script prepares the handoff audit's list",
+  "repo": "swlshiv/claude-settings",
+  "short": "Drop the audit list?",
+  "shown": [
+    {
+      "id": "close-unbuilt",
+      "key": "a",
+      "label": "Yes, close it unbuilt"
+    },
+    {
+      "id": "build-anyway",
+      "key": "b",
+      "label": "No, build it anyway"
+    }
+  ],
+  "status": "open",
+  "title": "Should the prepared list for the handoff audit be dropped, unbuilt?",
+  "why": "The trial showed no clear saving."
+}
