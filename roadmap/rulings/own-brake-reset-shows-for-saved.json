@@ -1,0 +1,10 @@
+{
+ "id": "own-brake-reset-shows-for-saved",
+ "at": "2026-12-28T00:52:00-06:00",
+ "title": "Reset to defaults shows whenever usage lines are saved",
+ "ruling": "Owner, 00:52 CST Dec 28, on card 1443, picking No to hiding it: Reset to defaults keeps showing whenever lines are saved on the machine, also when they equal the shared ones.",
+ "quote": "No",
+ "source": "waiting page card 1443, saved 00:52 CST Dec 28",
+ "status": "open",
+ "supersedes_none": true
+}

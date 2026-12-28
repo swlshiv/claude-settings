@@ -2,11 +2,12 @@
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "blockedBy": [],
- "status": "blocked",
- "updatedAt": "2026-12-28T00:28:00-06:00",
+ "status": "doing",
+ "updatedAt": "2026-12-28T00:56:00-06:00",
  "id": "mail-waiter-listens-longer",
  "title": "A session waiting on the owner keeps listening past two timeouts",
- "why": "Waits for the owner's answer on the waiting page.",
+ "why": "Owner said test D.",
  "source": "Owner, asks ask-my6p1k6ym3 and ask-my6w9w9dw2, Dec 27 and 28",
- "note": "docs/decisions/session-messages.md: restart at most once after exit 3; default 6600 s under the 2 hour cap. The owner rejected a send_message doorbell, so the route stays the mail waiter."
+ "note": "docs/decisions/session-messages.md: restart at most once after exit 3; default 6600 s under the 2 hour cap. The owner rejected a send_message doorbell, so the route stays the mail waiter.\nCard 1441, 00:53 CST Dec 28: \"ok go test D\". Test lane session_017No8scWSfmbydvut4HUNeJ (test only).",
+ "lane": "session_017No8scWSfmbydvut4HUNeJ"
 }
