@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-28T00:56:00Z",
+  "alone": true,
+  "context": "Goal: every reply gets every rule, as you picked\nProblem (rule): you picked to keep the 120 character distance, which does nothing once every rule runs on every reply, so may it be deleted?\nBased on (notes): the build session reports the warning sign matches only chose which check to send, so they now select nothing\nDeparts from: main uses the match to choose a check \u2014 it is deleted, though your pick said keep\nWaiting on: nothing stopped; the build session does the rest meanwhile\nThe earlier card told you the distance was a limit worth keeping. That was wrong once every reply is checked.",
+  "home": "fixed-number-limits-census",
+  "kind": "decision",
+  "n": 1433,
+  "options": [
+    {
+      "gain": "No code stays that limits nothing.",
+      "how": "The pull request deletes the warning sign matches and the other code that no longer decides anything.",
+      "id": "delete-dead",
+      "key": "a",
+      "label": "Yes",
+      "lose": "It would have to be written again if checking only some replies came back.",
+      "source": "(measured 2026-12-27, the build session's read of the reply checker)"
+    },
+    {
+      "gain": "Your pick is followed word for word.",
+      "how": "The unused match stays in the file.",
+      "id": "keep-unused",
+      "key": "b",
+      "label": "No",
+      "lose": "A match that decides nothing stays in the file.",
+      "source": "(measured 2026-12-27, the build session's read of the reply checker)"
+    }
+  ],
+  "port": false,
+  "rank": 33,
+  "rankAt": "2026-12-28T00:56:00Z",
+  "rankWhy": "A build is running and needs this before it ends.",
+  "recommended": "a",
+  "ref": "step fixed-number-limits-census; the reply checker change",
+  "repo": "swlshiv/claude-settings",
+  "short": "Delete the dead match?",
+  "shown": [
+    {
+      "id": "delete-dead",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "keep-unused",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Delete the 120 character match too, now that it limits nothing?",
+  "why": "No reply gets less checking either way."
+}
