@@ -17,6 +17,9 @@ moved. A moved ref adds one fetch and one grep. A wake adds one show (the subjec
 seen file is written at the start and at a wake. A poll with no new message writes nothing else but the hang stop's temp
 files. Each `--also` address adds one grep path to the moved-ref grep, and no process or file.
 
+`mail send` moves the cache's mail ref to its pushed commit: one git start more. `stored_body`, one mail that a Stop
+check judges, is one git start and no network.
+
 `mail status <id>` is at most four git starts (ls-remote, fetch, ls-tree, and one show for a taken message) and writes
 only inside the cache.
 
@@ -283,6 +286,40 @@ def push(env, commit):
     if REF_RACE in err or (NOT_FF in err and "[remote rejected]" not in err):
         return False
     raise MailError(refusal(err, env))
+
+
+def keep_pushed(env, commit, tip):
+    """Move the cache's mail ref to the commit just pushed, so a Stop check reads that mail with no fetch. `tip` is the
+    commit it was built on (None for the first): a ref that another session moved since then stays. The push has landed,
+    so a failure here changes nothing for the send."""
+    try:
+        git(["update-ref", REF, commit, tip or "0" * 40], env, cache_path(env))
+    except MailError:
+        pass
+
+
+def stored_body(env, addr, mid):
+    """The body of the mail `mid` to `addr` as the cache's mail ref holds it, open or taken, else None. One git start."""
+    if not safe(addr):
+        return None
+    open_spec, done_spec = ("%s:%s/%s/%s.md" % (REF, folder, addr, mid) for folder in ("mail", "done"))
+    try:
+        code, out, _ = git(["cat-file", "--batch"], env, cache_path(env), input_text=open_spec + "\n" + done_spec + "\n")
+    except MailError:
+        return None
+    if code:
+        return None
+    # A mail sits in one folder, so one of the two answers is "<spec> missing" and the other is a header line and a blob.
+    first_missing = out.startswith(open_spec + " missing\n")
+    out = out[len(open_spec + " missing\n"):] if first_missing else out.rsplit("\n%s missing" % done_spec, 1)[0]
+    text = out.partition("\n")[2]
+    parts = re.split(r"\r?\n\r?\n", text, maxsplit=1)
+    if len(parts) < 2 or not HEADER.match(parts[0]):
+        return None
+    rows = parts[1].rstrip().split("\n")
+    while rows and TAKEN_BY.match(rows[-1].rstrip("\r")):  # `take`'s stamp names the taker, and is no word of the sender
+        rows.pop()
+    return "\n".join(rows)
 
 
 def build_message(mid, sender, to, kind, re_id, attempt, body):

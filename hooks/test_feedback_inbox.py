@@ -225,6 +225,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
@@ -241,6 +242,7 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE", "CLAUDE_CODE_REMOTE", "CLAUDE_COD
     os.environ.pop(_name, None)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import mail_fixture  # noqa: E402  the mail calls and output lines (testing/mail_fixture.py)
 from app_notice_fixture import (  # noqa: E402  the one app block (testing/app_notice_fixture.py)
     app_owner_content, app_prompt, app_view_content, app_view_prompt)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
@@ -357,7 +359,7 @@ def run(path, raw, cfg, args=(), extra_env=None):
     home = os.path.join(os.path.dirname(cfg), "home")
     os.makedirs(home, exist_ok=True)
     env = dict(os.environ)
-    for name in ("PYTHONUTF8", "PYTHONIOENCODING", "CLAUDE_CONFIG_DIR", "LOCAL_TIME_NOW"):
+    for name in ("PYTHONUTF8", "PYTHONIOENCODING", "CLAUDE_CONFIG_DIR", "LOCAL_TIME_NOW", "MAILBOX_REPO", "MAILBOX_CACHE"):
         env.pop(name, None)
     env.update(CLAUDE_CONFIG_DIR=cfg, HOME=home, USERPROFILE=home)
     env.update(extra_env or {})
@@ -1914,6 +1916,113 @@ CLOUD_UNVERIFIED = "target session could not be verified; retry send_message sho
 LOCAL_UNKNOWN_NAME = '{"success":false,"message":"No agent named page-writer is reachable"}'
 LOCAL_UNKNOWN_NAME_RESULT = {"success": False, "message": "No agent named page-writer is reachable",
                              "display": "No agent named page-writer is reachable"}
+
+
+MAIL_TO = "repo/acme-widgets/triage"
+PAGE_MAIL = "Ruling on page item 98: a"
+REPO_MAIL = "Filed the rename in `acme/widgets`"
+FILE_SEND = "~/.claude/bin/mail send --to %s --kind inform --body-file " % MAIL_TO
+
+
+def mail_recs(body, to=MAIL_TO, command=None, out=None, is_error=False, side=False):
+    """The Bash call and result of one `mail send`. `command` and `out` replace the send's own call and output."""
+    command = mail_fixture.send_command(to, body) if command is None else command
+    out = mail_fixture.sent_out(to) if out is None else out
+    recs = [used_rec("Bash", {"command": command}, tool_id="m1"), result_rec("m1", out, is_error=is_error)]
+    for rec in recs:
+        if side:
+            rec["isSidechain"] = True
+    return recs
+
+
+def mail_page_run(name, blocks, records, stored, box="mail", to=MAIL_TO):
+    """page_run for a session whose mail cache holds `stored`, the text of the mail at `to`; None holds no mail."""
+    held = [] if stored is None else [(to, mail_fixture.MAIL_ID, stored + "\n", box)]
+    env = mail_fixture.cache_env(tempfile.mkdtemp(dir=ROOT), held)
+    return page_run(new_cfg(), name, blocks, records, extra_env=env)
+
+
+def body_file(text):
+    """The path of a `--body-file` that now holds `text`; None names a file that is gone."""
+    path = os.path.join(tempfile.mkdtemp(dir=ROOT), "note.md")
+    if text is not None:
+        write_file(path, text)
+    return path
+
+
+def two_sends(first, second):
+    return mail_fixture.send_command(MAIL_TO, first) + "\n" + mail_fixture.send_command(MAIL_TO, second)
+
+
+SECOND_LANDED = "not sent: push refused\n" + mail_fixture.sent_out(MAIL_TO)
+
+
+def unsent_mails(token, body, to_with_token):
+    """(label, records, address of the stored mail) for each shape that sends nothing that names `token`. The cache holds
+    the naming mail in each, so only the `sent` line test refuses it."""
+    echo = "echo '%s'; echo '%s'" % (mail_fixture.sent_out(MAIL_TO).split("\n")[0], body)
+    return (("echo with no send", mail_recs(body, command=echo), MAIL_TO, body),
+            ("a failed send", mail_recs(body, out="not sent: push refused", is_error=True), MAIL_TO, body),
+            ("the %s only in --to" % token, mail_recs("see the thread", to=to_with_token), to_with_token,
+             "see the thread"),
+            ("a send in a sidechain", mail_recs(body, side=True), MAIL_TO, body))
+
+
+def case_page_mail_send_proof_passes():
+    """A `mail send` whose result shows `sent`, with a stored mail that names page item 98, proves it (page item 1426)."""
+    p = mail_page_run("page-mail", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *mail_recs(PAGE_MAIL)], PAGE_MAIL)
+    expect_silent("page mail: a sent mail that names 98 after the owner record passes", p)
+
+
+def case_page_mail_body_is_the_stored_mail():
+    """The mail that was sent proves the item, whatever the body file holds by the Stop, and under done/ too."""
+    for label, held, box in (("the body file removed after the send", None, "mail"),
+                             ("the body file reused after the send", "lunch notes", "mail"),
+                             ("the mail already taken", None, "done")):
+        recs = mail_recs(PAGE_MAIL, command=FILE_SEND + body_file(held))
+        p = mail_page_run("page-mail-stored", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *recs], PAGE_MAIL, box)
+        expect_silent("page mail: %s still proves 98" % label, p)
+
+
+def case_page_mail_text_outside_the_stored_mail_is_no_proof():
+    """A command or a body file that names 98 proves nothing when the stored mail does not, or none is cached."""
+    reused = mail_recs("lunch notes", command=FILE_SEND + body_file(PAGE_MAIL))
+    for label, recs, stored in (("a body file reused to name 98", reused, "lunch notes"),
+                                ("a mail not in the cache", mail_recs(PAGE_MAIL), None)):
+        p = mail_page_run("page-mail-outside", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *recs], stored)
+        expect_send_missing("page mail: %s does not prove 98" % label, p, "fb-0958-7", "98")
+
+
+def case_page_mail_one_of_two_sends_landed():
+    """Two sends in one command, the first failed: the one that landed proves the item by its own stored text."""
+    recs = mail_recs("", command=two_sends("see the thread", PAGE_MAIL), out=SECOND_LANDED)
+    p = mail_page_run("page-mail-second", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *recs], PAGE_MAIL)
+    expect_silent("page mail: the send that landed, of two, proves 98", p)
+
+
+def case_page_mail_failed_send_of_two_is_no_proof():
+    recs = mail_recs("", command=two_sends(PAGE_MAIL, "see the thread"), out=SECOND_LANDED)
+    p = mail_page_run("page-mail-first-failed", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *recs],
+                      "see the thread")
+    expect_send_missing("page mail: the failed one of two sends does not prove 98", p, "fb-0958-7", "98")
+
+
+def case_page_mail_that_sends_nothing_does_not_count():
+    for label, recs, to, stored in unsent_mails("98", PAGE_MAIL, "pc/host/acme-widgets/98"):
+        p = mail_page_run("page-mail-none", [("98: a", (PAGE_ITEM,))], [owner_rec("98: a"), *recs], stored, to=to)
+        expect_send_missing("page mail: %s does not prove 98" % label, p, "fb-0958-7", "98")
+
+
+def case_repo_mail_send_naming_the_repo_passes():
+    recs = mail_recs(REPO_MAIL, command=FILE_SEND + body_file(None))
+    p = mail_page_run("repo-mail", [("rename", (REPO_ITEM,))], [owner_rec("rename"), *recs], REPO_MAIL)
+    expect_silent("repo mail: a sent mail that names acme/widgets passes with its body file gone", p)
+
+
+def case_repo_mail_that_sends_nothing_does_not_count():
+    for label, recs, to, stored in unsent_mails("acme/widgets", REPO_MAIL, "pc/host/acme/widgets"):
+        p = mail_page_run("repo-mail-none", [("rename", (REPO_ITEM,))], [owner_rec("rename"), *recs], stored, to=to)
+        expect_repo_unsent("repo mail: %s does not prove the repo item" % label, p, "fb-0958-21", REPO_SLUG)
 
 
 def case_page_send_with_error_result_does_not_count():
@@ -7953,6 +8062,14 @@ CASES = (
     case_spare_item_covers_only_its_own_empty_message,
     case_spare_covers_until_the_same_minute_next_day,
     case_page_send_message_proof_passes,
+    case_page_mail_send_proof_passes,
+    case_page_mail_body_is_the_stored_mail,
+    case_page_mail_text_outside_the_stored_mail_is_no_proof,
+    case_page_mail_one_of_two_sends_landed,
+    case_page_mail_failed_send_of_two_is_no_proof,
+    case_page_mail_that_sends_nothing_does_not_count,
+    case_repo_mail_send_naming_the_repo_passes,
+    case_repo_mail_that_sends_nothing_does_not_count,
     case_page_sendmessage_proof_passes,
     case_page_send_with_error_result_does_not_count,
     case_page_send_with_ok_result_still_counts,

@@ -53,6 +53,7 @@ def send(env, args, addrs, unchecked=None):
         text = mail.build_message(mid, addrs[0], args.to, args.kind, args.re, attempt, body)
         commit = mail.commit_tree(env, tip, {"mail/%s/%s.md" % (args.to, mid): text}, [], "mail %s" % mid)
         if mail.push(env, commit):
+            mail.keep_pushed(env, commit, tip)
             print("sent %s to %s" % (mid, args.to))
             # A push is no receipt: only a take moves the message (decision session-messages, "Receipt").
             print("not received until taken: `mail status %s`" % mid)
