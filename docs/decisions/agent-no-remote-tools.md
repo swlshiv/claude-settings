@@ -10,7 +10,7 @@ Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in 
 - An allow entry covers a call when it names the tool, its server, or a glob ending in `*`.
 - Of the remote server's tools outside the 20 outward names, `agent-mcp-kind` passes an agent's read and refuses the rest. Outside Bypass mode, a prompt for one that no allow entry covers is refused. The session's own calls pass.
 - Eight roles withhold every MCP tool in their agent files: builder, test-author, record-writer, reviewer, Explore, Plan, refuter and claude-code-guide (`disallowedTools: mcp__*`). The designer, the design reviewer, `general-purpose` and `claude` (the catch-all agent) withhold the outward servers: `claude-code-remote`, `ccd_session_mgmt`, `ccd_session`, `start-lane`, `ccd_pr`, `github`, `claude-artifacts`, `claude-in-chrome`, `computer-use`, `Cloudflare`, the connector server `d724dd59-4596-4cc7-bfe7-4306516d07ce`, and the computer tools of the `remote-devices` server (`mcp__remote-devices__computer_*`). They keep the rest of `remote-devices`, the cloud browser pane, and every other tool, the built-in browser pane (`mcp__Claude_Browser__*`) included. The two catch-all files override the built-in agents of those names.
-- The owner's typed override lifts each of the three rules (`owner-override`).
+- The owner's typed override lifts each of the three rules (`owner-override`), with one limit: no override lifts a refusal that the `session-board` mod delivers, for a tool the guard matcher does not name.
 
 Lane picks the owner may reverse:
 

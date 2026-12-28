@@ -7,7 +7,7 @@ Rule index:
   agent-mcp-kind       deny. A call by an agent (the payload carries a non-empty agent_id) to an MCP tool that is neither
                        a read nor an act on shared_names.AGENT_ACTS, or is on AGENT_CARD_TOOLS, judged on the name as sent. The claude-code-remote
                        outward tools stay with agent-no-remote-tools. The session's own call passes. Judged before
-                       agent-no-mcp-tools. An override lifts it.
+                       agent-no-mcp-tools. An override lifts the guard's refusal. None lifts the mod's (`mod_ask`).
 """
 # INSTALL_ID = "uninstalled"
 
@@ -91,7 +91,8 @@ def _guard_matcher_names() -> tuple:
 
 def mod_ask(session_id: str, agent_id: str, tool: str, input_json: str) -> None:
     """The session-board mod's question for an agent's call. A tool the guard matcher names passes here, since the guard
-    judges it and an override is spent once. A refusal prints the guard's deny object and exits."""
+    judges it and an override is spent once. A refusal prints the guard's deny object and exits. No override lifts it:
+    this path registers no override veto, and guard_core reads that as vetoed."""
     if tool in _guard_matcher_names():
         return
     reason = judgment(tool, json.loads(input_json))
