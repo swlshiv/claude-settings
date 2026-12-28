@@ -1,9 +1,15 @@
 {
   "added": "2026-12-28T00:56:00Z",
   "alone": true,
+  "closed": "2026-12-28T01:03:55Z",
   "context": "Goal: every reply gets every rule, as you picked\nProblem (rule): you picked to keep the 120 character distance, which does nothing once every rule runs on every reply, so may it be deleted?\nBased on (notes): the build session reports the warning sign matches only chose which check to send, so they now select nothing\nDeparts from: main uses the match to choose a check \u2014 it is deleted, though your pick said keep\nWaiting on: nothing stopped; the build session does the rest meanwhile\nThe earlier card told you the distance was a limit worth keeping. That was wrong once every reply is checked.",
   "home": "fixed-number-limits-census",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-28T01:02:58.034Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1433,
   "options": [
     {
@@ -45,7 +51,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Delete the 120 character match too, now that it limits nothing?",
   "why": "No reply gets less checking either way."
 }

@@ -27,16 +27,6 @@
       "n": 1414,
       "note": "definitely not B but maybe A's not rihgt, but the goal is correct and i thought step leases were supposed to tackle this, is it falling short? "
     },
-    "mac-fetches-merges-job": {
-      "at": "2026-12-28T00:50:42.869Z",
-      "choice": "c",
-      "followup": true,
-      "item": "mac-fetches-merges-job",
-      "label": "C: Keep it as it is",
-      "n": 1430,
-      "note": "Oh that's fine ",
-      "optionId": "keep"
-    },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
       "item": "put-checks-key-on-windows-and-cloud",
@@ -985,64 +975,56 @@
       "title": "Should a lane days behind main be told so at a prompt, without moving its work?",
       "why": "One day catches the stale lanes that were measured, and 2 days catches none."
     },
-    "drop-audit-prepared-list": {
-      "added": "2026-12-28T00:38:51Z",
+    "close-button-on-replied-cards": {
+      "added": "2026-12-28T01:05:00Z",
       "alone": true,
-      "context": "Goal: a faster handoff audit that misses nothing\nProblem (goal): the trial showed no clear saving, and you asked to decide before any build, so should it stop here?\nBased on (notes): the trial session reports 175 seconds of model time with the list, against 163 and 215 without it\nDeparts from: the roadmap has this step as work in hand \u2014 it closes with nothing built\nWaiting on: nothing stopped; the trial session waits to close or build the step\nOne compaction, two plain runs and one list run. All three found the 3 planted items. The list run found 29 of the 30 other items that both plain runs found.\nSeparate gap the trial found: the opened pull request scan found none in a session that opened its pull requests with gh api.",
-      "home": "handoff-audit-prepared-list",
+      "context": "Goal: you can tell at a glance how to close a card\nProblem (rule): the button shows only when you picked and also wrote something, so may every replied card show it?\nBased on (notes): you asked whether a card a session had replied to should be deleted, and that card had no close button\nDeparts from: main shows the button only on a card with a pick and your words \u2014 every replied card shows it\nWaiting on: nothing stopped; a build session changes the page on your yes\nAn ask you send from the Ask button always has it. A card with a plain pick and no words leaves on its own.",
+      "home": "page-that-answers-it-quiet",
       "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-28T00:42:47.059Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "\"Separate gap the trial found: the opened pull request scan found none in a session that opened its pull requests with gh api.\" Have it fix the gaps in the audit first. Then, even if the savings are marginable IF there's a way to mechanically get the audit done marginally faster let's do it?"
-      },
-      "n": 1431,
+      "n": 1435,
       "options": [
         {
-          "gain": "No new script to maintain for a saving nobody could see.",
-          "how": "The step closes and no script is written.",
-          "id": "close-unbuilt",
+          "gain": "One rule: if a session replied, you can close it there.",
+          "how": "Every open card with a reply from a session shows That answers it, and pressing it closes the card.",
+          "id": "every-replied-card",
           "key": "a",
-          "label": "Yes, close it unbuilt",
-          "lose": "A small saving may go unfound.",
-          "source": "(measured 2026-12-27, one trial run with the list)"
+          "label": "Yes",
+          "lose": "A press on a card you never picked on closes it with no pick recorded.",
+          "source": "skills/waiting-page/page.html near line 3165"
         },
         {
-          "gain": "Each audit starts with the running jobs and open feedback items in hand.",
-          "how": "A script hands each audit the running jobs and open feedback items first.",
-          "id": "build-anyway",
+          "gain": "A card cannot be closed without a pick.",
+          "how": "Cards keep showing it only when you picked and also wrote something.",
+          "id": "keep-as-is",
           "key": "b",
-          "label": "No, build it anyway",
-          "lose": "The prepared list can leave out pull requests.",
-          "source": "hooks/stall_watch.py, OpenedPRs"
+          "label": "No",
+          "lose": "On a comment only card you have to ask for it to be closed.",
+          "source": "skills/waiting-page/page.html near line 3165"
         }
       ],
       "port": false,
-      "rank": 36,
-      "rankAt": "2026-12-28T00:38:51Z",
-      "rankWhy": "A session on your computer waits for this answer.",
+      "rank": 22,
+      "rankAt": "2026-12-28T01:05:00Z",
+      "rankWhy": "You said the current rule is not intuitive.",
       "recommended": "a",
-      "ref": "step handoff-audit-prepared-list, a script prepares the handoff audit's list",
-      "replied": "2026-12-28T00:44:15Z",
-      "reply": "Taken as: fix the pull request gap first, then build the faster mechanical audit even if the saving is small. I sent that to the session on your computer that ran the trial.",
+      "ref": "step page-that-answers-it-quiet, the close button on the waiting page",
       "repo": "swlshiv/claude-settings",
-      "short": "Drop the audit list?",
+      "short": "Close button everywhere?",
       "shown": [
         {
-          "id": "close-unbuilt",
+          "id": "every-replied-card",
           "key": "a",
-          "label": "Yes, close it unbuilt"
+          "label": "Yes"
         },
         {
-          "id": "build-anyway",
+          "id": "keep-as-is",
           "key": "b",
-          "label": "No, build it anyway"
+          "label": "No"
         }
       ],
       "status": "open",
-      "title": "Should the prepared list for the handoff audit be dropped, unbuilt?",
-      "why": "The trial showed no clear saving."
+      "title": "Show That answers it on every card a session has replied to?",
+      "why": "It gives one rule you can predict."
     },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
@@ -1258,92 +1240,6 @@
       "title": "Should a new session also see work another session has planned but not pushed?",
       "why": "It tells a new session before it starts and tracks nothing new."
     },
-    "mac-fetches-merges-job": {
-      "added": "2026-12-27T22:03:00Z",
-      "alone": true,
-      "context": "Goal: a merged change reaches your Mac by itself, for Claude's rules and for Chrome's folders\nProblem (rule): Should a small job on your Mac fetch merged changes every 15 minutes, since your Nov 17 ruling rules out a timer that asks GitHub?\nBased on (read): no lookup runs on any prompt and no fallback timer asks on a clock (docs/decisions/stale-install-cost.md:5)\nBased on (ruling): decisions/stale-install-cost (2026-11-17 09:34), may be stale: it was made for Claude's rules, before Chrome's folders needed updates.\nBased on (notes): the asking session reports that two refuters checked the design and both said revise\nDeparts from: main has no fallback timer asking GitHub on a clock \u2014 a job on the Mac asks every 15 minutes\nWaiting on: nothing built yet; that session acts next\nThe same question is in that session's chat, and an answer there closes this: https://claude.ai/code/session_017No8sesbDSALRtrXK83jCo",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-28T00:42:47.059Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "How does fetching currently work?"
-          },
-          "replied": "2026-12-28T00:44:15Z",
-          "reply": "Nothing fetches on a clock, and typing a prompt makes no network call. A fetch happens when a session starts or resumes (it pulls main and reinstalls the rules if they changed) and when a session or a merge runs a fetch. Between those, a prompt only reads what was last fetched. So a merge can sit unseen on your Mac until one of those happens."
-        }
-      ],
-      "home": "step mac-gets-merges-by-itself",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-28T00:50:42.869Z",
-        "choice": "c",
-        "commentOnly": true,
-        "followup": true,
-        "note": "Oh that's fine "
-      },
-      "n": 1430,
-      "options": [
-        {
-          "gain": "A merge lands with no Claude session open.",
-          "how": "A job runs every 15 minutes and stops at once when nothing is new.",
-          "id": "job",
-          "key": "a",
-          "label": "A job every 15 minutes",
-          "lose": "A second scheduled job runs on your Mac; its cost is unmeasured.",
-          "source": "unmeasured: checked no Mac is attached to that session; its cost could not be run"
-        },
-        {
-          "gain": "No scheduled job.",
-          "how": "A prompt starts a fetch in the background and never waits for it.",
-          "id": "prompt",
-          "key": "b",
-          "label": "Fetch when you type",
-          "lose": "Nothing lands until you type in a session on the Mac.",
-          "source": "docs/decisions/stale-install-cost.md"
-        },
-        {
-          "gain": "Nothing new to approve.",
-          "how": "Nothing changes.",
-          "id": "keep",
-          "key": "c",
-          "label": "Keep it as it is",
-          "lose": "A cloud merge waits until a session starts on your Mac.",
-          "source": "docs/decisions/follow-main-checkouts.md"
-        }
-      ],
-      "port": false,
-      "rank": 45,
-      "rankAt": "2026-12-27T22:03:00Z",
-      "rankWhy": "A session waits on it before it builds.",
-      "recommended": "a",
-      "ref": "step:mac-gets-merges-by-itself, a merged change reaches your Mac by itself",
-      "replied": "2026-12-28T00:52:42Z",
-      "reply": "Kept as it is: no scheduled job on your Mac. Press That answers it to close the card.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Mac fetches merges",
-      "shown": [
-        {
-          "id": "job",
-          "key": "a",
-          "label": "A job every 15 minutes"
-        },
-        {
-          "id": "prompt",
-          "key": "b",
-          "label": "Fetch when you type"
-        },
-        {
-          "id": "keep",
-          "key": "c",
-          "label": "Keep it as it is"
-        }
-      ],
-      "status": "open",
-      "title": "Should a small scheduled job on your Mac fetch merged changes by itself?",
-      "why": "Only the job lands a merge while no session is open."
-    },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
       "command": {
@@ -1380,57 +1276,6 @@
         "Tell me here when it is done, and a session tests that the key is used."
       ],
       "title": "Add the checks key on the Windows PC"
-    },
-    "reply-judge-dead-match": {
-      "added": "2026-12-28T00:56:00Z",
-      "alone": true,
-      "context": "Goal: every reply gets every rule, as you picked\nProblem (rule): you picked to keep the 120 character distance, which does nothing once every rule runs on every reply, so may it be deleted?\nBased on (notes): the build session reports the warning sign matches only chose which check to send, so they now select nothing\nDeparts from: main uses the match to choose a check \u2014 it is deleted, though your pick said keep\nWaiting on: nothing stopped; the build session does the rest meanwhile\nThe earlier card told you the distance was a limit worth keeping. That was wrong once every reply is checked.",
-      "home": "fixed-number-limits-census",
-      "kind": "decision",
-      "n": 1433,
-      "options": [
-        {
-          "gain": "No code stays that limits nothing.",
-          "how": "The pull request deletes the warning sign matches and the other code that no longer decides anything.",
-          "id": "delete-dead",
-          "key": "a",
-          "label": "Yes",
-          "lose": "It would have to be written again if checking only some replies came back.",
-          "source": "(measured 2026-12-27, the build session's read of the reply checker)"
-        },
-        {
-          "gain": "Your pick is followed word for word.",
-          "how": "The unused match stays in the file.",
-          "id": "keep-unused",
-          "key": "b",
-          "label": "No",
-          "lose": "A match that decides nothing stays in the file.",
-          "source": "(measured 2026-12-27, the build session's read of the reply checker)"
-        }
-      ],
-      "port": false,
-      "rank": 33,
-      "rankAt": "2026-12-28T00:56:00Z",
-      "rankWhy": "A build is running and needs this before it ends.",
-      "recommended": "a",
-      "ref": "step fixed-number-limits-census; the reply checker change",
-      "repo": "swlshiv/claude-settings",
-      "short": "Delete the dead match?",
-      "shown": [
-        {
-          "id": "delete-dead",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "keep-unused",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Delete the 120 character match too, now that it limits nothing?",
-      "why": "No reply gets less checking either way."
     },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
@@ -1514,6 +1359,12 @@
       "context": "Goal: the waiting page moves off claude.ai to somewhere longer lasting\nProblem (cannot undo): the switch goes one way and only your word starts it, so may it run at 05:00 CST on Dec 28?\nBased on (notes): the page-move session reports your Degen answer reached git from the new page at 18:45 CST with no failed request\nDeparts from: main takes your answers through the claude.ai page \u2014 they go through the new page, and the claude.ai page stops taking them\nWaiting on: the switch; the page-move session runs it on your yes\nYour yes counts only when typed in that session's chat: https://claude.ai/code/session_017No8sdEKLfva3FrsicvGtH",
       "home": "page-moves-off-artifacts",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-28T01:02:58.034Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Can't we first have the other page built in full in parallel? So wiht the status/deisgns tabs live and i guess a way to keep it locked in sync with the main page till the switchovers apporved? (also verify that hte page it uses is the exact same page code ie you two havent strayed apart and if yall have address it)\n"
+      },
       "n": 1434,
       "options": [
         {
@@ -1541,6 +1392,8 @@
       "rankWhy": "It cannot be undone and has a set time.",
       "recommended": "a",
       "ref": "step page-moves-off-artifacts, the waiting page leaves claude.ai",
+      "replied": "2026-12-28T01:03:55Z",
+      "reply": "The page code has not strayed: I compared this page with the file the new host serves, and they match apart from the wrapper, the title, your roadmap data and four mockups. For a parallel copy, the new host reads this page's git copy, which is saved after every change, with Send off until you approve. I asked the page move session to fill in its Status and design views and give you the link here.",
       "repo": "swlshiv/claude-settings",
       "short": "Switch this page?",
       "shown": [
@@ -1561,7 +1414,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-28T00:50:42.869Z",
+    "lastSend": "2026-12-28T01:02:58.034Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-27 on a new account",
       "identity": {
@@ -1581,24 +1434,20 @@
     "behind-main-line-for-lanes": {
       "read": "2026-12-28T00:52:42Z"
     },
-    "drop-audit-prepared-list": {
-      "read": "2026-12-28T00:44:15Z"
-    },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
     },
     "lanes-clash-planned-files": {
       "read": "2026-12-28T00:44:15Z"
     },
-    "mac-fetches-merges-job": {
-      "filed": "2026-12-28T00:52:42Z",
-      "read": "2026-12-28T00:52:42Z"
-    },
     "put-checks-key-on-windows-and-cloud": {
       "read": "2026-12-26T20:57:00Z"
     },
     "start-pr-reason-tagging": {
       "read": "2026-12-27T21:51:42Z"
+    },
+    "switch-claude-settings-page": {
+      "read": "2026-12-28T01:03:55Z"
     }
   },
   "v": 1
