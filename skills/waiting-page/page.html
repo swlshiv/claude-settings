@@ -5102,8 +5102,8 @@ function askReturned(t) {
   return { d, words: "You marked this read" + (askStamps(t).includes(d) ? "" : " " + fmt(t.dismissed)) + ". This reply landed after." };
 }
 const askHasHome = (t) => typeof t.home === "string" && !!t.home.trim();
-// An ask is routed when a session answered it, wrote its home, and no record in the thread waits. A routed ask shows as one line (its home and the short reply) until the owner opens it.
-// An ask with no home is not routed: it shows as it always did, in full when its answer is new and as a fold when seen.
+// An ask is routed when a session answered it, wrote its home, and no record in the thread waits. A new routed ask shows as one line (its home and the short reply) until the owner opens it; in the Read group it is drawn open.
+// An ask with no home is not routed: it shows as it always did, in full when its answer is new or it is in the Read group.
 const askRouted = (t) => !!askReply(t) && askHasHome(t) && !askWaitsIn(t);
 // A routed ask answered before READ_FROM, the time this change shipped, counts as read, so no old answer comes back as a line. A thread with a `dismissed` field, set or null, is the owner's own mark: Mark unread keeps it out of this rule.
 const READ_FROM = Date.parse("2026-11-10T18:00:00Z");
@@ -5652,7 +5652,8 @@ function askLineEl(t) {
     typed ? heldWords(typed) : null, askRowLine(t));
 }
 function askItem(t) {
-  const s = askState, k = t.id, routed = askRouted(t), isOpen = () => (routed ? s.open[k] === true : askIsOpen(t));
+  // A card in the Read group never folds: the question and its answer show with no press (owner, 18:52 CST Dec 27, 2026).
+  const s = askState, k = t.id, routed = askRouted(t), read = askGroup(t) === "read", isOpen = () => read || (routed ? s.open[k] === true : askIsOpen(t));
   // Kept for the visit: opening the card marks it read, and the card still says why it came back.
   const returned = askReturned(t);
   if (returned) s.back[k] = returned;
@@ -5682,7 +5683,7 @@ function askItem(t) {
   }
   const head = h("div", { class: "ahead" }, askShape(t), h("span", { class: "aby" }, "You asked" + (fmt(t.at) ? ", " + fmt(t.at) : "")),
     answered || askNotReadWords(t) ? null : (validT(t.at) ? h("span", {}, waited(t.at)) : null),
-    answered ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
+    answered && !read ? h("button", { class: "morebtn", type: "button", "aria-expanded": "true", "data-ask": t.id, onclick: press }, "Fold") : null);
   const body = [...(answered ? askAnswer(t) : []), ...t.reps.flatMap(askMine)];
   const fresh = latest && askFresh(latest);
   return h("li", { class: "askc", id: "row-" + k, "data-new": fresh ? k + "@" + latest.answered : null }, head, t.orphan ? h("p", { class: "reline" }, "Re: an ask not on this page") : null, s.back[k] ? h("p", { class: "reline" }, s.back[k].words) : null, h("p", { class: "atext" }, t.text),
