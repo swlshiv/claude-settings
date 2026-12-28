@@ -426,8 +426,10 @@ CAPTURE = re.compile(r"^\s*(?:\w+=\$)?\(+")  # the `out=$(` or `(` ahead of a se
 # An error result that opens so means the call never ran.
 NOT_RUN = re.compile(r"\s*(?:<tool_use_error>|PreToolUse:\w+ hook error|Permission to use |Permission for this action was denied|"
                      r"The user doesn't want to proceed|This session is isolated in the worktree)")
-# The opening of a result that names a background job, on its first line. It counts only with a background marker in it.
+# The opening of a harness line that names a background job. It counts only with a background marker in it.
 BACKGROUND_STARTED = re.compile(r"Command .*?ID: ([\w-]+)")
+# The lines the harness may add after its background text.
+CWD_NOTE = re.compile(r"(?:\n(?:Session cwd remains|Shell cwd was reset to) [^\n]*)+$")
 _NOTICE = re.compile(r"<task-notification>.*?</task-notification>", re.S)
 
 
@@ -537,10 +539,11 @@ def _tag(name, text):
 
 
 def started_job(text):
-    """The background job id of a result that opens with the harness's background text, or None. A check's own output
-    that quotes the text further down names no job."""
+    """The background job id of a result that ends with the harness's background text, or None. The harness puts its text
+    after what the command printed, so output that quotes the text further up names no job. Only a result with no
+    `toolUseResult` is read this way."""
     import guard_merge  # loaded before any shell_hit runs: the one home of the harness's background markers
-    opening = BACKGROUND_STARTED.match(text)
+    opening = BACKGROUND_STARTED.match(CWD_NOTE.sub("", text.rstrip()).rsplit("\n", 1)[-1])
     markers = guard_merge.READY_BACKGROUND_MARKERS + ("backgrounded",)  # the harness's text for a call the user backgrounded
     return opening.group(1) if opening and any(marker in opening.group(0) for marker in markers) else None
 
@@ -586,8 +589,11 @@ def transcript_runs(records, agent):
                     end(_tag("task_id", text), _tag("status", text), _tag("exit_code", text))
                 elif use in calls:
                     extra = record.get("toolUseResult")
-                    task = extra.get("backgroundTaskId") if isinstance(extra, dict) else None
-                    results[use] = (text, bool(block.get("is_error")), task or started_job(text))
+                    if extra is None:
+                        task = started_job(text)
+                    else:  # the harness's own field: with no `backgroundTaskId` in it, the call finished
+                        task = extra.get("backgroundTaskId") if isinstance(extra, dict) else None
+                    results[use] = (text, bool(block.get("is_error")), task)
     return calls, results, ended
 
 

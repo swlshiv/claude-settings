@@ -25,7 +25,8 @@ Each non-merge, non-revert commit on a lane carries a Verified line in its messa
 
 - The check in `lint/check_red_run.py` reads that a valid line is present, not that it is true. The guard of item 7 reads one kind of false line only. A reviewer reads each line.
 - The guard of item 7 reads the judged session's own shell calls. It does not see another agent's run or a run on CI. So a pass on CI or by another agent does not clear a failure the session itself saw.
-- It matches a command by its text. A later successful call that names the script outside a read clears a failure, whatever its arguments, if it adds no assignment that the claim lacks. So a call that only names it (a `chmod`, say) clears it too. A `python3 -m <module>` claim is cleared only by a run of that module with the same arguments, flags aside.
+- It matches a command by its text. A later successful call that names the script outside a read clears a failure, whatever its arguments, if it carries each assignment that the claim names and adds no other. So, for a claim with no assignment, a call that only names the script (a `chmod`, say) clears it too. A `python3 -m <module>` claim is cleared only by a run of that module with the same arguments, flags aside.
+- A shell result with no `toolUseResult` is read as moved to the background only by its last line, past the harness's cwd lines. So a finished run whose output ends with that text reads as running, and a moved run whose text is followed by any other line reads as finished.
 - It refuses some true lines, each only after an earlier failure the session saw:
   - The commit call runs the check ahead of its commit with other flags or arguments (`python3 x.py -v && git commit` for a claim of `python3 x.py`).
   - A `python3 -m <module>` claim passed since only through `bash -c` or a red-run.
