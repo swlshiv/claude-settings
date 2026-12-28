@@ -231,7 +231,7 @@ anchors, record slugs and hook messages. A word the glossary brings back is gone
 `word (this sense)` name is read in paths, anchors and slugs only, never in a code name. Prose is not read.
 
 The retired names (the `## Retired names` table) are also read over the whole tree, in code files and rule files
-(`CLAUDE.md`, `.claude/rules/`), comments included, never under `docs/` or `records/`. A code file that nobody writes by hand is not read: a lock file, a `.min.` file, a tool's copy (`skills/`, `plugins/` or `worktrees/` under `.claude/`, `.agents/`, `.codex/` or `.cursor/`, and `.yarn/`, `.venv/`, `.build/`), `node_modules/`, `vendor/`, `third_party/`, `dist/`, and a file that says it is generated. A rule file is always read. That read runs with no base,
+(`CLAUDE.md`, `.claude/rules/`), comments included, never under `docs/` or `records/`. A code file that nobody writes by hand is not read: a lock file, a `.min.` file, a tool's copy (`skills/`, `plugins/` or `worktrees/` under `.claude/`, `.agents/`, `.codex/`, `.cursor/` or `.gemini/`, `.github/skills/`, and `.yarn/`, `.venv/`, `.build/`), `node_modules/`, `vendor/`, `third_party/`, `dist/`, and a file that says it is generated. A rule file is always read. That read runs with no base,
 and always under `strict`, which counts each hit as one miss. A run with a base outside `strict` reads added lines
 only. These are none: a name in double quotes on a line that cites the owner, a line marked `glossary-ok`, an
 `(inside words)` name that starts inside a word, and a name that runs on with a hyphen. The item reads `  <old name>: <file>:<line> retired name; use <new>`.
