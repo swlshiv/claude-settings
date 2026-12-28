@@ -276,6 +276,14 @@ def register_simulator_boot_cases():
         env_path=one_path, config=one_cfg, carries=("sim-test", "lease"))
     add("lease: an MCP launch of a booted device with no lock is allowed",
         "allow", tool=SIM_MCP, action="launch", device=SIM_UA, env_path=one_path, config=one_cfg)
+    # `attach` boots a device that is off, so it is judged as `launch` is. One that names no device is not judged.
+    add("lease: an MCP attach to a shut-down device with no lock is refused by the lease",
+        "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="attach", device=SIM_UC,
+        env_path=one_path, config=one_cfg, carries=("sim-test", "lease"))
+    add("lease: an MCP attach to a booted device with no lock is allowed",
+        "allow", tool=SIM_MCP, action="attach", device=SIM_UA, env_path=one_path, config=one_cfg)
+    add("lease: an MCP attach that names no device is allowed",
+        "allow", tool=SIM_MCP, action="attach", env_path=one_path, config=one_cfg)
     # A name that differs from the device's name only in case or in outer spaces still names that device.
     add("lease: an MCP launch naming the shut-down device in lowercase is refused by the lease",
         "deny", rule="simulator-boot-lease", tool=SIM_MCP, action="launch", device="gamma mini",
@@ -316,6 +324,9 @@ def register_simulator_boot_cases():
         env_path=twin_path, config=twin_cfg, carries=(SIM_UT0,))
     add("boot a device with an idle booted twin: simulator MCP launch names it by udid",
         "deny", rule="simulator-boot-twin", tool=SIM_MCP, action="launch", udid=SIM_UT1,
+        env_path=twin_path, config=twin_cfg, carries=(SIM_UT0,))
+    add("boot a device with an idle booted twin: simulator MCP attach",
+        "deny", rule="simulator-boot-twin", tool=SIM_MCP, action="attach", device=SIM_UT1,
         env_path=twin_path, config=twin_cfg, carries=(SIM_UT0,))
     # Each launch below is refused by the lease, so the twin rule did not fire: the lease is the rule named.
     add("twin not idle: a twin booted 10 minutes ago does not fire the twin rule; the lease refuses the launch",

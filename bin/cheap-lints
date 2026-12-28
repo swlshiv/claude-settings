@@ -59,10 +59,12 @@ def print_owed_lines(_nowindow, root, top, base):
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         print("not read owed Rules checked lines: %s" % type(e).__name__)
         return
-    if done.returncode != 0:
+    # Exit 2 with an uncommitted file still prints the lines of the commits, and the line that names the file.
+    uncommitted = [line for line in done.stderr.splitlines() if "not committed" in line] if done.returncode == 2 else []
+    if done.returncode != 0 and not uncommitted:
         print("not read owed Rules checked lines: origin/%s cannot be read" % base)
         return
-    owed = [line for line in done.stdout.splitlines() if line.startswith("Rules checked:")]
+    owed = uncommitted + [line for line in done.stdout.splitlines() if line.startswith("Rules checked:")]
     if owed:
         import guard_core  # noqa: E402  the one home of a UTF-8 stdout (hooks/guard_core.py)
         guard_core._force_utf8_streams()

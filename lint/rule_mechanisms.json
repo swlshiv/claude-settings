@@ -847,11 +847,9 @@
     "check_all_jobs_passed": {
       "child": {
         "rows": [
+          "ci: rollup",
           "hand:ci-rollup-job",
           "hand:ci-rollup-needs"
-        ],
-        "open": [
-          "child-rollup-wiring"
         ]
       }
     },
@@ -1117,8 +1115,8 @@
     },
     "check_tool_pins": {
       "child": {
-        "open": [
-          "child-tool-versions"
+        "rows": [
+          "tool-versions"
         ]
       }
     },
@@ -1126,9 +1124,6 @@
       "child": {
         "rows": [
           "hand:own-checks"
-        ],
-        "open": [
-          "child-unread-is-clear"
         ]
       }
     },
@@ -1163,9 +1158,6 @@
           "ci: rollup",
           "hand:ci-rollup-job",
           "hand:ci-rollup-needs"
-        ],
-        "open": [
-          "child-rollup-wiring"
         ]
       }
     },
@@ -1209,7 +1201,6 @@
           "ci: shared-checks"
         ],
         "open": [
-          "child-unread-is-clear",
           "child-exempts-itself",
           "child-scope-assert"
         ]

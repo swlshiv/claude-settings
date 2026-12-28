@@ -451,6 +451,23 @@ The module docstring holds the rest.
 | 1 | `ci: out`, one item line per gap |
 | 2 | `ci: unknown`: a workflow, an `if:`, a diff base or a job's weight cannot be read, or no workflow has the rollup |
 
+## Tool versions
+
+`$PY $P/lint/compliance_probes.py tool-versions .`, part of the strict run (decision `tool-pins`). Homes are the root
+`.tool-versions`, `.python-version`, `.nvmrc` and `.node-version`. A `package.json` `engines.node` range must allow the node home. It
+reads each `<tool>-version` and `<tool>-version-file` input in workflows and action files, and the `default:` of a
+`<tool>-version` input there.
+
+| Exit | Group line |
+| --- | --- |
+| 0 | `tool-versions: in shape`, or `tool-versions: n/a - no version file and no setup step` |
+| 1 | `tool-versions: out`: two homes disagree, a value differs from the home or has no home, or python is older than claude-settings' pin with no reason, or a YAML value such as an unquoted `3.10` (read as 3.1) |
+| 2 | `tool-versions: unknown`: a file that is not UTF-8, or a version the probe does not read |
+
+A comment `pinned: <reason>` on the line or above it clears a difference and an old python, never a missing home.
+On a matrix value, the reason may also sit at the matrix key. Not read: a setup step with no version, the runner's own
+python3, a version file below the root that no step reads, a Dockerfile, a Makefile and `requires-python`.
+
 ## Copies
 
 The copy probe and its verdicts are in `copies.md`, beside this file.
