@@ -4458,6 +4458,12 @@ def report_main(argv) -> int:
 # degen: py only. The app/ Playwright specs need a browser, so they are left out. test_ig_spike*.py is red on a
 # clean checkout. The install reads requirements-all.txt (runtime and dev pins, one flat file), so a module that
 # imports dev-only pins (PyYAML, openapi_core, jsonschema) installs. A commit before that file landed reads "no lockfile".
+# ofci: a suite is a tests/test_*.py file that runs alone through OFCI_SUITE_RUNNER, which sets sys.path as run_tests.py does and OFCI_NO_EXCEL=1 as its
+# checks job does. Product is a top-level .py file. The install is requirements.txt into the runner's own python.
+# Measured on Windows, 6 suites at once, 2026-12-28: 66 files, 35 green on a clean checkout without Excel, 25 red and
+# test_stage.py over 400 s. Each green file runs 1 to 390 s (test_supply_demand.py 6 s, test_alignment.py 176 s,
+# test_budget.py 333 s, test_tracker_estimate_source.py 381 s), so a runner needs a suite timeout of 400 s or more.
+# The reds are mostly the tab tests, which build workbooks; run_tests.py leaves out their Excel cases, this runner does not.
 # tile_windows: a suite is a test/*.ps1 file that Windows PowerShell runs alone. Left out as helpers: direct-run-job,
 # place-step, preview-proxy, run-folders, shard and shard-count. run.ps1 is left out too: it runs
 # the other suites, so a draft that edits only its inline checks runs no test.
@@ -4492,6 +4498,15 @@ BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
 MAILAUDIT_SELECT = ["python3", SHARED_PICKER, "--profile", "mailaudit", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{paths}"]
+# Runs one ofci suite ($1) as run_tests.py does: the repo root and tests/ lead sys.path (a suite imports its siblings by name),
+# and Excel is refused as in its checks job. `python -I file` would leave tests/ off the path.
+OFCI_SUITE_RUNNER = """\
+import os, sys, unittest
+os.environ['OFCI_NO_EXCEL'] = '1'
+sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), 'tests')]
+unittest.main(module=os.path.basename(sys.argv[1])[:-3], argv=['unittest'])
+"""
+OFCI_SELECT = ["python3", SHARED_PICKER, "--profile", "ofci", "{path}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
 HOME_ADDON_RUNNER = """\
@@ -4695,6 +4710,14 @@ REPLAY_PROFILES = {
             "select": DEGEN_SELECT, "pick_only": True,
         },
     }},
+    "ofci": {
+        "code": r"^[^/]+\.py$", "code_not": r"^run_tests\.py$",
+        "tests": r"^tests/test_[^/]*\.py$",
+        "argv": ["python", "-c", OFCI_SUITE_RUNNER, "{suite}"], "classify": "fail_line",
+        "install": ["python", "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"],
+        "lockfile": "requirements.txt", "link": None, "sparse_skip": [],
+        "select": OFCI_SELECT,
+    },
     "tile_windows": {
         "code": r"^[^/]+\.ps1$",
         "tests": r"^test/(?!(?:direct-run-job|place-step|preview-proxy|run|run-folders|shard|shard-count)\.ps1$)[^/]+\.ps1$",
