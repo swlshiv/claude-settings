@@ -3033,6 +3033,7 @@ LOCAL_LEASE_REMOTE = _ro.LOCAL_LEASE_REMOTE
 role_path = _ro.role_path
 read_merge_record = _ro.read_merge_record
 lane_role_record = _ro.lane_role_record
+lane_record = _ro.lane_record
 read_merge_role = _ro.read_merge_role
 own_lane_head = _ro.own_lane_head
 lane_on_another_head = _ro.lane_on_another_head

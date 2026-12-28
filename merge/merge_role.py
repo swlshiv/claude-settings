@@ -32,10 +32,10 @@ def read_merge_record(repo_dir=None):
         if where not in _m._lease_reads:
             _m._lease_reads[where] = _m.hat_lease_record(repo_dir)
         record = _m._lease_reads[where]
-    return record or lane_role_record()
+    return record or lane_record(repo_dir)
 
 def lane_role_record():
-    """This cloud session's lane role file as {"role": "lane", "step": <step>}, or None: the one reader of that file, which read_merge_record and the guard share.
+    """This cloud session's lane role file as {"role": "lane", "step": <step>}, or None: the one reader of that file.
     No session id, another session's file, another role, an unreadable or malformed file and a lane with no step are each None."""
     sid = _m.os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if not sid:
@@ -48,6 +48,19 @@ def lane_role_record():
         return None
     step = data.get("step")
     return {"role": LANE_ROLE, "step": step} if isinstance(step, str) and step else None
+
+def lane_record(repo_dir=None):
+    """The lane this cloud session acts as, which read_merge_record and the guard share: its role file (lane_role_record), else the slug of the
+    `lane/<slug>` branch of the checkout at `repo_dir`, so a lane that recorded no step still merges (ruling own-998-b-lane-branch-proof, a lane
+    proves itself by its branch). No session id, a computer, a bare-slug branch and a failed read are each None. Cost with no role file: one origin read and one `symbolic-ref`."""
+    record = lane_role_record()
+    if record or not (_m.is_cloud() and _m.os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")):
+        return record
+    from shared_names import lane_head_refs  # hooks/shared_names.py, the one home of a lane's head refs, on sys.path from the top of merge.py
+    prefix = lane_head_refs("")[1]
+    branch = checkout_of(repo_dir)[1]
+    step = branch[len(prefix):] if branch.startswith(prefix) else ""
+    return {"role": LANE_ROLE, "step": step} if step else None
 
 def read_merge_role(repo_dir=None):
     """This session's recorded merge role (read_merge_record), or None."""
