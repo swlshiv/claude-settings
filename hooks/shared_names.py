@@ -214,6 +214,8 @@ CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "update_trigger", "CronCreat
 DESKTOP_CHECKIN_TOOLS = ("CronCreate", "ScheduleWakeup")
 # The tool that cancels a CronCreate timer by id. ScheduleWakeup returns no id, so nothing cancels it.
 CHECKIN_DELETE_TOOL = "CronDelete"
+# The tool that changes a set trigger: it moves the wake, or only renames or disables it (sets_wake).
+CHECKIN_MOVE_TOOL = "update_trigger"
 
 
 def checkin_tool(name: str) -> Optional[str]:
@@ -229,7 +231,7 @@ def checkin_tool(name: str) -> Optional[str]:
 def sets_wake(short: str, inp: Mapping[str, Any]) -> bool:
     """True when a check-in call (its checkin_tool name `short`, its input `inp`) sets a wake. An update_trigger sets one only
     when it gives a run_once_at and does not disable the trigger: one that only renames or disables sets none."""
-    return short != "update_trigger" or (isinstance(inp.get("run_once_at"), str) and inp.get("enabled") is not False)
+    return short != CHECKIN_MOVE_TOOL or (isinstance(inp.get("run_once_at"), str) and inp.get("enabled") is not False)
 
 
 # The check-in calls whose text a later prompt is matched against, each with the input field that holds it
