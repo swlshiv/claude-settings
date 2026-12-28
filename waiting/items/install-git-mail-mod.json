@@ -4,7 +4,7 @@
   "context": "Goal: mail between sessions keeps being watched, on your Mac and in the cloud\nProblem (rule): installing a mod changes your Mac's app, so may the session install the new mail mod once its change merges?\nBased on (notes): the change moves mail watching out of the session board mod into a new mod that also runs in cloud sessions\nBased on (notes): its description says neither mod has been loaded in the real app yet\nBased on (ruling): decisions/questions-go-to-owner (2026-10-26), may be stale: it only brings questions to you and does not decide this install\nDeparts from: main watches mail from the session board mod \u2014 the Mac gets a new mail mod that does it\nWaiting on: your answer, which also counts if you type it in that Mac session's chat",
   "home": "step git-mail-practice-findings-dec23",
   "kind": "decision",
-  "lane": "git-mail-mod",
+  "lane": "mail-mod-own",
   "lastAnswer": {
     "at": "2026-12-28T02:53:40.778Z",
     "choice": "a",
