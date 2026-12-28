@@ -25,7 +25,9 @@ sys.path.insert(0, HERE)
 import test_report_guard as trg  # noqa: E402  the fixture, helpers and run folder (one home)
 import test_report_guard_page_writer as trp  # noqa: E402  the lease repo fixture (one home)
 import lease_fixture  # noqa: E402  the lease record fixtures (testing/lease_fixture.py)
+import mail as hooks_mail  # noqa: E402  the one reader of a repo's mail addresses (hooks/mail.py)
 import mail_fixture  # noqa: E402  the mail calls and output lines (testing/mail_fixture.py)
+import guard_search_claim  # noqa: E402  the consult reader (hooks/guard_search_claim.py)
 
 human = trg.human
 peer_msg = trg.peer_msg
@@ -189,6 +191,8 @@ class MailConsultTests(RouteFixture, unittest.TestCase):
         root = self.lease_root("consult", lease_fixture.lease_text("consultant", self.CONSULTANT), writer=self.NO_KEY,
                                hat="consultant")
         os.remove(os.path.join(root, ".claude", "layout-extras.json"))
+        self.git("remote", "add", "origin", "https://github.com/acme/widgets.git", where=root)
+        self.assertEqual(hooks_mail.page_addr(root), "repo/acme-widgets", "scope: the fixture's repo has no role address")
         return root
 
     def asked(self, root, *acts):
@@ -227,6 +231,30 @@ class MailConsultTests(RouteFixture, unittest.TestCase):
                               ("another mail taken", (mail_fixture.taken_out("cloud/" + self.CONSULTANT, other),))):
             with self.subTest(shape=label):
                 self.assert_blocked(self.asked(root, *self.mailed(*status)), "consult-before-ask")
+
+    ROLE = "repo/acme-widgets/consultant"
+
+    def test_rt_red_a_taken_mail_to_the_consultant_role_backs_a_pick(self):
+        root = self.scoped_repo()
+        out = self.asked(root, *self.mailed(mail_fixture.taken_out("cloud/" + self.CONSULTANT), to=self.ROLE))
+        self.assert_backed(out, "a consult mail to the consultant role, shown taken, did not back the pick")
+
+    def test_rt_green_a_consultant_role_mail_that_no_consultant_took_does_not_back_a_pick(self):
+        root = self.scoped_repo()
+        taken = mail_fixture.taken_out("cloud/" + self.CONSULTANT)
+        for label, to, status in (("not taken", self.ROLE, (mail_fixture.open_out(),)),
+                                  ("another repo's consultant", "repo/acme-other/consultant", (taken,))):
+            with self.subTest(shape=label):
+                self.assert_blocked(self.asked(root, *self.mailed(*status, to=to)), "consult-before-ask")
+        # The Stop check lets a pick mailed to the triage role go as a relayed one, so the consult reader judges it.
+        self.assertEqual(self.consulted(root, *self.send(session_id=self.CONSULTANT, result=self.DELIVERED)), [],
+                         "scope: a delivered send to the consultant left the consult reader unbacked")
+        triage = self.mailed(taken, to="repo/acme-widgets/triage")
+        self.assertNotEqual(self.consulted(root, *triage), [], "a taken mail to the triage role counted as a consult")
+
+    def consulted(self, root, *acts):
+        """The questions the consult reader still leaves unbacked after `acts` (guard_search_claim.consult_gap)."""
+        return guard_search_claim.consult_gap([human("decide"), *acts], [("Two ways", [])], root)
 
     def test_rt_green_a_taken_mail_to_another_address_does_not_back_a_pick(self):
         root = self.scoped_repo()

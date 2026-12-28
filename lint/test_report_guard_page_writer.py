@@ -1194,33 +1194,57 @@ class MailSendTests(PickFixture, unittest.TestCase):
                          "the parent's ack after a mail to it started a new turn")
 
 
-    def mail_wake(self, env):
-        """The records a mail reply leaves in an idle session: the `mail wait` task notification that starts the turn, and
-        the turn start hook's line for the mail, as hooks/mail.py lists and renders it from the cache of `env`."""
+    def job(self, kind):
+        """The records that start one background job of `kind` ("wait" for `mail wait`, "build" or "agent"), and the
+        summary its task notification holds. A notice names the job's description, never its command: its tool-use-id is
+        what leads to the call."""
+        if kind == "agent":
+            acts = self.call("Agent", {"description": "review", "prompt": "Review.", "run_in_background": True},
+                             result="Async agent launched successfully.")
+            return acts, 'Agent "review" completed'
+        command, description = {"wait": ("~/.claude/bin/mail wait", "Wait for mail to this session"),
+                                "build": ("make build", "Run the build")}[kind]
+        acts = self.call("Bash", {"command": command, "description": description, "run_in_background": True},
+                         result="Command running in background with ID: bjob1.")
+        return acts, 'Background command "%s" completed (exit code 0)' % description
+
+    def mail_wake(self, env, kind="wait", listed=False):
+        """The records a mail reply leaves in an idle session: the background job of `kind`, its task notification that
+        starts the turn, and the turn start hook's lines for the open mail, as hooks/mail.py lists and renders them from
+        the cache of `env`. `listed` gives the lines in the form of the hook's JSON `additionalContext` output
+        (hooks/local_time.py): a hook_additional_context attachment whose content is a list."""
         line = hooks_mail.render(hooks_mail.open_messages(env, hooks_mail.REF, ["cloud/" + SELF_ID], grep_bound=None,
                                                           log_bound=None), 0)
-        self.assertEqual(sum(REPLY_ID in one for one in line), 1, "scope: the cache does not list the reply: %r" % line)
-        notice = ("<task-notification>\n<task-id>bmailwait1</task-id>\n<summary>Background command \"mail wait\" "
-                  "completed</summary>\n</task-notification>")
-        return [{"type": "user", "isSidechain": False, "origin": {"kind": "task-notification"},
-                 "message": {"role": "user", "content": notice}},
+        self.assertEqual(sum("mail: %s from " % REPLY_ID in one for one in line), 1,
+                         "scope: the cache does not list the reply: %r" % line)
+        acts, summary = self.job(kind)
+        notice = ("<task-notification>\n<task-id>bjob1</task-id>\n<tool-use-id>%s</tool-use-id>\n"
+                  "<status>completed</status>\n<summary>%s</summary>\n</task-notification>"
+                  % (acts[0]["message"]["content"][0]["id"], summary))
+        text = "\n".join(line)
+        return [*acts, {"type": "user", "isSidechain": False, "origin": {"kind": "task-notification"},
+                        "message": {"role": "user", "content": notice}},
                 {"type": "attachment", "isSidechain": False,
-                 "attachment": {"type": "hook_success", "hookName": "UserPromptSubmit",
-                                "hookEvent": "UserPromptSubmit", "content": "\n".join(line)}}]
+                 "attachment": {"type": "hook_additional_context" if listed else "hook_success",
+                                "hookName": "UserPromptSubmit", "hookEvent": "UserPromptSubmit",
+                                "content": [text] if listed else text}}]
 
-    def stop_after_reply(self, name, to, re_id):
+    def stop_after_reply(self, name, to, re_id, request=False, **wake):
         """The Stop hook's output for a pick mailed to `to`, then the writer's mail reply `re <re_id>` saying "got it",
-        then the reply that offers the pick. With `re_id` None, no reply arrives."""
+        then the reply that offers the pick. With `re_id` None, no reply arrives. With `request` true, an open mail of kind
+        request to this session is listed beside the reply. `wake` goes to mail_wake."""
         root = self.mail_root(name, FIXTURE_WRITER)
         acts = self.mail(to)
         stored = [(to, mail_fixture.MAIL_ID, "Two ways\n", "mail")]
+        if request:
+            stored.append(("cloud/" + SELF_ID, "77aa77aa77aa", "Fix the build\n", "mail"))
         replies = []
         if re_id is not None:
             sender = "cloud/" + FIXTURE_WRITER
             replies = [("cloud/" + SELF_ID, REPLY_ID, sender, re_id, "got it")]
         env = dict(os.environ, **mail_fixture.cache_env(os.path.join(self.run_dir, name + "-cache"), stored, replies))
         if re_id is not None:
-            acts += self.mail_wake(env)
+            acts += self.mail_wake(env, **wake)
         env[REMOTE_ENV] = SELF_ENV
         records = [trg.human("decide"), *acts, trg.assistant_text(self.reply(self.PICK))]
         hook = {"hook_event_name": "Stop", "transcript_path": trg.write_transcript(records, self.run_dir),
@@ -1239,6 +1263,27 @@ class MailSendTests(PickFixture, unittest.TestCase):
         for guard in ("consult-before-ask", "Pick guard"):
             with self.subTest(guard=guard):
                 self.assertNotIn(guard, out, "the writer's reply re the sent mail started a turn with no send")
+
+    def test_ms_red_another_jobs_notice_with_the_reply_listed_starts_a_turn(self):
+        # Catches: any task notice read as `mail wait` ending, so a build or an agent that ends while the reply is still
+        # listed joins the turn before it.
+        for kind in ("build", "agent"):
+            with self.subTest(job=kind):
+                self.assertIn("consult-before-ask",
+                              self.stop_after_reply("job" + kind, self.ROLE, mail_fixture.MAIL_ID, kind=kind),
+                              "the %s notice that listed the reply started no turn" % kind)
+
+    def test_ms_red_a_new_request_beside_the_reply_starts_a_turn(self):
+        # Catches: a wake read as an ack alone when it also brings a request, which is new work.
+        out = self.stop_after_reply("with_request", self.ROLE, mail_fixture.MAIL_ID, request=True)
+        self.assertIn("consult-before-ask", out, "a wake that listed a new request started no turn")
+
+    def test_ms_red_a_reply_listed_by_the_json_hook_output_is_its_ack(self):
+        # Catches: a list content read as its repr, where no listing line starts a line.
+        out = self.stop_after_reply("listed", self.ROLE, mail_fixture.MAIL_ID, listed=True)
+        for guard in ("consult-before-ask", "Pick guard"):
+            with self.subTest(guard=guard):
+                self.assertNotIn(guard, out, "a reply line in a list content was not read")
 
     def test_ms_green_a_mail_reply_that_names_no_counted_send_is_no_ack(self):
         other = "cloud/" + OTHER_ID
