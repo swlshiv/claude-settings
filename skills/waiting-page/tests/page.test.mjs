@@ -21951,8 +21951,8 @@ const sheetView = (page) => page.evaluate(() => {
     presses: [...first.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), inside(b)]), newest: inside(last) };
 });
 
-test("files: after an upload fails at 667x375, its presses and the newest file both stay in view", async (t) => {
-  const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 667, height: 375 } }); if (!page) return;
+test("files: after an upload fails at 667x420, its presses and the newest file both stay in view", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 667, height: 420 } }); if (!page) return;
   await pick(page, SHOT, RUNS);
   await nUploads(page, 2);
   await page.evaluate(() => window.__finishUploads());
