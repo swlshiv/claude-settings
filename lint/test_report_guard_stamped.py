@@ -317,7 +317,8 @@ class StampedCopyTests(unittest.TestCase):
 
     def test_rgs_red_unreadable_mail_address_keeps_both_refusals(self):
         # Catches: a mail address that cannot be read (the mail import or page_addr raises) takes the whole question
-        # refusal with it, the owner's or a lane's.
+        # refusal with it, the owner's or a lane's, with or without a sent mail in the transcript; or a mail to the
+        # lane's own parent stops counting as the send.
         breaks = (("readable", ""),
                   ("import-raises", "\n\nraise OSError('fixture: mail cannot be imported')\n"),
                   ("page-addr-raises",
@@ -325,6 +326,12 @@ class StampedCopyTests(unittest.TestCase):
         page = trg.QuestionReachesPageTests
         lane = page("lane_record")  # an instance, for the lane's own get_session record
         reply = page.reply(None, page.CHAT_PICK)
+        sender = trg.SameTurnWriter()
+
+        def mailed(to):
+            return sender.call("Bash", {"command": mail_fixture.send_command(to, "Two ways")},
+                               result=mail_fixture.sent_out(to))
+
         for name, broken in breaks:
             root, report_guard = self.tree("address-" + name, flat_id=FLAT_ID, folder_id=FLAT_ID)
             self.assert_state(root, FLAT_ID, FLAT_ID)
@@ -332,14 +339,23 @@ class StampedCopyTests(unittest.TestCase):
                 with open(os.path.join(folder, "mail.py"), "a", encoding="utf-8") as handle:
                     handle.write(broken)
             repo = self.page_repo(root, "session_pagewriter1")
-            sessions = (("owner", "Pick guard", (), None),
-                        ("lane", "Lane pick guard", lane.lane_record(), page.LANE_ENV))
-            for who, guard, acts, env_id in sessions:
+            record = lane.lane_record()
+            peer, parent = mailed("cloud/session_peer1"), mailed("cloud/" + page.PARENT)
+            # (session, mail state, the guard's name, the turn's records, the remote id, is the question refused)
+            sessions = (("owner", "no-mail", "Pick guard", [], None, True),
+                        ("owner", "peer-mail", "Pick guard", peer, None, True),
+                        ("lane", "no-mail", "Lane pick guard", record, page.LANE_ENV, True),
+                        ("lane", "peer-mail", "Lane pick guard", record + peer, page.LANE_ENV, True),
+                        ("lane", "parent-mail", "Lane pick guard", record + parent, page.LANE_ENV, False))
+            for who, mail_state, guard, acts, env_id, refused in sessions:
                 if env_id:
                     trg.checkout_on(repo)
-                with self.subTest(address=name, session=who):
+                with self.subTest(address=name, session=who, mail=mail_state):
                     out = self.stop_run(root, report_guard, reply, "report_guard did not run as the Stop hook", acts,
                                         repo, isolated=False, env_id=env_id)["out"]
+                    if not refused:
+                        self.assertNotIn(guard, out, "a mail to the lane's parent did not count as the send (%s)" % name)
+                        continue
                     if not broken:  # the control: this tree and session do name an address when it can be read
                         self.assertIn(guard, out, "scope: the question was not refused")
                         self.assertIn("mail send", out, "scope: the refusal names no address")
