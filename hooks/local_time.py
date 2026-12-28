@@ -497,9 +497,13 @@ PRIOR_WORK_LINE = ('The owner said "prior work": before you build or answer, run
 
 
 def prior_work_line(raw):
-    """The search command, when an owner's typed message says "prior work", or None. No process and no file."""
+    """The search command, when an owner's typed message says "prior work", or None. A quoted line and a leading app
+    block are not his words. No process and no file."""
     prompt = json.loads(raw.decode("utf-8")).get("prompt")
-    return PRIOR_WORK_LINE if isinstance(prompt, str) and PRIOR_WORK_WORDS.search(prompt) else None
+    if not isinstance(prompt, str):
+        return None
+    typed = "\n".join(ln for ln in _past_app_blocks(prompt)[0].splitlines() if not ln.lstrip().startswith(">"))
+    return PRIOR_WORK_LINE if PRIOR_WORK_WORDS.search(typed) else None
 
 
 def checkout_move_line(raw):

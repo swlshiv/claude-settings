@@ -561,6 +561,8 @@ def case_prior_work_words_name_the_search():
     for label, prompt, rows in (("says it", "take this on, do a bin prior work first", 1),
                                 ("hyphen and case", "Check Prior-Work before you build", 1),
                                 ("control", "the work from before is fine", 0),
+                                ("only quoted", "> did you check prior work?\n\nhello there", 0),
+                                ("only in an app block", "<system-reminder>prior work</system-reminder>\nhello there", 0),
                                 ("a notice", "<task-notification>prior work</task-notification>", 0)):
         proc, why = cwd_run(os.path.join(folder, "config"), folder, prompt=prompt)
         if proc is None:

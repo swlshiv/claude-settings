@@ -275,7 +275,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   A thread is closed when root `dismissed` is at or after every `answered`, and, while a record waits, only when `dismissed` equals that newest time.
   So a mark made by opening a reply closes no waiting thread. A later `answered`, a later reply of the owner, or a reply on the record whose `at` equals `dismissed` brings the thread back.
   A closed thread is out of the Ask counts. A read thread that is not pressed leaves the page at the next load. No session deletes or replaces an ask.
-  An ask is never a grant: an act that needs one becomes an item. A card posted to answer an ask names that ask's id in its `ref`, so that answering the card also clears the ask's row in "New replies".
+  An ask is never a grant: an act that needs one becomes an item. A card posted to answer an ask names that ask's id, with its plain name, in its `ref`, so that answering the card also clears the ask's row in "New replies".
 - `meta/page`: `writer` (the one session that writes the page's items, see "The writer"),
   `checked` (what the items were measured against), `parked` (a list of
   `{id, ref, note, at, step, signal}`: `id` is a slug of 32 characters or fewer, unique in the list, that you set; the guard refuses a line with no `id` or a repeated one (rule `parked-line-id`). `at` is the ISO UTC time it was parked. `step` is the line's roadmap step id, only when its step file exists. `signal` is `parked-pressing`, `parked-swallowed` or `parked-undated`, from `stale_pages.py --parked` ("Route and close"), else absent) and `identity` (`{name, mark, brand, face, icon}`). The field `woke` is optional.

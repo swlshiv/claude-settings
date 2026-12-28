@@ -40,7 +40,7 @@ The refusal says what to run and what to add (`bin/item-search --in <the sheet b
 
 ## The words trigger the search
 
-Owner, 21:00 CST Dec 27, 2026: "there's like a bin command we have bin prior work or something? Idk how to mechanically trigger u to use that command ideally if u could patch that gap so me saying prior work triggers the bin command i'd aprpeciate it". A typed owner message that says "prior work" or "prior-work" makes `hooks/local_time.py` print the `bin/item-search --prior-work` command (`PRIOR_WORK_LINE`). It blocks nothing. Cost: one pattern match per owner message, no process and no file (case `case_prior_work_words_name_the_search`, `hooks/test_local_time.py`).
+Owner, 21:00 CST Dec 27, 2026: "there's like a bin command we have bin prior work or something? Idk how to mechanically trigger u to use that command ideally if u could patch that gap so me saying prior work triggers the bin command i'd aprpeciate it". A typed owner message that says "prior work" or "prior-work" makes `hooks/local_time.py` print the `bin/item-search --prior-work` command (`PRIOR_WORK_LINE`). Quoted lines and a leading app block do not count. It blocks nothing. Cost, read from the code: one pattern match per owner message, no process and no file. Case `case_prior_work_words_name_the_search` (`hooks/test_local_time.py`) checks which messages print the line.
 
 ## Incident, risk and cost
 
