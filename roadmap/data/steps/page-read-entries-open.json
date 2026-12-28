@@ -1,0 +1,12 @@
+{
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "doing",
+ "updatedAt": "2026-12-27T18:55:00-06:00",
+ "id": "page-read-entries-open",
+ "title": "Read entries on the waiting page show their question and answer open",
+ "why": "The owner asked for it.",
+ "source": "Owner, 18:52 CST Dec 27, with a screenshot",
+ "note": "Owner: \"Change the page code. These shouldn't be folded/collapsed\". Lane read-asks-open, session_017No8scBj39zsQbEGQ29fQT. Republish the page after it lands."
+}
