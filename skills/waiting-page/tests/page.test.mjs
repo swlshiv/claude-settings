@@ -9501,8 +9501,9 @@ test("dismiss: with no store, the list says it cannot be read and no Mark read i
   assert.equal(await page.locator('[id^="dis-"], .dismiss').count(), 0, "a Mark read is drawn with no store");
 });
 
-// ---------------------------------------------------------------- "That answers it" on every ask (step asks-can-be-closed)
+// ---------------------------------------------------------------- "That answers it" on a replied ask (step asks-can-be-closed)
 // Contract: docs/design/asks-can-be-closed-notes.md. Owner, 14:34 CST Dec 26, 2026: an ask needs a "that answers it" press, not only Fold.
+// Owner, 21:06 CST Dec 27, 2026: the press is only on a thread that holds a reply from a session, never on one he has not heard back on.
 // The press writes `dismissed` on the thread's root ask with update, and nothing else: his words and every reply stay. On a thread that waits it
 // writes the thread's newest time, and the thread is closed only while `dismissed` equals it, so an answer never lands hidden.
 const TAI_NOW = "2026-12-01T12:00:00.000Z";
@@ -9510,6 +9511,8 @@ const TAI_HOMELESS = ASK_ANSWERED;
 const TAI_BARE = { id: "ask-tai-bare", text: "Who owns the queue page now?", at: "2026-10-31T08:00:30Z", owner: "triage" };
 const TAI_WAIT = { id: "ask-tai-w", text: "Is the queue still right after the fix?", at: "2026-10-31T09:00:00Z", re: TAI_HOMELESS.id };
 const TAI_AP_WAIT = { ...TAI_WAIT, id: "ask-tai-apw", re: AP_ASK.id, at: "2026-11-11T09:00:00Z" };
+// A replied ask with a newer follow-up that waits.
+const TAI_THREAD = [TAI_HOMELESS, TAI_WAIT];
 const taiOpen = (t, asks, o = {}) => open(t, { dbExtra: { asks: Object.fromEntries(asks.map((a) => [a.id, a])) }, clock: TAI_NOW, keepStorage: true, ...o });
 const taiRow = (page, id) => page.locator(`li#row-${id}`);
 // Waits for the press on the row the page has drawn, so a press that is absent fails by name.
@@ -9530,13 +9533,26 @@ const newest = (asks) => asks.flatMap((a) => [a.at, a.answered]).filter(Boolean)
 // [name, asks (root first), viewed storage, presses that open the card first, the thread waits]
 const TAI_KINDS = [
   ["an open answer with no home", [TAI_HOMELESS], RPL_NEW, false, false],
-  ["an ask with no reply", [TAI_BARE], RPL_NEW, false, true],
+  ["an unanswered ask whose follow-up has a reply", [TAI_BARE, { ...TAI_WAIT, id: "ask-tai-late", re: TAI_BARE.id, answered: "2026-11-05T09:00:00Z", reply: "Triage does." }], RPL_NEW, false, true],
   ["a folded routed line", [AP_ASK], RPL_NEW, false, false],
   ["a folded seen answer with no home", [TAI_HOMELESS], RPL_SEEN, false, false],
   ["a folded ask with a waiting reply", [TAI_HOMELESS, TAI_WAIT], RPL_NEW, false, true],
   ["an open card with a waiting reply", [AP_ASK, TAI_AP_WAIT], RPL_NEW, true, true],
   ["a card opening marked read", [AP_ASK], RPL_NEW, true, false],
 ];
+test("thats-it: a thread with no reply from a session draws no That answers it", async (t) => {
+  const about = mk("tai-item", 1140);
+  const aboutAsk = { ...TAI_BARE, id: "ask-tai-about", text: "Is No. 1140 still needed?", about: about.n };
+  const chased = { ...TAI_BARE, id: "ask-tai-chased", text: "Did the sweep run last night?" };
+  const chase = { ...TAI_WAIT, id: "ask-tai-chase", re: chased.id };
+  const page = await taiOpen(t, [TAI_BARE, aboutAsk, chased, chase, ...TAI_THREAD], { items: [about], storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `li#row-${RPL_ROOT} #close-${RPL_ROOT}`, "the press on the replied thread, the control");
+  for (const [kind, ask] of [["a bare ask", TAI_BARE], ["an ask about an item", aboutAsk], ["an ask with his own follow-up", chased]]) {
+    await mustHave(page, `li#row-${ask.id} .atext`, `the words of ${kind}`);
+    assert.equal(await taiRow(page, ask.id).getByRole("button", { name: /That answers it/ }).count() + await page.locator(`#close-${ask.id}`).count(), 0, `${kind} with no reply draws That answers it`);
+  }
+});
+
 for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
   test(`thats-it: on ${kind}, That answers it writes only dismissed on the root, keeps every word, and the ask leaves`, async (t) => {
     const root = asks[0].id;
@@ -9583,8 +9599,8 @@ for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
 
 test("thats-it: the Ask count and the line on the item's card leave out a closed waiting ask, at once and after a load", async (t) => {
   const about = mk("tai-item", 1140);
-  const a = { ...TAI_BARE, about: about.n }, b = { ...TAI_BARE, id: "ask-tai-bare2", text: "Does the second ask wait?" };
-  const page = await taiOpen(t, [a, b], { items: [about], storage: RPL_NEW }); if (!page) return;
+  const a = { ...TAI_HOMELESS, about: about.n }, b = { ...TAI_BARE, id: "ask-tai-bare2", text: "Does the second ask wait?" };
+  const page = await taiOpen(t, [a, TAI_WAIT, b], { items: [about], storage: RPL_NEW }); if (!page) return;
   await mustHave(page, `#item-${about.id} .askline`, "the ask line on the item's card");
   assert.equal((await page.textContent("#askCount")).trim(), "2", "setup: the Ask count is not 2");
   await taiPress(page, a.id);
@@ -9596,23 +9612,24 @@ test("thats-it: the Ask count and the line on the item's card leave out a closed
   assert.equal((await page.textContent("#askCount")).trim(), "1", "the closed ask is counted again after the load");
 });
 
-// A reply that lands after the press brings the thread back: [name, root, the record that lands]. Each case also loads a page seeded with the
-// stored mark and the record, so an answer never lands hidden on a later load.
+// A reply that lands after the press brings the thread back: [name, the record that lands on the waiting thread]. Each case also loads a page
+// seeded with the stored mark and the record, so an answer never lands hidden on a later load.
 const TAI_RETURNS = [
-  ["an answer stamped before the press", TAI_BARE, { ...TAI_BARE, answered: "2026-11-05T09:00:00Z", reply: "Triage does." }],
-  ["an answer with no answered time", TAI_BARE, { ...TAI_BARE, reply: "Triage does." }],
-  ["an answer stamped below the ask's own time", TAI_BARE, { ...TAI_BARE, answered: "2026-10-31T08:00:00Z", reply: "Triage does." }],
-  ["his own later reply", TAI_BARE, { id: "ask-tai-mine", text: "Please answer this one.", at: "2026-12-01T13:00:00Z", re: TAI_BARE.id }],
+  ["an answer stamped before the press", { ...TAI_WAIT, answered: "2026-11-05T09:00:00Z", reply: "Triage does." }],
+  ["an answer with no answered time", { ...TAI_WAIT, reply: "Triage does." }],
+  ["an answer stamped below the follow-up's own time", { ...TAI_WAIT, answered: "2026-10-31T08:00:00Z", reply: "Triage does." }],
+  ["his own later reply", { id: "ask-tai-mine", text: "Please answer this one.", at: "2026-12-01T13:00:00Z", re: TAI_HOMELESS.id }],
 ];
-for (const [name, root, lands] of TAI_RETURNS) {
+for (const [name, lands] of TAI_RETURNS) {
   test(`thats-it: a closed waiting ask comes back after ${name}`, async (t) => {
-    const page = await taiOpen(t, [root], { storage: RPL_NEW }); if (!page) return;
+    const root = TAI_HOMELESS;
+    const page = await taiOpen(t, TAI_THREAD, { storage: RPL_NEW }); if (!page) return;
     await taiPress(page, root.id);
     await taiClosed(page, root.id);
     const mark = (await storedAsk(page, root.id)).dismissed;
-    await page.evaluate((r) => window.__putDoc("asks", r.id, r), lands.id === root.id ? { ...lands, dismissed: mark } : lands);
+    await page.evaluate((r) => window.__putDoc("asks", r.id, r), lands);
     await taiBack(page, root.id, "on the open page");
-    const seeded = lands.id === root.id ? [{ ...lands, dismissed: mark }] : [{ ...root, dismissed: mark }, lands];
+    const seeded = [{ ...root, dismissed: mark }, ...TAI_THREAD.slice(1).filter((a) => a.id !== lands.id), lands];
     const next = await taiOpen(t, seeded, { storage: RPL_NEW }); if (!next) return;
     await taiBack(next, root.id, "at the next load");
   });
@@ -9667,8 +9684,9 @@ test("thats-it: the press while the read-on-open write is still busy closes the 
 });
 
 test("thats-it: a refused save keeps the ask, says why, and leaves focus on the press", async (t) => {
-  for (const ask of [TAI_BARE, TAI_HOMELESS]) {
-    const page = await taiOpen(t, [ask], { storage: RPL_NEW, failUpdate: true }); if (!page) return;
+  for (const asks of [TAI_THREAD, [TAI_HOMELESS]]) {
+    const ask = asks[0];
+    const page = await taiOpen(t, asks, { storage: RPL_NEW, failUpdate: true }); if (!page) return;
     await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
     await page.click(`#close-${ask.id}`);
     const said = await page.waitForFunction((id) => document.getElementById("row-" + id).textContent.includes("Not marked read (permission-denied). It stays on the list."), ask.id, { timeout: 3000 }).then(() => true, () => false);
@@ -9679,17 +9697,17 @@ test("thats-it: a refused save keeps the ask, says why, and leaves focus on the 
 });
 
 test("thats-it: Mark unread on the closed line writes dismissed null and brings the ask back", async (t) => {
-  const page = await taiOpen(t, [TAI_BARE], { storage: RPL_NEW }); if (!page) return;
-  await taiPress(page, TAI_BARE.id);
-  await mustHave(page, `#res-${TAI_BARE.id}`, "Mark unread on the line");
+  const page = await taiOpen(t, TAI_THREAD, { storage: RPL_NEW }); if (!page) return;
+  await taiPress(page, RPL_ROOT);
+  await mustHave(page, `#res-${RPL_ROOT}`, "Mark unread on the line");
   const before = (await dismissWrites(page)).length;
-  await page.click(`#res-${TAI_BARE.id}`);
+  await page.click(`#res-${RPL_ROOT}`);
   await waitUpdates(page, before + 1);
   assert.deepEqual((await dismissWrites(page)).slice(before).map((u) => u.body), [{ dismissed: null }], "Mark unread did not write dismissed: null once");
-  await taiBack(page, TAI_BARE.id, "after Mark unread");
-  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${TAI_BARE.id}`, "focus did not go to the press");
+  await taiBack(page, RPL_ROOT, "after Mark unread");
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${RPL_ROOT}`, "focus did not go to the press");
   await page.reload();
-  await taiBack(page, TAI_BARE.id, "at the next load after Mark unread");
+  await taiBack(page, RPL_ROOT, "at the next load after Mark unread");
 });
 
 test("thats-it: reply words typed and not sent stay on the closed line at the next load, and Reply opens them", async (t) => {
