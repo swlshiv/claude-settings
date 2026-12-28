@@ -1896,3 +1896,105 @@ FIXTURELESS_CHECKS.add(incident_write_strip_case)  # it loads the module and bui
 # Incident (q_max, 2026-10-14 02:41-02:47 CDT): an agent set $env:GIT_DIR and $env:GIT_WORK_TREE,
 # then ran a test whose child `git init` inherited both, and git wrote core.worktree into the
 # shared .git/config. Reading a variable, unsetting it, and text that only names it stay allowed.
+
+
+# A quoted heredoc written to a file that python or node runs in the same call is that script. Prose, a regex and a
+# comment in it name no file the shell reads. Each refused control here is one the shell reading refuses, and it stays.
+def env_run_case(label, body, expected, run="python3 x.py", script="x.py", delimiter="'EOF'"):
+    """One `cat > <script>` heredoc, then `run`. `@F@` in the body is the environment file's name."""
+    command = "cat > %s <<%s\n%s\nEOF\n%s" % (script, delimiter, body.replace("@F@", ENV), run)
+    sh("env: run-file: " + label, command, expected, "env-file" if expected == "deny" else None, cwd=PROJ)
+
+
+env_run_case("a Python string with a Markdown sentence that names the file in backticks is allowed",
+             't = "reads `@F@` as a path"', "allow")
+env_run_case("a regex with alternations and dot-stars is allowed",
+             "import re\nKEEP = re.compile(r'(main|stable|pages|roadmap|lease/.*|mock-.*|tmp-.*|gh-readonly-queue/.*)')",
+             "allow")
+# Two statements of the sent edit script, as sent: together they make today's refusal.
+ENV_SENT = """sub(P, '''def ci_items(root, files, rel, flow):''', '''def ci_lint_jobs(root, files):
+    \"\"\"(the jobs that .github/stamp.json lists in merge.lintJobs, why the list cannot be read or None). No file and no
+    key list none: the lint family's default is not the repo's own word.\"\"\"
+    rel = ".github/stamp.json"
+    if rel not in files:
+        return set(), None
+    try:
+        listed = (json.loads((read(root, rel) or "").lstrip("\\\\ufeff")).get("merge") or {}).get("lintJobs")
+    except (ValueError, AttributeError):
+        return set(), "%s cannot be read as a JSON object" % rel
+    if listed is None:
+        return set(), None
+    if not isinstance(listed, list) or not all(isinstance(name, str) for name in listed):
+        return set(), "merge.lintJobs in %s is not a list of job names" % rel
+    return set(listed), None
+
+
+def ci_hand_quotes(root):
+    \"\"\"The script lines that the child's committed, fresh `pass` reading of the row ci-heavy-on-draft quotes, joined by
+    `" and "`, by the rules of every hand reading (strict_hand). Empty when the reading does not hold.\"\"\"
+    row, passed = "ci-heavy-on-draft", {}
+    try:
+        faults = strict_hand(root, layout.repo_name(root), only=row, passed=passed)[0]
+        card = layout.path(root, "scorecard")
+    except (CannotRun, layout.LayoutError):
+        return frozenset()
+    done = git_ok(root, "diff", "--quiet", "HEAD", "--", card)
+    if faults or row not in passed or done is None or done.returncode != 0:
+        return frozenset()
+    return frozenset(re.sub(r"^(?:- )?run:[ \\\\t]+", "", quote.strip()) for quote in passed[row][1:-1].split('" and "'))
+
+
+def ci_items(root, files, rel, flow):''')
+sub(K, '''    return any(re.fullmatch(re.escape(design) + r"/(?:.*/)?mockups/.*", path) for design in designs)''', '''    return any(re.fullmatch(re.escape(design) + r"/(?:(?:.*/)?mockups/.*|.*\\\\.html)", path) for design in designs)''')"""
+env_run_case("the sent edit script, whose replaced text holds a dot-star regex, is allowed", ENV_SENT, "allow")
+env_run_case("a Node script with a comment, a regex literal and a multi-line template that name the file is allowed",
+             "// a `@F@` comment with a /* opener\nconst re = /(main|lease)/g;\nconst t = `the guard\n"
+             "refuses a read of \\`@F@\\` here`;\nconsole.log('// not a comment', t);", "allow",
+             run="node x.mjs", script="x.mjs")
+env_run_case("comment openers inside strings, then a sentence naming the file, are allowed",
+             "a = '/*'\nb = '//'\nc = '#'\nt = \"reads `@F@` here\"", "allow")
+env_run_case("a multi-line string that names the file in backticks is allowed",
+             't = """first\nreads `@F@` here\n"""', "allow")
+env_run_case("a lone quote in a comment is allowed", "# Don't read `@F@`\nx = 1", "allow")
+env_run_case("an empty body is allowed", "", "allow")
+env_run_case("a script that is written and not run is allowed", 't = "reads `@F@` as a path"', "allow", run="ls")
+
+for _label, _body in (
+    ("an assigned name that is then opened", "p = '@F@'\nopen(p)"),
+    ("a path joined with /", "Path('a') / '@F@'"),
+    ("an f-string path", "x = f'{d}/@F@'"),
+    ("a path whose folder holds a space", "x = '/a b/@F@'"),
+    ("an equality test beside an open", "if f == '@F@': print(open(f).read())"),
+    ("an inequality test beside an open", "if f != '@F@': pass\nelse: print(open(f).read())"),
+    ("a comprehension that filters on the name", "x = [open(f).read() for f in names if f == '@F@']"),
+    ("a membership test", "if f in ('@F@','@F@.local'): print(open(f).read())"),
+    ("a split list of names", "for f in '@F@ @F@.local'.split(): print(open(f).read())"),
+    ("a shell helper whose string holds a pipe", "import subprocess\ndef sh(c): subprocess.run(c, shell=True)\n"
+     "sh(f'cat {d}/@F@ | head')"),
+    ("a shell string with a $( ) read", "import os\nos.system(\"echo \\\"$(cat @F@)\\\"\")"),
+    ("a shell string with a backtick read", "import os\nos.system(\"\"\"echo \"`cat @F@`\" \"\"\")"),
+    ("a body that does not parse", "def (:\ncat @F@"),
+):
+    env_run_case("%s is refused" % _label, _body, "deny")
+env_run_case("a Node find that names the file, then a read, is refused",
+             "const n = names.find(f => f === '@F@');\nconsole.log(require('fs').readFileSync(n, 'utf8'));", "deny",
+             run="node x.js", script="x.js")
+env_run_case("a shell script run by sh is refused", "cat @F@", "deny", run="sh x.sh", script="x.sh")
+env_run_case("a .py file that sh also runs is refused", "x = 1\ncat @F@", "deny", run="python3 x.py && sh x.py")
+env_run_case("an unquoted body with a $( ) read is refused", "x = '$(cat @F@)'", "deny", delimiter="EOF")
+# A script that writes a shell script and runs it passes its text on: the text stays read as shell.
+ENV_SOURCED = 's = """# load the \'local\' values first\nset -a; . ./@F@; set +a\n"""'
+env_run_case("a triple-quoted shell script that sources the file, written out and run, is refused",
+             ENV_SOURCED + "\nopen('y.sh', 'w').write(s)\nimport subprocess\nsubprocess.run(['sh', 'y.sh'])", "deny")
+for _form, _text in (("$( )", "echo $(cat @F@)"), ("backtick", "echo `cat @F@`")):
+    env_run_case("a written shell line with a %s read, then run, is refused" % _form,
+                 "import os\nopen('y.sh', 'w').write(\"%s\\n\")\nos.system('sh y.sh')" % _text, "deny")
+    env_run_case("a Node written shell line with a %s read, then run, is refused" % _form,
+                 "const fs = require('fs');\nfs.writeFileSync('y.sh', \"%s\\n\");\n"
+                 "require('child_process').execSync('sh y.sh');" % _text, "deny", run="node x.js", script="x.js")
+env_run_case("a Node multi-line template that sources the file, written out and run, is refused",
+             "const fs = require('fs');\nconst s = `# load the 'local' values first\nset -a; . ./@F@; set +a\n`;\n"
+             "fs.writeFileSync('y.sh', s);\nrequire('child_process').execSync('sh y.sh');", "deny",
+             run="node x.js", script="x.js")
+env_run_case("a dot glob held in a variable, then read, is refused",
+             "import glob\npat = \".*\"\nfor f in glob.glob(pat): print(open(f).read())", "deny")

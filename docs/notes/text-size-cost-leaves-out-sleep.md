@@ -1,0 +1,1 @@
+- text-size-cost-leaves-out-sleep: decision `sim-test-is-the-one-boot-path` states what the text-size step starts, and leaves out the `sleep` starts of `run_bounded` (one per second while a call runs). The header of `bin/sim-test` names them. Add them to the record with its next edit. Seen: 2026-12-27 x1 (fix check of PR 5989)

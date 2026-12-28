@@ -253,6 +253,24 @@ def ll_other_move_check():
     return True, "a move of a file no handoff names is allowed, and the model is not called"
 
 
+def ll_loop_move_check():
+    """A looped move of handoffs out of the folder judges no handoff file by the model: the loop is read for what a
+    command writes, and a command costs at most one model call."""
+    second = "4b9d0f13-0000-4000-8000-0000000a5c02"
+    config = ll_config("loop-move", [LL_KEEP, LL_ASK])
+    write(hs_handoff(config, second), ll_text([LL_KEEP, LL_ASK]))
+    folder = os.path.dirname(ll_handoff(config))
+    ll_set(verdicts={LL_PHRASE: "lost"})
+    got = ll_call(config, "Bash", {"command": "for i in %s %s; do mv %s/$i.md %s/$i.md; done"
+                                   % (LL_SID, second, slash(folder), slash(os.path.join(ROOT, "ll-moved")))})
+    calls = fake_claude.count(ll_stub())
+    if calls != 0:
+        return False, "the model was called %d times for a looped move out of the folder, want 0" % calls
+    if got[0] != "allow":
+        return False, "a looped move out of the folder got %s (%s), want allowed" % (got[0], got[1][:80])
+    return True, "a looped move out of the folder is allowed, and the model is not called"
+
+
 def ll_log_lines(config):
     """The rows of `config`'s guard.log, one string each; none when the log is missing."""
     try:
@@ -462,6 +480,7 @@ LL_CHECKS = [("handoff-lost-ask: %s that removes a lost ask is refused once, and
               ll_shape_check(_shape)) for _shape in LL_SHAPES_ORDER]
 LL_CHECKS += [
     ("handoff-lost-ask: a move of a file no handoff names is free, and the model is not called", ll_other_move_check),
+    ("handoff-lost-ask: a looped move of handoffs out of the folder calls no model", ll_loop_move_check),
     ("handoff-lost-ask: the judge that reads a removal is granted the app's limit less one hang stop",
      ll_budget_check),
     ("handoff-lost-ask: with no time left in the hook, a removing write is let through and writes one noted guard.log row",

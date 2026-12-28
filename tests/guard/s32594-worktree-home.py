@@ -290,6 +290,75 @@ lazy_fixture((XCL_REMOTE, XCL_BARE_A, XCL_BARE_B), _build_shared_bare_origin)
 add("other-checkout: a Write into a clone that shares a local bare origin with this clone is refused",
     "deny", "other-checkout", tool="Write", cwd=XCL_BARE_A,
     file_path=os.path.join(XCL_BARE_B, "note.txt"), content="x")
+# A `cp` whose source stands in another checkout or clone, in a loop or beside a second one. The written path is
+# the destination. A `for` loop over literal words is judged by each of its passes; an unknown value or list
+# keeps the refusal.
+XCL_LANE_B = os.path.join(XCL_PRIMARY, ".claude", "worktrees", "lane-b")  # a second checkout of the own clone
+XCL_OUT = slash(os.path.join(XCL_PLAIN, "saved"))                         # a folder in no checkout
+XCL_A = slash(XCL_SEP)                                                    # a source in a separate clone
+XCL_B = slash(XCL_LANE_B)
+UP_SEP_CP = slash(os.path.relpath(XCL_SEP, XCL_LANE))  # the clone from the lane: short, so the log does not cut it
+
+sh("other-checkout: a cp from a separate clone to a variable target outside every checkout is allowed",
+   "V=%s; mkdir -p $V/handoffs; cp %s/docs/pricing.md $V/pricing.md" % (XCL_OUT, XCL_A), "allow", cwd=XCL_LANE)
+sh("other-checkout: a loop that copies from a separate clone to a variable target outside every checkout is allowed",
+   'V=%s; for i in a b; do cp %s/$i.md "$V/$i.md"; done' % (XCL_OUT, XCL_A), "allow", cwd=XCL_LANE)
+sh("other-checkout: a nested loop that copies from another checkout to a variable target outside is allowed",
+   'V=%s; for d in x y; do for i in a b; do cp %s/$d/$i.md "$V/$d-$i.md"; done; done' % (XCL_OUT, XCL_B),
+   "allow", cwd=XCL_LANE)
+sh("other-checkout: a loop copy from a separate clone to a target whose variable is never set is refused",
+   'for i in a b; do cp %s/$i.md "$V/$i.md"; done' % XCL_A, "deny", "other-checkout", cwd=XCL_LANE)
+sh("other-checkout: a loop copy from a separate clone over a glob list is refused",
+   'V=%s; for i in *.md; do cp %s/$i "$V/$i"; done' % (XCL_OUT, XCL_A), "deny", "other-checkout", cwd=XCL_LANE)
+sh("other-checkout: a loop copy into another checkout is refused",
+   "for i in a b; do cp src/app.py %s/$i.py; done" % XCL_B, "deny", "other-checkout", cwd=XCL_LANE)
+for _order, _words in (("first", "%s %s" % (XCL_B, XCL_OUT)), ("last", "%s %s" % (XCL_OUT, XCL_B))):
+    sh("other-checkout: a loop over target folders with another checkout %s is refused" % _order,
+       "for d in %s; do cp src/app.py $d/; done" % _words, "deny", "other-checkout", cwd=XCL_LANE)
+# A shell expands `~` where it opens a word, so a `~` inside a word is literal: a Windows 8.3 short name holds one.
+sh("other-checkout: a loop over a target folder in another checkout whose name holds ~1 is refused",
+   "for d in %s/RUNNER~1; do cp src/app.py $d/; done" % XCL_B, "deny", "other-checkout", cwd=XCL_LANE)
+sh("other-checkout: a loop over a target folder that opens with ~, copying from a separate clone, is refused",
+   "for d in ~/saved; do cp %s/docs/pricing.md $d/pricing.md; done" % XCL_A, "deny", "other-checkout", cwd=XCL_LANE)
+# Windows reads a quoted drive path with backslashes as that folder; elsewhere it is a file name in this checkout.
+add("other-checkout: a loop over a quoted drive-path target folder in another checkout is refused on Windows",
+    "deny" if os.name == "nt" else "allow", "other-checkout" if os.name == "nt" else None, cwd=XCL_LANE, windows=True,
+    command='for d in "%s"; do cp src/app.py "$d/new.py"; done' % XCL_LANE_B.replace("/", "\\"))
+# The remedy follows the destination: the clone text for a clone, the checkout text for a checkout.
+sh("other-checkout: a cp from a separate clone into another checkout takes the checkout remedy",
+   "cp %s/src/app.py %s/new.py" % (XCL_A, XCL_B), "deny", "other-checkout", cwd=XCL_LANE,
+   carries="another checkout of this clone")
+sh("other-checkout: a cp from another checkout into a separate clone takes the clone remedy",
+   "cp %s/src/app.py %s/new.py" % (XCL_B, XCL_A), "deny", "other-checkout", cwd=XCL_LANE,
+   carries="separate clone")
+
+
+def xcl_cp_detail_case():
+    """The log detail of a refused `cp` names the path it writes, never the source it reads."""
+    materialize(XCL_PRIMARY)
+    materialize(XCL_SEP)
+    problems = []
+    for label, source, dest, kind in (
+            ("checkout to checkout", "../lane-b", "../../..", "checkout"),
+            ("clone to checkout", UP_SEP_CP, "../lane-b", "checkout"),
+            ("checkout to clone", "../lane-b", UP_SEP_CP, "clone")):
+        config = os.path.join(ROOT, "xcl-detail-" + label.replace(" ", "-"))
+        os.makedirs(config, exist_ok=True)
+        got, _ = _decide_full("Bash", XCL_LANE, temp=XCL_TEMP, env={"CLAUDE_CONFIG_DIR": config},
+                              command="cp %s/src/app.py %s/detail.py" % (source, dest))
+        log = os.path.join(config, "guard.log")
+        text = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
+        want = "shell write into another %s: %s/detail.py" % (kind, dest)
+        if got != "deny" or want not in text:
+            problems.append("%s: want a deny logged as %r, got %s, log %r" % (label, want, got, text[-200:]))
+    if problems:
+        return False, "; ".join(problems)
+    return True, "each refused cp is logged with its destination"
+
+
+LOG_CHECKS_EXTRA.append(("other-checkout: the logged detail of a refused cp names the destination", xcl_cp_detail_case))
+
+
 TEMP_DIR = None  # back to the system temp for the sections below
 
 

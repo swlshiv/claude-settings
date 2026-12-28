@@ -243,6 +243,18 @@ elif name == "xcrun":
             sys.exit(1)
         else:
             put("theme-" + rest[0], rest[2])
+    elif cmd == "ui" and rest[1] == "content_size":
+        udid = rest[0]
+        if len(rest) == 2:  # a read; a new size shows from read number FAKE_SIZE_LAG + 1 after the set
+            if os.environ.get("FAKE_SIZE_FAIL"):
+                sys.exit(1)
+            reads = int(get("size-reads-" + udid, "0"))
+            put("size-reads-" + udid, str(reads + 1))
+            new = get("size-new-" + udid)
+            print(new if new and reads >= int(os.environ.get("FAKE_SIZE_LAG", "0")) else get("size-" + udid))
+        elif not os.environ.get("FAKE_SIZE_KEEP"):
+            put("size-new-" + udid, rest[2])
+            put("size-reads-" + udid, "0")
     elif cmd == "status_bar":
         if rest[1] == "clear" and broken("status_bar"):
             sys.exit(1)
@@ -298,6 +310,7 @@ class Case:
         self.write("angle", angle)
         for udid in ("UDID-duo", "UDID-pro"):
             self.write("theme-" + udid, theme)
+            self.write("size-" + udid, "accessibility-medium")  # the size a device kept from before its last boot
         config = {
             "build": build or 'mkdir -p build/Fixture.app && echo "queued=$FAKE_IN_QUEUE" >> "$FAKE_STATE/build.log"',
             "app": "build/Fixture.app",
@@ -520,12 +533,46 @@ class ScreenCheck(unittest.TestCase):
         folds = [c[-1] for c in case.calls() if c[0] == "duo-fold"]
         self.assertEqual(folds[:3], ["folded", "open", "folded"], "the first close was not followed by an open and a close")
         self.assert_left_as_found(case, "180.0", "light")
+        for udid in ("UDID-duo", "UDID-pro"):
+            with self.subTest("text-size", udid=udid):
+                self.assert_size_set_before_the_first_picture(case, udid)
+        with self.subTest("text-size-not-restored"):
+            sets = [c[-1] for c in case.calls() if c[1:3] == ["simctl", "ui"] and c[4:5] == ["content_size"] and len(c) > 5]
+            self.assertEqual(set(sets), {"large"}, "a text size other than large was set")
         with self.subTest("takes"):
             for picture in pictures:
                 self.assertEqual(len(case.takes(os.path.basename(picture))), constant("STILL", 3),
                                  "a picture drawn at once was not taken until it held still: %s" % picture)
         with self.subTest("pauses"):
             self.assert_pauses_only_between_takes(case)
+
+    def assert_size_set_before_the_first_picture(self, case, udid, reads=1):
+        """`large` is set on the device and then read `reads` times or more, all before its first screenshot."""
+        calls = case.calls()
+        read = ["xcrun", "simctl", "ui", udid, "content_size"]
+        self.assertIn(read + ["large"], calls, "the text size was never set to large on " + udid)
+        first = next(at for at, c in enumerate(calls) if c[:4] == ["xcrun", "simctl", "io", udid])
+        at = calls.index(read + ["large"])
+        self.assertGreaterEqual(calls[at:first].count(read), reads,
+                                "the size was not set and read back before the first picture of " + udid)
+
+    def test_a_text_size_that_does_not_read_large_fails_the_run_and_a_late_one_passes(self):
+        one = ("--pose", "pro", "--theme", "light", "--screen", "bravo")
+        for label, fake, named in (("kept-old", {"FAKE_SIZE_KEEP": "1"}, "accessibility-medium"),
+                                   ("unreadable", {"FAKE_SIZE_FAIL": "1"}, None)):
+            with self.subTest(label):
+                case = Case("size-" + label)
+                code, out = case.run(*one, **fake)
+                self.assertNotEqual(code, 0, "exit 0 with a text size that does not read large:\n" + out)
+                self.assertRegex(out, r"(?i)text size|content.?size", "no line says that the text size is the cause")
+                if named:
+                    self.assertIn(named, out, "no line names the size that was read")
+        with self.subTest("second-read"):
+            case = Case("size-late")
+            code, out = case.run(*one, FAKE_SIZE_LAG="1")
+            self.assertEqual(code, 0, "a size that shows on the second read failed the run:\n" + out)
+            self.assertEqual(len(case.pictures(out) or []), 1, out)
+            self.assert_size_set_before_the_first_picture(case, "UDID-pro", reads=2)
 
     def assert_pauses_only_between_takes(self, case):
         """Each sleep stands between two screenshots of one file, with nothing that changes the screen between them."""

@@ -621,6 +621,29 @@ CHILD_MUTATIONS = [
     ("the needs input is not toJSON(needs)", "needs: ${{ toJSON(needs) }}", "needs: ${{ toJSON(github.event) }}"),
     ("no all-jobs-passed job", "  all-jobs-passed:\n", "  all-jobs-gone:\n"),
 ]
+
+
+def left_out(job_line="  extra:\n", condition=""):
+    """A CHILD_MUTATIONS row's (old, new): one more job, which all-jobs-passed does not need. `condition`: its `if:` lines."""
+    end = "  all-jobs-passed:\n"
+    return end, job_line + "    runs-on: ubuntu-latest\n" + condition + "    steps:\n      - run: echo test\n" + end
+
+
+# Jobs that run on a ready pull request and are left out of needs, in forms the line readers missed.
+CHILD_MUTATIONS += [
+    ("a left-out job with a comment on its job line", *left_out("  extra: # why\n")),
+    ("a left-out job with quotes on its job line", *left_out('  "extra":\n')),
+    ("a left-out job whose plain if: runs over two lines", *left_out(
+        condition="    if: github.event_name == 'schedule'\n      || github.event_name == 'pull_request'\n")),
+    ("a left-out job whose folded if: holds a blank line", *left_out(
+        condition="    if: >-\n      github.event_name == 'schedule'\n\n      || github.event_name == 'pull_request'\n")),
+]
+# A scope output may hold any value, so each of these starts on some ready pull request.
+CHILD_MUTATIONS += [
+    ("a left-out job on a scope output: %s" % expr, *left_out(condition="    if: ${{ %s }}\n" % expr))
+    for expr in ("needs.scope.outputs.docs_only != 'true'", "needs.scope.outputs.docs_only == 'false'",
+                 "!needs.scope.outputs.docs_only", "needs.scope.outputs.suite == 'full'")
+]
 RULES_CLI = os.path.join(HERE, "all_jobs_passed_rules.py")  # the child CLI: `--workflow PATH`
 CHECK_CLI = os.path.join(HERE, "check_all_jobs_passed.py")  # the repo check: `--workflow PATH`, first line and exit codes
 RUN_FOLDER = None  # set by setUpModule, so a `--workflow` run makes no folder of its own
@@ -771,6 +794,16 @@ CHILD_FALSE_ALARMS = [
      "    needs:\n    - lint\n    # - retired-job\n    - test-mac # the mac job\n"),
     ("a comment after steps:", "    steps:\n      - uses: swlshiv", "    steps: # note\n      - uses: swlshiv"),
     ("CRLF line endings", "\n", "\r\n"),
+    ("a needed job on an if: that the rules do not read", "    if: ${{ github.event_name == 'pull_request' }}\n",
+     "    if: ${{ startsWith(github.ref, 'refs/') }}\n"),
+    ("a needed job whose folded if: runs over two lines", "    if: ${{ github.event_name == 'pull_request' }}\n",
+     "    if: >-\n      github.event_name\n      == 'pull_request'\n"),
+    ("the with block as a flow mapping", "        with:\n          needs: ${{ toJSON(needs) }} # every job above\n",
+     '        with: {needs: "${{ toJSON(needs) }}"}\n'),
+    ("toJSON in other letters and spaces", "needs: ${{ toJSON(needs) }}", "needs: ${{toJson(needs)}}"),
+    ("a comment line in the with block", "        with:\n", "        with:\n          # each job above\n"),
+    ("a left-out job that no scope output starts on a pull request", *left_out(
+        condition="    if: ${{ github.event_name == 'schedule' && needs.scope.outputs.docs_only != 'true' }}\n")),
 ]
 
 
@@ -784,6 +817,24 @@ class ChildActionAndLayouts(unittest.TestCase):
                 self.assertEqual(code, 1, "%s: exit %d, want 1" % (label, code))
                 self.assertNotIn("Traceback", out, "%s: a crash also exits 1" % label)
                 self.assertTrue(child_problems(text), "%s: no problem under child_problems" % label)
+
+    def test_a_left_out_job_on_an_unread_if_is_named_once_and_not_as_missing(self):
+        text = CHILD_GOOD.replace(*left_out(condition="    if: ${{ github.actor != 'x' }}\n"), 1)
+        code, out = child_check(text)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("missing", out, "an unread if: is reported as a missing job too")
+        self.assertIn("extra: job-level if is unreadable", out)
+        import all_jobs_passed_rules
+        self.assertEqual(sorted(all_jobs_passed_rules.child_unread(text)), out.strip().splitlines())
+
+    def test_a_needed_job_on_a_scope_output_is_told_where_the_condition_belongs(self):
+        text = CHILD_GOOD.replace(*left_out(condition="    if: ${{ needs.scope.outputs.docs_only != 'true' }}\n"), 1)
+        text = text.replace(NEEDED_JOB, NEEDED_JOB + "      - extra\n", 1)
+        code, out = child_check(text)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("extra [", out, "the advice to drop the job from needs: would hide it")
+        named = [line for line in out.splitlines() if "extra" in line]
+        self.assertTrue(named and all("steps" in line and "pr_full" in line for line in named), out)
 
     def test_the_child_false_alarms_pass(self):
         for label, old, new in CHILD_FALSE_ALARMS:

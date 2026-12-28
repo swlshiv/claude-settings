@@ -13,16 +13,16 @@ Rule index (the full entry; guard.py keeps one line):
                        lifts it. (sim-test-is-the-one-boot-path)
   simulator-boot-twin
                        deny. A simulator boot that duplicates an idle device.
-                       It judges only `xcodebuild -destination` and the simulator MCP `launch`.
+                       It judges only `xcodebuild -destination` and the simulator MCP `launch` or `attach`.
                        (sweep-shuts-down-idle-simulators)
   simulator-boot-route
                        deny. An `xcodebuild -destination` that names a shut-down simulator. Judged
                        after the twin rule. The remedy is `sim-test` for the `test` action,
                        else the generic destination. An override lifts it. (sim-test-is-the-one-boot-path)
   simulator-boot-lease
-                       deny. A simulator MCP `launch` of a shut-down device, lock or no lock: no session
-                       holds a lease for it. The remedy is `sim-test`. Judged after the twin
-                       rule. A launch of a booted device passes. An override lifts it.
+                       deny. A simulator MCP `launch` or `attach` of a shut-down device, lock or no lock: no
+                       session holds a lease for it. The remedy is `sim-test`. Judged after the twin
+                       rule. A launch or attach of a booted device passes. An override lifts it.
                        (sim-test-is-the-one-boot-path)
 """
 import importlib
@@ -43,7 +43,7 @@ from guard_core import HOOKS_HOME as _HERE
 #
 # Decision sweep-shuts-down-idle-simulators, ruling 4. A boot is an
 # `xcodebuild -destination` that names a shut-down simulator, or the simulator MCP tool's `launch`
-# naming one. `simctl list` runs only after a call matched as a boot. The idle test is the sweep
+# or `attach` (which boots a device that is off) naming one. `simctl list` runs only after a call matched as a boot. The idle test is the sweep
 # tier's own (`sweep.sim_keep_code`), imported lazily: janitor/sweep.py imports this file.
 # A raw `simctl boot` and a Simulator.app open are refused first, on the text alone, by
 # `simulator-boot-bypass` (decision sim-test-is-the-one-boot-path, ruling 4).
@@ -218,7 +218,7 @@ def sim_lease_holds(session: str, udids: list) -> bool:
 def sim_boot_refusal(tool: str, names: list, remedies: dict = None, session: str = "") -> None:
     """Refuse a boot of any of NAMES when an idle twin is booted. After that
     rule, an `xcodebuild -destination` boot (REMEDIES maps a name to its remedy) is refused as
-    simulator-boot-route, and an MCP launch as simulator-boot-lease, unless SESSION holds a live sim-lease whose
+    simulator-boot-route, and an MCP launch or attach as simulator-boot-lease, unless SESSION holds a live sim-lease whose
     recorded udid is the launched device (sim_lease_holds)."""
     try:
         sys.path.insert(0, os.path.join(_HERE, "..", "janitor"))
@@ -257,7 +257,7 @@ def sim_boot_refusal(tool: str, names: list, remedies: dict = None, session: str
             if sim_lease_holds(session, udids):
                 continue  # this session's live lease is for this very device: the boot is under the lease
             refuse(tool, "deny", "simulator-boot-lease",
-                   "A launch of the shut-down simulator %s boots it with no lease from the queue that "
+                   "A launch or attach of the shut-down simulator %s boots it with no lease from the queue that "
                    "all repos on this Mac share. Run `sim-test`, which takes a lease before it boots, "
                    "or launch a simulator that is already booted. "
                    "A lease taken before leases held a device grants no launch: take it again with "
