@@ -55,7 +55,8 @@ layout: lint/layout.json through lint/layout.py, plus the child's extras file. I
   told, so they are unknown. In a child that is not rolled out these are preview lines too, with no grade: `strict`
   counts them in its one miss for the roll-out.
 design: screen readiness against docs/design/. The shoot config names the screens, sizes and themes. The
-  shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. One token
+  shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. A root
+  `.claude/screens-ios.json`, the iPhone picture list, is a gap when `bin/screen-check` would refuse it. One token
   file: a `tokens.*` file (the layout's tokens path is one), tests and generated files aside. ui copy:
   ste_lint reads the text of every app screen file (lint/ui_suffixes.py screen_files). Each item has its own grade.
   It reads the strings a text sink takes in plain .js and .ts, and grades a gap for each app screen file that an
@@ -299,6 +300,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   Not read: a script that the scope step calls, a value set through GITHUB_ENV, and `paths:` and `branches:` filters.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Under `strict` alone,
+  it adds `--every-code-file`, so each code file is judged and not only the files of recent changes. Its
+  `every-code-file` line counts the files asked and is not graded; strict prints it on a pass too. A list cut at three
+  is followed by the command that prints every hit. Under `strict` alone too,
   the files of the child's `test-pick: shared` exception row go in as `--also`, and their `also` lines judge the row
   (class Exceptions). Out: a
   `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
@@ -462,7 +466,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 from ui_suffixes import SCREEN_SUFFIXES, SCRIPT_UI_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
-from shared_names import LOCK_FILES, SETTINGS_REPO, config_dir  # noqa: E402  the one home of the lock files, the repo name and the live config folder
+from shared_names import LOCK_FILES, SETTINGS_REPO, VERSION_HOME_FILES, config_dir  # noqa: E402  the one home of the lock and version files, the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
 from guard_core import WRAPPER_VALUE_FLAGS, _walk_wrappers, _wrapper_flags  # noqa: E402  the one home of a command wrapper's flags
@@ -1059,6 +1063,21 @@ def hidden_screen_copy(root, files):
     return hidden, unread
 
 
+def screen_list(root):
+    """(screen count, refusal) of the root's iPhone picture list by bin/screen-check's own reader, or None with no
+    list. A refusal gives no count. It reads this root alone and starts nothing."""
+    path = os.path.join(SHARED_TOOLS, "screen-check")
+    loader = importlib.machinery.SourceFileLoader("screen_check_for_design", path)
+    tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(tool)
+    if not os.path.exists(os.path.join(root, tool.CONFIG)):
+        return None
+    try:
+        return len(tool.read_config(root)["screens"]), ""
+    except tool.Stop as err:
+        return 0, one_line(str(err))
+
+
 def probe_design(root):
     files = tracked(root)
     screens = [f for f in files if os.path.splitext(f)[1].lower() in SCREEN_SUFFIXES]
@@ -1078,6 +1097,11 @@ def probe_design(root):
         item("screens named", "pass", "%d route(s) in %s" % (len(config["routes"]), SHOOT_CONFIG))
         for key in ("sizes", "themes"):
             item(key + " named", "pass", ("%s in %s" % (config[key], SHOOT_CONFIG)) if key in config else "shoot's default")
+    listed = screen_list(root)
+    if listed is not None:
+        count, why_not = listed
+        item("iphone pictures", "gap" if why_not else "pass",
+             why_not or "%d screen(s) in .claude/screens-ios.json" % count)
     own, lost = own_screenshot_command(root, files)
     beside = [name for name, text in own if takes_picture(text)] if config is not None else []
     if beside:
@@ -6926,13 +6950,15 @@ def pick_line_kinds():
     return LINE_KINDS
 
 
-# What a strict run asks of the test-pick probe beyond its root: the files of the child's shared exception row, each
+# The files of the child's shared exception row, which a strict run asks the test-pick probe about, each
 # mapped to pick_check's answer (`213/319 wide`, `no rule`, `gone`), or None while unread. Empty outside strict and with no row.
 PICK_ALSO = {}
+# The pick_check flag of a strict run, which judges each code file that HEAD holds. Empty outside strict.
+PICK_EVERY = []
 
 
 def probe_test_pick(root):
-    argv = [sys.executable, PICK_CHECK, "--root", root] + ["--also=" + path for path in PICK_ALSO]
+    argv = [sys.executable, PICK_CHECK, "--root", root] + ["--also=" + path for path in PICK_ALSO] + PICK_EVERY
     try:
         code, output, hung = _nowindow.run_until_hang(argv, stdin=subprocess.DEVNULL)
     except OSError as err:
@@ -6958,7 +6984,7 @@ def probe_test_pick(root):
         if words[0] in PICK_ALSO:
             PICK_ALSO[words[0]] = " ".join(words[1:])
     skips = found.get("skip-any", [""])[0]
-    lines = []
+    lines, cut = [], False
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
                         ("pick-miss", "gap"), ("stale-case", "unknown"),
                         ("shared", "partial"), ("whole-tree", None)):
@@ -6966,6 +6992,11 @@ def probe_test_pick(root):
         if hits:
             detail = "%s (pick_check.py)" % cut_list.joined(hits, 3)
             lines.append("  %s: %s%s" % (kind, grade + " - " if grade else "", detail))
+            cut = cut or bool(grade) and len(hits) > 3
+    lines += ["  every-code-file: %s (pick_check.py)" % hit for hit in found.get("every-code-file", [])]
+    if cut and PICK_EVERY:
+        shown = '"%s"' % root if " " in root else root
+        lines.append("  every hit: python3 ~/.claude/skills/ci-hygiene/pick_check.py --root %s --every-code-file" % shown)
     if found.keys() & {"missing-test", "no-rule", "pick-miss"}:
         verdict, code = "out", 1
     elif "stale-case" in found:  # a stored run that was not judged proves nothing about the pick
@@ -7988,7 +8019,7 @@ def probe_map(root):
 
 
 TV_ALIASES = {"nodejs": "node", "golang": "go"}
-TV_HOME_FILES = (".nvmrc", ".node-version", ".python-version", ".tool-versions")  # root files only
+TV_HOME_FILES = VERSION_HOME_FILES  # root files only
 TV_PLAIN_HOMES = {".nvmrc": "node", ".node-version": "node", ".python-version": "python"}
 TV_KNOWN = {"python", "node", "go"}  # read on any step, beside each tool a home or a setup action names
 TV_READS_TOOL_VERSIONS = {"python", "node"}  # setup-go reads a `golang` line there and no `go` line, so no edit tells it to
@@ -9131,6 +9162,8 @@ def judge(group, text, exceptions=None, left_out=None):
             rows.append(("unknown", "%s: unknown - %s" % (group, one_line(line).removeprefix(LAG_UNREAD_LINE))))
             if exceptions:
                 exceptions.unread_groups.add(group)
+        elif group == "test-pick" and line.strip().startswith("every-code-file: "):  # what was asked, on a pass too
+            rows.append(("note", one_line(line)))
         elif line.strip().startswith(EXEMPTION_PASSES + ": "):
             rows.append(("exemption", "%s: %s" % (group, one_line(line))))
         elif item:
@@ -9646,8 +9679,8 @@ class Exceptions:
     A row excuses a miss of its own item and grade in its own repo. A row with a fault excuses nothing and is a miss
     in each run. A stale row of this child is a miss: its item passes.
 
-    The shared row is judged by its own files (`picked`) instead, since a `shared` line names only files a recent
-    change holds. It is in use when one of them is wide. A narrow or gone file is a miss, and so is a file that no rule
+    The shared row is judged by its own files (`picked`) instead, since a `shared` line is cut at three files and names
+    no data file that no recent change holds. It is in use when one of them is wide. A narrow or gone file is a miss, and so is a file that no rule
     names a test for. It is stale when none of its files is wide, has no rule or had a failed select."""
 
     def __init__(self, repo):
@@ -9835,6 +9868,7 @@ def main_strict(argv):
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         PICK_ALSO.clear()
         PICK_ALSO.update(exceptions.picked)
+        PICK_EVERY[:] = ["--every-code-file"]
         warnings = []
         RETIRED_WHOLE_TREE = True
         for group in GROUPS:
@@ -9849,6 +9883,7 @@ def main_strict(argv):
         RETIRED_WHOLE_TREE = False
         exceptions.picked.update(PICK_ALSO)
         PICK_ALSO.clear()
+        PICK_EVERY.clear()
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode

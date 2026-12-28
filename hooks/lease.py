@@ -9,7 +9,7 @@ Usage:
   lease run NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R] -- CMD...   (an act's lease: held while CMD runs)
 
 A lease is the ref refs/heads/lease/NAME on the remote. Its record is a commit with an empty tree whose message lines are
-`lease NAME`, `holder:`, `repo:`, `taken:`, `roster:` and `topic:`, and a `local:` line when the holder is the caller's own id and the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID, `local_<uuid>`; the roster prints it as the id a send names; `holder:` stays the bare uuid). A standing lease has no expiry: it ends when the holder gives it back or
+`lease NAME`, `holder:`, `repo:`, `taken:`, `roster:` and `topic:`, plus `files:`, `branch:` and `touched:` once `add_files` wrote them (see add_files), and a `local:` line when the holder is the caller's own id and the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID, `local_<uuid>`; the roster prints it as the id a send names; `holder:` stays the bare uuid). A standing lease has no expiry: it ends when the holder gives it back or
 the owner lifts it. An act's lease (`run`, or `take` with a pid) also names `pid:`, `host:` and, once `run` has started its command, `child:`: it ends when its act ends, and reads free once
 both pids are dead on this host. A run killed outright keeps the lease while its command lives. A pid on another host reads UNKNOWN, never free. A released record carries the line `expires: 0`. A give back and a lift push such a record and never
 delete the ref: the cloud git proxy refuses a ref delete and every push outside refs/heads. A ref the owner deleted by hand
@@ -24,10 +24,16 @@ take    one force-with-lease push that names the sha it expects (empty when the 
         role text (the operating model's bullet for it) and its brief template, then the bullet itself, so the session that took the hat reads it. It reads one
         file and starts no process. A read that fails prints no bullet and the take still exits 0.
         A take of `coordinator` or `triage` then prints one delegate-first line (`DELEGATE_FIRST`).
+        A take of a step lease (`step-<slug>`) that ends `taken` or `own` then prints one line per other live step lease (`step_list`): slug,
+        topic, holder, age. `bin/lane-start` prints the same lines. It holds nothing back: a listing that fails prints one `unknown` line and
+        the take keeps its exit code.
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there. With no --holder, a desktop session
         recorded by its `local_` id is the holder too.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
+add_files  a library call, no command: unions `paths` into the `files:` line (one JSON list, each path once, never cut) of a live lease
+        that `holder` holds, sets `branch:` and `touched:`, and keeps every other line. For any other session, or a free lease, it writes
+        nothing. A retake that makes an act lease standing keeps the three lines.
 run     takes the lease with this process's pid, records the `child:` pid, runs CMD, gives back only a record it took itself, and exits with CMD's code (1 when held, even by the same holder).
         CMD starts behind a stand-in, after the record lands, on every platform: `child:` is CMD's pid on POSIX (the stand-in becomes CMD) and CMD's parent's pid on Windows
         (the stand-in runs CMD and exits with its code). A SIGINT or SIGTERM to the run goes to CMD (on Windows as a CTRL_BREAK to its process group). One that lands before
@@ -46,7 +52,8 @@ Time: a read has no total time. Each of its git calls stops only on a hang, in a
 (`_read_git`, decision `hang-stop`). A push keeps PUSH_TIMEOUT_S (30 s) for each of its git calls.
 Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
 seen before in this process; tips() starts the same, one `ls-remote`, one `fetch` and one `log` for all the leases under its prefix together.
-records() starts one `ls-remote`, then a `fetch` and a `log` for each name it is given that the remote holds.
+records() starts one `ls-remote`, then a `fetch` and a `log` for each name it is given that the remote holds. add_files() is a read and a push,
+again when the ref moved, three times at most. A take of a step lease then adds one tips() read over the step leases.
 A sha seen before costs the `ls-remote` alone. A commit never changes, so the sha-to-record cache is safe. The
 ref's own sha is never cached. The fetch is a dry run (`--dry-run --porcelain`): it brings the objects and prints the tip it got, and writes no ref,
 no remote-tracking ref and no FETCH_HEAD, so two reads never share a ref lock. The `log` reads the records at those shas, so a record
@@ -62,6 +69,8 @@ fails skips the clean-up. The command's take, give back or lift of a hat on orig
 writes the hat's tracking ref and its objects. No timer, no process left running, no other file written.
 """
 import argparse
+import calendar
+import json
 import os
 import re
 import signal
@@ -102,6 +111,7 @@ GIT_USAGE_EXIT = 129  # git exits 129 for an option it does not know
 NO_TRACK_REMOTE = "remote.lease-no-track"  # the -c key prefix of the second remote a push carries (see _push_record)
 FETCH_TRIES = 2  # a read's fetch and its one retry
 HOLDER_MAX = 200
+FILE_KEYS = ("files", "branch", "touched")  # the lines add_files writes
 GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}  # a credential prompt would hang until the time runs out
 GIT_IDENT = ["-c", "user.name=lease", "-c", "user.email=lease@localhost"]
 
@@ -384,7 +394,8 @@ def _push_record(repo, remote, name, expected, message):
     code, tree, err = _git(repo, ["mktree"], PUSH_TIMEOUT_S, input="")
     if code:
         raise Unknown("cannot make the lease tree: " + err)
-    code, sha, err = _git(repo, [*GIT_IDENT, "commit-tree", tree, "-m", message], deadline - time.monotonic())
+    # The message goes in on stdin: a long `files:` line could pass Windows' argument limit.
+    code, sha, err = _git(repo, [*GIT_IDENT, "commit-tree", tree, "-F", "-"], deadline - time.monotonic(), input=message + "\n")
     if code:
         raise Unknown("cannot make the lease commit: " + err)
     code, out, err = _git(repo, [*shadow, "push", "-q", "--force-with-lease=%s:%s" % (ref, expected), target, "%s:%s" % (sha, ref)],
@@ -477,6 +488,8 @@ def take(repo, remote, name, holder, roster=None, pid=None, topic=None):
         if not kept and record is not None and live(record, name):
             kept = record.fields.get("topic", "")
         message = _taken_message(repo, remote, name, holder, roster, pid, topic=kept)
+        if record is not None and live(record, name):  # the act lease made standing keeps what add_files wrote
+            message = "\n".join([message] + ["%s: %s" % (key, record.fields[key]) for key in FILE_KEYS if key in record.fields])
         code, out, sent = _push_record(repo, remote, name, record.sha if record else "", message)
         if not code:
             return Taken("taken", holder, out, sent)
@@ -500,6 +513,53 @@ def put(repo, remote, name, expected, message):
     if (now.sha if now else "") != expected:
         return None
     raise Refused("the remote refused the push that writes lease %s: %s" % (name, out))
+
+
+def add_files(repo, remote, name, holder, paths, branch=None):
+    """Union `paths` into the `files:` line of lease NAME, when it is live and `holder` holds it, and set `branch:` and `touched:`. Every
+    other line stays. -> True when written, False when the caller does not hold the lease (nothing is written). A ref that moved is read and
+    unioned again, three tries at most. Raises Unknown."""
+    for _ in range(3):
+        record = read(repo, remote, name)
+        if not holder or record is None or not live(record, name) or record.fields.get("holder") != holder:
+            return False
+        fields = dict(record.fields)
+        try:
+            held = json.loads(fields.get("files", "[]"))
+        except ValueError:
+            held = None
+        if not isinstance(held, list):  # never overwrite a line that cannot be read
+            raise Unknown("the files: line of lease %s is not a JSON list" % name)
+        fields["files"] = json.dumps(list(dict.fromkeys(held + list(paths))))  # one line, and not through _line: never cut
+        if branch:
+            fields["branch"] = _line(branch)
+        fields["touched"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        message = "\n".join(["lease " + name] + ["%s: %s" % item for item in fields.items()])
+        if put(repo, remote, name, record.sha, message) is not None:
+            return True
+    raise Unknown("lease %s kept changing while its files were added" % name)
+
+
+def step_list(repo, remote, own=None):
+    """One line per live step lease other than `own`: slug, topic, holder, age. [] when there is none. A read that fails gives one
+    `unknown` line and never raises: the list only tells, so it must not change the caller's result."""
+    prefix = shared_names.step_lease_name("")
+    try:
+        import mail  # lazy: only a listing needs the one home of an age's text
+        now, lines = time.time(), []
+        for name, record in sorted(tips(repo, remote, prefix).items()):
+            if name == own:
+                continue
+            try:
+                sent = calendar.timegm(time.strptime(record.fields.get("taken", ""), "%Y-%m-%dT%H:%M:%SZ"))
+            except ValueError:
+                sent = None
+            lines.append("live step lease: %s, topic %s, held by %s, %s%s" % (
+                name[len(prefix):], _line(record.fields.get("topic", "none")), _line(record.fields.get("holder", "unknown")),
+                mail.age(sent, now), "" if sent is None else " old"))
+        return lines
+    except Exception as err:
+        return ["live step leases: unknown (%s)" % _line(err)]
 
 
 def release(repo, remote, name, expected, how="give"):
@@ -799,7 +859,10 @@ def main(argv=None):
         print("lease %s: %s by %s" % (args.name, got.status, got.holder))
         paths = role_paths(args.name)
         mail_lines = ["mail to this role: `~/.claude/bin/mail read`"] if reads_mail(args.name) else []
-        for line in _role_lines(args.name) + mail_lines + (_bullet(*paths[:2]) if paths else []):
+        others = []
+        if args.name.startswith(shared_names.step_lease_name("")):
+            others = step_list(args.repo_dir, args.remote, args.name)
+        for line in _role_lines(args.name) + mail_lines + (_bullet(*paths[:2]) if paths else []) + others:
             encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
             print(line.encode(encoding, "replace").decode(encoding))
         if args.name in DELEGATE_HATS:

@@ -5,20 +5,19 @@ FAMILY = "model-cap"
 # ask": a permission prompt cannot time out, so an ask stalled a reviewer's fan-out). A payload that carries a
 # non-empty agent_id reaches rule 8 of hooks/guard.py by two routes: the shell route (the cap write that
 # ask_command holds and settle_ask prints) and the Write, Edit and MultiEdit route (the refuse call in the file
-# judge). On both, an agent's call prints "deny", ending with override.NO_OVERRIDE, since no override lifts a
-# cap write. A call with no agent_id keeps "ask". The shell cases carry a no-agent control of the same command beside them. The Write and Edit cases keep
+# judge). On both, an agent's call prints "deny", ending with override.offer's line, since an override the owner
+# typed lifts a cap write (ruling own-override-lifts-two-never-stay, 14:34 CST Dec 26, 2026). A call with no agent_id keeps "ask". The shell cases carry a no-agent control of the same command beside them. The Write and Edit cases keep
 # their no-agent controls in s19328 ("cap: Write of a project local settings file setting an opus model asks" and
 # "cap: Edit turning the force flag off asks"), which take the same payloads, so they are not copied here.
 #
 # The writes are the cap writes of s19328 (CAP_KEY, CAP_FORCE, OPUS, cap_settings), so only the caller changes. The
 # caller is named by agent_id alone, with no agent_type, so no role rule decides the call before rule 8 does.
 
-import override as _override  # noqa: E402  the one home of NO_OVERRIDE (hooks/override.py), read here, never typed
+import override as _override  # noqa: E402  the one home of the override line (hooks/override.py), read here, never typed
 
 AGENT_ID = "cap-agent-sub1"
-# A cap write is in never_lifted (hooks/guard.py), so no override lifts it, for an agent or the owner. The refusal
-# therefore ends with NO_OVERRIDE, never with an override line for this rule.
-CAP_REFUSE_CARRIES = (_override.NO_OVERRIDE,)
+# The owner's typed override lifts a cap write, so the refusal ends with the line that names this rule.
+CAP_REFUSE_CARRIES = (_override.offer("agent-model-cap"),)
 # The refusal never invites an approval the agent cannot give.
 CAP_REFUSE_LACKS = ("Approve it",)
 

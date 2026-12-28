@@ -52,6 +52,10 @@ SIM_BOOT_ACTIONS = ("launch", "attach")
 # The project's own settings files, with the leading slash the guard matches a path suffix on.
 PROJECT_FROZEN_FILES = ("/.claude/settings.json", "/.claude/settings.local.json")
 
+# The root files that state a tool's version. The tool-versions probe of lint/compliance_probes.py reads them, and
+# skills/ci-hygiene/pick_check.py names that probe as their check.
+VERSION_HOME_FILES = (".nvmrc", ".node-version", ".python-version", ".tool-versions")
+
 # The package managers' lock files. skills/ci-hygiene/pick_check.py asks no test of one, and lint/find_copies.py calls none a copy.
 LOCK_FILES = ("package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "uv.lock", "poetry.lock", "Cargo.lock",
               "Package.resolved")
@@ -208,13 +212,15 @@ PAGE_PUBLISH_VERBS = ("publish_files", "publish_version")
 
 # The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
 # a CI-wait check-in from it, and lint/_transcript.py reads the check-in that clears a queued desktop send.
-CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
+CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "update_trigger", "CronCreate", "ScheduleWakeup")
 # The desktop app's green check-in, in the order the remedy offers it: CronCreate (with recurring false) first, and
 # ScheduleWakeup where CronCreate is not there. The app has no send_later, and no create_trigger on macOS (measured).
 # hooks/stall_watch.py builds its desktop remedies from this tuple.
 DESKTOP_CHECKIN_TOOLS = ("CronCreate", "ScheduleWakeup")
 # The tool that cancels a CronCreate timer by id. ScheduleWakeup returns no id, so nothing cancels it.
 CHECKIN_DELETE_TOOL = "CronDelete"
+# The tool that changes a set trigger: it moves the wake, or only renames or disables it (sets_wake).
+CHECKIN_MOVE_TOOL = "update_trigger"
 
 
 def checkin_tool(name: str) -> Optional[str]:
@@ -225,6 +231,12 @@ def checkin_tool(name: str) -> Optional[str]:
     prefix = REMOTE_SERVER + "__"
     short = name[len(prefix):] if name.startswith(prefix) else name
     return short if short in CI_CHECKIN_TOOLS else None
+
+
+def sets_wake(short: str, inp: Mapping[str, Any]) -> bool:
+    """True when a check-in call (its checkin_tool name `short`, its input `inp`) sets a wake. An update_trigger sets one only
+    when it gives a run_once_at and does not disable the trigger: one that only renames or disables sets none."""
+    return short != CHECKIN_MOVE_TOOL or (isinstance(inp.get("run_once_at"), str) and inp.get("enabled") is not False)
 
 
 # The check-in calls whose text a later prompt is matched against, each with the input field that holds it
