@@ -14660,6 +14660,34 @@ class SimulatorTierTests(unittest.TestCase):
         self.assertIn("held-by-process", decisions[SIM_U1]["reason"])
         self.assertEqual(self.world.shutdowns(), [])
 
+    def judge_locked(self, holder_pid, ps_rows=()):
+        """The confirmed decisions for an idle recorded device whose sim-test lock folder names HOLDER_PID, under a config
+        dir of this case."""
+        state = os.path.join(self.dir, "state")
+        self.record = os.path.join(state, "sim-boots.jsonl")
+        patch = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": self.dir})
+        patch.start()
+        self.addCleanup(patch.stop)
+        write(os.path.join(state, "sim-test.lock." + SIM_U1, "pid"), "%d\n" % holder_pid)
+        self.arm([(SIM_U1, "Idle Pro", "Booted")], ps_rows=[sim_launchd_row(SIM_U1), *ps_rows],
+                 records=[sim_record(SIM_U1, "Idle Pro", sim_iso_ago(2 * 3600))])
+        return {d["udid"]: d for d in sweep.sim_tier(True, record_path=self.record)} # glossary-ok: the sweep's own function name
+
+    def test_a_sim_test_lock_of_a_live_pid_keeps_the_device(self):
+        # A hold between two simctl calls: no command line names the device.
+        decisions = self.judge_locked(os.getpid(), [(os.getpid(), 1, "/bin/bash /x/bin/sim-test --device pro --hold")])
+        self.assertIn(SIM_U1, decisions, "the recorded booted device was not judged")
+        self.assertEqual(decisions[SIM_U1]["action"], "keep", "a live holder's device was taken")
+        self.assertEqual(self.world.shutdowns(), [])
+
+    def test_a_sim_test_lock_of_a_dead_pid_keeps_nothing(self):
+        gone = subprocess.Popen([sys.executable, "-c", ""])
+        gone.wait()
+        decisions = self.judge_locked(gone.pid)
+        self.assertIn(SIM_U1, decisions, "the recorded booted device was not judged")
+        self.assertEqual(decisions[SIM_U1]["action"], "shutdown", "a dead holder's lock kept the device")
+        self.assertEqual(self.world.shutdowns(), [SIM_U1])
+
     def test_the_launchd_sim_argv_naming_its_own_udid_is_not_a_holder(self):
         self.arm([(SIM_U1, "Idle Pro", "Booted")],
                  ps_rows=[sim_launchd_row(SIM_U1)],
