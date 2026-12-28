@@ -24,6 +24,7 @@ LIST_NAME = "follow-main.txt"
 STATE_NAME = "follow-main-state.json"
 SEEN_NAME = "follow-main-seen"
 LOCK_NAME = "follow-main.lock"
+UNRECORDED_NAME = "unrecorded"  # in the cache folder, so it can be written when the config folder cannot
 SEEN_KEEP = 100  # one line per session and result printed
 CAUSE_MAX = 300  # time-pinned-ok: a length that only changes how much of a cause a person reads
 HELD_PREFIX = "after-main: held "
@@ -38,6 +39,24 @@ def listed():
             return [line.strip() for line in handle if line.strip()]
     except FileNotFoundError:
         return []
+
+
+def top_of(path):
+    """The folder a list line names: `~` and a relative line are read against home, whatever folder a hook runs in."""
+    return os.path.join(os.path.expanduser("~"), os.path.expanduser(path))
+
+
+def _cache():
+    return os.path.join(user_cache_folder(), "claude-settings", "follow-main")
+
+
+def _unrecorded():
+    """Why the last run could not write its state, or None."""
+    try:
+        with open(os.path.join(_cache(), UNRECORDED_NAME), encoding="utf-8") as handle:
+            return handle.read().strip()
+    except OSError:
+        return None
 
 
 def load_state():
@@ -60,7 +79,11 @@ def _write(name, text):
     temp = "%s.%d" % (path, os.getpid())
     with open(temp, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
-    file_lock.replace_file(temp, path)
+    try:
+        file_lock.replace_file(temp, path)
+    except OSError:
+        os.remove(temp)
+        raise
 
 
 def _one_line(text):
@@ -84,7 +107,8 @@ def _seen():
 
 def prompt(payload):
     """The lines for one local prompt: each result or bad list line this session has not had, once. Starts a runner when
-    a listed checkout's origin/main names a commit the state has not acted on."""
+    a listed checkout's origin/main names a commit the state has not acted on; after a run that could not be recorded,
+    once per session and commit."""
     paths = listed()
     if not paths:
         return []
@@ -92,35 +116,53 @@ def prompt(payload):
     from clean_forward import REF  # the one home of the ref a checkout follows
     state, readable = load_state()
     session = _one_line(payload.get("session_id") or "")
-    found, moved = [], False  # found: (mark, line)
-    if not readable:
+    found, moved = [], []  # found: (mark, line); moved: "path commit"
+    unrecorded = _unrecorded()
+    if unrecorded is not None:
+        found.append(("unrecorded", "%s cannot be written (%s)"
+                      % (os.path.join(config_dir(), STATE_NAME), unrecorded)))
+    elif not readable:
         found.append(("state", "%s cannot be read; the next run writes it again"
                       % os.path.join(config_dir(), STATE_NAME)))
     for path in paths:
-        top = os.path.expanduser(path)
+        top = top_of(path)
         if not os.path.exists(os.path.join(top, ".git")):
             found.append(("bad %s" % path, "%s in %s is not a git checkout" % (path, LIST_NAME)))
             continue
         entry = state.get(path, {})
         tip = git_reads.ref_from_files(top, REF)
-        moved = moved or (tip is not None and tip != entry.get("commit"))
+        if tip is not None and tip != entry.get("commit"):
+            moved.append("%s %s" % (path, tip))
         if entry.get("result") in ("held", "failed"):
             log = " (log %s)" % entry["log"] if entry.get("log") else ""
             found.append(("%s %s" % (entry.get("since"), path), "%s at %s: %s: %s%s" % (
                 path, str(entry.get("commit"))[:7], entry["result"], entry.get("cause"), log)))
-    if moved:
-        spawn()
     if not found:
+        if moved:
+            spawn()
         return []
     seen = _seen()
     lines, new = [], []
-    for mark, text in found:
+    for mark, line in found:
         key = "%s\t%s" % (session, mark)
         if key not in seen:
             new.append(key)
-            lines.append(PREFIX + text)
+            lines.append(PREFIX + line)
+    if moved and unrecorded is not None:
+        # The state will not stop the next prompt from starting a runner, so this mark does.
+        key = "%s\trun %s" % (session, " ".join(moved))
+        if key in seen:
+            moved = []
+        else:
+            new.append(key)
     if new:
-        _write(SEEN_NAME, "".join(key + "\n" for key in (seen + new)[-SEEN_KEEP:]))
+        try:
+            _write(SEEN_NAME, "".join(key + "\n" for key in (seen + new)[-SEEN_KEEP:]))
+        except OSError:
+            if unrecorded is not None:
+                moved = []  # no mark can be kept, so no runner: it would start at every prompt
+    if moved:
+        spawn()
     return lines
 
 
@@ -178,26 +220,33 @@ def _build_tree(top, tree, sha):
 
 
 def _move(top, sha):
-    """Fast-forwards the checkout when clean_forward.py may. -> why it does not hold `sha`, or None."""
+    """Fast-forwards a checkout on main when clean_forward.py may. -> why it does not hold `sha`, or None."""
     import clean_forward
+
+    def holds():
+        return _git(top, "merge-base", "--is-ancestor", sha, "HEAD").returncode == 0
+
+    head = _git(top, "symbolic-ref", "--quiet", "--short", "HEAD")
+    branch = head.stdout.strip() if head.returncode == 0 else None
+    if branch != "main":  # clean_forward moves any branch behind main; a listed checkout moves only on main
+        if holds():
+            return None
+        return "detached HEAD" if branch is None else "branch %s, not main" % branch
     text = clean_forward.forward({"cwd": top, "session_id": "", "transcript_path": None}, prompt=False)
-    if _git(top, "merge-base", "--is-ancestor", sha, "HEAD").returncode == 0:
+    if holds():
         return None
     _, marker, reason = (text or "").partition("not fast-forwarded: ")
     if marker:
         return reason
-    # clean_forward says nothing for these.
-    head = _git(top, "symbolic-ref", "--quiet", "--short", "HEAD")
-    if head.returncode != 0:
-        return "detached HEAD"
-    return "branch %s has commits origin/main lacks, or did not read" % head.stdout.strip()
+    # clean_forward says nothing for this.
+    return "branch main has commits origin/main lacks, or did not read"
 
 
 def _follow(path, sha_holder, log):
     """One checkout's run. -> (result, cause). `sha_holder` takes the commit as soon as it is known."""
     import _nowindow
     from clean_forward import REF
-    top = os.path.expanduser(path)
+    top = top_of(path)
     _fetch(top)
     sha = sha_holder["commit"] = _git_out(top, "rev-parse", "--verify", REF + "^{commit}")
     tree = log[:-len(".log")]
@@ -214,10 +263,11 @@ def _follow(path, sha_holder, log):
     if hold:
         held.insert(0, "checkout not moved: " + hold)
     if stopped:
-        return "failed", "after-main was stopped on a hang: %s %d s" % (stopped, hang)
+        return "failed", "; ".join(["after-main was stopped on a hang: %s %d s" % (stopped, hang)] + held)
     if code != 0:
-        named = [line for line in lines if line.startswith(FAIL_PREFIX)]
-        return "failed", (named or lines or ["after-main exit %d" % code])[-1]
+        named = ([line for line in lines if line.startswith(FAIL_PREFIX)]
+                 or [line for line in lines if not line.startswith(HELD_PREFIX)])
+        return "failed", "; ".join([(named or ["after-main exit %d" % code])[-1]] + held)
     if held:
         return "held", "; ".join(held)
     return "done", ""
@@ -229,7 +279,7 @@ def _entry(path, before):
     import hashlib
     import git_reads
     from clean_forward import REF
-    cache = os.path.join(user_cache_folder(), "claude-settings", "follow-main")
+    cache = _cache()
     name = "%s-%s" % (os.path.basename(os.path.normpath(path)), hashlib.sha256(path.encode("utf-8")).hexdigest()[:8])
     log = os.path.join(cache, name + ".log")
     got = {}
@@ -247,7 +297,7 @@ def _entry(path, before):
             except OSError:
                 pass
     # The commit a prompt compares with, also when the fetch failed: one failure starts no runner at every prompt.
-    commit = got.get("commit") or git_reads.ref_from_files(os.path.expanduser(path), REF)
+    commit = got.get("commit") or git_reads.ref_from_files(top_of(path), REF)
     entry = {"commit": commit, "result": result, "time": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     if result != "done":
         cause = _one_line(cause)
@@ -261,16 +311,25 @@ def run():
     if not paths:
         return
     import file_lock
-    lock = file_lock.try_lock(os.path.join(config_dir(), LOCK_NAME))
-    if lock is None:
-        return  # a runner is at work
+    marker = os.path.join(_cache(), UNRECORDED_NAME)
     try:
-        before, _ = load_state()
-        state = {path: _entry(path, before.get(path, {})) for path in paths
-                 if os.path.exists(os.path.join(os.path.expanduser(path), ".git"))}
-        _write(STATE_NAME, json.dumps(state, indent=1) + "\n")
-    finally:
-        os.close(lock)
+        lock = file_lock.try_lock(os.path.join(config_dir(), LOCK_NAME))
+        if lock is None:
+            return  # a runner is at work
+        try:
+            before, _ = load_state()
+            state = {path: _entry(path, before.get(path, {})) for path in paths
+                     if os.path.exists(os.path.join(top_of(path), ".git"))}
+            _write(STATE_NAME, json.dumps(state, indent=1) + "\n")
+        finally:
+            os.close(lock)
+    except OSError as error:  # a detached runner has no reader: the next prompt tells it
+        os.makedirs(_cache(), exist_ok=True)
+        with open(marker, "w", encoding="utf-8") as handle:
+            handle.write(_one_line(error) + "\n")
+        raise
+    if os.path.exists(marker):
+        os.remove(marker)
 
 
 def main(argv):

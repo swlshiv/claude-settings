@@ -4,7 +4,7 @@ Question: how does a merge reach a checkout on the owner's computer that a progr
 
 ## Ruling
 
-Owner, 14:22 CST Dec 27, 2026, relayed by his Mac session: "Have that be mechanized if possible please". The main follower (`hooks/follow_main.py`) does it. No repo name is in the code: `<config dir>/follow-main.txt` lists one checkout path per line, and a session on that computer writes it. A machine with no list does nothing and says nothing.
+Owner, 14:22 CST Dec 27, 2026, relayed by his Mac session: "Have that be mechanized if possible please". The main follower (`hooks/follow_main.py`) does it. No repo name is in the code: `<config dir>/follow-main.txt` lists one checkout path per line (a `~` or relative line is read against the home folder), and a session on that computer writes it. A machine with no list does nothing and says nothing.
 
 Owner, 18:50 CST Dec 27, 2026, relayed by triage: he picked C on page item 1430, "keep fetching as it is, no scheduled job on the Mac" (triage's words for the option). His note: "Oh that's fine". So a merge made in the cloud waits for one of the events under "When".
 
@@ -13,11 +13,12 @@ Owner, 18:50 CST Dec 27, 2026, relayed by triage: he picked C on page item 1430,
 - Where: local sessions only.
 - When: a `startup` or `resume` start, and a prompt that reads in a listed checkout's `refs/remotes/origin/main` a commit the state file has not acted on. A prompt reads files only (decision `stale-install-cost`). No timer.
 - One detached runner at a time per machine, under `<config dir>/follow-main.lock`.
-- Per checkout: fetch origin main, move a build worktree under the user's cache folder to the fetched commit, fast-forward the checkout when `hooks/clean_forward.py` may (decision `fast-forward-clean-start`), then run the build worktree's `tools/after-main <sha> --into <checkout>`. The checkout's state never stops the build.
+- Per checkout: fetch origin main, move a build worktree under the user's cache folder to the fetched commit, fast-forward the checkout when it stands on `main` and `hooks/clean_forward.py` may (decision `fast-forward-clean-start`), then run the build worktree's `tools/after-main <sha> --into <checkout>`. The checkout's state never stops the build.
 - The hang stop ends a build that hangs (decision `hang-stop`).
-- Result: `<config dir>/follow-main-state.json` holds per checkout the commit, `done`, `held` or `failed`, the time, and for the last two the cause and the log path. An `after-main: held ` line of the script, or a checkout that did not move, is `held`.
+- Result: `<config dir>/follow-main-state.json` holds per checkout the commit, `done`, `held` or `failed`, the time, and for the last two the cause and the log path. An `after-main: held ` line of the script, or a checkout that did not move, is `held`; a checkout on another branch is named by it. A failed run's cause also names what was held.
 - Each session prints a held or failed result once, at its next prompt. A run that succeeds ends it.
 - A failure never breaks a start or a prompt: the hook prints one line.
+- A run that cannot write its state leaves `unrecorded` in the cache folder. Each session then prints one line, and starts at most one more runner per commit.
 
 ## Cost
 
@@ -29,7 +30,7 @@ No timer. The runner is the only process that outlives its hook, and it ends wit
 - At a prompt that sees a new commit it starts the runner (not pinned as a count: while a runner is at work, each such prompt starts one that ends at once on the lock).
 - Git calls per run and checkout, measured with a git shim, not pinned: 4 when the checkout holds the commit already, 14 when it moves. `tools/after-main` and what it starts come on top.
 - Network calls: one fetch per checkout per run, not pinned.
-- Files written, not pinned: per run the state file once, one log per checkout (overwritten) and the lock file; the build worktree, kept and reused; and `follow-main-seen` in the config folder, only when a prompt prints a line, at most 100 lines.
+- Files written, not pinned: per run the state file once, one log per checkout (overwritten) and the lock file; the build worktree, kept and reused; and `follow-main-seen` in the config folder, only when a prompt prints a line or starts a runner after an unrecorded run, at most 100 lines; `unrecorded` in the cache folder, only after a run that could not write.
 
 What it saves against this cost is unmeasured.
 
@@ -38,6 +39,7 @@ What it saves against this cost is unmeasured.
 - A merge made in the cloud lands at the next session start on that computer, or at a prompt after something there fetched origin/main.
 - A live session that stands in the listed checkout holds the checkout. The build still runs.
 - A failed run is not tried again until the next session start or a newer commit.
+- A start while a runner is at work is dropped, so a merge that lands in that moment waits for the next event.
 
 ## Considered
 
