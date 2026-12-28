@@ -20,6 +20,10 @@ This tool lists the ones that do. It fixes none, and it writes nothing. Each fin
 - wait-cap: a fixed time bound on a wait for a condition or a child process, or the poll interval of such
   a capped wait loop (a hang guard).
   Kept apart because it may be fine. The plan decides case by case.
+- ui-wait: a UI wait with its own bound. In a Swift file whose code names `XCUI...`, a `waitForExistence(timeout:)`,
+  `waitForNonExistence(timeout:)`, `wait(for:timeout:)` or `fulfillment(of:timeout:)` whose bound is not exactly
+  `UIWait.hang`, the one shared hang bound. It is listed as ui-wait, not as wait-cap. The file UIWait.swift holds
+  none. `--check` does not fail on it.
 - retry: a rerun of a failed test (decision test-practices, P6). See "Test retries" below.
 - fixed-number: a number written in code, outside the tests, that is neither an outsider's limit nor the owner's
   (decision outsider-fixed-numbers). Only `--check --base REF` reads it. See "Fixed numbers" below.
@@ -46,7 +50,7 @@ on, so it is no condition. A `$( )` is read as commands, also inside double quot
 quotes, and text inside backticks and here-documents, is never read as commands, and a loop around a `$( )` does not
 reach a sleep inside it.
 
-No fixed wait. These shapes are not listed as sleep or elapsed-assert. A wait-cap stays a wait-cap.
+No fixed wait. These shapes are not listed as sleep or elapsed-assert. A wait-cap stays a wait-cap or a ui-wait.
 - Virtual clock. JS and TS: a `sleep(` or `setTimeout` between an `installClock()` that runs outside every function and
   the next such `uninstallClock()`, or anywhere in the block of a `beforeEach` that calls `installClock`. Python:
   `asyncio.sleep` in a file that makes a virtual event loop (a class on an `...EventLoop` whose `time()` returns a stored
@@ -88,7 +92,8 @@ or late sleep cannot change the verdict. A stand-in with neither reason is mende
 only that the reason is not blank; the reviewer judges it.
 
 Known limits: a wait inside program text that a test runs, such as `python3 -c "..."` or a here-document given to a
-shell, is not read. A Swift task group that races a timer against the work has no one small pattern, so it stays listed
+shell, is not read. A UI wait in a Swift file that names no `XCUI`, such as a helper for a page object in its own
+file, is a wait-cap. A Swift task group that races a timer against the work has no one small pattern, so it stays listed
 and takes a keep mark in its repo. A `Promise.race` whose timer is meant to win, such as a test that the work is still
 pending, reads as a cap, so its wait is a wait-cap. A Swift date held in a property that no `let` or `var` value fills from a clock, or
 appended to a list, is not known to hold a clock, so an interval on it is not listed. Nor is a
@@ -159,7 +164,8 @@ the root cannot be read, or nothing listed but some file unread, so the result i
 With `--check` the listing is the same, but the exit is 1 only when a sleep, an elapsed-assert or a retry is listed,
 2 when only an unread file remains, and 0 when nothing else is listed: a wait-cap or a test-cap is a hang
 guard the owner keeps (item 345), so it never fails the check. Its summary counts hang guards apart and leaves
-them out of the time-pinned total and the file count.
+them out of the time-pinned total and the file count. A ui-wait is a warning: it never fails the check, and the
+summaries name `ui-wait` as a count of its own, only when one is listed.
 With `--check --base REF` the check fails only on a sleep or an elapsed-assert that sits on a line the branch adds
 since its merge base with REF, so the old ones stay until a change touches their line. Each new one prints as the
 usual row, then a line that starts with `remedy`; the summary counts the rest as `N old`. This mode reads only the files the branch touches (a whole-tree read took 22 to 30 s on a small diff), so `N old`, the hang guard count and the unread count cover those files alone; the verdict reads only added lines, so it is the same. Added lines come from
@@ -208,6 +214,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 
 MAX_BYTES = 8 * 1024 * 1024
 CATEGORIES = ("sleep", "elapsed-assert", "test-cap", "wait-cap")  # the listing's categories; fixed-number (FIXED) is read only under --base
+UI_WAIT = "ui-wait"  # listed, and graded by the fixed-wait group; not in CHECK_FAILS, so --check refuses none
 CHECK_FAILS = ("sleep", "elapsed-assert", "retry")  # the categories --check fails on, besides an unread file
 FIXED = "fixed-number"  # fails only under --check --base, on an added line of a non-test .py file
 NEW_FAILS = CHECK_FAILS + (FIXED,)  # the categories --check --base fails on
@@ -218,6 +225,7 @@ REMEDY = {
     "sleep": "remedy: wait on the event, or inject a fake clock; a real wait needs `time-pinned-ok: <reason>` in a comment on that line",
     "elapsed-assert": "remedy: inject a synthetic clock and assert on it; time-pinned-ok does not keep an elapsed-assert",
     "retry": "remedy: find the cause of the flake, or delete the test with its reason (decision test-practices, P6); time-pinned-ok does not keep a retry",
+    UI_WAIT: "remedy: wait with the shared hang bound, `timeout: UIWait.hang`; a check that a thing stays absent waits on an event instead",
     FIXED: "remedy: a time limit on a subprocess goes, and the run stops on a hang with _nowindow.run_until_hang; read an outsider's number from hooks/limits.json with limits.limit(\"<id>\"); a number that only changes what a person reads needs `time-pinned-ok: <reason>` in a comment on that line; any other number goes",
 }
 
@@ -3198,7 +3206,20 @@ def swift_bracketed(lang, asserts):
     return found
 
 
-def scan_swift(text):
+_SWIFT_XCUI = re.compile(r"(?<![\w$])XCUI")
+_SWIFT_TIMEOUT_ARG = re.compile(r"\s*timeout\s*:(.*)", re.S)
+
+
+def own_bound(body):
+    """True when the masked arguments `body` pass a `timeout:` that is not the shared hang bound."""
+    for a, b in split_args(body, 0, len(body)):
+        arg = _SWIFT_TIMEOUT_ARG.fullmatch(body, a, b)
+        if arg:
+            return "".join(arg.group(1).split()) != "UIWait.hang"
+    return False
+
+
+def scan_swift(text, rel=""):
     comments = []
     m = mask_swift(text, comments)
     hits = Hits(m)
@@ -3242,13 +3263,17 @@ def scan_swift(text):
         if not declared(mm.start()):
             hits.add(mm.start(), "test-cap")
 
-    for mm in re.finditer(r"(?<![\w])(wait|fulfillment|waitForExpectations|waitForExistence)\s*\(", m):
-        body = args_of(mm.end() - 1)
+    ui = _SWIFT_XCUI.search(m) is not None and os.path.basename(rel) != "UIWait.swift"
+    for mm in re.finditer(r"(?<![\w])(wait|fulfillment|waitForExpectations|waitForExistence|waitForNonExistence)\s*\(", m):
+        name, body = mm.group(1), args_of(mm.end() - 1)
         if body is None or declared(mm.start()) or not re.search(r"(?<![\w])timeout\s*:", body):
             continue
-        label = {"wait": r"(?<![\w])for\s*:", "fulfillment": r"(?<![\w])of\s*:"}.get(mm.group(1))
+        if name == "waitForNonExistence" and not ui:  # only a UI file's waits of this name are read
+            continue
+        label = {"wait": r"(?<![\w])for\s*:", "fulfillment": r"(?<![\w])of\s*:"}.get(name)
         if label is None or re.search(label, body):
-            hits.add(mm.start(), "wait-cap")
+            own = ui and name != "waitForExpectations" and own_bound(body)
+            hits.add(mm.start(), UI_WAIT if own else "wait-cap")
     return hits.found, kept_lines(text, comments, KEEP_MARKER["swift"])
 
 
@@ -4071,7 +4096,7 @@ def scan_file(root, rel, kind):
     except UnicodeDecodeError:
         return None, "not UTF-8", set()
     try:
-        scan = {"python": lambda t: scan_python(t, os.path.dirname(path)), "js": scan_js, "swift": scan_swift,
+        scan = {"python": lambda t: scan_python(t, os.path.dirname(path)), "js": scan_js, "swift": lambda t: scan_swift(t, rel),
                 "shell": scan_shell, "python-source": scan_fixed_numbers}[kind]
         found, kept = scan(text)
     except SyntaxError as e:
@@ -4092,6 +4117,12 @@ def read_added(root, base):
     except narration.Unread as e:
         print(f"unknown: base {base} cannot be read ({' '.join(str(e).split())})")
         return None, 2
+
+
+def ui_count(findings):
+    """The summary's `ui-wait` part, only when there is one."""
+    n = sum(f["category"] == UI_WAIT for f in findings)
+    return f", {UI_WAIT} {n}" if n else ""
 
 
 def retry_count(findings):
@@ -4183,6 +4214,8 @@ def main(argv=None):
         add_retries(root, rel, findings, unread)
     findings.sort(key=lambda f: (f["path"], f["line"]))
     counts = {c: sum(1 for f in findings if f["category"] == c) for c in CATEGORIES}
+    if any(f["category"] == UI_WAIT for f in findings):
+        counts[UI_WAIT] = sum(f["category"] == UI_WAIT for f in findings)
     if any(f["category"] == "retry" for f in findings):
         counts["retry"] = sum(f["category"] == "retry" for f in findings)
     if args.base is not None:
@@ -4202,12 +4235,12 @@ def main(argv=None):
             print(f"{len(pinned)} time-pinned in {nfiles} files (sleep {counts['sleep']}, "
                   f"elapsed-assert {counts['elapsed-assert']}{retry_count(pinned)}); hang guards "
                   f"{counts['test-cap'] + counts['wait-cap']} (allowed; check each cap sits well above the run); "
-                  f"{len(unread)} unread{kept}")
+                  f"{len(unread)} unread{ui_count(findings)}{kept}")
         else:
             nfiles = len({f["path"] for f in findings})
             print(f"{len(findings)} time-pinned in {nfiles} files (sleep {counts['sleep']}, "
                   f"elapsed-assert {counts['elapsed-assert']}, test-cap {counts['test-cap']}, "
-                  f"wait-cap {counts['wait-cap']}{retry_count(findings)}); {len(unread)} unread{kept}")
+                  f"wait-cap {counts['wait-cap']}{ui_count(findings)}{retry_count(findings)}); {len(unread)} unread{kept}")
     if args.check:
         # A wait-cap or a test-cap is a hang guard the owner keeps (item 345), so it never fails the check.
         if any(f["category"] in CHECK_FAILS for f in findings):
