@@ -175,7 +175,7 @@ with the owner's words after it. The owner's words hold a letter or digit and no
 line after the Grant line, and must name a step and a Topic. A `send_message` brief is judged against the
 target's work (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a; `session-tiers`). A start with
 no `Lane brief:` line is not a lane start, so no lane-start rule judges it. An owner override lifts it; it is not one of the role and model guards
-that `owner-override` keeps beyond every override (owner, 2026-10-30 16:25 CDT, in chat to lane-effort-medium (session_013NEJL28Sky6HBLLehmziKH), pick a: liftable). `LANE_EFFORT` in `hooks/guard.py` is the one
+that only a typed override lifts (decision `owner-override`; owner, 2026-10-30 16:25 CDT, in chat to lane-effort-medium (session_013NEJL28Sky6HBLLehmziKH), pick a: liftable). `LANE_EFFORT` in `hooks/guard.py` is the one
 value; `lint/check_agent_models.py` fails when the lane row's effort cell does not start with it.
 
 **Per-kind lane levels (later step).** Owner, 18:21 CST Dec 5, approved per-kind lane levels (a model and an effort for each lane kind) as a later step. Until that step lands, the single medium value is the default. The per-kind layout in the role-layout ruling `own-747-role-layout` (owner, 13:51 CST Nov 13) was never built.
