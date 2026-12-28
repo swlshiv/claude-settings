@@ -758,7 +758,8 @@ class T(unittest.TestCase):
                   "xcodebuild on a device": "Test case 'SimTests.testTap()' passed on 'iPhone 18 Pro' (%d.234 seconds)\n",
                   "Swift Testing passed": "\u2714 Test \"taps the row\" passed after %d.123 seconds.\n",
                   "Swift Testing failed": "\u2718 Test tapsTheRow() failed after %d.123 seconds with 1 issue.\n",
-                  "Swift Testing in colour": "\x1b[92m\u2714\x1b[0m Test tapsTheRow() passed after %d.123 seconds.\n"}
+                  "Swift Testing in colour": "\x1b[92m\u2714\x1b[0m Test tapsTheRow() passed after %d.123 seconds.\n",
+                  "Swift Testing run summary": "\u2714 Test run with 1 test in 1 suite passed after %d.123 seconds.\n"}
         for shape, line in shapes.items():
             with self.subTest(shape=shape):
                 self.assert_fake_runs_to_end([x for i in range(40) for x in (started % i, 0.5, line % i)],
