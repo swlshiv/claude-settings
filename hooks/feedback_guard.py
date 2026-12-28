@@ -58,7 +58,7 @@ a turn end in these cases:
     (Homes.filed_numbers). Only in a repo that names a waiting page. A read-back proves the filing too: after
     the owner's message, an ArtifactData get, list or query (or a claude-artifacts db_get, db_list or db_query)
     of collection `items` of the waiting page
-    (layout.is_waiting_page_url), with no out_dir, whose tool_result is no error and returns a document whose data n
+    (layout.is_waiting_page_url), with no out_dir or as_file, whose tool_result is no error and returns a document whose data n
     equals the number (Pages.read_back; local_time._documents reads the result, and call_judge._result_docs a
     db_get's). A read-back skips the copy read. A number in neither blocks. The remedy says to ask the page writer to export the waiting copy and
     to fetch the record branch, or to read the item back, and says the copy is read as of the last fetch: the
@@ -1274,7 +1274,7 @@ def _read_verb(use):
 def _reads_items(use):
     """True for an ArtifactData get, list or query, or a claude-artifacts db_get, db_list or db_query (shaped by
     _transcript.as_artifact_data), of collection `items` that names a page url and no out_dir.
-    A read with out_dir returns file paths, not the documents, so its result cannot show item n."""
+    A read with out_dir or as_file returns file paths, not the documents, so its result cannot show item n."""
     name, inp = use.get("name") or "", use.get("input")
     return (_transcript.is_page_call(name, inp) and isinstance(inp, dict) and _read_verb(use) is not None
             and inp.get("collection") == "items" and isinstance(inp.get("url"), str) and not inp.get("out_dir"))
@@ -1356,7 +1356,7 @@ def page_problem(item_id, rest, text, k, stamp, pages, homes=None):
                 " and the transcript shows no read-back of it; ask the page writer to export the waiting copy"
                 " into folder `%s` on that branch and push it, then run `git fetch origin %s` (this hook fetches"
                 " nothing); or read item %s back from the page (an ArtifactData get, list or query, or a"
-                " claude-artifacts db_get, db_list or db_query, of collection `items` with no out_dir); then end the turn again"
+                " claude-artifacts db_get, db_list or db_query, of collection `items` with no out_dir or as_file); then end the turn again"
                 % (item_id, n, branch, n, folder, branch, n))
     if _held_send_answered(pages, homes, text, k, n, stamp):
         return None

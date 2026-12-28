@@ -248,8 +248,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   `origin/<record branch>`, as of the last fetch. It fetches nothing. A read-back also proves the filing:
   an ArtifactData get, list or query of the waiting page's `items` collection, or a claude-artifacts `db_get`,
   `db_list` or `db_query` of it, after the owner's message.
-  Its result must return a document with `n` equal to the number. A read with `out_dir` does not count,
-  because its result lists files. It blocks when neither holds the number. The remedy has two routes. Ask
+  Its result must return a document with `n` equal to the number. A read with `out_dir` or `as_file` does
+  not count, because its result lists files. It blocks when neither holds the number. The remedy has two routes. Ask
   the page writer to export the waiting copy into its folder on the record branch and push it, then fetch
   that branch. Or read the item back from the page. A send the check stood down on skips this check. A copy that
   cannot be read blocks nothing; a systemMessage starts "Feedback guard: page filing not checked", and
