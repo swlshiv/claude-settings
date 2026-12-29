@@ -1,1 +1,3 @@
 - stale-pointer-loses-rules: 2026-12-28 (reviewer of the claudeMdExcludes change, round 1). This repo's project settings exclude the checkout's root CLAUDE.md in a `Clones/claude-settings` clone and its worktrees, so the live pin's copy is the one that loads. A machine whose `~/.claude/CLAUDE.md` still points at the bare clone (a pointer from before the pin existed), or a clone with no `main` branch, would then load no shared rules in claude-settings sessions until the installer reruns and repoints it at the pin. Nothing checks that the pointer's target is not excluded. This machine's pointer is the pin. Becomes a debt after a real incident.
+
+Seen: 2026-12-28 x1
