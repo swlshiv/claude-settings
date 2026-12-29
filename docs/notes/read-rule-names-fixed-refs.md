@@ -1,0 +1,1 @@
+- read-rule-names-fixed-refs: Rule tokens-read-code-from-main names origin/main and origin/stable with no wording for a repo whose default branch has another name or that has no origin/stable (harm: in such a repo the rule reads as unmeetable, so a session may skip it). Split from F7 of note ref-reads-round1-nits. Seen: 2026-12-10 x1
