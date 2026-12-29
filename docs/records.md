@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 42d13dc39fbc9fe63aa432dc8d2b18dd13fc05b7
+Built from commit 4ffc5e19a9f364c1e6ed5c4ea20b8144cf5d6342
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -974,7 +974,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/suite-cap-default-slow-pc.md) |
 | `suite-stage-whole-runs-pass` | The rule `agent-full-lint` refuses a whole run of a long test file. | [`docs/debts/suite-stage-whole-runs-pass.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/suite-stage-whole-runs-pass.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sweep-reaps-local-stable.md) |
-| `switch-lines-diff-guard` | A session adding the UTF-8 switch lines (import, call, path line) to many files can clobber newer text in one of them. | [`docs/debts/switch-lines-diff-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/switch-lines-diff-guard.md) |
 | `take-out-reads-local-line` | `take_out_refusal` in `merge/merge_queue.py` reads `own_session_link`, which accepts a cloud session link or a desktop `Session: local_` line, as main's reader has since the stamp change of 2026-12-13. | [`docs/debts/take-out-reads-local-line.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/take-out-reads-local-line.md) |
 | `take-out-refuses-building-pr` | `merge N --take-out` refuses any queued pull request in the first `max_entries_to_build` positions. | [`docs/debts/take-out-refuses-building-pr.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/take-out-refuses-building-pr.md) |
 | `task-notice-wakes-idle` | A task notification wakes a session that has nothing to do, and the session's turn is the one word "Waiting." The reply judge's waiting rule (`parallelism-keep-going`) flags such a turn, since it names no event. | [`docs/debts/task-notice-wakes-idle.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/task-notice-wakes-idle.md) |
