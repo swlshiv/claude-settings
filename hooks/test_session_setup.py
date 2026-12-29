@@ -1085,6 +1085,113 @@ class Create(Case):
     def test_an_agent_tree_whose_status_cannot_be_read_is_not_claimed(self):
         self.refuse(lambda bad: write(os.path.join(git_dir(bad), "index"), "not an index\n"), "failed read")
 
+    # ---- same-session reuse: a finished agent's tree whose agent lock names this session's live host
+
+    SESSION = "session-one"
+
+    def payload_log_path(self):
+        return os.path.join(RUN, "home", ".claude", "state", "agent-end-payloads.jsonl")
+
+    def host_lock(self, path):
+        """The Agent-tool lock the host (this test process, the parent of `create`) holds on `path`."""
+        start = time.strftime(sweep.LOCK_DATE_FORMAT, time.gmtime(sweep.git_reads._process_start_ms(os.getpid()) / 1000))
+        git(self.main, "worktree", "lock", "--reason",
+            "claude agent %s (pid %d start %s)" % (os.path.basename(path), os.getpid(), start), path)
+
+    def finished_agent(self, name, record_at=None, stop_at=-1, stop_session=None, tasks=(), **payload):
+        """An agent tree under a live host lock, with the agent's transcript and its SubagentStop row in the payload log
+        the way the reaper reads them. `record_at`: mtime of the agent transcript (default LONG_AGO). `stop_at`: time of
+        the stop row (default a minute after the transcript; None writes no row). `payload` overrides stop payload fields."""
+        path = self.agent_tree(name)
+        self.host_lock(path)
+        agent = name[len("agent-"):]
+        record_at = self.LONG_AGO if record_at is None else record_at
+        stop_at = record_at + 60 if stop_at == -1 else stop_at
+        root = os.path.join(self.base, "transcripts")
+        record = os.path.join(root, "session", "subagents", "agent-%s.jsonl" % agent)
+        write(record, "{}\n")
+        os.utime(record, (record_at, record_at))
+        body = dict(hook_event_name="SubagentStop", agent_id=agent, session_id=stop_session or self.SESSION,
+                    transcript_path=os.path.join(root, "session.jsonl"), agent_transcript_path=record,
+                    background_tasks=list(tasks))
+        body.update(payload)
+        if stop_at is not None:
+            from datetime import datetime, timezone
+            stamp = datetime.fromtimestamp(stop_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S%z")
+            log = self.payload_log_path()
+            os.makedirs(os.path.dirname(log), exist_ok=True)
+            self.addCleanup(lambda: os.path.exists(log) and os.remove(log))
+            with open(log, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"at": stamp, "run": "r-" + agent, "raw": json.dumps(body)}) + "\n")
+        return path
+
+    def made_in_session(self, name):
+        rc, out, err = self.cmd("create", payload={"cwd": self.main, "name": name, "session_id": self.SESSION})
+        self.assertEqual(rc, 0, "create failed:\n" + out + err)
+        path = os.path.join(self.main, ".claude", "worktrees", name)
+        self.assertEqual(os.path.realpath(out.strip()), os.path.realpath(path))
+        return path
+
+    def refuse_finished(self, why, spoil=None, **agent):
+        """A finished same-session agent tree that `agent` or `spoil` makes unclaimable, listed before a plain reapable tree.
+        `create` must take the plain one and leave the first as it was."""
+        self.agent_repo()
+        bad = self.finished_agent("agent-bad", **agent)
+        good = self.agent_tree("agent-good")
+        if spoil:
+            spoil(bad)
+        self.assert_reaper_would_remove(good)
+        before = (git(bad, "rev-parse", "HEAD"), self.lock_reason(bad))
+        self.made_in_session("agent-new")
+        self.assertFalse(os.path.exists(good), "the plain reapable tree was not claimed")
+        self.assertTrue(os.path.isdir(bad), "a finished tree that must be kept (%s) was claimed" % why)
+        self.assertEqual((git(bad, "rev-parse", "HEAD"), self.lock_reason(bad)), before, "the kept tree changed")
+        self.assertEqual(git(bad, "symbolic-ref", "--short", "HEAD"), "b-agent-bad", "the kept tree was switched")
+
+    def test_a_finished_agent_tree_of_this_session_with_a_live_host_lock_is_claimed(self):
+        self.agent_repo()
+        old = self.finished_agent("agent-old")
+        tip = self.push_three_changes()
+        path = self.made_in_session("agent-new")
+        self.assertFalse(os.path.exists(old), "the finished agent's tree was not claimed")
+        self.assertEqual(git(path, "rev-parse", "HEAD"), tip, "the tree is not at the base")
+        self.assertEqual(self.rewritten(path), ["src/f01", "src/f02", "src/f03"], "files that did not differ were rewritten")
+        self.assert_host_lock(path)
+
+    def test_a_finished_agent_tree_resumed_after_its_stop_is_not_claimed(self):
+        self.refuse_finished("resumed", record_at=self.LONG_AGO, stop_at=self.LONG_AGO - 60)
+
+    def test_a_finished_agent_tree_with_no_stop_row_is_not_claimed(self):
+        self.refuse_finished("no stop row", stop_at=None)
+
+    def test_a_finished_agent_tree_the_stop_payload_lists_running_is_not_claimed(self):
+        self.refuse_finished("listed running", tasks=[{"id": "bad", "type": "agent", "status": "running"}])
+
+    def test_a_finished_agent_tree_with_a_running_own_task_is_not_claimed(self):
+        def spoil(bad):
+            write(os.path.join(self.base, "transcripts", "session", "subagents", "agent-bad.jsonl"),
+                  "Command running in background with ID: b1\n")
+            os.utime(os.path.join(self.base, "transcripts", "session", "subagents", "agent-bad.jsonl"),
+                     (self.LONG_AGO, self.LONG_AGO))
+        self.refuse_finished("own task running", spoil, tasks=[{"id": "b1", "type": "shell", "status": "running"}])
+
+    def test_a_finished_agent_tree_whose_own_task_cannot_be_read_is_not_claimed(self):
+        self.refuse_finished("own task unread", tasks=[{"id": "b1", "type": "shell", "status": "running"}],
+                             agent_transcript_path=os.path.join(self.base, "no-such-transcript.jsonl"))
+
+    def test_a_finished_agent_tree_stopped_in_another_session_is_not_claimed(self):
+        self.refuse_finished("another session", stop_session="session-two")
+
+    def test_a_finished_agent_tree_with_a_process_inside_is_not_claimed(self):
+        def spoil(bad):
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], cwd=bad,
+                                    env=dict(os.environ, CLAUDE_AGENT_ID="bad"))
+            self.addCleanup(lambda: (proc.kill(), proc.wait()))
+        self.refuse_finished("process inside", spoil)
+
+    def test_a_finished_agent_tree_idle_under_thirty_minutes_is_not_claimed(self):
+        self.refuse_finished("transcript idle under 30 minutes", record_at=time.time() - 300, stop_at=time.time())
+
     def test_create_with_base_head_cuts_the_branch_from_the_callers_head(self):
         self.agent_repo()
         caller = self.worktree()
