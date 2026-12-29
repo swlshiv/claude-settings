@@ -553,6 +553,19 @@ def _sweep():
         return None
 
 
+def _agent_end_reap():
+    """The janitor's agent-end module, the one home of the finished-agent proof; None where it cannot load. `_sweep` loads first."""
+    if _sweep() is None:
+        return None
+    try:
+        import agent_end_reap
+        return agent_end_reap
+    except Exception as error:
+        say("the agent-end rules did not load, so no live-locked tree is reused: %s: %s" % (type(error).__name__, error),
+            sys.stderr)
+        return None
+
+
 def _quiet(main, *args):
     """git's stdout when it exited 0, else None."""
     done = git_reads._git(main, *args)
@@ -580,27 +593,43 @@ def _git_in(main, args, what):
     return done.returncode == 0
 
 
-def claim_agent_tree(main, path, branch, base):
+def claim_agent_tree(main, path, branch, base, session=None):
     """Make `path` out of one finished agent tree of this clone instead of a fresh checkout, so only the files that differ
     from `base` are written. Called with the add lock held. The tree is the first one the reaper's own agent-end decision
     clears to remove with no process to stop and no host lock, and that keeps no ignored file the reaper would keep. A stale
     agent lock is lifted. Then: `git worktree move`, `git switch --no-track -c`. The old branch stays as it is, for the
-    janitor's branch pass, as after a reap. True when claimed; False when nothing was claimed (the caller adds a fresh tree);
+    janitor's branch pass, as after a reap. A tree under a live host lock is claimed too when its agent is proven finished
+    in SESSION: its newest SubagentStop payload (one read of the payload log, only when such a tree exists) passes
+    `agent_end_reap.agent_finished`, lists no running task of its own, and has this session's id; and the host is this
+    session's own root (`agent_end_reap.host_is_session_root`). True when claimed; False when nothing was claimed (the caller adds a fresh tree);
     None when a failed switch left the tree at `path` on its old branch, which must not be handed out.
-    Cost: one worktree list, the reads of each candidate until the first claim, one move, one switch."""
+    Cost: one worktree list, the reads of each candidate until the first claim, one move, one switch, and one payload-log
+    read when a candidate holds a live host lock."""
     sweep = _sweep()
     entries = sweep.parse_worktree_list(main) if sweep else None
     sha = _quiet(main, "rev-parse", "--verify", "--quiet", base + "^{commit}")
     if not entries or sha is None:
         return False
     here = os.path.normcase(os.path.realpath(path))
+    reap = rows = None  # the payload log, read once and only for a live-locked candidate
     for entry in entries:
         old = entry["path"]
         if (entry["bare"] or entry["prunable"] or not os.path.isdir(old) or os.path.normcase(os.path.realpath(old)) == here
                 or not sweep._is_agent_worktree(main, old)):
             continue
         decision = sweep.decide_agent_end_worktree(main, entry, sweep.AGENT_END_IDLE_SECONDS)
-        if decision["action"] != "reap" or decision.get("stop_pids") or decision.get("host_lock"):
+        if decision["action"] != "reap" and entry.get("locked_reason") and session:
+            if reap is None:
+                reap = _agent_end_reap() or False
+                rows = reap.stop_rows() if reap else None
+            if reap and rows:
+                stop = rows.get(os.path.basename(os.path.normpath(old))[len("agent-"):])
+                if _finished_in_session(reap, stop, old, rows, session):
+                    entry = dict(entry, finished=True)
+                    decision = sweep.decide_agent_end_worktree(main, entry, sweep.AGENT_END_IDLE_SECONDS)
+        if decision["action"] != "reap" or decision.get("stop_pids"):
+            continue
+        if decision.get("host_lock") and not (entry.get("finished") and reap and reap.host_is_session_root(decision)):
             continue
         if sweep._ignored_keep(main, old) is not None:
             continue
@@ -625,7 +654,16 @@ def claim_agent_tree(main, path, branch, base):
     return False
 
 
-def add_worktree(tree, path, branch, base, claim=False):
+def _finished_in_session(reap, stop, path, rows, session):
+    """True when STOP, the newest SubagentStop row of the agent that owns `path`, proves it finished (`agent_finished`),
+    names no running task of its own (True or None keeps the tree), and carries SESSION."""
+    if not stop or not isinstance(stop[1], dict) or stop[1].get("session_id") != session:
+        return False
+    stopped = {agent: row[0] for agent, row in rows.items()}
+    return reap.agent_finished(stop[1], path, stopped) and reap.own_task_running(stop[1]) is False
+
+
+def add_worktree(tree, path, branch, base, claim=False, session=None):
     """`git worktree add` for `path`, one at a time in a clone: an add can read a sibling's half-written admin files and
     die. git's output, and that of the repo's post-checkout hook, goes to stderr. With `claim`, a finished agent tree is
     claimed for a new branch first (`claim_agent_tree`). False when the tree at `path` must not be handed out."""
@@ -639,7 +677,7 @@ def add_worktree(tree, path, branch, base, claim=False):
             args = [path, branch]
         else:
             if claim:
-                claimed = claim_agent_tree(main, path, branch, base)
+                claimed = claim_agent_tree(main, path, branch, base, session)
                 if claimed is None:
                     return False
                 if claimed:
@@ -790,7 +828,8 @@ def create(payload, flag, base_head=False):
         if base_head and base is None:
             say("HEAD of the checkout was not read, so the branch is cut from origin's default branch", sys.stderr)
         base = base or fetched_base(main)
-        if add_worktree(tree, path, WORKTREE_BRANCH_PREFIX + name, base, claim=True) is False:
+        if add_worktree(tree, path, WORKTREE_BRANCH_PREFIX + name, base, claim=True,
+                        session=payload.get("session_id")) is False:
             return 1
         if not (os.path.isdir(path) and registered(main, path)):
             say("git did not make the worktree at %s" % path, sys.stderr)
