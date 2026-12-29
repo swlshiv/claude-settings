@@ -599,19 +599,19 @@ def claim_agent_tree(main, path, branch, base, session=None):
     clears to remove with no process to stop and no host lock, and that keeps no ignored file the reaper would keep. A stale
     agent lock is lifted. Then: `git worktree move`, `git switch --no-track -c`. The old branch stays as it is, for the
     janitor's branch pass, as after a reap. A tree under a live host lock is claimed too when its agent is proven finished
-    in SESSION: its newest SubagentStop payload (one read of the payload log, only when such a tree exists) passes
+    in SESSION: its newest SubagentStop payload (one read of the payload log, only when a locked tree is kept by the first decision) passes
     `agent_end_reap.agent_finished`, lists no running task of its own, and has this session's id; and the host is this
     session's own root (`agent_end_reap.host_is_session_root`). True when claimed; False when nothing was claimed (the caller adds a fresh tree);
     None when a failed switch left the tree at `path` on its old branch, which must not be handed out.
-    Cost: one worktree list, the reads of each candidate until the first claim, one move, one switch, and one payload-log
-    read when a candidate holds a live host lock."""
+    Cost: one worktree list, the reads of each candidate until the first claim, one move, one switch, and, when a locked
+    candidate is kept by the first decision, one payload-log read and a second decision for it."""
     sweep = _sweep()
     entries = sweep.parse_worktree_list(main) if sweep else None
     sha = _quiet(main, "rev-parse", "--verify", "--quiet", base + "^{commit}")
     if not entries or sha is None:
         return False
     here = os.path.normcase(os.path.realpath(path))
-    reap = rows = None  # the payload log, read once and only for a live-locked candidate
+    reap = rows = None  # the payload log, read once and only for a locked candidate the first decision kept
     for entry in entries:
         old = entry["path"]
         if (entry["bare"] or entry["prunable"] or not os.path.isdir(old) or os.path.normcase(os.path.realpath(old)) == here
