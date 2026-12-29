@@ -1111,9 +1111,9 @@ class Create(Case):
         record = os.path.join(root, "session", "subagents", "agent-%s.jsonl" % agent)
         write(record, "{}\n")
         os.utime(record, (record_at, record_at))
-        body = {"hook_event_name": "SubagentStop", "agent_id": agent, "session_id": stop_session or self.SESSION,
-                "transcript_path": os.path.join(root, "session.jsonl"), "agent_transcript_path": record,
-                "background_tasks": list(tasks)}
+        body = dict(hook_event_name="SubagentStop", agent_id=agent, session_id=stop_session or self.SESSION,
+                    transcript_path=os.path.join(root, "session.jsonl"), agent_transcript_path=record,
+                    background_tasks=list(tasks))
         body.update(payload)
         if stop_at is not None:
             from datetime import datetime, timezone
