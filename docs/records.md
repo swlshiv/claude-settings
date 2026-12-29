@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 1f5412fed738e91a572ec3e55f85ba359a855f38
+Built from commit 546856cedd794460795045506c9280053ce097bf
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -842,6 +842,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `press-clause-hides-owner-press` | The press-link check excuses a session-subject clause when it holds no `you` and no owner's name as subject of a present or future press or act verb. | [`docs/debts/press-clause-hides-owner-press.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/press-clause-hides-owner-press.md) |
 | `private-no-ci-passes-compliance` | A private child with `merge.requiredChecks` "none" gets `known gap - waits for compliance: private repo, no required check` for `pull-request`, `queue-ready`, `edited-tests` and `ios: ci checks`. | [`docs/debts/private-no-ci-passes-compliance.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/private-no-ci-passes-compliance.md) |
 | `private-repo-queue-clash` | A merge queue on main needs the `all-jobs-passed` check to report. | [`docs/debts/private-repo-queue-clash.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/private-repo-queue-clash.md) |
+| `probe-env-exported-var` | A session ran `claude -p` probes in one command that also exported `MSYS_NO_PATHCONV=1`, to read a `.claude` path with git. | [`docs/debts/probe-env-exported-var.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-env-exported-var.md) |
 | `probe-keeps-host-session-id` | `hooks/probe.py` drops `CLAUDE_CODE_SESSION_ID` and `CLAUDE_CODE_REMOTE_SESSION_ID` from the guard's env and keeps `CLAUDE_CODE_HOST_SESSION_ID`. | [`docs/debts/probe-keeps-host-session-id.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-keeps-host-session-id.md) |
 | `probe-misses-sibling-imports` | Case (h), "local_time's prompt path loads no guard-family module", misses the modules that `local_time` loads. | [`docs/debts/probe-misses-sibling-imports.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-misses-sibling-imports.md) |
 | `probe-runner-cannot-force-model` | The 2026-12-12 probe of whether agent types load the global CLAUDE.md cannot force a model, and it ran with hooks off. | [`docs/debts/probe-runner-cannot-force-model.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-runner-cannot-force-model.md) |
