@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 546856cedd794460795045506c9280053ce097bf
+Built from commit 42d13dc39fbc9fe63aa432dc8d2b18dd13fc05b7
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -980,6 +980,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `task-notice-wakes-idle` | A task notification wakes a session that has nothing to do, and the session's turn is the one word "Waiting." The reply judge's waiting rule (`parallelism-keep-going`) flags such a turn, since it names no event. | [`docs/debts/task-notice-wakes-idle.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/task-notice-wakes-idle.md) |
 | `taskstop-leaves-tree` | On Windows, TaskStop of a background Bash ends only its shell. | [`docs/debts/taskstop-leaves-tree.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/taskstop-leaves-tree.md) |
 | `test-guard-ignores-flags` | `hooks/test_guard.py` reads no command-line argument, so `python3 hooks/test_guard.py --help` starts the whole suite. | [`docs/debts/test-guard-ignores-flags.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/test-guard-ignores-flags.md) |
+| `time-in-file-from-memory` | Status: open. | [`docs/debts/time-in-file-from-memory.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-in-file-from-memory.md) |
 | `time-pinned-first-line-only` | A finding is keyed to the first line of its statement. | [`docs/debts/time-pinned-first-line-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-first-line-only.md) |
 | `time-pinned-new-test-old-sleep` | `--check --base` fails only on a finding whose own line the branch adds. | [`docs/debts/time-pinned-new-test-old-sleep.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-new-test-old-sleep.md) |
 | `time-pinned-offset-clock-input` | `self.assertIsNone(f(1, time.monotonic() - 1))` reads a clock difference inside an assert call's arguments, so the finder lists it as an elapsed-assert. | [`docs/debts/time-pinned-offset-clock-input.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/time-pinned-offset-clock-input.md) |
