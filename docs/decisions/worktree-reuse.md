@@ -5,6 +5,7 @@
 - owner, 2026-12-28 11:20 CST: keep Windows Defender as light on this PC as we can, as part of the brake work. Defender scans each file we write. Debt `win-defender-scans-our-churn` tracks the cost.
 - owner, 2026-12-28 12:17 CST: reusing a pool of worktrees is a good idea, and he is open to it. The design below claims one finished tree at a time. It keeps no pool.
 - owner, 2026-12-28 12:17 CST: he will hear out ideas on sparse checkouts and on fewer worktrees.
+- owner, 2026-12-29 12:39 CST, "Build it here", on whether `create` should also reuse a finished agent's tree inside the session that is still running: yes.
 
 The design below is the lane's.
 
