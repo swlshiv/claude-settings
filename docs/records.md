@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4ffc5e19a9f364c1e6ed5c4ea20b8144cf5d6342
+Built from commit 702b5bbd282fd5bcdfb83eb31c785a44487dd513
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -60,7 +60,8 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `tokens-read-report-not-transcript` | Read an agent's report, never its transcript. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `tokens-compacting-keep-essentials` | When compacting, keep the files, the commands, each ruling's home, and the pid and port of each server still running. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `tokens-folder-rules-load-by-path` | Move a CLAUDE.md section that matters only under one folder to a path-scoped rule. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
-| `tokens-read-map-first` | Before you answer how code in a repo works, read its `docs/map/` and its code from `origin/main` (`origin/stable` for what a session runs), and name the SHA you read. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
+| `tokens-read-map-first` | Before you answer how code in a repo works, read its `docs/map/`. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
+| `tokens-read-code-from-main` | Before you answer how code in a repo works, read that code from `origin/main` (`origin/stable` for what a session runs), and name the SHA you read. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-never-guess-answer` | Never guess an answer the code should give you. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-port-keeps-behaviour` | A port or redesign keeps the existing app's behaviour as the default. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-surface-ambiguity` | Surface ambiguity instead of resolving it silently. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
