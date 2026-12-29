@@ -4,7 +4,7 @@
 
 A desktop session with `idleCompaction` set to true in its local settings sat idle for 69 minutes.
 When the next message reached it, the app resumed the session, and no compaction ran. Its context
-was under the docs' minimum size for idle compaction, so none was due.
+was most likely under the docs' minimum size for idle compaction, so none was due.
 
 ## Claude Code version
 

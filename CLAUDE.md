@@ -71,7 +71,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 - When compacting, keep the files, the commands, each ruling's home, and the pid and port of each server still running. Drop the narration.<!-- rule:tokens-compacting-keep-essentials -->
 - Move a CLAUDE.md section that matters only under one folder to a path-scoped rule. Keep it when it is needed before the first file read.<!-- rule:tokens-folder-rules-load-by-path -->
 - Before you answer how code in a repo works, read its `docs/map/`.<!-- rule:tokens-read-map-first -->
-- Read that code from `origin/main` (`origin/stable` for what a session runs), and name the SHA you read. A checkout may be behind, so read only your own change from it.<!-- rule:tokens-read-code-from-main -->
+- Before you answer how code in a repo works, read that code from `origin/main` (`origin/stable` for what a session runs), and name the SHA you read. A checkout may be behind, so read only your own change from it.<!-- rule:tokens-read-code-from-main -->
 
 **Building.**
 
