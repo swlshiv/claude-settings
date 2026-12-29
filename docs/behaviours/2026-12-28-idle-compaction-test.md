@@ -3,8 +3,8 @@
 ## Claim
 
 A desktop session with `idleCompaction` set to true in its local settings sat idle for 69 minutes.
-When the next message reached it, the app resumed the session, and no compaction ran. So this test
-says nothing on whether our compaction hooks run on an idle compaction.
+When the next message reached it, the app resumed the session, and no compaction ran. Its context
+was most likely under the docs' minimum size for idle compaction, so none was due.
 
 ## Claude Code version
 
@@ -34,11 +34,20 @@ Measured on 2026-12-28 under the owner's go (owner, 2026-12-28 14:59 CST: "sure 
 - read: the one idle compaction in our logs (2026-10-26, Claude Code 2.1.308) ran in a session that
   recorded no hooks at all, so it does not answer the question either.
 
+- read (Claude Code docs, settings reference, hooks and env vars pages, read 2026-12-29): idle
+  compaction runs only in a local interactive session (terminal, VS Code, desktop local or SSH),
+  never in a cloud session. It waits for about 1 hour with no request, on the 1-hour cache, with
+  the computer awake, and for a context of at least about 200,000 tokens.
+  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` lowers that, to no less than 100,000.
+- inferred: the test session spent about 132,000 tokens in all, so its context was under the
+  200,000 minimum. That explains why no idle compaction ran.
+- read (same docs): PreCompact and PostCompact fire on an idle compaction, with trigger `auto`.
+  The docs say nothing on `SessionStart:compact`.
+
 ## Unknown
 
-- Why no idle compaction ran: the context may be under a minimum size, the app may stop an idle
-  session's process so nothing runs while it waits, or the local setting may not reach it. Untested.
-- Whether our compaction hooks run on an idle compaction. Still unknown.
+- Whether `SessionStart:compact` fires after an idle compaction. Untested: a retest needs a
+  session over the minimum context.
 
 ## Home
 
