@@ -16,6 +16,7 @@ Git shared trees covers branches, worktrees, pushes, deletes and archive branche
 - record: worktree-setup-is-per-repo
 - record: plain-push-asks
 - record: when-a-worktree-may-be-removed
+- record: worktree-reuse
 - record: session-record-gone-folder
 - record: agent-outside-home-tree-stops
 - record: brief-destructive-git

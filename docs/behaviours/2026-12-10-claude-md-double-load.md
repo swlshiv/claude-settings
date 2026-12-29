@@ -33,6 +33,10 @@ entry `2026-12-10-claude-p-probe-memory`).
 - measured: on 2026-12-10 the two copies differed at one rule line, because the checkout was ahead
   of the pin. They are equal when the checkout matches the pin.
 - docs silent: whether two paths with equal text are merged. Measured: they are not.
+- measured (2026-12-28, one run each, Claude Code 2.1.358): with this repo's `claudeMdExcludes` in
+  place, a worktree session loads the pin's CLAUDE.md and `.claude/CLAUDE.md`, and not the
+  checkout's root CLAUDE.md. Start to answer took 98 s with the exclude and 82 s without. Earlier
+  runs cut off at 2 minutes looked like a hang; they were a slow start on a loaded machine.
 
 ## Unknown
 
@@ -42,5 +46,9 @@ entry `2026-12-10-claude-p-probe-memory`).
 
 ## Home
 
-The fix, a `claudeMdExcludes` entry in this repo's project settings, is not built. Entry
-`2026-12-10-claude-md-excludes` holds what the setting does.
+This repo's project settings (`.claude/settings.json`, key `claudeMdExcludes`) exclude the checkout's
+root CLAUDE.md in a `Clones/claude-settings` clone and its worktrees, so the pin's copy is the one
+that loads (owner, 2026-12-28 14:59 CST: "approved"). The patterns never match a live pin
+(`claude-settings-live...`) or a cloud checkout: in the cloud the user-level import points at the
+checkout itself, and an exclude also stops an import (entry `2026-12-10-claude-md-excludes`), so
+matching it would load no rules at all.
