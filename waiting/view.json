@@ -1263,6 +1263,7 @@
         "commentOnly": true,
         "note": "A thourhg C are all good ideas, can i get some more refuters and blended suggestions?"
       },
+      "multi": true,
       "n": 1471,
       "options": [
         {
@@ -1323,7 +1324,9 @@
       "rank": 33,
       "rankAt": "2026-12-30T17:44:00-06:00",
       "rankWhy": "You asked for new ideas in place of the old card.",
-      "recommended": "e",
+      "recommended": [
+        "e"
+      ],
       "ref": "step handoff-stale-guard (the handoff check after a summary)",
       "replied": "2026-12-30T17:55:00-06:00",
       "reply": "More refuting done. A, B and C each miss most of it alone. I added two blends: e joins all three and is my pick; f is the small one.",
@@ -1364,6 +1367,70 @@
       "status": "open",
       "title": "After a summary, how should a session be stopped from acting on old facts?",
       "why": "Each part covers what the others miss."
+    },
+    "open-page-tool-to-agents": {
+      "added": "2026-12-30T17:59:00-06:00",
+      "alone": true,
+      "context": "Goal: triage's agents can read and write your page, so triage can hand out work.\nProblem (rule): you agreed on Dec 26 to open the tools to agents, but the record says you make that edit and it is not made, so who should?\nBased on (ruling): decisions/agent-no-remote-tools (2026-12-26 13:48), may be stale: it says you make the edit yourself and does not say whether a session may, or whether the page tool alone would do.\nBased on (ruling): on Nov 24 you ruled that the triage session's own agents may write the page.\nDeparts from: main switches the page tool off in every named agent type \u2014 a session would switch it on, all the way or for the page only.\nWaiting on: nothing stopped; you.",
+      "home": "step items-get-own-agent",
+      "kind": "decision",
+      "n": 1475,
+      "options": [
+        {
+          "gain": "Agents can use the page and the other tools without your hand work.",
+          "how": "A session makes the edit you agreed on Dec 26, as a reviewed pull request that you merge.",
+          "id": "session-opens-all",
+          "key": "a",
+          "label": "A session makes the whole change",
+          "lose": "Agents reach many more tools at once, held only by the guard rules built for that.",
+          "source": "docs/decisions/agent-no-remote-tools.md:48"
+        },
+        {
+          "gain": "The page work can be handed out, with a much smaller change.",
+          "how": "A session lets agents of the page writer use the page tool and nothing else.",
+          "id": "page-only",
+          "key": "b",
+          "label": "Open only the page tool",
+          "lose": "The wider change you agreed stays undone.",
+          "source": "unmeasured: checked the agent files; no narrow version is written or tried"
+        },
+        {
+          "gain": "No new reach for any agent.",
+          "how": "Nothing changes.",
+          "id": "leave-closed",
+          "key": "c",
+          "label": "Leave it closed",
+          "lose": "The triage session keeps doing all page work itself, so it hands out less work.",
+          "source": "unmeasured: checked the investigation; it gives no time cost for page work"
+        }
+      ],
+      "rank": 31,
+      "rankAt": "2026-12-30T17:59:00-06:00",
+      "rankWhy": "You asked whether triage's agents can write this page.",
+      "recommended": "b",
+      "ref": "decision agent-no-remote-tools (which tools an agent may call)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Let agents write page?",
+      "shown": [
+        {
+          "id": "session-opens-all",
+          "key": "a",
+          "label": "A session makes the whole change"
+        },
+        {
+          "id": "page-only",
+          "key": "b",
+          "label": "Open only the page tool"
+        },
+        {
+          "id": "leave-closed",
+          "key": "c",
+          "label": "Leave it closed"
+        }
+      ],
+      "status": "open",
+      "title": "Who should open the tools to triage's agents, and how widely?",
+      "why": "It gets what you asked about with the least new reach."
     },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",

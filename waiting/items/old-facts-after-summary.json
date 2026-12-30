@@ -10,6 +10,7 @@
     "commentOnly": true,
     "note": "A thourhg C are all good ideas, can i get some more refuters and blended suggestions?"
   },
+  "multi": true,
   "n": 1471,
   "options": [
     {
@@ -70,7 +71,9 @@
   "rank": 33,
   "rankAt": "2026-12-30T17:44:00-06:00",
   "rankWhy": "You asked for new ideas in place of the old card.",
-  "recommended": "e",
+  "recommended": [
+    "e"
+  ],
   "ref": "step handoff-stale-guard (the handoff check after a summary)",
   "replied": "2026-12-30T17:55:00-06:00",
   "reply": "More refuting done. A, B and C each miss most of it alone. I added two blends: e joins all three and is my pick; f is the small one.",
