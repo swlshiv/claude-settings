@@ -502,7 +502,7 @@ exec 7<> "$HOLD_DIR/held" 8<> "$HOLD_DIR/release" 9<> "$HOLD_DIR/second"
 fold_fixture a &
 a_pid=$!
 need "the first fold's clone never started" read -r -t 60 -u 7 _
-{ fold_fixture b; echo done >&9; } &
+{ fold_fixture b; echo "done" >&9; } &
 b_pid=$!
 read -r -t 10 -u 9 _
 echo go >&8
