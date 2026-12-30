@@ -1,0 +1,282 @@
+{
+ "items": {
+  "cloud-edits-own-change-text": {
+   "added": "2026-12-23T23:11:27-06:00",
+   "closed": "2026-12-23T23:13:08-06:00",
+   "context": "Goal: a cloud session finishes its own work without this Mac.\nProblem (rule): your guard refuses a cloud session that edits the description of its own change, so may the cloud do that edit?\nBased on (read): a cloud session may make only one direct write to GitHub, which is opening a draft (CLAUDE.md:37).\nBased on (notes): the cloud session reports that it has no GitHub tools and was refused once, and nobody has tested whether GitHub itself allows the edit from the cloud.\nDeparts from: main refuses every description edit from the cloud — adds one allowed edit, on the cloud session's own change.\nWaiting on: the cloud lane asks the Mac for each edit until you pick.",
+   "home": "step cloud-parity",
+   "id": "cloud-edits-own-change-text",
+   "kind": "decision",
+   "lane": "local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5",
+   "n": 1326,
+   "options": [
+    {
+     "gain": "Cloud work no longer waits for a Mac session.",
+     "how": "The guard lets a cloud session edit the description of the change it opened.",
+     "id": "allow",
+     "key": "a",
+     "label": "Yes",
+     "lose": "One more GitHub write is allowed from the cloud."
+    },
+    {
+     "gain": "No new write is allowed from the cloud.",
+     "how": "The guard is left as narrow as it is.",
+     "id": "keep",
+     "key": "b",
+     "label": "No",
+     "lose": "Each description edit needs a session on the Mac."
+    }
+   ],
+   "owner": "local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5",
+   "port": false,
+   "rank": 22,
+   "rankWhy": "A cloud session waits on it.",
+   "recommended": "a",
+   "replied": "2026-12-23T23:13:08-06:00",
+   "reply": "You said in the cloud lane's chat at 23:12 that cloud should work like local, verified first. The lane checks local and then changes the guard.",
+   "repo": "swlshiv/claude-settings",
+   "short": "Cloud text edit",
+   "shown": [
+    {
+     "id": "allow",
+     "key": "a",
+     "label": "Yes"
+    },
+    {
+     "id": "keep",
+     "key": "b",
+     "label": "No"
+    }
+   ],
+   "status": "closed",
+   "title": "May a cloud session edit the description of its own change?",
+   "why": "It removes a wait on your Mac at a small cost."
+  },
+  "cloud-merges-own-work-other-repos": {
+   "added": "2026-12-23T23:28:38-06:00",
+   "closed": "2026-12-23T23:29:37-06:00",
+   "context": "Goal: get cloud up to parity, with the cloud and your Mac held to the same rules.\nProblem (rule): a guard lets a cloud session merge its own work only in claude-settings, so should that limit go?\nBased on (read): the limit was a lane's own call that you may overrule, and it does not judge local sessions (docs/decisions/merge-confirm-repo.md:5).\nBased on (read): you ruled that a session merges in any repo of yours, under every merge check (docs/decisions/standing-merge-grant.md:7).\nDeparts from: main lets a cloud lane merge only in claude-settings — adds merging its own work in any repo of yours, from its lane branch, under every merge check.\nWaiting on: merges of cloud work in your other repos wait for a session on your Mac.",
+   "home": "step cloud-parity",
+   "id": "cloud-merges-own-work-other-repos",
+   "kind": "decision",
+   "lane": "local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5",
+   "n": 1327,
+   "options": [
+    {
+     "gain": "Cloud work there finishes with no computer on.",
+     "how": "A cloud lane merges its own work in any repo of yours, from its lane branch.",
+     "id": "allow",
+     "key": "a",
+     "label": "Yes",
+     "lose": "The guard against merging from the wrong repo gets narrower, though the lane branch proof is still needed."
+    },
+    {
+     "gain": "The guard is left as wide as it is.",
+     "how": "Merges in your other repos are left to a session on your Mac.",
+     "id": "keep",
+     "key": "b",
+     "label": "No",
+     "lose": "Each piece of cloud work there needs a session on your Mac."
+    }
+   ],
+   "owner": "local_874fd1dc-b7f2-411e-9e6e-1575b67ad9a5",
+   "port": false,
+   "rank": 23,
+   "rankWhy": "A cloud session waits on it.",
+   "recommended": "a",
+   "replied": "2026-12-23T23:29:37-06:00",
+   "reply": "The cloud lane withdrew this: your merge grant already lets any session merge in any of your repos. The limit was an older session's call, and the lane removes it with every merge check kept.",
+   "repo": "swlshiv/claude-settings",
+   "short": "Cloud merge elsewhere",
+   "shown": [
+    {
+     "id": "allow",
+     "key": "a",
+     "label": "Yes"
+    },
+    {
+     "id": "keep",
+     "key": "b",
+     "label": "No"
+    }
+   ],
+   "status": "closed",
+   "title": "May a cloud session merge its own work in your other repos?",
+   "why": "It matches what you already ruled for local sessions."
+  },
+  "cloud-session-which-jobs": {
+   "added": "2026-12-23T20:41:59-06:00",
+   "closed": "2026-12-23T21:11:27-06:00",
+   "context": "Goal: get cloud up to parity, with more of the load on the cloud session.\nProblem (rule): you named its branches and barred changes to settings and hooks, so which jobs may it take?\nBased on (notes): the cloud session reports that at 20:21 you told it to take more load, but you named no pull request.\nDeparts from: main — adds jobs to the cloud session that the Mac session holds today.\nWaiting on: the cloud session starts on your pick.",
+   "home": "step cloud-parity",
+   "id": "cloud-session-which-jobs",
+   "kind": "decision",
+   "lane": "cloud/session_01CTP6d5NntYVq8bmFdo6BZ5",
+   "n": 1323,
+   "options": [
+    {
+     "gain": "The cloud can start and merge its own work now.",
+     "how": "The cloud session takes one new records job on its own branch.",
+     "id": "records",
+     "key": "a",
+     "label": "Only the new records job",
+     "lose": "The Mac session still finishes the other two."
+    },
+    {
+     "gain": "The Mac session stays light.",
+     "how": "It also takes over the two open pull requests of the Mac session, one of which changes your permission prompts.",
+     "id": "all",
+     "key": "b",
+     "label": "All three jobs",
+     "lose": "It lifts your bar on settings and hooks."
+    }
+   ],
+   "owner": "cloud/session_01CTP6d5NntYVq8bmFdo6BZ5",
+   "port": false,
+   "rank": 113,
+   "rankWhy": "A cloud session waits on it.",
+   "recommended": "a",
+   "replied": "2026-12-23T21:11:27-06:00",
+   "reply": "You said in the cloud lane's chat at 20:33: take all jobs it hands over. The lane reads that as all three, including the change to your permission prompts.",
+   "repo": "swlshiv/claude-settings",
+   "short": "Cloud session jobs",
+   "shown": [
+    {
+     "id": "records",
+     "key": "a",
+     "label": "Only the new records job"
+    },
+    {
+     "id": "all",
+     "key": "b",
+     "label": "All three jobs"
+    }
+   ],
+   "status": "closed",
+   "title": "Which of the Mac session's jobs may the cloud session take?",
+   "why": "It gives the cloud work without touching your prompts."
+  },
+  "dead-merge-option-names-in-allow": {
+   "added": "2026-12-23T23:41:26-06:00",
+   "closed": "2026-12-23T23:45:40-06:00",
+   "context": "Goal: your permission lines name only merge options that exist.\nProblem (rule): may the lane delete two removed merge option names from your permission lines and their test, given that only your word lets it change permission text?\nBased on (read): settings.json still names one removed option as not allowed, and its test names both (settings.json:118).\nBased on (notes): changing permission text needs your word, and the lane asks for it.\nDeparts from: main names the removed options as not allowed — drops those names from the permission lines and the test.\nWaiting on: the lane's clean-up.",
+   "home": "step allow-entries-name-removed-flags",
+   "id": "dead-merge-option-names-in-allow",
+   "kind": "decision",
+   "lane": "cloud/session_01CTP6d6Lz35ZtQUKtNPtysC",
+   "n": 1328,
+   "options": [
+    {
+     "gain": "The permission lines match the merge tool.",
+     "how": "The lane deletes the two removed names from the lines and the test.",
+     "id": "drop",
+     "key": "a",
+     "label": "Yes",
+     "lose": "If either option came back, the lines would not name it until someone added it again."
+    },
+    {
+     "gain": "Your permission text is left as it is.",
+     "how": "No permission text is changed.",
+     "id": "keep",
+     "key": "b",
+     "label": "No",
+     "lose": "Two dead names stay in the lines."
+    }
+   ],
+   "owner": "cloud/session_01CTP6d6Lz35ZtQUKtNPtysC",
+   "port": false,
+   "rank": 24,
+   "rankWhy": "A cloud session waits on it.",
+   "recommended": "a",
+   "replied": "2026-12-23T23:45:40-06:00",
+   "reply": "You said yes in the lane's chat at 23:41. PR 5620 makes the change.",
+   "repo": "swlshiv/claude-settings",
+   "short": "Dead option names",
+   "shown": [
+    {
+     "id": "drop",
+     "key": "a",
+     "label": "Yes"
+    },
+    {
+     "id": "keep",
+     "key": "b",
+     "label": "No"
+    }
+   ],
+   "status": "closed",
+   "title": "Delete two removed merge option names from your permission lines?",
+   "why": "The names refer to options the tool no longer has."
+  },
+  "red-pr-leaves-queue-early": {
+   "added": "2026-12-24T01:46:08-06:00",
+   "closed": "2026-12-24T01:54:03-06:00",
+   "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): pull requests behind a red one wait for its slowest job, and moving them on sooner needs an exception to your ruling that cancels replaced runs.\nBased on (notes): the lane measured that wait in 100 red queue runs as 17.9 minutes in the middle and 102.3 at worst.\nBased on (read): you ruled \"it should cancel those too if it can correctly detect them with the csript shouldn't it?\" (docs/decisions/run-cancel.md:25).\nDeparts from: main keeps a red pull request in the queue until its last job ends — it leaves at its first failed job.\nWaiting on: the queue speed work; the lane tries it on eight jobs first, and with a or b 69 jobs gain the right to write check results.",
+   "home": "step cut-slow-queue-jobs",
+   "id": "red-pr-leaves-queue-early",
+   "kind": "decision",
+   "lane": "queue-speed",
+   "lastAnswer": {
+    "at": "2026-12-24T01:28:00-06:00",
+    "choice": "a",
+    "note": "oh wait this is perfect i didnt even know this is possible yes do this"
+   },
+   "n": 1332,
+   "options": [
+    {
+     "gain": "Nobody waits and you see every failure.",
+     "how": "The red pull request leaves the queue and its run keeps going in the background.",
+     "id": "finish",
+     "key": "a",
+     "label": "Leaves at once, run finishes",
+     "lose": "That run holds its machines until it ends."
+    },
+    {
+     "gain": "Its machines come free at once.",
+     "how": "The red pull request leaves the queue and its run is stopped.",
+     "id": "stop",
+     "key": "b",
+     "label": "Leaves at once, run stops",
+     "lose": "You may not see every failure."
+    },
+    {
+     "gain": "CI jobs gain no new right.",
+     "how": "Nothing changes.",
+     "id": "today",
+     "key": "c",
+     "label": "Stays until the last job",
+     "lose": "Everyone behind it keeps waiting."
+    }
+   ],
+   "owner": "cloud/session_01CTP6d4c6ZjfvXYJM8CnuNm",
+   "port": false,
+   "rank": 2,
+   "rankWhy": "A lane or the merge queue waits on it.",
+   "recommended": "a",
+   "replied": "2026-12-24T01:54:03-06:00",
+   "reply": "Filed from your words in the lane's chat: a. The lane builds the trial.",
+   "repo": "swlshiv/claude-settings",
+   "short": "Red PR leaves early",
+   "shown": [
+    {
+     "id": "finish",
+     "key": "a",
+     "label": "Leaves at once, run finishes"
+    },
+    {
+     "id": "stop",
+     "key": "b",
+     "label": "Leaves at once, run stops"
+    },
+    {
+     "id": "today",
+     "key": "c",
+     "label": "Stays until the last job"
+    }
+   ],
+   "status": "closed",
+   "title": "Should a red pull request leave the merge queue at its first failed job?",
+   "why": "It ends the wait and keeps every result."
+  }
+ }
+}
