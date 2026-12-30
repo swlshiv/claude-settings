@@ -1,15 +1,5 @@
 {
   "answers": {
-    "behind-main-bring-in": {
-      "at": "2026-12-30T22:52:45.190Z",
-      "choice": "a",
-      "followup": true,
-      "item": "behind-main-bring-in",
-      "label": "A: Plan it, then show you",
-      "n": 1455,
-      "note": "i feel like this was already discussed? was it? and is i tjust not fully done or what ",
-      "optionId": "plan-bring-main-in"
-    },
     "compaction-stale-facts": {
       "at": "2026-12-30T22:52:45.190Z",
       "choice": "none",
@@ -988,65 +978,6 @@
       "title": "Should a picture you attach open large before you send it?",
       "why": "The design left it out and you have not asked for it."
     },
-    "behind-main-bring-in": {
-      "added": "2026-12-30T15:24:08-06:00",
-      "alone": true,
-      "context": "Goal: a long-lived session does not keep working on an old copy of main.\nProblem (goal): only the warning half is built, and the other half moves a session's own work, so it needs your word.\nBased on (notes): the step records your Nov 17 words, relayed by the consultant, that those sessions should have brought in main on their own.\nBased on (ruling): on Dec 27 you picked a warning after 20 merged pull requests, which moves nothing.\nDeparts from: main only tells the session it is behind \u2014 it would also merge main in when nothing clashes and nothing is unsaved.\nWaiting on: nothing stopped; you pick, then a session plans it or closes the step.",
-      "home": "step lane-brings-main-in-when-behind",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T22:52:45.190Z",
-        "choice": "a",
-        "followup": true,
-        "note": "i feel like this was already discussed? was it? and is i tjust not fully done or what "
-      },
-      "n": 1455,
-      "options": [
-        {
-          "gain": "Sessions would catch up without you or a reminder.",
-          "how": "A session writes a plan, has 2 or 3 refuters test it and brings it back before building.",
-          "id": "plan-bring-main-in",
-          "key": "a",
-          "label": "Plan it, then show you",
-          "lose": "It costs a planning session, and a merge nobody watched can change what a session is testing.",
-          "source": "unmeasured: checked roadmap/data/steps/lane-brings-main-in-when-behind.json; it gives no cost"
-        },
-        {
-          "gain": "Nothing ever moves a session's work by itself.",
-          "how": "The step is closed with the warning as its result.",
-          "id": "keep-warning-only",
-          "key": "b",
-          "label": "Keep the warning only",
-          "lose": "A session that ignores the warning stays behind.",
-          "source": "unmeasured: checked the lane handoff; it records no ignored warning"
-        }
-      ],
-      "port": false,
-      "rank": 44,
-      "rankAt": "2026-12-30T15:24:08-06:00",
-      "rankWhy": "Half of an asked-for step is unbuilt and has no session.",
-      "recommended": "a",
-      "ref": "step lane-brings-main-in-when-behind (sessions catching up with main); PR 6052 (the warning, merged)",
-      "replied": "2026-12-30T17:15:00-06:00",
-      "reply": "Yes. On Nov 17 you picked 'Lanes bring main in only on conflict', and on Dec 27 a warning, which is built (PR 6052). Bringing main in without a conflict is not built. This card should have said that it reopens your Nov 17 pick. Keep a only if you want to change that pick; otherwise pick b.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Bring main in by itself?",
-      "shown": [
-        {
-          "id": "plan-bring-main-in",
-          "key": "a",
-          "label": "Plan it, then show you"
-        },
-        {
-          "id": "keep-warning-only",
-          "key": "b",
-          "label": "Keep the warning only"
-        }
-      ],
-      "status": "open",
-      "title": "Should a session that falls behind main also bring main in by itself?",
-      "why": "You asked for it once, and a plan shows the risk before anything moves."
-    },
     "block-unchecked-cause-again": {
       "added": "2026-12-30T16:51:28-06:00",
       "alone": true,
@@ -1519,8 +1450,8 @@
       "rankWhy": "You asked about it twice tonight.",
       "recommended": "d",
       "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-      "replied": "2026-12-30T17:15:00-06:00",
-      "reply": "Yes, it loads: this cloud session loaded the mail add-on at 14:55 CST today. You do not need to change the setup script or rebuild. Not tested yet: whether it can wake an idle cloud session, so cloud sessions still use the old waiter. Next is the wake test you approved on Dec 28.",
+      "replied": "2026-12-30T17:19:00-06:00",
+      "reply": "Yes, it loads, and you need not change the setup script. The wake test now passed: at 17:18 CST an idle cloud session with no waiter was woken by the mail add-on, as that test session reports. So cloud sessions can likely drop the old waiter; the mail lane decides that change.",
       "repo": "swlshiv/claude-settings",
       "short": "Listen longer?",
       "shown": [
@@ -2102,7 +2033,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T22:52:45.190Z",
+    "lastSend": "2026-12-30T23:19:40.372Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -2116,9 +2047,6 @@
     }
   },
   "receipts": {
-    "behind-main-bring-in": {
-      "read": "2026-12-30T23:15:00Z"
-    },
     "compaction-stale-facts": {
       "read": "2026-12-30T23:15:00Z"
     },

@@ -77,8 +77,8 @@
   "rankWhy": "You asked about it twice tonight.",
   "recommended": "d",
   "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-  "replied": "2026-12-30T17:15:00-06:00",
-  "reply": "Yes, it loads: this cloud session loaded the mail add-on at 14:55 CST today. You do not need to change the setup script or rebuild. Not tested yet: whether it can wake an idle cloud session, so cloud sessions still use the old waiter. Next is the wake test you approved on Dec 28.",
+  "replied": "2026-12-30T17:19:00-06:00",
+  "reply": "Yes, it loads, and you need not change the setup script. The wake test now passed: at 17:18 CST an idle cloud session with no waiter was woken by the mail add-on, as that test session reports. So cloud sessions can likely drop the old waiter; the mail lane decides that change.",
   "repo": "swlshiv/claude-settings",
   "short": "Listen longer?",
   "shown": [
