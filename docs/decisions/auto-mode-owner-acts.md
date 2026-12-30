@@ -139,7 +139,7 @@ Why: the guard's remedy (`guard_branch_worktree.BRANCH_DELETE_DENY_REASON`) hand
 
 Owner grant, typed in lane lease-push-c-and-d, 2026-11-07 13:28 CST: `go: add the "Own Branch Lease Push" entry to settings.json autoMode.allow, as drafted in lane lease-push-c-and-d`.
 
-The entry also has an "Own Branch Lease Push, refspec form": the same two forms typed with a source, `origin <src>:<branch>`, where `<src>` is a local branch, `HEAD` or a commit sha. Its Never covers adds a `+` before either ref and an empty `<src>` (a delete).
+The entry also has an "Own Branch Lease Push, refspec form": the same two forms typed with a source, `origin <src>:<branch>`, where `<src>` is a local branch, `HEAD` or a commit sha. Its Never covers adds a `+` before either ref and an empty `<src>` (a delete) (read settings.json, the `autoMode.allow` entry that starts "Own Branch Lease Push, refspec form").
 
 A lease push to a lane's own branch loses nothing the lane did not write. It is allowed only when this session pushed the same branch to the same remote earlier, and the push is one of:
 

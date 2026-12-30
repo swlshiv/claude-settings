@@ -600,20 +600,26 @@ def platform(name):
     return name in PLATFORM_NAMES or name.startswith(PLATFORM_PREFIXES) or ("/" in name and os.path.isfile(os.path.join(ROOT, *name.split("/"))))
 
 
+def record_slug(token, folders, exists):
+    """True when a file `<token>.md` that `exists` knows is in one of `folders`, each ending in a slash. The one test
+    of a cited record slug, for a comment here and for the `words` probe's Markdown."""
+    return "/" not in token and any(exists(folder + token + ".md") for folder in folders)
+
+
 def uncited(comment):
     """`comment` without each file path and existing record slug it cites: those names are judged at their own file."""
     def cut(m):
         token = m.group(0).rstrip(".")
-        record = "-" in token and "/" not in token and any(platform("docs/%s/%s.md" % (kind, token)) for kind in RECORD_DIRS)
+        record = "-" in token and record_slug(token, ["docs/%s/" % kind for kind in RECORD_DIRS], platform)
         return " " if record or platform(token) else m.group(0)
     return CITE.sub(cut, comment)
 
 
-def code_problems(rel, text, table, lines=None, spans=(), prose=True):
+def code_problems(rel, text, table, lines=None, spans=(), prose=True, recorded=None):
     """Problems in the names of code, on the lines in `lines` only (None: every line).
 
     `spans`: the terms of the checked repo's own glossary (`name_problems`). `prose`: also read comments and guard case
-    names.
+    names. `recorded(slug)`: true for a backticked Markdown slug that cites a record, which is judged at its own file.
     Raises SyntaxError when a Python file does not parse."""
     ext = os.path.splitext(rel)[1]
     rows = text.split("\n")
@@ -660,7 +666,8 @@ def code_problems(rel, text, table, lines=None, spans=(), prose=True):
         for anchor in ANCHOR_REF.findall(row):
             hit(number, name_problems("anchor " + anchor, anchor, table, spans=spans))
         for slug in TICKED_SLUG.findall(row) if ext == ".md" else ():
-            hit(number, name_problems("slug " + slug, slug, table, spans=spans))
+            if not (recorded and recorded(slug)):
+                hit(number, name_problems("slug " + slug, slug, table, spans=spans))
     return out
 
 

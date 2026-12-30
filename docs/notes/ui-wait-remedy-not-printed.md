@@ -1,0 +1,1 @@
+- ui-wait-remedy-not-printed: REMEDY in lint/find_time_pinned.py has a ui-wait entry (UI_WAIT). The check path prints a remedy only for categories in NEW_FAILS, and UI_WAIT is not in NEW_FAILS. A ui-wait finding never prints its fix (`timeout: UIWait.hang`). Seen: 2026-12-28 x1
