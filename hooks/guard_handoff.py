@@ -20,7 +20,8 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        later rule (main() marks it after judge() returns, or fails open on a crash); a refused, asked or
                        override-lifted spawn marks nothing. The reason names the remedy. While the flag reads `sent` the
                        session is held (`audit_hold_judge`): every call but Read, Grep, a call that only reads
-                       (`audit_read_hit`), an `Audit:` spawn, the helper command and a disk cleanup is refused with
+                       (`audit_read_hit`), an Explore spawn or a Workflow of Explore agents only (`audit_explore_hit`), an
+                       `Audit:` spawn, the helper command and a disk cleanup is refused with
                        COMPACTION_AUDIT_HELD_REASON, which says to end the turn. The
                        hold opens, and the rewrite flag is set, on the audit's report, the agent's `completed` notice, or no
                        spawn after the last compact_boundary; a denied spawn owes the audit again. No time opens it. The
@@ -1289,8 +1290,8 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
 COMPACTION_AUDIT_HELD_REASON = (
     "Rule (compaction audit): your handoff audit agent is still running. "
     "Remedy: end your turn now. Writes, sends and merges wait; the agent's end wakes you. Then "
-    "rewrite the handoff whole from its report (step 3 and 4 of the handoff prompt). Calls known to only read, the "
-    "audit-brief command, a disk cleanup, a second Audit: spawn, a TaskStop of the agent and one one-time check-in "
+    "rewrite the handoff whole from its report (step 3 and 4 of the handoff prompt). Calls known to only read, an "
+    "Explore agent, a Workflow of Explore agents only, the audit-brief command, a disk cleanup, a second Audit: spawn, a TaskStop of the agent and one one-time check-in "
     "(CronCreate with recurring false, or ScheduleWakeup) whose text names %s, set about 11 minutes after the spawn, "
     "still pass. Run the audit-brief command in its own call: not chained or in parallel. A silent (10 minutes) or "
     "stopped agent pauses the session. A plain message lifts nothing: tell the owner any message was read and waits "
@@ -1303,11 +1304,73 @@ COMPACTION_AUDIT_PAUSED_REASON = (
     "the owner any message was read; work waits. A plain message lifts nothing; only an override named below "
     "lifts a call. (decision precompact-handoff, item 21)"
 )
+# A Workflow script that says one of these may start an agent that no `agent(` call shows. A backslash in the masked code is
+# an escaped identifier.
+AUDIT_OTHER_SPAWN = re.compile(r"\b(?:workflow|eval|Function|constructor|globalThis|this|import|require)\b|\\")
+
+
+def _audit_call_args(masked: str, start: int):
+    """The top-level arguments of the call whose arguments start at `start` of a masked script, empty ones left out;
+    None when its parentheses do not close."""
+    depth, args, last = 0, [], start
+    for i in range(start, len(masked)):
+        ch = masked[i]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}" and depth:
+            depth -= 1
+        elif ch == ")" or (ch == "," and not depth):
+            args.append(masked[last:i].strip())
+            last = i + 1
+            if ch == ")":
+                return [arg for arg in args if arg]
+    return None
+
+
+def audit_explore_script(script: str) -> bool:
+    """True when the Workflow script can be read as starting Explore agents only: `agent` is only ever called, at least
+    once, and each call's options are one object literal, its last argument, whose agentType is the literal Explore,
+    with no spread. No other route to a spawn (AUDIT_OTHER_SPAWN) is named."""
+    from guard_mask_script import mask_script
+    from guard_rule9 import script_agent_calls
+    masked = mask_script(script)[0]
+    names = [hit.end() for hit in re.finditer(r"(?<![\w$])agent(?![\w$])", masked)]
+    if not names or AUDIT_OTHER_SPAWN.search(masked):
+        return False
+    opens = [re.compile(r"\s*\(").match(masked, end) for end in names]
+    if not all(opens):
+        return False
+    for call in opens:
+        args = _audit_call_args(masked, call.end())
+        if not args or len(args) > 2 or not (args[-1].startswith("{") and args[-1].endswith("}")):
+            return False
+    calls = list(script_agent_calls(script))
+    return len(calls) == len(names) and all(
+        len(bodies) == 1 and bodies[0][0].get("agentType") == "Explore" and not {"agentType", "..."} & bodies[0][1]
+        for _prompt, bodies in calls)
+
+
+def audit_explore_hit(tool: str, tool_input, cwd) -> bool:
+    """True when the call starts read-only agents only: an Agent or Task spawn of an Explore, or a Workflow whose script
+    (inline, or the file `scriptPath` names) passes audit_explore_script. A saved workflow named by `name` is not read.
+    Unknown is False, and so is a failure here: the hold refuses the call."""
+    try:
+        if tool in reread_check.SPAWN_NAMES:
+            return tool_input.get("subagent_type") == "Explore"
+        if tool != "Workflow" or tool_input.get("name"):   # literal: guard_agent_spawn.WORKFLOW_TOOL
+            return False
+        from call_judge import workflow_text
+        source = {key: tool_input.get(key) for key in ("script", "scriptPath")}
+        return audit_explore_script(workflow_text(source, cwd))
+    except Exception:
+        return False
+
+
 def audit_hold_judge(payload, tool, tool_input, cleanup_hit) -> str:
     """Judge a call while the session's audit flag reads `sent` or `paused` (reread_check.audit_held). A report or the
     `completed` notice opens the hold there and the call goes on to the later rules. Held: a call that is an `Audit:`
-    spawn, the audit helper command, a disk cleanup or a call that only reads (audit_read_hit) passes; any other call is
-    refused. Paused: every call is refused.
+    spawn, the audit helper command, a disk cleanup, a call that only reads (audit_read_hit) or a spawn of read-only
+    agents (audit_explore_hit) passes; any other call is refused. Paused: every call is refused.
     A denied spawn writes the flag back as owed, and the handoff path comes back so that judge() runs its owed branch. ""
     otherwise. Read and Grep never reach here (judge() leaves them first). Never raises but for the refusal."""
     held = getattr(reread_check, "audit_held", None)
@@ -1322,7 +1385,8 @@ def audit_hold_judge(payload, tool, tool_input, cleanup_hit) -> str:
         refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_PAUSED_REASON, path)
         return ""
     if reread_check.audit_spawn(payload, reread_check.SPAWN_NAMES) or audit_helper_hit(tool, tool_input, path) \
-            or cleanup_hit(tool, tool_input) or audit_read_hit(tool, tool_input):
+            or cleanup_hit(tool, tool_input) or audit_read_hit(tool, tool_input) \
+            or audit_explore_hit(tool, tool_input, payload.get("cwd")):
         return ""
     refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_HELD_REASON % (("agent " + agent) if agent else "the agent"),
            path)
