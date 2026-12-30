@@ -1,6 +1,6 @@
 # Concept: agents
 
-Built from commit 91b940f59142813aaaf05e6765ab04a6e4e61dab
+Built from commit f13ad18b4d3d5f1b1a49a7c2f8582741887cea1f
 
 Agents covers a spawned agent's role, brief, standing rules, tools and model. The agent is a builder, test-author, reviewer, Explore, Plan, record-writer, designer, design reviewer or refuter. The page covers four things about it: its scope limits, what its brief must carry and what it must not, the standing rules and tools it gets, and its model and effort. Session powers are on the roles page. Process cleanup, waits and review-gate counting are on their own pages. Each ruling or record that governs those four things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -63,9 +63,9 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 34ecfa1099db97d21d18d2d9c11bc5181a2812e1
+Built from store commit 226316e3c8baa8146c5eb30d08a8b3b8d6b23569
 
-Built from records commit 91b940f59142813aaaf05e6765ab04a6e4e61dab
+Built from records commit f13ad18b4d3d5f1b1a49a7c2f8582741887cea1f
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
@@ -85,7 +85,7 @@ Built from records commit 91b940f59142813aaaf05e6765ab04a6e4e61dab
 - owner, 2026-11-12T21:59:00-06:00: `"q3 A"` — store explore-veto-override, step role-model-explore-veto-offer
 - owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
 - owner, 2026-11-12T09:18:00-06:00: `"Resume a finished agent by name, unless its worktree is gone."` — store resume-rule-wording, step record-after-each-round
-- owner, 2026-11-11T12:49:00-06:00: `"how much should our [agents] be allowed to just "type"; im assuming the brief kinda needs to have a line in terms of how much to talk ... keep verbiage to a minimum something like that? or it's mechanized? unsure i'm deferring to you"` — store r36, step agent-output-terse-line
+- owner, 2026-11-11T12:49:00-06:00: `"how much should our [agents] be allowed to just "type"; im assuming the brief kinda needs to have a line in terms of how much to talk ... keep verbiage to a minimum something like that? or it's mechanized? unsure i'm deferring to you"` — store r36
 - owner, 2026-11-11T11:09:00-06:00: `"i do think these roles that have defaults need to have decided models and why -- similarly maybe an evaluation of what else can be a first try haiku vs what needs to go higher and at what effort levels; separate sessions; i'd say all three stay on opus for now until 3.7"` — store r33, step model-table-one-home
 - owner, 2026-11-11T11:02:00-06:00: `"as long as it's well defined and doesn't create loop holes builder plus check definitely seems ideal no?; yea that check should just protect it as the hand off happens usper often and it's for sure a point of contetnion"` — store r31, step merge-conflict-mixed-roles
 - owner, 2026-11-10T15:44:00-06:00: `"on #1 -- A seems best"` — store r8, step model-table-one-home
