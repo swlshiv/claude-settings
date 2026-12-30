@@ -23,8 +23,9 @@ A checkout that is behind and otherwise free also reads each transcript the sess
 `local_time.py` calls `behind_line` on every prompt, a notice or a peer's message included, after any move. Cost: no
 network. No git start where the files show HEAD at or on top of origin/main, or HEAD and both tips as the checkout was
 last judged.
-Else up to 5 git reads, and <session_id>.behind is rewritten. One case is not kept and pays on each prompt: a branch 20
-or more behind with no work of its own.
+Else up to 6 git reads, and <session_id>.behind is rewritten. The sixth is a `merge-tree`, run only when the line is about
+to print; it writes the merged objects into the object store, and in a partial clone it may fetch the blobs it lacks. One
+case is not kept and pays on each prompt: a branch 20 or more behind with no work of its own.
 """
 import json
 import os
@@ -193,7 +194,8 @@ BEHIND_PULL_REQUESTS = 20  # page card 1108, option F
 
 def behind_line(payload, base):
     """The line for a branch with work of its own that lacks BEHIND_PULL_REQUESTS or more landings on origin/main, or
-    "". Said once per checkout and branch until the branch takes main in. It moves nothing. `base` is the session's
+    "". Said once per checkout and branch until the branch takes main in. A second line says that main now clashes, when
+    merging the fetched main into HEAD would conflict. It moves and merges nothing. `base` is the session's
     file stem: <base>.behind holds, per checkout, the tips last judged, and, per checkout and branch, the oldest
     landing the line was said for."""
     cwd = payload.get("cwd")
@@ -233,6 +235,10 @@ def behind_line(payload, base):
             told[key] = lacked[-1]
             line = ("checkout %s: %s is behind origin/main by %d merged pull requests (as last fetched); read code "
                     "outside your own diff from origin/main (git show origin/main:<path>)" % (top, branch, len(lacked)))
+            # Exit 1 is a conflict. A read that did not run or failed some other way adds nothing.
+            merged = git_reads._git(top, "merge-tree", "--write-tree", "HEAD", tips[1])
+            if merged is not None and merged.returncode == 1:
+                line += "\nmain now clashes with %s, so a main-in is due" % branch
     judged[top] = state
     try:
         os.makedirs(os.path.dirname(base), exist_ok=True)
