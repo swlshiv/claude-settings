@@ -27,10 +27,10 @@
   "home": "step mail-waiter-listens-longer",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-30T22:52:45.190Z",
+    "at": "2026-12-30T23:20:17.936Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "I thought since then te mail add on now does load in cloud sessions, does it not? or do I need to change the setup script ? "
+    "note": "get me an update \"; the mail lane decides that change.\""
   },
   "n": 1441,
   "options": [
@@ -77,8 +77,8 @@
   "rankWhy": "You asked about it twice tonight.",
   "recommended": "d",
   "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-  "replied": "2026-12-30T17:19:00-06:00",
-  "reply": "Yes, it loads, and you need not change the setup script. The wake test now passed: at 17:18 CST an idle cloud session with no waiter was woken by the mail add-on, as that test session reports. So cloud sessions can likely drop the old waiter; the mail lane decides that change.",
+  "replied": "2026-12-30T17:24:00-06:00",
+  "reply": "The mail lane decided: yes, a cloud session with the add-on will stop running the old waiter. First it runs one more test at 18:22 CST, a wake after a long idle. If that wakes, it builds the change; if not, the waiter stays. Nothing is needed from you.",
   "repo": "swlshiv/claude-settings",
   "short": "Listen longer?",
   "shown": [

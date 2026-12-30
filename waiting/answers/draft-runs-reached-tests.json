@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-30T22:52:45.190Z",
+  "at": "2026-12-30T23:20:17.936Z",
   "choice": "none",
   "commentOnly": true,
   "item": "draft-runs-reached-tests",
   "label": "comment",
   "n": 1456,
-  "note": "I like A but explain why the rule should be \"4 minutes\"?"
+  "note": "how do we have such established timings and are they time limits or what exactly? like basially. u know me i dislike static limits and also want testing to be minimal locally where I can but see the strong value in A and so I wanna land thsi right "
 }

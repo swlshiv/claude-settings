@@ -4,6 +4,12 @@
   "context": "Goal: the session hands reads to agents instead of doing them one by one.\nProblem (rule): the after-summary hold refuses every agent except the audit, and changing what it lets through needs your word, so should read-only agents pass it?\nBased on (notes): the investigating session found the hold made triage wait for about 8 minutes before it could start your workflow (mail 6789de1d52dd).\nBased on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\nDeparts from: main refuses every agent but the audit during the hold \u2014 read-only agents would also run.\nWaiting on: nothing stopped; you pick, then a session builds it.",
   "home": "step compaction-audit-before-reply",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T23:20:17.936Z",
+    "choice": "a",
+    "followup": true,
+    "note": "\"Based on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\" I feel like my answer of A will be barely any help and this item i've quoted is the larger blocker to address."
+  },
   "n": 1468,
   "options": [
     {
@@ -30,6 +36,8 @@
   "rankWhy": "You asked what can be improved in how the session works.",
   "recommended": "a",
   "ref": "decision precompact-handoff item 21 (the after-summary hold)",
+  "replied": "2026-12-30T17:22:00-06:00",
+  "reply": "Your yes is being built. You are right that the habit is the larger blocker: agents are probing what would change it, and a new card follows.",
   "repo": "swlshiv/claude-settings",
   "short": "agents during audit",
   "shown": [

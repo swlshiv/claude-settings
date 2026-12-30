@@ -1,9 +1,16 @@
 {
   "added": "2026-12-30T16:51:28-06:00",
   "alone": true,
+  "closed": "2026-12-30T23:23:00Z",
   "context": "Goal: a reply to you does not state a never-checked cause as fact.\nProblem (rule): card 1405 asked about four limits and this question rode along without its own answer, so should a reply that names an unchecked cause be blocked?\nBased on (notes): the local log read counted about 11 replies in 100 with words like because.\nDeparts from: main, no reply is blocked for naming an unchecked cause \u2014 it would be.\nWaiting on: nothing stopped; you.",
   "home": "step report-claim-from-unchecked-premise",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T23:21:45.644Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "wouldnt it be better to not block the main session but instead (and i think we alrdy have this) a judge on the replier that interjects it so time is saved while accuracy remains too"
+  },
   "n": 1466,
   "options": [
     {
@@ -30,6 +37,8 @@
   "rankWhy": "Nothing waits on it.",
   "recommended": "b",
   "ref": "card 1349, merged into card 1405",
+  "replied": "2026-12-30T17:22:00-06:00",
+  "reply": "Agreed: nothing gets blocked. The reply judge you already have will note an unchecked cause; it has no rule for that today, so one is being added.",
   "repo": "swlshiv/claude-settings",
   "short": "Block unchecked causes?",
   "shown": [
@@ -44,7 +53,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a reply that names a cause it never checked be blocked?",
   "why": "You ruled the checker notes and does not refuse."
 }

@@ -1,22 +1,32 @@
 {
   "answers": {
-    "compaction-stale-facts": {
-      "at": "2026-12-30T22:52:45.190Z",
+    "agents-pass-audit-hold": {
+      "at": "2026-12-30T23:20:17.936Z",
+      "choice": "a",
+      "followup": true,
+      "item": "agents-pass-audit-hold",
+      "label": "A: Yes",
+      "n": 1468,
+      "note": "\"Based on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\" I feel like my answer of A will be barely any help and this item i've quoted is the larger blocker to address.",
+      "optionId": "yes"
+    },
+    "ask-thumbnail-opens": {
+      "at": "2026-12-30T23:21:45.644Z",
       "choice": "none",
       "commentOnly": true,
-      "item": "compaction-stale-facts",
+      "item": "ask-thumbnail-opens",
       "label": "comment",
-      "n": 1453,
-      "note": "definitely not C, are a and b my only two options and are they even mutually exclusive? "
+      "n": 1464,
+      "note": "?"
     },
     "draft-runs-reached-tests": {
-      "at": "2026-12-30T22:52:45.190Z",
+      "at": "2026-12-30T23:20:17.936Z",
       "choice": "none",
       "commentOnly": true,
       "item": "draft-runs-reached-tests",
       "label": "comment",
       "n": 1456,
-      "note": "I like A but explain why the rule should be \"4 minutes\"?"
+      "note": "how do we have such established timings and are they time limits or what exactly? like basially. u know me i dislike static limits and also want testing to be minimal locally where I can but see the strong value in A and so I wanna land thsi right "
     },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -28,23 +38,22 @@
       "note": "Send two refuters on this idea"
     },
     "mail-waiter-listens-longer": {
-      "at": "2026-12-30T22:52:45.190Z",
+      "at": "2026-12-30T23:20:17.936Z",
       "choice": "none",
       "commentOnly": true,
       "item": "mail-waiter-listens-longer",
       "label": "comment",
       "n": 1441,
-      "note": "I thought since then te mail add on now does load in cloud sessions, does it not? or do I need to change the setup script ? "
+      "note": "get me an update \"; the mail lane decides that change.\""
     },
-    "mods-leftovers-build": {
-      "at": "2026-12-30T22:52:45.190Z",
-      "choice": "a",
-      "followup": true,
-      "item": "mods-leftovers-build",
-      "label": "A: Yes",
-      "n": 1458,
-      "note": "if these are just housekeeping / plumbing gaps then yes it didn't need to ask me ",
-      "optionId": "build-mods-leftovers"
+    "merged-pr-closes-its-step": {
+      "at": "2026-12-30T23:20:17.936Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "merged-pr-closes-its-step",
+      "label": "comment",
+      "n": 1467,
+      "note": "this seems like way too simple for something that's far more nuanced?"
     },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
@@ -52,25 +61,15 @@
       "n": 1389,
       "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
     },
-    "qmax-batch-only-ci": {
-      "at": "2026-12-30T22:46:03.229Z",
-      "choice": "b",
-      "followup": true,
-      "item": "qmax-batch-only-ci",
-      "label": "B: Drop the limit now and rewrite D-762",
-      "n": 1450,
-      "note": "have whichever sessions that are working on q_max first birng in main  of q_max since it may have shifted since they were lasst used to it i think this question was already answred/ruled on q_max ie no batches naymore etc ",
-      "optionId": "drop-clause-now"
-    },
-    "qmax-long-record-names": {
-      "at": "2026-12-30T22:46:03.229Z",
+    "sessions-save-state-to-git": {
+      "at": "2026-12-30T23:22:20.645Z",
       "choice": "a",
       "followup": true,
-      "item": "qmax-long-record-names",
-      "label": "A: Rename them all and fix the cites",
-      "n": 1451,
-      "note": "same as no 1450 ",
-      "optionId": "rename-all-old-records"
+      "item": "sessions-save-state-to-git",
+      "label": "A: Yes",
+      "n": 1469,
+      "note": "send more probes /refuters on this first but generally im of a aligned / supportive vein of this question",
+      "optionId": "yes"
     },
     "start-pr-reason-tagging": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -884,6 +883,12 @@
       "context": "Goal: the session hands reads to agents instead of doing them one by one.\nProblem (rule): the after-summary hold refuses every agent except the audit, and changing what it lets through needs your word, so should read-only agents pass it?\nBased on (notes): the investigating session found the hold made triage wait for about 8 minutes before it could start your workflow (mail 6789de1d52dd).\nBased on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\nDeparts from: main refuses every agent but the audit during the hold \u2014 read-only agents would also run.\nWaiting on: nothing stopped; you pick, then a session builds it.",
       "home": "step compaction-audit-before-reply",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T23:20:17.936Z",
+        "choice": "a",
+        "followup": true,
+        "note": "\"Based on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\" I feel like my answer of A will be barely any help and this item i've quoted is the larger blocker to address."
+      },
       "n": 1468,
       "options": [
         {
@@ -910,6 +915,8 @@
       "rankWhy": "You asked what can be improved in how the session works.",
       "recommended": "a",
       "ref": "decision precompact-handoff item 21 (the after-summary hold)",
+      "replied": "2026-12-30T17:22:00-06:00",
+      "reply": "Your yes is being built. You are right that the habit is the larger blocker: agents are probing what would change it, and a new card follows.",
       "repo": "swlshiv/claude-settings",
       "short": "agents during audit",
       "shown": [
@@ -934,6 +941,12 @@
       "context": "Goal: you can check what you attach before you send it.\nProblem (goal): the small preview does nothing when you press it, and nobody asked you, so should a press open it large?\nBased on (notes): the Ask box attach work left this out as a design choice (mail d12f93a950e1).\nDeparts from: main, a press on an unsent thumbnail does nothing \u2014 it would open the picture large.\nWaiting on: nothing stopped; you.",
       "home": "step ask-files-loose-flaws",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T23:21:45.644Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "?"
+      },
       "n": 1464,
       "options": [
         {
@@ -960,6 +973,8 @@
       "rankWhy": "Nothing waits on it.",
       "recommended": "b",
       "ref": "the Ask box attach work (PR 6068)",
+      "replied": "2026-12-30T17:22:00-06:00",
+      "reply": "Plainer: when you attach a picture in the Ask box, you see a tiny preview before you send. Pressing that preview does nothing today. Should a press show the picture large, so you can check it is the right one?",
       "repo": "swlshiv/claude-settings",
       "short": "Open thumbnail large?",
       "shown": [
@@ -977,129 +992,6 @@
       "status": "open",
       "title": "Should a picture you attach open large before you send it?",
       "why": "The design left it out and you have not asked for it."
-    },
-    "block-unchecked-cause-again": {
-      "added": "2026-12-30T16:51:28-06:00",
-      "alone": true,
-      "context": "Goal: a reply to you does not state a never-checked cause as fact.\nProblem (rule): card 1405 asked about four limits and this question rode along without its own answer, so should a reply that names an unchecked cause be blocked?\nBased on (notes): the local log read counted about 11 replies in 100 with words like because.\nDeparts from: main, no reply is blocked for naming an unchecked cause \u2014 it would be.\nWaiting on: nothing stopped; you.",
-      "home": "step report-claim-from-unchecked-premise",
-      "kind": "decision",
-      "n": 1466,
-      "options": [
-        {
-          "gain": "Fewer guesses reach you as fact.",
-          "how": "The reply checker refuses a reply that names a cause it did not check.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Some true replies get blocked by mistake.",
-          "source": "unmeasured: checked card 1405's thread; no false-block rate exists"
-        },
-        {
-          "gain": "No reply is held up by a false match.",
-          "how": "The checker keeps noting and never blocks for this.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "Some unchecked causes still reach you as fact.",
-          "source": "(measured 2026-12-28, about 11 in 100 replies use such words)"
-        }
-      ],
-      "rank": 75,
-      "rankAt": "2026-12-30T16:51:28-06:00",
-      "rankWhy": "Nothing waits on it.",
-      "recommended": "b",
-      "ref": "card 1349, merged into card 1405",
-      "repo": "swlshiv/claude-settings",
-      "short": "Block unchecked causes?",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should a reply that names a cause it never checked be blocked?",
-      "why": "You ruled the checker notes and does not refuse."
-    },
-    "compaction-stale-facts": {
-      "added": "2026-12-30T15:24:08-06:00",
-      "alone": true,
-      "context": "Goal: a session does not act on a carried fact whose source has since changed on main.\nProblem (rule): nothing can force the check before the first act without a hook on every tool call, which the rules ban.\nBased on (notes): only 36 of 718 file-backed facts in 499 local handoffs name a commit, so an automatic check covers few of them.\nBased on (notes): the note after a summary says to check each fact but gives no command.\nBased on (notes): the handoff instructions point to a record that other repos cannot open.\nDeparts from: main says only to check each fact \u2014 the note also gives the command that shows whether its source changed, and the broken pointer is fixed.\nWaiting on: nothing stopped; you pick, then a session builds it.",
-      "home": "step handoff-checked-stamp",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T22:52:45.190Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "definitely not C, are a and b my only two options and are they even mutually exclusive? "
-      },
-      "n": 1453,
-      "options": [
-        {
-          "gain": "Sessions in every repo see how to check, with no new process.",
-          "how": "Put the one-line change check in the after-compaction note and fix the broken pointer.",
-          "id": "stale-facts-text-fix",
-          "key": "a",
-          "label": "Add the check command to the note",
-          "lose": "It is still advice, so a session can skip it.",
-          "source": "hooks/swlshiv_precompaction.py:1637"
-        },
-        {
-          "gain": "Changed facts are marked automatically, and marking them checked again needs a read.",
-          "how": "At compaction, remove the checked date from each fact whose source changed and list those first.",
-          "id": "stale-facts-strip-stamps",
-          "key": "b",
-          "label": "Unmark facts whose source changed",
-          "lose": "It covers only about one fact in twenty.",
-          "source": "unmeasured: checked the lane's count of 36 of 718; the refuter's pattern match was not verified"
-        },
-        {
-          "gain": "No work and no new text.",
-          "how": "Build nothing.",
-          "id": "stale-facts-drop",
-          "key": "c",
-          "label": "Drop it",
-          "lose": "The broken pointer stays and sessions get no check command.",
-          "source": "hooks/precompact_handoff_prompt.md:157"
-        }
-      ],
-      "port": false,
-      "rank": 42,
-      "rankAt": "2026-12-30T15:24:08-06:00",
-      "rankWhy": "Nothing is stopped; it helps every session.",
-      "recommended": "a",
-      "ref": "premise lines (facts carried in a session's handoff); the after-compaction note in hooks/swlshiv_precompaction.py",
-      "replied": "2026-12-30T17:15:00-06:00",
-      "reply": "No, a and b are not your only choices, and both can be built: b does not need a. Other choices are to ask for a commit on each fact from a file, or to hold work until facts are checked, which can lock a session. My pick: a, plus asking for the commit.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Re-check old facts?",
-      "shown": [
-        {
-          "id": "stale-facts-text-fix",
-          "key": "a",
-          "label": "Add the check command to the note"
-        },
-        {
-          "id": "stale-facts-strip-stamps",
-          "key": "b",
-          "label": "Unmark facts whose source changed"
-        },
-        {
-          "id": "stale-facts-drop",
-          "key": "c",
-          "label": "Drop it"
-        }
-      ],
-      "status": "open",
-      "title": "After a summary, how hard should we push a session to re-check old facts?",
-      "why": "It helps every session in every repo at no running cost, while automatic marking would reach only about one fact in twenty."
     },
     "draft-runs-reached-tests": {
       "added": "2026-12-30T15:28:32-06:00",
@@ -1400,10 +1292,10 @@
       "home": "step mail-waiter-listens-longer",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-30T22:52:45.190Z",
+        "at": "2026-12-30T23:20:17.936Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "I thought since then te mail add on now does load in cloud sessions, does it not? or do I need to change the setup script ? "
+        "note": "get me an update \"; the mail lane decides that change.\""
       },
       "n": 1441,
       "options": [
@@ -1450,8 +1342,8 @@
       "rankWhy": "You asked about it twice tonight.",
       "recommended": "d",
       "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-      "replied": "2026-12-30T17:19:00-06:00",
-      "reply": "Yes, it loads, and you need not change the setup script. The wake test now passed: at 17:18 CST an idle cloud session with no waiter was woken by the mail add-on, as that test session reports. So cloud sessions can likely drop the old waiter; the mail lane decides that change.",
+      "replied": "2026-12-30T17:24:00-06:00",
+      "reply": "The mail lane decided: yes, a cloud session with the add-on will stop running the old waiter. First it runs one more test at 18:22 CST, a wake after a long idle. If that wakes, it builds the change; if not, the waiter stays. Nothing is needed from you.",
       "repo": "swlshiv/claude-settings",
       "short": "Listen longer?",
       "shown": [
@@ -1543,65 +1435,6 @@
       "status": "open",
       "title": "Should a pull request have to name its step, so steps close themselves?",
       "why": "Without the required line the script sees too little to fix the gap."
-    },
-    "mods-leftovers-build": {
-      "added": "2026-12-30T15:45:56-06:00",
-      "alone": true,
-      "context": "Goal: finish the mods work that is left.\nProblem (goal): should the mods lane build the three leftovers, which it builds only if you ask?\nBased on (notes): the lane reports that the plain-diff filter does not catch terraform.tfstate, .kube/config, wp-config.php or AuthKey_*.p8 by name.\nDeparts from: main shows those files in the diff pane, leaves decision-watch leftovers and has one wrong code comment \u2014 the lane fixes all three.\nWaiting on: nothing stopped; you pick, then the mods lane builds or drops it.",
-      "home": "step cloud-mod-bands-missing",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T22:52:45.190Z",
-        "choice": "a",
-        "followup": true,
-        "note": "if these are just housekeeping / plumbing gaps then yes it didn't need to ask me "
-      },
-      "n": 1458,
-      "options": [
-        {
-          "gain": "Those files stay hidden and the leftovers go.",
-          "how": "The mods lane builds all three, each reviewed.",
-          "id": "build-mods-leftovers",
-          "key": "a",
-          "label": "Yes",
-          "lose": "A few more pull requests and reviews run on your usage.",
-          "source": "unmeasured: checked the lane mail; it gives no cost"
-        },
-        {
-          "gain": "No more work now.",
-          "how": "Nothing is built.",
-          "id": "leave-mods-leftovers",
-          "key": "b",
-          "label": "No",
-          "lose": "Those files can still show in the pane.",
-          "source": "docs/debts/notes.md:186"
-        }
-      ],
-      "port": false,
-      "rank": 46,
-      "rankAt": "2026-12-30T15:45:56-06:00",
-      "rankWhy": "Nothing is stopped; the lane waits for your word.",
-      "recommended": "a",
-      "ref": "step cloud-mod-bands-missing (mods work)",
-      "replied": "2026-12-30T17:07:00-06:00",
-      "reply": "Sent to the mods lane as your go for all three, with your note: housekeeping and plumbing gaps do not need to ask you.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Build mods leftovers?",
-      "shown": [
-        {
-          "id": "build-mods-leftovers",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "leave-mods-leftovers",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should the mods lane build the three unbuilt mods leftovers?",
-      "why": "It closes a known way for secret files to show in the pane."
     },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
@@ -1700,155 +1533,6 @@
       ],
       "title": "Add the checks key on the Windows PC"
     },
-    "qmax-batch-only-ci": {
-      "added": "2026-12-30T15:24:08-06:00",
-      "alone": true,
-      "checked_with": "local_383fd065-4193-45f5-a479-86038c20391b",
-      "context": "Goal: q_max CI follows the shared CI form, so that CI can be switched on.\nProblem (rule): Nine q_max CI jobs run only for batch branches, which your 2026-10-12 spend ruling set and the shared form does not allow.\nBased on (notes): On Dec 28 you said CI stays off in q_max until it passes the CI hygiene check.\nBased on (ruling): On Dec 23 you kept the paid live model check on batches only, and no option here changes that.\nBased on (notes): A q_max audit on Dec 28 reported the nine jobs, and the file was not reread here.\nDeparts from: q_max runs those jobs only for batches \u2014 they would also run for a single ready pull request.\nWaiting on: Switching q_max CI on; you pick, then a q_max lane makes the change.",
-      "home": "step qmax-ci-batch-heads",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T22:46:03.229Z",
-        "choice": "b",
-        "followup": true,
-        "note": "have whichever sessions that are working on q_max first birng in main  of q_max since it may have shifted since they were lasst used to it i think this question was already answred/ruled on q_max ie no batches naymore etc "
-      },
-      "n": 1450,
-      "options": [
-        {
-          "gain": "Nothing live changes until you say yes to CI.",
-          "how": "The unpushed CI-on commit removes the batch limit, except on the paid check, and D-762 stays until CI is on.",
-          "id": "drop-clause-in-ci-on-commit",
-          "key": "a",
-          "label": "Drop the limit in the commit that turns CI on",
-          "lose": "The audit keeps reporting this gap until then.",
-          "source": "unmeasured: checked mail 16d66af48928; it states this option and measures nothing"
-        },
-        {
-          "gain": "The live file and its record match the shared form at once.",
-          "how": "A q_max pull request removes the batch limit, except on the paid check, and rewrites the ruling.",
-          "id": "drop-clause-now",
-          "key": "b",
-          "label": "Drop the limit now and rewrite D-762",
-          "lose": "A ruling of yours changes while CI is still off and nothing can show the result.",
-          "source": "unmeasured: checked mail 16d66af48928; it states this option and measures nothing"
-        },
-        {
-          "gain": "CI spends the fewest minutes once it is on.",
-          "how": "q_max keeps D-762 and its CI file as they are.",
-          "id": "keep-batch-only",
-          "key": "c",
-          "label": "Keep CI on batches only",
-          "lose": "q_max fails the CI hygiene check, so by your Dec 28 answer its CI stays off.",
-          "source": "skills/ci-hygiene/SKILL.md:578"
-        }
-      ],
-      "port": false,
-      "rank": 34,
-      "rankAt": "2026-12-30T15:24:08-06:00",
-      "rankWhy": "q_max CI cannot go back on until this is settled.",
-      "recommended": "a",
-      "ref": "D-762 (q_max ruling: only a batch runs CI); .github/workflows/checks.yml (q_max CI file)",
-      "replied": "2026-12-30T17:03:00-06:00",
-      "reply": "Your pick is b. q_max main had already dropped the batch limit (commit ff90afbe6), so there is nothing to change there. I sent your note to the q_max session: bring main in first. It took the message at 16:48 CST.",
-      "repo": "compassdc/q_max",
-      "short": "q_max CI batch-only",
-      "shown": [
-        {
-          "id": "drop-clause-in-ci-on-commit",
-          "key": "a",
-          "label": "Drop the limit in the commit that turns CI on"
-        },
-        {
-          "id": "drop-clause-now",
-          "key": "b",
-          "label": "Drop the limit now and rewrite D-762"
-        },
-        {
-          "id": "keep-batch-only",
-          "key": "c",
-          "label": "Keep CI on batches only"
-        }
-      ],
-      "status": "open",
-      "title": "Should q_max CI run on every ready pull request, not only on batches?",
-      "why": "It gets q_max to a passing check without changing a live ruling before CI is on."
-    },
-    "qmax-long-record-names": {
-      "added": "2026-12-30T15:24:08-06:00",
-      "alone": true,
-      "checked_with": "local_383fd065-4193-45f5-a479-86038c20391b",
-      "context": "Goal: q_max passes the strict compliance run, which it needs before CI goes back on.\nProblem (rule): 324 old q_max decision record names are over the 32 character limit.\nBased on (read): The pull request check refuses only new long names, but the strict run counts the old ones too.\nBased on (notes): The count of 324 comes from a q_max probe run on Dec 28.\nDeparts from: q_max keeps its old long record names - they would be renamed to fit the limit.\nWaiting on: A passing strict run for q_max; you pick, then a q_max lane acts.",
-      "home": "step compliance-probes-rerun-child",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T22:46:03.229Z",
-        "choice": "a",
-        "followup": true,
-        "note": "same as no 1450 "
-      },
-      "n": 1451,
-      "options": [
-        {
-          "gain": "q_max passes this check the same way other repos do.",
-          "how": "A q_max lane renames every long record and updates each place that cites it.",
-          "id": "rename-all-old-records",
-          "key": "a",
-          "label": "Rename them all and fix the cites",
-          "lose": "It is a large change that can clash with open q_max work, and a missed cite would point nowhere.",
-          "source": "unmeasured: checked mail 4682b42c68a2, which gives the count only; the cites were not counted"
-        },
-        {
-          "gain": "No file is renamed.",
-          "how": "A dated exception with your words lets the old names pass, while new names still follow the limit.",
-          "id": "excuse-old-qmax-names",
-          "key": "b",
-          "label": "Excuse the old names for q_max",
-          "lose": "q_max keeps a permanent difference from the shared rule, and long names stay cut off on screen.",
-          "source": "docs/decisions/strict-run.md, The exception list; lint/check_record_slugs.py:4",
-          "widens": true
-        },
-        {
-          "gain": "No work is spent on it now.",
-          "how": "No file is renamed and no exception is written.",
-          "id": "leave-qmax-failing",
-          "key": "c",
-          "label": "Leave them and accept the failure for now",
-          "lose": "The strict run keeps failing, so q_max CI cannot go back on.",
-          "source": "lint/compliance_probes.py, probe_slugs; docs/decisions/private-repos-no-ci.md, 2026-12-22 ruling"
-        }
-      ],
-      "port": false,
-      "rank": 36,
-      "rankAt": "2026-12-30T15:24:08-06:00",
-      "rankWhy": "q_max CI cannot go back on until this is settled.",
-      "recommended": "a",
-      "ref": "324 q_max decision records with names over 32 characters; the slugs check (the record name length check)",
-      "replied": "2026-12-30T17:03:00-06:00",
-      "reply": "Your pick is a. I sent it to the q_max session with your note: bring main in first, then rename the 324 long names and open a pull request. CI stays off. It took the message at 16:51 CST.",
-      "repo": "compassdc/q_max",
-      "short": "q_max long record names",
-      "shown": [
-        {
-          "id": "rename-all-old-records",
-          "key": "a",
-          "label": "Rename them all and fix the cites"
-        },
-        {
-          "id": "excuse-old-qmax-names",
-          "key": "b",
-          "label": "Excuse the old names for q_max"
-        },
-        {
-          "id": "leave-qmax-failing",
-          "key": "c",
-          "label": "Leave them and accept the failure for now"
-        }
-      ],
-      "status": "open",
-      "title": "Should q_max rename its old record files whose names are too long?",
-      "why": "Your ruling is that a repo changes to fit the shared rule, and only this option does that and lets q_max pass."
-    },
     "rotate-gh-token": {
       "added": "2026-12-28T01:19:00Z",
       "command": {
@@ -1911,6 +1595,12 @@
       "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run on each change of state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): the lane puts the design in part 3 of plan docs/plans/status-tab-live.md on its branch.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save this one state file.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.",
       "home": "step page-moves-off-artifacts",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T23:22:00Z",
+        "choice": "a",
+        "followup": true,
+        "note": "send more probes /refuters on this first but generally im of a aligned / supportive vein of this question"
+      },
       "n": 1469,
       "options": [
         {
@@ -1937,6 +1627,8 @@
       "rankWhy": "A lane's work waits on it, and you want the Status tab built out.",
       "recommended": "a",
       "ref": "rule outcomes-mechanize-rules (tracking runs only when you ask for it); plan status-tab-live (the live Status tab)",
+      "replied": "2026-12-30T17:22:00-06:00",
+      "reply": "Noted: you lean yes. Agents are probing and refuting the design first. Nothing gets built until I bring you what they find.",
       "repo": "swlshiv/claude-settings",
       "short": "session state to git",
       "shown": [
@@ -2033,7 +1725,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T23:19:40.372Z",
+    "lastSend": "2026-12-30T23:22:20.645Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -2047,8 +1739,11 @@
     }
   },
   "receipts": {
-    "compaction-stale-facts": {
-      "read": "2026-12-30T23:15:00Z"
+    "agents-pass-audit-hold": {
+      "read": "2026-12-30T23:23:00Z"
+    },
+    "ask-thumbnail-opens": {
+      "read": "2026-12-30T23:23:00Z"
     },
     "draft-runs-reached-tests": {
       "read": "2026-12-30T23:15:00Z"
@@ -2059,24 +1754,17 @@
     "mail-waiter-listens-longer": {
       "read": "2026-12-30T23:15:00Z"
     },
-    "mods-leftovers-build": {
-      "filed": "2026-12-30T23:07:00Z",
-      "read": "2026-12-30T23:07:00Z"
-    },
     "powershell-own-gh-login": {
       "read": "2026-12-28T06:28:07Z"
     },
     "put-checks-key-on-windows-and-cloud": {
       "read": "2026-12-26T20:57:00Z"
     },
-    "qmax-batch-only-ci": {
-      "read": "2026-12-30T22:48:00Z"
-    },
-    "qmax-long-record-names": {
-      "read": "2026-12-30T22:48:00Z"
-    },
     "rotate-gh-token": {
       "read": "2026-12-28T02:55:09Z"
+    },
+    "sessions-save-state-to-git": {
+      "read": "2026-12-30T23:23:00Z"
     },
     "start-pr-reason-tagging": {
       "read": "2026-12-27T21:51:42Z"

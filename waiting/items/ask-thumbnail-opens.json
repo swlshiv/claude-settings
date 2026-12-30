@@ -4,6 +4,12 @@
   "context": "Goal: you can check what you attach before you send it.\nProblem (goal): the small preview does nothing when you press it, and nobody asked you, so should a press open it large?\nBased on (notes): the Ask box attach work left this out as a design choice (mail d12f93a950e1).\nDeparts from: main, a press on an unsent thumbnail does nothing \u2014 it would open the picture large.\nWaiting on: nothing stopped; you.",
   "home": "step ask-files-loose-flaws",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T23:21:45.644Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "?"
+  },
   "n": 1464,
   "options": [
     {
@@ -30,6 +36,8 @@
   "rankWhy": "Nothing waits on it.",
   "recommended": "b",
   "ref": "the Ask box attach work (PR 6068)",
+  "replied": "2026-12-30T17:22:00-06:00",
+  "reply": "Plainer: when you attach a picture in the Ask box, you see a tiny preview before you send. Pressing that preview does nothing today. Should a press show the picture large, so you can check it is the right one?",
   "repo": "swlshiv/claude-settings",
   "short": "Open thumbnail large?",
   "shown": [
