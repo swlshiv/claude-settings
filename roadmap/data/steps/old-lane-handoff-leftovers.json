@@ -8,7 +8,7 @@
  "blockedBy": [],
  "why": "Twelve ended sessions sent their open items by mail on Dec 30; most have no record.",
  "source": "handoffs/port-2026-12-30/old-lane-mails/ on the record branch.",
- "note": "One note per finding on main; check each on main first.",
+ "note": "One note per finding on main; check each on main first. Lane draft PR grant (.claude/CLAUDE.md) says `merge N --ready`; the guard refuses that from a cloud claude-settings lane, which needs `--role lane --step` (hooks/guard_merge.py, lane_ready_hit). Fix the cloud wording only, never the local command (owner 17:02 CST Dec 30: 'gotcha just remember not to break it for local'). Card 1454 asked to archive a session already archived on Dec 29 after the owner's chat yes; the asking session did not close the question.",
  "order": 2306,
- "updatedAt": "2026-12-30T15:41:12-06:00"
+ "updatedAt": "2026-12-30T17:10:13-06:00"
 }
