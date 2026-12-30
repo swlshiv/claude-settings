@@ -6,7 +6,8 @@
    PAGE_URL, under a nonce policy), GET /form serves a bare send form, and GET
    /state and GET /status read the store (the view and status files, and the open mail). GET /status passes GitHub's body of
    the status file through unread, with its content-encoding and no ETag: the file is too large to read, hash and encode
-   inside the CPU limit. GET /design?addr=&item=&design=
+   inside the CPU limit. GET /live?addr=[&list=&after=] sends one GraphQL query for the repo's open and merged pulls,
+   step leases and step files' tree, and passes GitHub's body through unread, as GET /status does. GET /design?addr=&item=&design=
    reads one mockup of one item. GET /frame is the fixed
    page that shows a mockup full size. GET /mail?addr=&id= says whether one mail is open, taken or gone. POST /undo {addr, id} deletes
    one open mail the page wrote: its first line says it is from page/<label>, for any label. GET /repos lists the org's
@@ -509,7 +510,7 @@ async function undo(request, env, deps) {
   }
 }
 
-/* ---------- GET /state, GET /status, GET /mail and GET /design ---------- */
+/* ---------- GET /state, GET /status, GET /live, GET /mail and GET /design ---------- */
 
 // `status` is GitHub's HTTP status, when the failure is one.
 class ReadFailed extends Error {
@@ -731,12 +732,74 @@ async function designRoute(addr, request, env, deps) {
   }
 }
 
+/* GitHub's body as it is: unread, so the runtime sends its packed bytes on and content-encoding names them. No other
+   header of GitHub's goes on. */
+function passOn(upstream) {
+  const headers = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+  const packing = upstream.headers.get("content-encoding");
+  if (packing) headers["content-encoding"] = packing;
+  return new Response(upstream.body, { headers });
+}
+
+/* ---------- GET /live ---------- */
+
+// The lists GET /live can read past one page. Each name is a field of LIVE_QUERY and its cursor variable.
+const LIVE_LISTS = ["pulls", "landed", "leases"];
+// base64 or base64url text, as GitHub writes a cursor.
+const CURSOR = /^[A-Za-z0-9+/_-]+={0,2}$/;
+const LIVE_QUERY = `query($owner:String!,$name:String!,$pulls:String,$landed:String,$leases:String){
+  repository(owner:$owner,name:$name){
+    defaultBranchRef { name }
+    pulls: pullRequests(states:OPEN,first:100,after:$pulls,orderBy:{field:UPDATED_AT,direction:DESC}){
+      pageInfo { hasNextPage endCursor }
+      nodes { number title url headRefName isDraft createdAt updatedAt body }
+    }
+    landed: pullRequests(states:MERGED,first:100,after:$landed,orderBy:{field:UPDATED_AT,direction:DESC}){
+      pageInfo { hasNextPage endCursor }
+      nodes { number title url mergedAt updatedAt baseRefName }
+    }
+    leases: refs(refPrefix:"refs/heads/lease/",first:100,after:$leases){
+      pageInfo { hasNextPage endCursor }
+      nodes { name target { oid ... on Commit { message } } }
+    }
+    stepsTree: object(expression:"${RECORD_BRANCH}:roadmap/data/steps"){ oid }
+  }
+}`;
+
+/* GET /live's part after the key and address checks. */
+async function liveRoute(addr, request, env, deps) {
+  const query = new URL(request.url).searchParams;
+  const [list, after] = [query.get("list"), query.get("after")];
+  if ((list === null && after !== null) || (list !== null && !LIVE_LISTS.includes(list))) return reply({ error: "bad list" }, 400);
+  if (after !== null && !CURSOR.test(after)) return reply({ error: "bad cursor" }, 400);
+  let res;
+  try {
+    const [owner, name] = storeTarget(addr, env).repo.split("/");
+    const app = readApp(env);
+    const token = await installationToken(app, deps);
+    res = await deps.fetch(`${GITHUB}/graphql`, {
+      method: "POST",
+      headers: { ...ghHeaders(token), "content-type": "application/json" },
+      body: JSON.stringify({ query: LIVE_QUERY, variables: { owner, name, ...(after === null ? {} : { [list]: after }) } }),
+    });
+    if (res.status !== 200) {
+      dropRefusedToken(app, res.status);
+      throw new ReadFailed(`GitHub answered ${res.status}`);
+    }
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: `live read failed${err instanceof ReadFailed ? ` (${err.message})` : ""}` }, 502);
+  }
+  return passOn(res);
+}
+
 /* The device key first, then the address, then any read. */
 async function readRoute(kind, request, env, deps) {
   if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
   const addr = new URL(request.url).searchParams.get("addr");
   if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
   if (kind === "design") return designRoute(addr, request, env, deps);
+  if (kind === "live") return liveRoute(addr, request, env, deps);
   if (kind === "mail") {
     const id = new URL(request.url).searchParams.get("id");
     if (!safeId(id)) return reply({ error: "bad id" }, 400);
@@ -757,11 +820,7 @@ async function readRoute(kind, request, env, deps) {
       if (err instanceof ConfigError) return reply({ error: err.message }, 500);
       return reply({ error: `status read failed${repoReason(err)}` }, 502);
     }
-    // The body stays unread, so the runtime sends GitHub's packed bytes on as they are and content-encoding names them.
-    const headers = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
-    const packing = upstream.headers.get("content-encoding");
-    if (packing) headers["content-encoding"] = packing;
-    return new Response(upstream.body, { headers });
+    return passOn(upstream);
   }
   // Mail first, then the view. A capture writes the view and then takes the mail, so one that lands between the two
   // reads leaves the answer in the reply. Reads started together could miss it in both.
@@ -1204,7 +1263,7 @@ export async function route(request, env, deps = {}) {
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/undo") return request.method === "POST" ? undo(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/repos") return request.method === "GET" ? reposRoute(request, env, d) : reply({ error: "method not allowed" }, 405);
-  if (path === "/state" || path === "/status"|| path === "/mail" || path === "/design") {
+  if (path === "/state" || path === "/status" || path === "/live" || path === "/mail" || path === "/design") {
     return request.method === "GET" ? readRoute(path.slice(1), request, env, d) : reply({ error: "method not allowed" }, 405);
   }
   return reply({ error: "not found" }, 404);
