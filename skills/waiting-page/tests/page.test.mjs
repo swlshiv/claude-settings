@@ -18843,6 +18843,11 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     store.liveSeen.push(seen);
     const answer = seen.list ? store.livePages[seen.list + ":" + seen.after] ?? 500 : store.live;
     if (answer === null) await r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not found"}' });
+    // The sessions store's Worker side is not settled, so this read does not go through route().
+    else if (seen.list === "sessions") {
+      seen.status = typeof answer === "number" ? 502 : 200;
+      await r.fulfill({ status: seen.status, contentType: "application/json", body: typeof answer === "number" ? '{"error":"sessions read failed"}' : JSON.stringify(answer) });
+    }
     else {
       const gh = async (url, opts) => (!String(url).endsWith("/graphql") ? github(url, opts)
         : new Response(typeof answer === "number" ? "{}" : JSON.stringify(answer), { status: typeof answer === "number" ? answer : 200 }));
@@ -19932,17 +19937,19 @@ const HOSTED_BUILD = {
   },
 };
 
-test("hosted page: a status file with the build key and a live read draws open items as the artifact page does, live rows, and no stalled group or threads chip", async (t) => {
-  const data = { ...HOSTED_STEPS, steps: { ...HOSTED_STEPS.steps, stuck: { title: "Stalled step wren", status: "doing", order: 1, updatedAt: "2026-10-27T00:00:00Z" } } };
+test("hosted page: with a live read and a failed sessions read, a status file with the build key draws live rows, no Stalled anywhere and no threads chip", async (t) => {
+  const data = { ...HOSTED_STEPS, steps: { ...HOSTED_STEPS.steps, stuck: { title: "Quiet step wren", status: "doing", order: 1, updatedAt: "2026-10-27T00:00:00Z" } } };
   const store = hostStore({ view: viewOf({ items: [DECISION] }) });
-  store.status = { ...data, build: HOSTED_BUILD };
-  store.live = liveReply();
+  Object.assign(store, { status: { ...data, build: HOSTED_BUILD }, live: liveReply(), livePages: SESSIONS_FAIL });
   const page = await openHost(t, store); if (!page) return;
   await askLive(page, store, 1);
   assert.ok(await holds(page, () => document.getElementById("svLanded")?.textContent.includes("Live merged teal")), "the live landed pull is not drawn");
   const artifact = await artifactParts(t, data, HOSTED_BUILD, ["#svOpen", "#svWip"]);
-  assert.match(artifact[1], /1 stalled[\s\S]*Stalled step wren/, "setup: the artifact page draws no stalled step");
-  assert.equal(await partText(page, "#svOpen"), artifact[0], "#svOpen differs from the artifact page's for the same data");
+  assert.match(artifact[1], /1 stalled[\s\S]*Quiet step wren/, "setup: the artifact page draws no stalled step");
+  const open = await partText(page, "#svOpen");
+  const row = await page.locator("#s-stuck").evaluate((li) => li.querySelector(".orow").getAttribute("aria-label") + " " + li.textContent);
+  assert.doesNotMatch(open + " " + row, /stalled/i, "Open items says Stalled with a live read: " + open);
+  assert.match(row, /marked in progress/i, "the step's Open items row does not read marked in progress: " + row);
   const wipShown = await partText(page, "#svWip");
   assert.equal(await page.locator("#svWip li.ws.stl, #svWip .tag.stl").count(), 0, "the hosted tab draws a stalled group: " + wipShown);
   assert.doesNotMatch(wipShown, /\d+ stalled|No step is stalled/i, "the hosted tab counts stalled steps");
@@ -20066,9 +20073,15 @@ async function askLive(page, store, n) {
   await page.evaluate(() => fetch("/turn").catch(() => {}));
   await frameWait(page, 3);
 }
-async function openLive(t, { file = { ...HOSTED_STEPS, build: HOSTED_BUILD }, live = liveReply(), pages = {} } = {}) {
+// The sessions read answers a missing store unless a case passes `sessions`: plain rows, or an HTTP status it fails with.
+// This helper is the one place that knows the store's shape: rows of {id, repo, title, code, state, why, since, at}, a string
+// for a file that cannot be read, or null for no store.
+const sessionsReply = (rows) => ({ data: { repository: { sessions: rows && { entries: rows.map((r, i) => ({ name: (r.id || "bad" + i) + ".json",
+  object: { text: typeof r === "string" ? r : JSON.stringify(r), isTruncated: false } })) } } } });
+const SESSIONS_FAIL = { "sessions:null": 500 };
+async function openLive(t, { file = { ...HOSTED_STEPS, build: HOSTED_BUILD }, live = liveReply(), pages = {}, sessions = null } = {}) {
   const store = hostStore({ view: viewOf({ items: [DECISION] }) });
-  Object.assign(store, { status: file, live, livePages: pages });
+  Object.assign(store, { status: file, live, livePages: { "sessions:null": typeof sessions === "number" ? sessions : sessionsReply(sessions), ...pages } });
   const page = await openHost(t, store, { timers: true, clock: LIVE_NOW }); if (!page) return {};
   await askLive(page, store, 1);
   return { page, store };
@@ -20235,14 +20248,14 @@ test("hosted page: a step is in progress by a live lease, or as a doing step wit
   assert.doesNotMatch(await textOf(page, "#svWip"), /Steps not read|marked in progress/i, "Work in progress says steps are not read, or folds a matched step");
 });
 
-test("hosted page: doing steps with no live lease and no open pull fold into one line, a valid pause shows Paused, and none reads stalled", async (t) => {
+test("hosted page: with sessions unread, doing steps with no live lease and no open pull fold into one line, a valid pause shows Paused, and none reads stalled", async (t) => {
   const steps = {
     quiet: doing("Step quiet"), gone: doing("Step given back", { order: 2 }),
     bad: doing("Step bad pause", { order: 3, paused: { why: "no one decides" } }),
     rest: doing("Step paused", { order: 4, paused: { why: "Waits for numbers.", decides: "owner", at: "2026-10-28T16:00:00Z", by: "triage" } }),
   };
   const build = { ...HOSTED_BUILD, stalled: { why: null, steps: [{ id: "quiet", fix: "todo" }, { id: "gone", fix: "todo" }, { id: "bad", fix: "todo" }], paused: ["rest"], badPause: [{ id: "bad", why: "it names no one to decide" }], items: [], itemsWhy: null } };
-  const { page } = await openLive(t, { file: stepFile(steps, build), live: liveReply({ pulls: [], leases: [lease("gone", "lease step-gone\nexpires: 0\nreleased: 1\nby: give")] }) }); if (!page) return;
+  const { page } = await openLive(t, { sessions: 500, file: stepFile(steps, build), live: liveReply({ pulls: [], leases: [lease("gone", "lease step-gone\nexpires: 0\nreleased: 1\nby: give")] }) }); if (!page) return;
   assert.ok(await hasText(page, "#svWip", "marked in progress"), "no fold line: " + (await textOf(page, "#svWip")));
   const said = await partText(page, "#svWip");
   assert.match(said, /3 marked in progress, with no live lease and no open pull request\. Sessions are not read\./, "the fold line: " + said);
@@ -20286,6 +20299,107 @@ test("hosted page: a live step tree that differs from the file's says the steps 
     else assert.doesNotMatch(said, /steps changed since/i, `${name}: the page says the steps changed`);
     await page.close();
   }
+});
+
+// ---------------------------------------------------------------- the hosted page: session files (list=sessions)
+
+const CLOUD_A = "session_01DDDDDDDDDDDDDDDDDDDD", CLOUD_B = "session_01EEEEEEEEEEEEEEEEEEEE", CLOUD_C = "session_01FFFFFFFFFFFFFFFFFFFF";
+const LOCAL_UUID = "0a1b2c3d-1111-2222-3333-444455556666";
+const FRESH = "2026-11-02T17:30:00Z"; // half an hour before LIVE_NOW
+let sessionNo = 0;
+const sess = (title, state = "working", at = FRESH, over = {}) => ({ id: "session_01" + String(++sessionNo).padStart(20, "0"), repo: HOST_ADDR,
+  title, code: "", state, why: "", since: at, at, ...over });
+// Where a session's row sits in Live work: in view, or in a fold inside it (`fold` numbers each fold), open or closed.
+const rowsOf = (page, titles) => page.evaluate((names) => {
+  const folds = [...document.querySelectorAll("#svWip details.live details")];
+  return names.map((name) => {
+    const li = [...document.querySelectorAll("#svWip details.live li")].find((x) => !x.querySelector("li") && x.textContent.includes(name));
+    if (!li) return { drawn: false };
+    const fold = li.closest("details:not(.live)");
+    return { drawn: true, fold: folds.indexOf(fold), open: !!fold?.open, text: li.textContent.replace(/\s+/g, " ") };
+  });
+}, titles);
+const counts = (page) => page.locator("#svWip details.live > summary .tag[class*=st-]").allTextContents();
+
+test("hosted page: a blocked session stays in view with its age for 7 days, a working one silent for 3 hours reads no word since and is not counted, and a failed one shows its reason", async (t) => {
+  const { page } = await openLive(t, { sessions: [
+    sess("Lane asks kite", "blocked", "2026-10-31T16:00:00Z"), sess("Lane asked long ago", "blocked", "2026-10-25T16:00:00Z"), sess("Lane silent ibis", "working", "2026-11-02T15:00:00Z"),
+    sess("Lane busy wren", "working"), sess("Lane broke dove", "failed", FRESH, { why: "usage limit reached" })] }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane asks kite"), "no session row is drawn: " + (await textOf(page, "#svWip")));
+  const [asks, silent, busy, broke] = await rowsOf(page, ["Lane asks kite", "Lane silent ibis", "Lane busy wren", "Lane broke dove"]);
+  assert.match(asks.text, /asking in its chat/i, "a blocked session does not say it asks");
+  assert.equal(asks.fold, -1, "a blocked session 2 days old is folded away");
+  const [gone] = await rowsOf(page, ["Lane asked long ago"]);
+  assert.ok(gone.drawn && gone.fold >= 0 && !gone.open, "a session blocked 8 days is not in a closed fold: " + JSON.stringify(gone));
+  assert.match(asks.text, /2\s*days|50\s*h/i, "the blocked row does not show its age: " + asks.text);
+  assert.match(silent.text, /no word since [^.]*(09:00|15:00)/i, "a working session silent 3 hours does not say so: " + silent.text);
+  assert.doesNotMatch(busy.text, /no word since/i, "a fresh working session reads silent");
+  assert.match(broke.text, /usage limit reached/, "a failed session does not show its reason");
+  const said = await counts(page);
+  assert.ok(said.some((c) => /^1 working$/.test(c.trim())), "the working count is not 1: " + JSON.stringify(said));
+  assert.doesNotMatch(await textOf(page, "#svWip"), /sessions are not read|sessions not read/i, "the tab says sessions are not read, though they were");
+});
+
+test("hosted page: a session stopped 25 hours ago sits in a closed fold, and another repo's sessions sit in one closed fold", async (t) => {
+  const elsewhere = { repo: "repo/acme-gadgets" };
+  const { page } = await openLive(t, { sessions: [
+    sess("Lane old heron", "stopped", "2026-11-01T17:00:00Z"), sess("Lane new stork", "stopped"),
+    sess("Gadget lane one", "working", FRESH, elsewhere), sess("Gadget lane two", "blocked", FRESH, elsewhere)] }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane new stork"), "no session row is drawn");
+  const [old, fresh, one, two] = await rowsOf(page, ["Lane old heron", "Lane new stork", "Gadget lane one", "Gadget lane two"]);
+  assert.equal(fresh.fold, -1, "a session stopped just now is folded away");
+  assert.ok(old.drawn && old.fold >= 0 && !old.open, "a session stopped 25 hours ago is not in a closed fold: " + JSON.stringify(old));
+  assert.ok(one.drawn && one.fold >= 0 && !one.open && one.fold === two.fold, "another repo's sessions are not in one closed fold: " + JSON.stringify([one, two]));
+  assert.notEqual(old.fold, one.fold, "this repo's old session sits with the other repo's");
+  assert.doesNotMatch((await counts(page)).join(), /working|asking/, "another repo's sessions are counted as this repo's");
+});
+
+test("hosted page: a session file that cannot be read does not hide the others", async (t) => {
+  const { page } = await openLive(t, { sessions: ["{not json", "null", sess("Lane busy wren")] }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane busy wren"), "a bad file hid the good one: " + (await textOf(page, "#svWip")));
+});
+
+test("hosted page: a session joins its step by the lease holder and its pull by the id in the pull's body, cloud and local", async (t) => {
+  const steps = { held: { title: "Step held by cloud", status: "todo", order: 1, updatedAt: "2026-10-27T00:00:00Z" }, mine: { title: "Step held by local", status: "todo", order: 2, updatedAt: "2026-10-27T00:00:00Z" } };
+  const held = (step, holder) => lease(step, `lease step-${step}\nholder: ${holder}\ntaken: 2026-10-31T15:00:00Z`);
+  const { page } = await openLive(t, { file: stepFile(steps),
+    live: liveReply({ leases: [held("held", CLOUD_A), held("mine", LOCAL_UUID)], pulls: [livePull(71, { body: "https://claude.ai/code/" + CLOUD_A }), livePull(72, { body: "local_" + LOCAL_UUID })] }),
+    sessions: [sess("Lane cloud finch", "working", FRESH, { id: CLOUD_A }), sess("Lane local robin", "working", FRESH, { id: "local_" + LOCAL_UUID })] }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane cloud finch"), "no session row is drawn");
+  const [cloud, local] = await rowsOf(page, ["Lane cloud finch", "Lane local robin"]);
+  for (const [name, row, step, pull] of [["cloud", cloud, "held", "#71"], ["local", local, "mine", "#72"]]) {
+    assert.ok(row.drawn && row.text.includes("step " + step), `the ${name} session's row does not name its step: ${row.text}`);
+    assert.ok(row.text.includes(pull), `the ${name} session's row does not name its pull: ${row.text}`);
+  }
+  assert.match(await stepRowLive(page, "held").textContent(), /Lane cloud finch/, "the step's row does not name its session");
+});
+
+test("hosted page: one line counts the sessions that a live lease or an open pull names and that have no state file", async (t) => {
+  const steps = { held: { title: "Step held", status: "todo", order: 1, updatedAt: "2026-10-27T00:00:00Z" } };
+  // CLOUD_A is named twice and counts once, CLOUD_B once, and CLOUD_C has a file.
+  const { page } = await openLive(t, { file: stepFile(steps), sessions: [sess("Lane known", "working", FRESH, { id: CLOUD_C })],
+    live: liveReply({ leases: [lease("held", `lease step-held\nholder: ${CLOUD_A}\ntaken: 2026-10-31T15:00:00Z`)],
+      pulls: [livePull(71, { body: CLOUD_A }), livePull(72, { body: CLOUD_B }), livePull(73, { body: CLOUD_C })] }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane known"), "no session row is drawn");
+  assert.match(await textOf(page, "#svWip"), /\b2\b[^.]*sessions?[^.]*reported no state/i, "no line counts the 2 sessions with no file");
+});
+
+for (const [name, sessions] of [["GitHub fails", 500], ["GitHub answers with an error", null]]) {
+  test(`hosted page: a sessions read that ${name} says Sessions not read, never zero, and the pull lists stay live`, async (t) => {
+    const pages = sessions === null ? { "sessions:null": { ...sessionsReply(null), errors: [{ path: ["repository", "sessions"], message: "timeout" }] } } : {};
+    const { page } = await openLive(t, { sessions, pages }); if (!page) return;
+    assert.ok(await hasText(page, "#svWip", "Sessions not read"), "a failed sessions read is not said: " + (await textOf(page, "#svWip")));
+    const said = await textOf(page, "#svWip");
+    assert.doesNotMatch(said, /No thread is open|no session has reported|\b0 working/i, "a failed sessions read reads as zero");
+    assert.match(said, /Live pull amber/, "the open pulls did not stay live");
+    assert.match(await textOf(page, "#svLanded"), /Live merged teal/, "Recently landed did not stay live");
+  });
+}
+
+test("hosted page: a missing sessions branch says that no session has reported yet", async (t) => {
+  const { page } = await openLive(t); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "No session has reported yet"), "a missing branch is not said: " + (await textOf(page, "#svWip")));
+  assert.doesNotMatch(await textOf(page, "#svWip"), /sessions not read|sessions are not read/i, "a missing branch reads as a failed read");
 });
 
 // ---------------------------------------------------------------- the hosted page as the Worker's GET / serves it, under its own policy
