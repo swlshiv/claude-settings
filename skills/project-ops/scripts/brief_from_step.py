@@ -3,7 +3,9 @@
 
     python3 brief_from_step.py SLUG [--repo DIR] [--ref REF] [--topic SLUG] [--cap N]
         [--role R] [--files PATH...] [--round N] [--prior-work TEXT] [--json]
-        [--task-file F --plan-file F]
+        [--screens S...] [--mockup PATH] [--blind B...]
+    python3 brief_from_step.py [SLUG] --role R --task TEXT [--done CHECK] [--push BRANCH] [--finding TEXT]
+        [--pr N] [--head SHA] [and the role flags above]
     python3 brief_from_step.py --role refuter --task-file F --plan-file F [--cap N]
 
 The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin's record branch).
@@ -25,14 +27,21 @@ for each under Done-check. `--prior-work` fills the Prior work line; without it 
 call needs none (the guard adds the hits block to it). `--json` prints {prompt, subagent_type, model,
 effort}, the model and effort from the round rows and the role rows of decision agent-model-cap. The brief is judged by
 guard.spawn_brief_hits before it prints. A designer brief is the non-blind form; a
-blind designer brief is built from its own template (decision blind-briefs-use-a-template).
+blind designer brief is built from its own template (decision blind-briefs-use-a-template). A designer, design-reviewer
+or record-writer brief has no failure classes and no test line. A design-reviewer brief has a line each for the screens,
+the mockup and the blind findings (`--screens`, `--mockup`, `--blind`).
+
+`--task TEXT` is an agent role's brief with the typed task in place of the step's title and why; it needs no SLUG. With a
+SLUG the rulings and the other step fields still come from the step; with none, Rulings says that no step was named. Such a
+brief prints no marker: each part the role needs and nobody gave is left out and named on one stderr line,
+`brief: not given: <part>, <part>`, with exit 0. `--done`, `--push`, `--finding`, `--pr` and `--head` need `--task`.
 
 `--role refuter` reads no step, so it needs no SLUG, and a SLUG given changes nothing. It prints the file of
 `--task-file` and the file of `--plan-file` word for word under `## Task brief` and `## Plan`, then the report-cap line
 and the verdict instruction, and nothing else (decision plan-refuter). A file that is missing, unreadable or empty exits
 1 with the file's name on stderr and prints nothing. The printer does not judge a refuter brief with the guard; the
 guard passes the printed form. `--json` and the step flags (--repo, --ref, --topic, --files, --round, --prior-work)
-fit no refuter run. Every other role needs SLUG.
+fit no refuter run, and nor do the `--task` flags. Every other role needs SLUG or `--task`.
 `--task-file` and `--plan-file` fit no other role.
 
 Exit 0 with the brief on stdout; exit 1 when the step file is missing or unreadable; exit 2 on a bad argument; exit 3
@@ -40,9 +49,10 @@ when the guard's brief checks refuse the brief (the rule and its reason on stder
 Cost: four git reads: the two of ruled_store.read_store, one more ls-tree of the ruling folder to count unreadable
 files, and one cat-file --batch for the step. With no `--ref`, naming the record branch reads the repo's layout extras
 file and starts no git. A role brief with `--files` also runs `mutate_guard.py --tests-for` once per
-path, a subprocess each. No file is written.
+path, a subprocess each, side by side. No file is written.
 """
 import argparse
+import concurrent.futures
 import json
 import os
 import re
@@ -217,7 +227,16 @@ ROLE_AGENT = {"builder": "builder", "test-author": "test-author", "reviewer": "r
 UNPRINTED_AGENTS = ("claude", "general-purpose", "claude-code-guide")
 ROUND_ROLES = ("builder", "reviewer")  # a brief for these may open with `Round N of 3`
 EXPLORE_FIELDS = ("Task", "Files", "Rulings", "Report cap")  # a read-only search has no failure classes or done check
-EXPLORE_DROPS = ("Fences:", "For test or merge changes")  # Task lines of a role that changes nothing
+TEST_LINE = "For test or merge changes"  # the start of the template's test lines
+EXPLORE_DROPS = ("Fences:", TEST_LINE)  # Task lines of a role that changes nothing
+NO_TEST_ROLES = ("designer", "design-reviewer", "record-writer")  # no failure classes and no test line
+WRITER_ROLES = ("builder", "test-author", "designer", "record-writer")  # they commit, so they need a branch and fences
+PR_ROLES = ("reviewer", "fix-verifier")
+NO_STEP_RULINGS = "No step was named, so no ruling was read."
+# The lines of a design-reviewer brief: (label, the `given` key and flag name, the part's name, the marker).
+SCREEN_SLOTS = (("Screens", "screens", "screens", "<coordinator names the screens or routes to judge>"),
+                ("Mockup", "mockup", "mockup", "<coordinator names the mockup path, or none>"),
+                ("Blind findings", "blind", "blind list", "<coordinator names the blind findings list>"))
 GRANT_PREFIX = "Grant:"  # a line of the step's Why that grants the lane something; a role's brief never carries it
 FINDING_LINE = "Finding: <coordinator names the finding the fix answers>"
 ROLE_TASK_LINE = {  # the line a role's Task adds; a <...> part is for the coordinator to fill
@@ -254,38 +273,90 @@ def template_sections():
 def suites_for(files):
     """The sorted suites `mutate_guard.py --tests-for` names for the `--files` paths, each once. A run that fails adds
     `unknown (...)` for that path, never a silent gap."""
-    suites, unknown = set(), []
-    for path in files:
+    def lookup(path):
         # No timeout here: each caller bounds the run (the printer's test runs the CLI with timeout=60; an agent's
         # shell tool has its own cut-off), and a pinned number would only guess at the machine's speed.
-        done = _nowindow.run([sys.executable, os.path.join(ROOT, "hooks", "mutate_guard.py"), "--tests-for", path],
+        return _nowindow.run([sys.executable, os.path.join(ROOT, "hooks", "mutate_guard.py"), "--tests-for", path],
                              capture_output=True, text=True, cwd=ROOT)
-        lines = [l.strip() for l in done.stdout.splitlines() if l.strip()]
-        if done.returncode != 0 or any(l.startswith("ERROR") for l in lines):
-            unknown.append("unknown (suites for %s)" % path)
-        else:
-            suites.update(lines)
+
+    suites, unknown = set(), []
+    # Each lookup is its own process that parses the whole suite tree, so the paths run side by side.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(files), os.cpu_count() or 1)) as pool:
+        for path, done in zip(files, pool.map(lookup, files)):
+            lines = [l.strip() for l in done.stdout.splitlines() if l.strip()]
+            if done.returncode != 0 or any(l.startswith("ERROR") for l in lines):
+                unknown.append("unknown (suites for %s)" % path)
+            else:
+                suites.update(lines)
     return sorted(suites) + unknown
 
 
-def role_markers(role, rnd):
+def role_markers(role, rnd, finding=FINDING_LINE):
     """The lines a role's brief opens with, in order: its round or fix-check marker. A fix verifier's brief also has a finding
-    line, so the verifier knows what it checks."""
+    line, so the verifier knows what it checks. A `finding` of None leaves that line out."""
     lines = []
     if role == "fix-verifier":
         lines.append(FIX_CHECK_MARKER)  # glossary-ok: the name is the code's own; the rename to fix verifier is not built
-        lines.append(FINDING_LINE)
+        if finding is not None:
+            lines.append(finding)
         return lines
     if role in ROUND_ROLES and rnd > 1:
         lines.append("Round %d of 3" % rnd)
     return lines
 
 
-def role_task(body, role, prior_work):
+def role_drops(role):
+    """The starts of the template's Task lines that `role` does not carry."""
+    if role == "explore":
+        return EXPLORE_DROPS
+    return (TEST_LINE,) if role in NO_TEST_ROLES else ()
+
+
+def typed_task(section, role, has_step, given, prior_work):
+    """(body, the parts not given, the values its placeholders take) of the Task section for a typed task. It is built from
+    the template's raw lines, so no line of the typed text is filtered or filled again. No line holds a marker."""
+    values, missing, out = {"title": given["task"].strip("\n")}, [], []
+
+    def slot(label, key, part, value):
+        if value:
+            out.append("%s: {{%s}}" % (label, key))
+            values[key] = value
+        else:
+            missing.append(part)
+
+    for line in section.split("\n"):
+        if line.startswith(("Why:",) + role_drops(role)) or (line.startswith("Source:") and not has_step):
+            continue
+        if line.startswith(PRIOR_WORK_PREFIX):
+            if prior_work:
+                slot(PRIOR_WORK_PREFIX[:-1], "prior_work", "prior work", prior_work)
+        elif line.startswith("[agent] Push to:"):
+            if given.get("push") or role in WRITER_ROLES:
+                slot("Push to", "push", "push", given.get("push"))
+        elif line.startswith("Fences:"):
+            if role in WRITER_ROLES:
+                missing.append("fences")  # no flag gives them; the typed task carries any it has
+        else:
+            out.append(line)
+    if role == "explore":
+        out.append(ROLE_TASK_LINE[role])
+    elif role == "test-author":
+        missing.append("old sha")  # no flag gives it
+    elif role in PR_ROLES:
+        pr = given.get("pr")
+        slot("PR", "pr", "pr", None if pr is None else "#%d" % pr)
+        slot("Head", "head", "head", given.get("head"))
+    elif role == "design-reviewer":
+        for label, key, part, _ in SCREEN_SLOTS:
+            slot(label, key, part, given.get(key))
+    return "\n".join(out).rstrip("\n"), missing, values
+
+
+def role_task(body, role, prior_work, given):
     """The Task body for a role: the Prior work line filled from `prior_work`, else left out; and the role's own line."""
     out = []
     for line in body.split("\n"):
-        if role == "explore" and line.startswith(EXPLORE_DROPS):
+        if line.startswith(role_drops(role)):
             continue
         if not line.startswith(PRIOR_WORK_PREFIX):
             out.append(line)
@@ -293,6 +364,8 @@ def role_task(body, role, prior_work):
             out.append("%s %s" % (PRIOR_WORK_PREFIX, prior_work))
     if role in ROLE_TASK_LINE:
         out.append(ROLE_TASK_LINE[role])
+    if role == "design-reviewer":
+        out += ["%s: %s" % (label, given.get(key) or marker) for label, key, _, marker in SCREEN_SLOTS]
     return "\n".join(out)
 
 
@@ -310,31 +383,59 @@ def role_done_check(check, files):
     return "%s\nSuites for the files (`mutate_guard.py --tests-for`): %s" % (check, ", ".join(suites_for(files)) or "none")
 
 
-def role_brief(slug, role, repo=".", ref=None, topic=None, cap=None, files=(), rnd=1, prior_work=None):
-    """The brief text for one agent role on step `slug`. A `ref` of None is default_ref(repo). Raises NoStep for a
-    missing step."""
-    if ref is None:
-        ref = default_ref(repo)
-    step = read_step(slug, repo, ref)
-    values = step_values(slug, step, repo, ref, topic, cap)
-    # The lane's grant line is the lane's own; a role's brief drops it from the step's Why.
-    values["why"] = "\n".join(l for l in values["why"].split("\n") if not l.lstrip().startswith(GRANT_PREFIX))
+def role_brief(slug, role, repo=".", ref=None, topic=None, cap=None, files=(), rnd=1, prior_work=None, given=None):
+    """(brief text, parts not given) for one agent role. `given` holds what the caller typed: `task`, `done`, `push`,
+    `finding`, `pr`, `head` and the SCREEN_SLOTS keys. With no `task` the brief is the step's, and no part is reported.
+    A `slug` of None reads no step, and needs a `task`. A `ref` of None is default_ref(repo). Raises NoStep for a missing
+    step."""
+    given = given or {}
+    typed = given.get("task") is not None
+    if slug is None:
+        step, values = {}, {"files": "", "rulings": NO_STEP_RULINGS, "cap": cap_text(cap)}
+    else:
+        if ref is None:
+            ref = default_ref(repo)
+        step = read_step(slug, repo, ref)
+        values = step_values(slug, step, repo, ref, topic, cap)
     sections = template_sections()
     files = list(files)
     kind = "plan" if role == "plan" else "agent"
     first = lambda name: fill(sections[name].split("\n\n")[0], values, step, kind)  # noqa: E731  a role keeps a section's first paragraph
+    missing, finding = [], FINDING_LINE
+    if typed:
+        task, missing, typed_values = typed_task(sections["Task"], role, slug is not None, given, prior_work)
+        values.update(typed_values)
+        task = fill(task, values, step, kind)
+        finding = None
+        if role == "fix-verifier":
+            if given.get("finding"):
+                finding = "Finding: %s" % given["finding"]
+            else:
+                missing.insert(0, "finding")
+        listed = "\n".join(l for l in role_files(values["files"], files).split("\n") if l and l != FILES_MARKER)
+        if not listed:
+            missing.append("files")
+        done = str(given.get("done") or step.get("done_check") or "").strip()
+        values["check"] = check_line(dict(step, done_check=done)) if done else ""
+        if not done and role != "explore":
+            missing.append("done-check")
+    else:
+        # The lane's grant line is the lane's own; a role's brief drops it from the step's Why.
+        values["why"] = "\n".join(l for l in values["why"].split("\n") if not l.lstrip().startswith(GRANT_PREFIX))
+        task = role_task(fill(sections["Task"], values, step, kind), role, prior_work, given)
+        listed = role_files(values["files"], files)
     bodies = {
-        "Task": role_task(fill(sections["Task"], values, step, kind), role, prior_work),
-        "Files": role_files(values["files"], files),
+        "Task": task,
+        "Files": listed,
         "Rulings": values["rulings"],
-        "Failure classes": sections["Failure classes"],
-        "Done-check": role_done_check(first("Done-check"), files),
+        "Failure classes": "" if role in NO_TEST_ROLES else sections["Failure classes"],
+        "Done-check": "" if role == "explore" else role_done_check(first("Done-check"), files).lstrip("\n"),
         "Report cap": first("Report cap"),  # the template's `[agent]` line: an agent has no triage, coordinator or other repo
     }
-    head = role_markers(role, rnd)
+    head = role_markers(role, rnd, finding)
     fields = EXPLORE_FIELDS if role == "explore" else BRIEF_FIELDS
     return "".join(line + "\n" for line in head) + ("\n" if head else "") \
-        + "\n\n".join("## %s\n\n%s" % (name, bodies[name]) for name in fields) + "\n"
+        + "\n\n".join("## %s\n\n%s" % (name, bodies[name]) for name in fields if bodies[name]) + "\n", missing
 
 
 def refused(role, text):
@@ -397,8 +498,8 @@ ROLES = ("lane",) + tuple(ROLE_AGENT) + ("refuter",)
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(description="Print a brief for one roadmap step.")
-    ap.add_argument("slug", nargs="?")  # required for every role but the refuter, checked below
+    ap = argparse.ArgumentParser(description="Print a brief for one roadmap step or one typed task.")
+    ap.add_argument("slug", nargs="?")  # a role other than the refuter needs it or --task, checked below
     ap.add_argument("--repo")  # no argparse default here or on --ref, so the refuter branch sees whether one was given
     ap.add_argument("--ref")
     ap.add_argument("--topic")
@@ -410,12 +511,26 @@ def main(argv):
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--task-file")
     ap.add_argument("--plan-file")
+    for flag in ("--task", "--done", "--push", "--finding", "--head", "--mockup"):
+        ap.add_argument(flag)
+    ap.add_argument("--pr", type=int)
+    ap.add_argument("--screens", nargs="+")
+    ap.add_argument("--blind", nargs="+")
     a = ap.parse_args(argv)
+    # What the caller typed for a role's brief, keyed as role_brief reads it; a flag not given is absent.
+    keys = ("task", "done", "push", "finding", "pr", "head", "screens", "mockup", "blind")
+    given = {k: ", ".join(v) if isinstance(v, list) else v for k, v in ((k, getattr(a, k)) for k in keys)
+             if v is not None}
+    blank = ["--%s" % k for k, v in given.items() if isinstance(v, str) and not v.strip()]
+    if blank:
+        print("brief_from_step: %s is empty" % ", ".join(blank), file=sys.stderr)
+        return 2
     if a.role == "refuter":
         # The refuter's brief is its two files; every other flag is about a step's brief.
-        misfit = [f for f, given in (("--repo", a.repo is not None), ("--ref", a.ref is not None),
-                                     ("--topic", a.topic is not None), ("--files", a.files), ("--round", a.rnd),
-                                     ("--prior-work", a.prior_work), ("--json", a.json)) if given]
+        misfit = [f for f, used in (("--repo", a.repo is not None), ("--ref", a.ref is not None),
+                                    ("--topic", a.topic is not None), ("--files", a.files), ("--round", a.rnd),
+                                    ("--prior-work", a.prior_work), ("--json", a.json)) if used]
+        misfit += ["--%s" % k for k in given]  # the --task flags fit no refuter run
         absent = [f for f, given in (("--task-file", a.task_file), ("--plan-file", a.plan_file)) if not given]
         if misfit or absent:
             print("brief_from_step: %s" % ("--role refuter needs %s" % " and ".join(absent) if absent else
@@ -428,21 +543,36 @@ def main(argv):
             return 1
         return 0
     if a.slug is None:
-        ap.error("the following arguments are required: slug")
+        if a.task is None:
+            ap.error("the following arguments are required: slug (or --task)")
+        unread = [f for f, v in (("--repo", a.repo), ("--ref", a.ref), ("--topic", a.topic)) if v is not None]
+        if unread:
+            print("brief_from_step: %s needs a step slug" % ", ".join(unread), file=sys.stderr)
+            return 2
     repo = "." if a.repo is None else a.repo
     other = ROLES[1:]  # every role but the lane
     flags = (("--files", a.files, other), ("--round", a.rnd, ROUND_ROLES), ("--prior-work", a.prior_work, other),
              ("--json", a.json, other),
-             ("--task-file", a.task_file, ()), ("--plan-file", a.plan_file, ()))  # (flag, given, the roles it fits)
-    misfit = [flag for flag, given, fits in flags if given and a.role not in fits]  # each flag once
+             ("--task-file", a.task_file, ()), ("--plan-file", a.plan_file, ()),
+             ("--task", "task" in given, other), ("--done", "done" in given, tuple(r for r in other if r != "explore")),
+             ("--push", "push" in given, other), ("--finding", "finding" in given, ("fix-verifier",)),
+             ("--pr", "pr" in given, PR_ROLES), ("--head", "head" in given, PR_ROLES)) + tuple(
+             ("--%s" % key, key in given, ("design-reviewer",)) for _, key, _, _ in SCREEN_SLOTS)
+    misfit = [flag for flag, used, fits in flags if used and a.role not in fits]  # (flag, used, roles it fits); once each
     if misfit:
         print("brief_from_step: %s does not apply to --role %s" % (", ".join(misfit), a.role), file=sys.stderr)
         return 2
+    untasked = [] if "task" in given else ["--%s" % k for k in ("done", "push", "finding", "pr", "head") if k in given]
+    if untasked:
+        print("brief_from_step: %s needs --task" % ", ".join(untasked), file=sys.stderr)
+        return 2
+    missing = []
     try:
         if a.role == "lane":
             out = build(a.slug, repo, a.ref, a.topic, a.cap)
         else:
-            out = role_brief(a.slug, a.role, repo, a.ref, a.topic, a.cap, a.files, a.rnd or 1, a.prior_work)
+            out, missing = role_brief(a.slug, a.role, repo, a.ref, a.topic, a.cap, a.files, a.rnd or 1,
+                                      a.prior_work, given)
             refused(a.role, out)
     except NoStep as e:
         print("brief_from_step: %s" % e, file=sys.stderr)
@@ -450,6 +580,8 @@ def main(argv):
     except BriefRefused as e:
         print("brief_from_step: %s" % e, file=sys.stderr)
         return 3
+    if missing:
+        print("brief: not given: %s" % ", ".join(missing), file=sys.stderr)
     if a.json:
         agent, model, effort = role_row(a.role, a.rnd or 1)
         sys.stdout.write(json.dumps({"prompt": out, "subagent_type": agent, "model": model, "effort": effort}) + "\n")

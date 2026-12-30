@@ -1,1 +1,0 @@
-- exit-summary-omits-refuter: PR 4686 (role-brief printer, merged): the exit-1 summary line in `bin/brief` names a missing step but not a missing or empty refuter task or plan file, which also exits 1. The printer's own error line still names it. Seen: 2026-12-16 x1

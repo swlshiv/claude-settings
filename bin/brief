@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # brief <step slug> [--role R] [--files PATH...] [--round N] [--prior-work TEXT] [--cap N] [--json] [--repo DIR] [--ref REF]: print the brief of one
 # roadmap step for a lane or an agent role. brief --role refuter --task-file F --plan-file F [--cap N] prints the refuter's
-# brief and reads no step. It runs skills/project-ops/scripts/brief_from_step.py, which judges the brief
+# brief and reads no step. brief [<step slug>] --role R --task TEXT [--done CHECK] [--push BRANCH] [--finding TEXT] [--pr N]
+# [--head SHA] prints a role's brief for a typed task, and names on stderr each part not given. A design-reviewer brief
+# also takes [--screens S...] [--mockup PATH] [--blind B...]. It runs skills/project-ops/scripts/brief_from_step.py, which judges the brief
 # with the guard's own Agent brief checks (guard.spawn_brief_hits) before it prints.
-# Cost: one `mutate_guard.py --tests-for` subprocess per --files path, plus the git reads. Exit 0 printed, 1 no step, 2 a wrong argument, 3 a brief check refused (the rule is on stderr). Writes no file.
+# Cost: one `mutate_guard.py --tests-for` subprocess per --files path, plus the git reads. Exit 0 printed, 1 no step or a refuter file missing or empty, 2 a wrong argument, 3 a brief check refused (the rule is on stderr). Writes no file.
 import os, runpy, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
