@@ -5950,6 +5950,9 @@ class StatusJsonBuild(Fixture):
         self.assertTrue(want["stalled"]["steps"] and want["stalled"]["items"] and want["landed"] and want["live"]["pulls"]
                         and want["live"]["landedPulls"] and want["live"]["branches"], "setup: a drawn part is empty: %r" % want)
         got = self.build_key(text)
+        steps_tree = git(self.repo, "rev-parse", "roadmap:roadmap/data/steps").strip()
+        self.assertEqual(got.pop("stepsTree", None), steps_tree,
+                         "build.stepsTree is not the tree id of the record branch's roadmap/data/steps")
         why = got["live"].pop("threadsWhy", None)
         self.assertIsNone(got["live"].pop("threads", None), "the status file holds a thread list")
         self.assertTrue(isinstance(why, str) and why.startswith("unknown"), "the status file does not say why threads are not read: %r" % why)

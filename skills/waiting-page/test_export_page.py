@@ -128,6 +128,8 @@ import export_page  # noqa: E402  the in-process budget cases stub page_check's 
 import page_check  # noqa: E402
 import _nowindow  # noqa: E402  the answers cases stub its run, the one start of node (page_check imports it from hooks/)
 import layout  # noqa: E402  the registry's waiting collections, pinned equal to export_page.COLLECTIONS
+sys.path.insert(0, os.path.join(HERE, "tests"))
+import status_stub  # noqa: E402  the stub build, shared with test_store_write.py
 
 COLLECTIONS = ("items", "answers", "groups", "asks", "meta", "receipts")  # the waiting page's six collections
 MARKER = ".complete"  # the session touches it in each collection folder after the last list page
@@ -3290,6 +3292,69 @@ class ExportCommit(RecordBranch):
             self.assertEqual(self.files_of(clone, new[0]),
                              {COPY_FOLDER + "/items/item-051.json", VIEW_FILE, STATUS_FILE},
                              "the doc, the view and status.json are not in the one commit")
+
+    DOC_AND_VIEW = {COPY_FOLDER + "/items/item-051.json", VIEW_FILE}
+
+    def record_with_steps(self, name, file, changed=False):
+        """A record branch with one step, the copy's view committed and a status.json: `file` "built" holds the step
+        folder's tree id as `build.stepsTree`, "keyless" holds none. `changed` edits the step after that. All is pushed."""
+        clone, _fetched = self.copy_with_its_view_committed(name)
+        step = os.path.join(clone, "roadmap", "data", "steps", "s-one.json")
+
+        def commit(message):
+            self.git(clone, "add", "-A", "roadmap", COPY_FOLDER)
+            self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message, when=DAY_TWO)
+
+        write_text(step, '{"status": "todo"}\n')
+        commit("a step")
+        build = {"builtAt": "2026-11-23T00:00:00+00:00"}
+        if file == "built":
+            build["stepsTree"] = self.git(clone, "rev-parse", "HEAD:roadmap/data/steps")
+        write_text(os.path.join(clone, STATUS_FILE), json.dumps({"build": build}) + "\n")
+        commit("a status file")
+        if changed:
+            write_text(step, '{"status": "done"}\n')
+            commit("a step changed with plain git")
+        self.push_record(clone)
+        return clone
+
+    def export_with_stub_build(self, clone, mode=""):
+        """The export of one more revised item, with the stub build. Returns (run, its one commit's paths, build calls)."""
+        before, log = self.head(clone), os.path.join(self.tmp.name, os.path.basename(clone) + "-builds")
+        r = self.run_cmd("--fetched", self.fetch_120(revised=(50, 51)), "--out", os.path.join(clone, COPY_FOLDER),
+                         env=status_stub.env(git_env(DAY_ONE), log, mode))
+        self.assertEqual(r.returncode, 0, shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual(len(new), 1, "the export made %d commit(s), not one. Output:\n%s" % (len(new), shown(r)))
+        return r, self.files_of(clone, new[0]), status_stub.calls(log)
+
+    def test_a_changed_step_or_a_file_with_no_steps_tree_gives_a_new_status_file_in_the_exports_commit(self):
+        for name, file, changed in (("steps-changed", "built", True), ("no-steps-tree", "keyless", False)):
+            with self.subTest(name):
+                clone = self.record_with_steps(name, file, changed)
+                r, paths, calls = self.export_with_stub_build(clone)
+                self.assertEqual(len(calls), 1, "the export did not run the build once: %r\n%s" % (calls, shown(r)))
+                self.assertNotIn("--live", calls[0], "the build was given a live file")
+                self.assertEqual(paths, self.DOC_AND_VIEW | {STATUS_FILE},
+                                 "the new status file is not in the export's commit")
+                held = json.loads(self.git(clone, "show", "HEAD:" + STATUS_FILE))
+                self.assertEqual(held["build"].get("stepsTree"), self.git(clone, "rev-parse", "HEAD:roadmap/data/steps"),
+                                 "the committed file was not built from the steps on the branch")
+
+    def test_an_export_with_no_step_change_runs_no_build_and_leaves_the_status_file(self):
+        clone = self.record_with_steps("steps-same", "built")
+        _r, paths, calls = self.export_with_stub_build(clone)
+        self.assertEqual(calls, [], "a build ran with no step change")
+        self.assertEqual(paths, self.DOC_AND_VIEW)
+
+    def test_a_failed_build_leaves_the_old_status_file_commits_the_copy_and_says_so(self):
+        clone = self.record_with_steps("build-fails", "built", True)
+        held = read_text(os.path.join(clone, STATUS_FILE))
+        r, paths, _calls = self.export_with_stub_build(clone, mode="fail")
+        self.assertEqual(paths, self.DOC_AND_VIEW, "the copy did not commit alone")
+        self.assertEqual(read_text(os.path.join(clone, STATUS_FILE)), held, "a failed build changed the old status file")
+        self.assertTrue(any("status.json" in line for line in verdict_lines(r)),
+                        "no line says the status file was not rebuilt. Output:\n" + shown(r))
 
     def test_no_commit_writes_the_copy_and_makes_no_commit(self):
         origin, clone = self.record_branch("no-commit")
