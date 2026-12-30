@@ -1,0 +1,14 @@
+{
+ "id": "roster-guard-reads-wrapped-list",
+ "title": "The send guard reads ids from a wrapped session list",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "On Dec 30 it refused five messages to Mac chats whose ids this session had just listed.",
+ "source": "Triage session, rule target-id-in-roster; guard-outcome false-alarm recorded.",
+ "note": "own_session.sessions_seen returns none of the ids when list_sessions output arrives inside an other-session untrusted wrapper. Make it read them; add that shape as a test case.",
+ "order": 2308,
+ "updatedAt": "2026-12-30T16:29:32-06:00"
+}
