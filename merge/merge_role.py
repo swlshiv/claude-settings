@@ -244,8 +244,9 @@ def pr_owner_refusal(root, n, info):
         raise _m.UnknownStop(f"{said} (decision lease, a pull request has one holder)")
     return said if held else None
 
-def give_back_pr_lease(root, n, info):
-    """Give back each lease this session holds of merged pull request `n` (`info`) and of the lanes it carries. A run that made no holder check (a pull
+def give_back_pr_lease(root, n, info, commit, sha):
+    """Give back each lease this session holds of merged pull request `n` (`info`, merged as `commit` from head `sha`) and of the lanes
+    it carries, and update this session's step leases (lease.after_merge). A run that made no holder check (a pull
     request already merged) reads them here. A failure is one printed line and never a stop, because the merge has landed."""
     if _m._lease_reads is None:
         return
@@ -264,3 +265,21 @@ def give_back_pr_lease(root, n, info):
         except Exception as e:
             why = " ".join(str(e).split())  # git's push output spans lines
         _m.say(f"merge: the merge landed. The lease lease/pr-{m} was not given back: {why}")
+    def merged():
+        # The paths that any commit of head `sha` touched and the base did not hold before the merge. A file changed and then changed back
+        # counts: the pull request is merged, so it has no edit of it left.
+        base = info["base"]
+        c, out = _m.git(root, "fetch", "-q", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
+        if c == 0:
+            c, out = _m.git(root, "log", "--format=", "--name-only", "--no-renames", "-z", f"{commit}^1..{sha}")
+        if c:
+            raise _m.Stop(f"the merged files could not be read: {out} {_m.UNKNOWN_CITE}")
+        return sorted({path.strip("\n") for path in out.split("\0")} - {""})
+    try:
+        import lease
+        failed = lease.after_merge(root, LOCAL_LEASE_REMOTE, lease.holder_id(_m.os.environ), info["branch"], merged)
+    except Exception as e:
+        _m.say(f"merge: the merge landed. The step leases could not be read, so none was updated: {' '.join(str(e).split())}")
+        return
+    for name, why in failed:
+        _m.say(f"merge: the merge landed. The lease lease/{name} was not updated: {why}")

@@ -3372,10 +3372,9 @@ def checked_in(agent, crossed, sent):
     """True when a check-in names the agent id as a whole token, was set at most AGENT_CHECKIN_AHEAD minutes ahead,
     and fires at or after crossed (epoch seconds). Its fire time is the one its result gave (a CronCreate), its minutes
     ahead then rounded, since a cron fires on a whole minute; else its call time plus its minutes ahead (its
-    delay_minutes, or its `at` or `run_once_at` time). So a check-in made before the crossing that fires after it counts, and one
-    that fired before it does not. sent is the (time, input text, fire time) triples of scan_jobs's keep_waiting
-    read. A check-in
-    with no readable time never counts: it may be older than the crossing."""
+    delay_minutes, delaySeconds, `at` or `run_once_at` time). So a check-in made before the crossing that fires after it
+    counts, and one that fired before it does not. sent is the (time, input text, fire time) triples of scan_jobs's
+    keep_waiting read. A check-in with no readable time never counts: it may be older than the crossing."""
     for when, text, placed in sent:
         if when is None or not names_agent(text, agent):
             continue

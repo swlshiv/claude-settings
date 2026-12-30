@@ -370,10 +370,12 @@ BRIEF_MARKERS = (
 # the default first; the fallback serves only a repo the default cannot reach (decision act-in-place, rule gh-login-switch).
 GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
-# The login for the owner of a session folder's github.com origin (lowercase keys). The compassdc org and the fallback
-# account take the fallback login; the swlshiv org and the default account take the default login.
-GH_LOGIN_BY_OWNER = {"compassdc": GH_FALLBACK_LOGIN, GH_FALLBACK_LOGIN: GH_FALLBACK_LOGIN,
-                     "swlshiv": GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN: GH_DEFAULT_LOGIN}
+# The login for a session folder's github.com origin (lowercase keys): an "owner/name" key first, then the owner.
+# Every listed owner takes the default login, which stays gh's active account, so the desktop app's Auto-fix accepts
+# the session's PRs (decision act-in-place). A repo the default login cannot reach takes the fallback login by name.
+GH_LOGIN_BY_OWNER = {"compassdc": GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN: GH_DEFAULT_LOGIN,
+                     "swlshiv": GH_DEFAULT_LOGIN, GH_DEFAULT_LOGIN: GH_DEFAULT_LOGIN,
+                     "compassdc/ops_handbook": GH_FALLBACK_LOGIN}
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
 # comment is rewritten into the template, never answered by a thread reply). The one home of both strings.
 # The GitHub org that owns the settings repo and its child repos. The gh logins above name the person and stay; these
@@ -508,10 +510,11 @@ def lane_switch_line(slug: str) -> str:
 
 def lane_lease_line(lease_name: str, topic: str) -> str:
     """The prompt line that follows the switch line: the lane takes its step lease, `lease_name` (step_lease_name), with its
-    topic (decision lease), and stops when the take fails. The topic goes as `--topic=<topic>`: the lease tool's parser reads
+    topic (decision lease), stops when the take fails, and gives the lease back when the step is done. The topic goes as `--topic=<topic>`: the lease tool's parser reads
     `--topic -x` as a flag with no value."""
     return (lane_lease_lead(lease_name) + "%s`. If the take prints anything but `taken` or `own`, "
-            "start no step work, put its line under Input Needed, and stop." % shlex.quote(topic))
+            "start no step work, put its line under Input Needed, and stop. When the step is done, give the lease back: "
+            "`~/.claude/bin/lease give back %s` (decision `lease`)." % (shlex.quote(topic), lease_name))
 
 
 def lane_lease_lead(lease_name: str) -> str:

@@ -36,7 +36,7 @@ undone ask is gone, and nothing is routed. The writer takes each ask with no `ow
 ask with no `reply` whose `owner` is the old writer is taken too ("Rotate the writer"):
 
 1. `update` the ask (never `set`) with `owner` (itself, or that session) and `read`, the time now, in one write.
-2. The owner session reads `asks/<id>` with no `out_dir`, then answers with `reply` and `answered` set to now. A question with a plain answer needs nothing else.
+2. The owner session reads `asks/<id>` with no `out_dir`, reads each file in its `files` with `mcp__claude-artifacts__read_asset`, then answers with `reply` and `answered` set to now. A message that routes the ask on passes the file ids. A question with a plain answer needs nothing else.
 3. Feedback (about the page, a rule or the way of working) is filed like a chat message. Jot it to the feedback inbox,
    `~/.claude/handoffs/<session id>.inbox.md`: a heading `### <stamp>`, then the text in a backtick fence (use more
    backticks if the text holds three), then one item line under the fence: `- fb-<HHMM>-<n> [<kind>] -> <home>`.
@@ -58,7 +58,7 @@ An ask with `re` is a reply to an answer. The writer routes it to the `owner` of
 If that session has ended, the writer takes it. The reply ask is answered like any ask, with steps 1 and 2.
 
 The owner reads an answered ask by opening it on the page. That sets `dismissed` on its root ask, when no record in the thread
-waits. "That answers it" sets it on any ask, a waiting one too. A closed ask is still answered: the writer never rewrites `dismissed`,
+waits. "That answers it" sets it on a thread that holds a reply, even while a later record in it waits. A closed ask is still answered: the writer never rewrites `dismissed`,
 and a record with it is routed and answered as any other, with `update`. Its answer brings the ask back.
 
 ## Message another session

@@ -17,14 +17,33 @@ wp_put(PD_PAGE, _pd_template.replace(
     + json.dumps(PD_MOCKS).replace("<", "\\u003c") + "</script>", 1))
 
 
-def pd_node_ready():
-    """True when node can launch a Chromium through playwright, with the environment the guard's checker gets."""
-    node = shutil.which("node")
+def pd_node_ready(run=subprocess.run, which=shutil.which):
+    """True when node can launch a Chromium through playwright, with the environment the guard's checker gets. A
+    launch that hangs past the timeout, or a node that cannot start, reads not ready: it must not crash every
+    import of this file, which loads in suites that never render a page."""
+    node = which("node")
     if node is None:
         return False
-    probe = subprocess.run([node, "-e", "require('playwright').chromium.launch().then(b => b.close())"],
-                           capture_output=True, text=True, env=dict(os.environ), timeout=120)
+    try:
+        probe = run([node, "-e", "require('playwright').chromium.launch().then(b => b.close())"],
+                    capture_output=True, text=True, env=dict(os.environ), timeout=120)
+    except (subprocess.TimeoutExpired, OSError):
+        return False
     return probe.returncode == 0
+
+
+def pd_probe_timeout_reads_not_ready():
+    """A Chromium launch that times out reads not ready, and raises nothing."""
+    def hang(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout"))
+    try:
+        ready = pd_node_ready(run=hang, which=lambda name: "node")
+    except Exception as error:  # noqa: BLE001 - the case is that nothing escapes
+        return False, "a probe timeout raised %s" % type(error).__name__
+    return ready is False, "a probe timeout read ready=%r, want False" % (ready,)
+
+
+LOG_CHECKS_EXTRA.append(("page-item-design: a Chromium probe timeout reads not ready", pd_probe_timeout_reads_not_ready))
 
 
 # The deny cases render a page through the checker, so they need Chromium. GUARD_CHROMIUM=1 is set only on the

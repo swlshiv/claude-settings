@@ -1,4 +1,4 @@
-# Waiting page, step asks-can-be-closed: "That answers it" on every ask (design notes)
+# Waiting page, step asks-can-be-closed: "That answers it" on an ask (design notes)
 
 Mockup: `docs/design/asks-can-be-closed.html`. Screen: the Ask area of `skills/waiting-page/page.html` at main b56a04a52.
 Its CSS is copied whole into the mockup. Only `#newcss` is new, and it uses page tokens only.
@@ -9,11 +9,14 @@ Deep links: `#s=page|opened|writing|pressed|unread|failed|returned|unsent|next-l
 Sizes: 390 and 1280, from the brief (`layout.py devices` prints `unknown`). Themes: light and dark.
 Not drawn: the Questions list and the send bar. They do not change, except the counts in item 3.
 
-## 1. The press, on every ask
+## 1. The press, on an ask with a reply
+
+Owner, 21:06 CST Dec 27, 2026: "I get "that answers it" option for questoins i've never heard back from you yet on". An ask
+whose thread holds no reply draws no press.
 
 - What: one press, "That answers it", the words of the kept question (`keptBackEls`). Its name for a screen reader adds the ask's words.
   - Answered and open: beside Reply, filled, as on the kept question. Mark unread stays after it on a read ask.
-  - No reply yet: at the card's foot, outlined, because there is no answer to accept.
+  - No reply yet: no press.
   - Folded, routed to one line, or folded with his own reply waiting: beside the row, quiet. It is a sibling of the row button, never inside it.
 - Gain: one press takes any ask off the list, with no need to open it. Loss: each waiting card grows by one button row.
 - While his reply box is open, its Close and Send reply take the foot, as today. The press is back after Close.
