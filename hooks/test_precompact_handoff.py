@@ -49,6 +49,7 @@ import lease_fixture  # noqa: E402  the lease record texts, one home (testing/le
 import own_session  # noqa: E402  the one reader of the lease rows (hooks/own_session.py)
 import limits  # noqa: E402  the app's own hook limit (hooks/limits.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import _transcript  # noqa: E402  the one home of the send tools (lint/_transcript.py)
 RUN_FOLDER = _test_temp.run_folder()
 
 FAILED = []
@@ -5407,7 +5408,8 @@ def case_audit_brief_names_extract_and_the_rules():
     carries the rules the hand-run audit used. An id alone does not hold the ask itself. A line that says done when only part
     is done lists its open part under MISSING. The owner's feedback log is read too. The brief states no line or word
     count of its own, so no self-set number caps what the audit reports. Control: the brief names the transcript path.
-    It names the reader's pages on a `Pages:` line above `Boundary:`, and tells the agent to read them whole."""
+    It names the reader's window files on a `Window files:` line above `Boundary:`, and tells the agent to read them whole.
+    It calls them window files, never pages: that word is the waiting page's."""
     c = Case("brief-rules")
     try:
         tpath = dropped_transcript(c)
@@ -5438,12 +5440,14 @@ def case_audit_brief_names_extract_and_the_rules():
         counts = re.findall(r"\b\d+\s+(?:lines?|words?|files?)\b", text)
         check("brief: it states no line, word or file count of its own", not counts, "the brief states %r" % counts)
         pages = page_paths(c)
-        check("brief: one page is named by its one path, on a Pages: line",
-              len(pages) == 1 and pages_line(brief) == "Pages: %s" % pages[0],
+        check("brief: one window file is named by its one path, on a Window files: line",
+              len(pages) == 1 and pages_line(brief) == "Window files: %s" % pages[0],
               "pages on disk %r, the brief's line %r" % (pages, pages_line(brief)))
         heads = [x.split(":")[0] for x in lines]
-        check("brief: the Pages: line stands above Boundary:",
-              "Pages" in heads and heads.index("Pages") < heads.index("Boundary"), "line heads %r" % heads)
+        check("brief: the Window files: line stands above Boundary:",
+              "Window files" in heads and heads.index("Window files") < heads.index("Boundary"), "line heads %r" % heads)
+        check("brief: it calls them window files, and never says page", "window file" in text and not says_page(brief),
+              "lines that say page: %r" % says_page(brief))
         check("brief: the old order to read the transcript from the Boundary on is gone",
               "Read the transcript from the Boundary on" not in text, "the old sentence is still there")
         check("brief: the pages are read whole, with allow_large",
@@ -5498,8 +5502,13 @@ def page_paths(c):
 
 
 def pages_line(brief):
-    got = [x for x in brief.splitlines() if x.startswith("Pages:")]
+    got = [x for x in brief.splitlines() if x.startswith("Window files:")]
     return got[0] if len(got) == 1 else None
+
+
+def says_page(text):
+    """The lines of `text` that say page or pages, file paths left out."""
+    return [x for x in text.splitlines() if re.search(r"\bpages?\b", re.sub(r"\S*[/\\]\S*", "", x), re.I)]
 
 
 def brief_of(c, tpath):
@@ -5585,13 +5594,14 @@ def case_audit_pages_say_how_much_an_entry_was_cut():
     c = Case("pages-cut")
     try:
         mail = "python3 bin/mail send lane " + "q" * 2000
+        send = next(t for t in _transcript.SEND_TOOLS if t.endswith("__send_message"))
         _p, lines = paged(c, [
             record("user", "u" * 4100),
             record("user", "v" * 4000),
             record("assistant", [{"type": "text", "text": "s" * 1600}]),
             record("assistant", [call("c1", "Bash", description="d", command="echo " + "c" * 500)]),
             record("assistant", [call("c2", "SendMessage", summary="s", message="m" * 2000)]),
-            record("assistant", [call("c3", "mcp__dispatch__send_message", summary="s", message="n" * 2000)]),
+            record("assistant", [call("c3", send, summary="s", message="n" * 2000)]),
             record("assistant", [call("c4", "Bash", description="d", command=mail)]),
         ])
         for name, n, kind, full, limit in (
@@ -5599,7 +5609,7 @@ def case_audit_pages_say_how_much_an_entry_was_cut():
                 ("a long reply", 3, "SAYS", "s" * 1600, 1500),
                 ("a long call", 4, "CALL", "Bash d | echo " + "c" * 500, 260),
                 ("a SendMessage", 5, "CALL", "SendMessage s | " + "m" * 2000, 1500),
-                ("a send_message", 6, "CALL", "mcp__dispatch__send_message s | " + "n" * 2000, 1500),
+                ("a send_message", 6, "CALL", send + " s | " + "n" * 2000, 1500),
                 ("a mail send", 7, "CALL", "Bash d | " + mail, 1500)):
             want = "%s [cut, %d more characters]" % (full[:limit], len(full) - limit)
             got = entry_of(lines, n, kind)
@@ -5722,10 +5732,181 @@ def case_audit_pages_keep_entries_whole():
         c.cleanup()
 
 
+def image():
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "aGk="}}
+
+
+def words(text):
+    return {"type": "text", "text": text}
+
+
+def attached(**attachment):
+    return json.dumps({"type": "attachment", "attachment": attachment, "timestamp": PAGE_TS})
+
+
+def case_audit_window_marks_images_left_out():
+    """An entry whose record holds images says how many were left out. An image-only message of the owner has its own
+    line, and a result with images says so whether it shows or not."""
+    c = Case("window-images")
+    try:
+        human = {"kind": "human"}
+        _p, lines = paged(c, [
+            record("user", [image(), words("one-mark")], origin=human),
+            record("user", [image(), image(), words("two-mark")], origin=human),
+            record("user", [image()], origin=human),
+            queued([image(), image(), words("queued-mark")], origin="human"),
+            record("assistant", [call("a", "Read", file_path="/x/a.png")]),
+            record("user", [result("a", [image()])]),
+            record("assistant", [call("b", "Read", file_path="/x/b.png")]),
+            record("user", [result("b", [words("abc"), image(), image()])]),
+            record("assistant", [call("d", "Bash", command="git push origin x")]),
+            record("user", [result("d", [words("res-mark"), image()])]),
+            record("assistant", [call("e", "Bash", command="false")]),
+            record("user", [result("e", [words("err-mark"), image()], is_error=True)]),
+        ])
+        for name, n, kind, want in (
+                ("a message with one image", 1, "USER", "one-mark [1 image left out]"),
+                ("a message with two images", 2, "USER", "two-mark [2 images left out]"),
+                ("an image-only message", 3, "USER", "[1 image left out]"),
+                ("a queued message with images", 4, "USER", "queued-mark [2 images left out]"),
+                ("a result that shows", 10, "RES", "res-mark [1 image left out]"),
+                ("a failed result", 12, "ERR", "err-mark [1 image left out]")):
+            got = entry_of(lines, n, kind)
+            check("images: %s is marked" % name, (got or "").strip() == want, "got %r, want %r" % (got, want))
+        for name, want in (("one image", "L6 RES: [left out, 0 characters and 1 image, of the call at L5]"),
+                           ("text and two images", "L8 RES: [left out, 3 characters and 2 images, of the call at L7]")):
+            check("images: a left-out result with %s counts them" % name, want in lines,
+                  "no line %r; left-out lines %r" % (want, holding(lines, "left out,")))
+    finally:
+        c.cleanup()
+
+
+def case_audit_window_shows_server_tool_blocks():
+    """A server_tool_use block is a CALL entry, and a *_tool_result block of an assistant record is marked with its size
+    and its block type."""
+    c = Case("window-server")
+    try:
+        _p, lines = paged(c, [
+            record("assistant", [{"type": "server_tool_use", "id": "s1", "name": "advisor", "input": {}}]),
+            record("assistant", [{"type": "advisor_tool_result", "tool_use_id": "s1",
+                                  "content": {"type": "advisor_redacted_result", "encrypted_content": "made-up"}}]),
+            record("assistant", [{"type": "server_tool_use", "id": "s2", "name": "web_search",
+                                  "input": {"query": "query-mark"}}]),
+            record("assistant", [{"type": "web_search_tool_result", "tool_use_id": "s2", "content": []}]),
+        ])
+        for n, mark in ((1, "advisor"), (3, "query-mark")):
+            check("server blocks: the server_tool_use of line %d is a CALL" % n, mark in (entry_of(lines, n, "CALL") or ""),
+                  "got %r" % entry_of(lines, n, "CALL"))
+        for n, kind in ((2, "advisor_tool_result"), (4, "web_search_tool_result")):
+            rx = r"L%d RES: \[left out, \d+ characters, %s\]" % (n, kind)
+            check("server blocks: the %s is marked" % kind, any(re.fullmatch(rx, x) for x in lines),
+                  "no line like %r in %r" % (rx, lines))
+    finally:
+        c.cleanup()
+
+
+def case_audit_window_shows_a_blocking_hook():
+    """A hook_blocking_error attachment is a HOOK entry at the HOOK length."""
+    c = Case("window-hook")
+    try:
+        text = "blocked-mark " + "k" * 300
+        _p, lines = paged(c, [attached(type="hook_blocking_error", hookName="Stop", hookEvent="Stop", toolUseID="t",
+                                       blockingError={"blockingError": text, "command": "command hook 1"})])
+        got = entry_of(lines, 1, "HOOK")
+        check("blocking hook: it is a HOOK entry, cut at the HOOK length",
+              got == "%s [cut, %d more characters]" % (text[:200], len(text) - 200), "got %r" % got)
+    finally:
+        c.cleanup()
+
+
+def case_audit_window_counts_what_it_does_not_show():
+    """The last window file ends with one line that counts by kind what has no line of its own, sorted by name. With
+    nothing hidden there is no such line."""
+    c = Case("window-not-shown")
+    try:
+        _p, lines = paged(c, [record("user", "shown-mark")])
+        check("not shown control: with nothing hidden there is no such line",
+              bool(holding(lines, "shown-mark")) and not holding(lines, "NOT SHOWN"), "lines %r" % lines)
+        records = [attached(type="hook_additional_context", content=["x"]),
+                   attached(type="hook_additional_context", content=["y"]),
+                   record("assistant", [{"type": "thinking", "thinking": "hm"}, words("says-mark")]),
+                   json.dumps({"type": "system", "subtype": "turn_duration", "timestamp": PAGE_TS}),
+                   record("user", "side", isSidechain=True),
+                   json.dumps({"type": "api-request-blob", "timestamp": PAGE_TS}),
+                   "not json {"]
+        records += [record("user", "%02d-" % i + "h" * 3900) for i in range(30)]
+        _p, lines = paged(c, records)
+        summary = holding(lines, "NOT SHOWN:")
+        last = lines[-1] if lines else ""
+        check("not shown: one line, and it ends the last window file", summary == [last] and len(page_paths(c)) > 1,
+              "files %d, lines with it %r, last line %r" % (len(page_paths(c)), summary, last[:80]))
+        counts = {}
+        if last.startswith("NOT SHOWN: "):
+            for part in last[len("NOT SHOWN: "):].split(", "):
+                name, _, number = part.rpartition(" ")
+                counts[name] = int(number) if number.isdigit() else 0
+        for name, number in (("attachment/hook_additional_context", 2), ("block/thinking", 1), ("unreadable", 1)):
+            check("not shown: %s is counted %d" % (name, number), counts.get(name) == number, "counts %r" % counts)
+        check("not shown: the system, sidechain and blob records count too", sum(counts.values()) == 7,
+              "counts %r" % counts)
+        check("not shown: the kinds are sorted by name", bool(counts) and list(counts) == sorted(counts),
+              "counts %r" % counts)
+    finally:
+        c.cleanup()
+
+
+def case_audit_window_labels_app_text_notice():
+    """Local command output and a queued isMeta notice are NOTICE, never USER. A typed slash command and a peer message
+    keep their labels."""
+    c = Case("window-labels")
+    try:
+        _p, lines = paged(c, [
+            record("user", "<local-command-stdout>stdout-mark</local-command-stdout>"),
+            record("user", "<local-command-stderr>stderr-mark</local-command-stderr>"),
+            attached(type="queued_command", commandMode="prompt", isMeta=True,
+                     prompt="[Cross-session delivery notice] delivery-mark"),
+            attached(type="queued_command", commandMode="prompt", isMeta=True, origin={"kind": "peer"},
+                     prompt="meta-peer-mark"),
+            record("user", "<command-name>/compact</command-name> slash-mark"),
+        ])
+        for n, kind, mark in ((1, "NOTICE", "stdout-mark"), (2, "NOTICE", "stderr-mark"), (3, "NOTICE", "delivery-mark"),
+                              (4, "PEER", "meta-peer-mark"), (5, "USER", "slash-mark")):
+            check("labels: %s is %s" % (mark, kind), mark in (entry_of(lines, n, kind) or ""),
+                  "the lines holding it: %r" % holding(lines, mark))
+    finally:
+        c.cleanup()
+
+
+def case_audit_window_cuts_app_text_only_after_the_end_tag():
+    """The app's text is cut only after a peer message's end tag. A text of any kind that only quotes its first words
+    loses nothing."""
+    c = Case("window-app-text")
+    try:
+        quote = "This came from another Claude session tail-"
+        _p, lines = paged(c, [
+            record("user", "<cross-session-message>inside-mark</cross-session-message>\n" + quote + "boiler",
+                   origin={"kind": "peer"}),
+            record("user", "a peer quotes: " + quote + "peer", origin={"kind": "peer"}),
+            record("user", "<task-notification>" + quote + "notice</task-notification>"),
+            record("user", quote + "summary", isCompactSummary=True),
+            record("user", "the owner quotes: " + quote + "user"),
+        ])
+        got = entry_of(lines, 1, "PEER") or ""
+        check("app text control: after the end tag it is cut", "inside-mark" in got and "tail-boiler" not in got,
+              "got %r" % got)
+        for n, kind, mark in ((2, "PEER", "tail-peer"), (3, "NOTICE", "tail-notice"), (4, "SUMMARY", "tail-summary"),
+                              (5, "USER", "tail-user")):
+            got = entry_of(lines, n, kind) or ""
+            check("app text: a %s entry that only quotes it loses nothing" % kind,
+                  mark in got and "left out" not in got, "got %r" % got)
+    finally:
+        c.cleanup()
+
+
 def case_audit_brief_without_pages_is_todays():
-    """When the pages cannot be made or written, the brief has no Pages: line, keeps today's read order word for word,
-    and the command exits 0. Control: the same session with a good transcript gets a Pages: line, two pages named as
-    first to last."""
+    """When the window files cannot be made or written, the second one too, the brief has no Window files: line, keeps
+    today's read order word for word, the command exits 0 and one stderr line says so. Control: the same session with a
+    good transcript gets a Window files: line, two files named as first to last."""
     c = Case("pages-none")
     try:
         tpath = os.path.join(c.root, "transcript.jsonl")
@@ -5733,7 +5914,7 @@ def case_audit_brief_without_pages_is_todays():
         p = brief_of(c, tpath)
         pages = page_paths(c)
         check("no pages control: a long stretch is named as first page to last",
-              len(pages) == 2 and pages_line(p.stdout) == "Pages: %s to %s" % (pages[0], pages[-1]),
+              len(pages) == 2 and pages_line(p.stdout) == "Window files: %s to %s" % (pages[0], pages[-1]),
               "pages %r, line %r" % (pages, pages_line(p.stdout)))
 
         def todays(name, proc):
@@ -5742,6 +5923,9 @@ def case_audit_brief_without_pages_is_todays():
             check("no pages: %s, the brief is today's" % name,
                   pages_line(proc.stdout) is None and OLD_READ_PARAGRAPH in proc.stdout.splitlines(),
                   "brief: %r" % proc.stdout[-700:])
+            said = proc.stderr.splitlines()
+            check("no pages: %s, one stderr line says so, of window files" % name,
+                  len(said) == 1 and "window file" in said[0] and not says_page(said[0]), "stderr %r" % proc.stderr[-400:])
 
         todays("an unreadable transcript", brief_of(c, os.path.join(c.root, "no-such.jsonl")))
         for path in pages:
@@ -5750,6 +5934,10 @@ def case_audit_brief_without_pages_is_todays():
         first = os.path.join(sdir, "%s.1.window" % c.session_id)
         os.makedirs(first)  # a folder where the first page goes: the write is refused, to root too
         todays("a page that cannot be written", brief_of(c, tpath))
+        os.rmdir(first)
+        second = os.path.join(sdir, "%s.2.window" % c.session_id)
+        os.makedirs(second)  # the first file is written, the second is refused
+        todays("a second file that cannot be written", brief_of(c, tpath))
         shutil.rmtree(sdir)
         put(sdir, "a file, so no page can be written\n")
         todays("an unwritable state folder", brief_of(c, tpath))
@@ -6745,6 +6933,12 @@ def main() -> int:
     case_audit_pages_show_a_jobs_id()
     case_audit_pages_read_queued_messages()
     case_audit_pages_keep_entries_whole()
+    case_audit_window_marks_images_left_out()
+    case_audit_window_shows_server_tool_blocks()
+    case_audit_window_shows_a_blocking_hook()
+    case_audit_window_counts_what_it_does_not_show()
+    case_audit_window_labels_app_text_notice()
+    case_audit_window_cuts_app_text_only_after_the_end_tag()
     case_audit_brief_without_pages_is_todays()
     case_audit_pages_are_replaced_not_cleared_first()
     case_audit_pages_cost_only_their_files()
