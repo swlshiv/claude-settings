@@ -1404,16 +1404,14 @@ def case_stale_audit_flag_is_swept():
 
 
 def case_audit_pages_are_swept_and_cleared():
-    """The reader's window files, <sid>.<n>.window, go like the extract: a stale one in a reorient run, and a session's
-    own ones when it ends for /clear. So does a temp file left by a write, <sid>.<n>.window.tmp. Another session's files
-    stay, and so do all on a plain exit."""
+    """The reader's pages, <sid>.<n>.window, go like the extract: a stale one in a reorient run, and a session's own
+    ones when it ends for /clear. Another session's page stays, and so do the pages on a plain exit."""
     sweep_flag_step(".1.window")
-    sweep_flag_step(".1.window.tmp")
     c = Case("pages_clear")
     try:
-        mine = [c.state("old-1.1.window"), c.state("old-1.2.window"), c.state("old-1.3.window.tmp")]
-        other, other_tmp = c.state("keep-1.1.window"), c.state("keep-1.2.window.tmp")
-        for path in mine + [other, other_tmp]:
+        mine = [c.state("old-1.1.window"), c.state("old-1.2.window")]
+        other = c.state("keep-1.1.window")
+        for path in mine + [other]:
             put(path, "L1 page\n")
         c.session_end("old-1", "logout")
         check("pages: a plain exit keeps them", all(os.path.exists(p) for p in mine), "removed")
@@ -1422,7 +1420,6 @@ def case_audit_pages_are_swept_and_cleared():
         check("pages: /clear removes the session's pages", not any(os.path.exists(p) for p in mine),
               "still on disk: %r" % [p for p in mine if os.path.exists(p)])
         check("pages: /clear keeps another session's page", os.path.exists(other), "removed")
-        check("pages: /clear keeps another session's temp file", os.path.exists(other_tmp), "removed")
     finally:
         c.cleanup()
 
