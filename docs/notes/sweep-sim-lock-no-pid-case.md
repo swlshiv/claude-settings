@@ -1,0 +1,1 @@
+- sweep-sim-lock-no-pid-case: `sim_lock_held` in `janitor/sweep.py` judges a sim-test lock folder with no pid file by its age, and a lock it cannot read as held. No case in `janitor/test_sweep.py` makes either one, so a change to those branches can pass unseen. Seen: 2026-12-30 x1

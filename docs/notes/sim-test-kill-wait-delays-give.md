@@ -1,0 +1,1 @@
+- sim-test-kill-wait-delays-give: `stop_child` in `bin/sim-test` waits up to 10 s for a background child that ignores TERM, then sends KILL. The shutdown, the sim lease give-back and the lock free come after that wait, so a stuck command holds the device 10 s more. Seen: 2026-12-30 x1
