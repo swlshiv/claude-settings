@@ -1,7 +1,6 @@
 # Notes: findings too unlikely to hit to be debts
 - AskUserQuestion gain/loss rule may refuse terse real choices: check it on real questions. Decision: question-reviewer-agent-hook. Fix: none — rare and harmless. Until: 2026-11-19
 - docs-only-rule-text: Kind `docs-only` still passes an edit to rule text in `docs/decisions/*.md` with no round owed, since it is a `.md` under `docs/`. An edit to `CLAUDE.md` or `skills/*/SKILL.md` is refused now: neither is under `docs/` (merge/merge.py `is_doc`, `kind_misfits`; merge/test_merge.py kind_misfits tests). Decision: docs-only-prs-skip-review.
-- guard-suite-red-on-unparsed: hooks/test_guard.py is not green when hooks/guard_wsl.py is parsed and unparsed, so the report has no same-engine gold row for the guard. Cause unmeasured: find which case reads the source text. Decision: mutation-report-scores-suites.
 - hooks/guard_wsl.py plain-node form excludes only `*` and `?`, so a bracket glob passes: `wsl -e node mods/[ab]/x.test.mjs` (first-file false green). Fix: exclude `*?[]` too, with a refusal case. Decision: wsl-allow-list (WSL allow list).
 - agent-brief-crash-silent: on internal error the agent brief hook prints context nowhere and writes stderr, which Claude never sees (hooks/agent_brief.py) Fix: none — rare and harmless. Until: 2026-11-20
 - agent-brief-no-matcher: SubagentStart agent-brief hook has no matcher, so every agent type gets the standing rules (settings.json) Fix: none — rare and harmless. Until: 2026-11-21

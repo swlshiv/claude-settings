@@ -4383,8 +4383,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_holder.py": ["one-driver"],
 }
 # Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
-# source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each
-# reads not green on the clean copy and never kills a mutant.
+# source. The other three assert on guard.py's own text. A mutant is one edit of that text, so nothing says they are red
+# on the clean copy; bringing them back is a follow-up that has not measured them.
 GUARD_MODULE_DROPPED_SUITES = {
     "hooks/guard.py": ["merge/test_merge.py", "hooks/test_wrappers.py", "lint/test_layout.py",
                        "lint/test_report_guard_stamped.py"],
@@ -4442,8 +4442,9 @@ def report_main(argv) -> int:
 # resolved, which would leave the venv). The py part checks out demo-assets/, which some suites read. A module is a
 # suite only when it is green on a clean checkout. T7 is minutes long whole, so a changed T7 group
 # module, harness/tests/t7/<group>.py, is a suite of its own when it defines CHECKS (`suite_filter` below; a
-# helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
-# an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
+# helper without CHECKS is none). t7_store_and_seams.py is no suite: each group has its own file. A group's runner
+# loads t7_store_and_seams.py and calls its `run()` with an `order` that keeps only that group's checks, so they run in
+# T7's order, each inside T7's hermetic().
 # A failed or missing select runs every changed suite, as a lone `all:` line does (under `--changed`, every suite).
 # t7_box_map has CHECKS and no run(), so it runs as a group does. The runner prints a Result's skips, as run.py does.
 # mailaudit: suites are plain node scripts. check-docs, check-records, ci-wiring, milestone-due and send-key print
@@ -4577,7 +4578,7 @@ REPLAY_PROFILES = {
         },
         "py": {
             "code": r"^(?!harness/tests/).*\.py$", "code_not": r"^scripts/(.*/)?[^/]*selftest\.py$",
-            "tests": r"^harness/tests/(t\d+_[^/]*|t7/[^/]+)\.py$",
+            "tests": r"^harness/tests/((?!t7_store_and_seams\.)t\d+_[^/]*|t7/[^/]+)\.py$",
             "suite_filter": {"paths": r"^harness/tests/t7/", "keep": "defines_checks"},
             "argv": ["{deps}/venv/bin/python", "-c", BANCHI_MODULE_RUNNER, "{suite}"], "classify": "fail_line",
             "install": BANCHI_VENV,
