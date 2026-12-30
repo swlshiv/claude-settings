@@ -1555,11 +1555,12 @@ class BanchiPickOnlyTests(unittest.TestCase):
                          "the pick_only browser part does not name exactly the specs")
 
     def test_a_script_selftest_is_a_test_that_covers(self):
-        tests = [SELFTEST_PY, SELFTEST_SH, "scripts/docs_audit/selftest_records.py", "scripts/map-check-selftest.py"]
+        tests = [SELFTEST_PY, SELFTEST_SH, "scripts/docs_audit/selftest_records.py", "scripts/map-check-selftest.py",
+                 "scripts/kit-adoption-offenders-selftest.mjs"]
         # selftest_data.py holds fixture lines and no case, and no banchi CI target runs the worktree self-test.
         others = ["scripts/docs_audit/selftest.py", "scripts/status.py", "scripts/githooks/pre-commit",
                   "scripts/sub/x-selftest.py", "scripts/docs_audit/selftest_data.py",
-                  "scripts/worktree-provision-selftest.sh"]
+                  "scripts/worktree-provision-selftest.sh", "scripts/kit-adoption.mjs", "scripts/screen-freshness.mjs"]
         self.assertEqual(self.covered("scripts", tests + others), tests,
                          "the pick_only scripts part does not name exactly the self-tests")
 
