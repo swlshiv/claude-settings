@@ -20,6 +20,8 @@ import collections
 import datetime
 import importlib.util
 import builtins
+import contextlib
+import io
 import json
 import os
 import re
@@ -5404,7 +5406,8 @@ def case_audit_brief_names_extract_and_the_rules():
     """The one audit brief: its first line is the `Audit:` marker, it names the extract file that PreCompact wrote, and it
     carries the rules the hand-run audit used. An id alone does not hold the ask itself. A line that says done when only part
     is done lists its open part under MISSING. The owner's feedback log is read too. The brief states no line or word
-    count of its own, so no self-set number caps what the audit reports. Control: the brief names the transcript path."""
+    count of its own, so no self-set number caps what the audit reports. Control: the brief names the transcript path.
+    It names the reader's pages on a `Pages:` line above `Boundary:`, and tells the agent to read them whole."""
     c = Case("brief-rules")
     try:
         tpath = dropped_transcript(c)
@@ -5432,8 +5435,434 @@ def case_audit_brief_names_extract_and_the_rules():
               "the brief has no half-done rule")
         check("brief: the owner's feedback log is read too", re.search(r"feedback log", text, re.I) is not None,
               "the brief never names the feedback log")
-        counts = re.findall(r"\b\d+\s+(?:lines?|words?)\b", text)
-        check("brief: it states no line or word count of its own", not counts, "the brief states %r" % counts)
+        counts = re.findall(r"\b\d+\s+(?:lines?|words?|files?)\b", text)
+        check("brief: it states no line, word or file count of its own", not counts, "the brief states %r" % counts)
+        pages = page_paths(c)
+        check("brief: one page is named by its one path, on a Pages: line",
+              len(pages) == 1 and pages_line(brief) == "Pages: %s" % pages[0],
+              "pages on disk %r, the brief's line %r" % (pages, pages_line(brief)))
+        heads = [x.split(":")[0] for x in lines]
+        check("brief: the Pages: line stands above Boundary:",
+              "Pages" in heads and heads.index("Pages") < heads.index("Boundary"), "line heads %r" % heads)
+        check("brief: the old order to read the transcript from the Boundary on is gone",
+              "Read the transcript from the Boundary on" not in text, "the old sentence is still there")
+        check("brief: the pages are read whole, with allow_large",
+              "allow_large: true" in text and re.search(r"\bparallel\b", text) is not None, "no parallel allow_large read")
+        check("brief: the agent writes no script to read the transcript",
+              re.search(r"\bno script\b", text, re.I) is not None, "the brief does not say so")
+        check("brief: a shortened or left-out entry is opened with sed by its line",
+              "sed -n '<line>p'" in text, "no sed command in the brief")
+    finally:
+        c.cleanup()
+
+
+# --------------------------------------------------------------------------- the reader's pages (decision precompact-handoff, item 16)
+# --audit-brief writes the transcript from the previous compaction on as pages, one entry a line, `L<transcript line>`
+# first. The times below are fixed: 10:00Z on Oct 3 is `03 05:00` Central.
+
+PAGE_TS = "2026-10-03T10:00:00Z"
+OLD_READ_PARAGRAPH = ("The Extract file holds every message the owner typed in this session, from its start, each with its "
+                      "transcript line and Central time. Read all of it, in pieces when it is long. Read the Feedback log "
+                      "too, when it exists. Read the transcript from the Boundary on for what else happened.")
+
+
+def record(kind, content, **extra):
+    """A transcript record of type `kind` whose message holds `content` (a string or a list of blocks)."""
+    return json.dumps(dict({"type": kind, "message": {"content": content}, "timestamp": PAGE_TS}, **extra))
+
+
+def call(tu, name, /, **tool_input):
+    return {"type": "tool_use", "id": tu, "name": name, "input": tool_input}
+
+
+def result(tu, text, is_error=False):
+    return {"type": "tool_result", "tool_use_id": tu, "content": text, "is_error": is_error}
+
+
+def queued(prompt, origin=None):
+    att = {"type": "queued_command", "prompt": prompt}
+    if origin:
+        att["origin"] = {"kind": origin}
+    return json.dumps({"type": "attachment", "attachment": att, "timestamp": PAGE_TS})
+
+
+def page_paths(c):
+    """The session's page files, in page order."""
+    sdir = os.path.join(c.cfg, "state", "handoff")
+    found = []
+    for name in os.listdir(sdir) if os.path.isdir(sdir) else []:
+        m = re.fullmatch(re.escape(c.session_id) + r"\.(\d+)\.window", name)
+        if m:
+            found.append((int(m.group(1)), os.path.join(sdir, name)))
+    return [path for _n, path in sorted(found)]
+
+
+def pages_line(brief):
+    got = [x for x in brief.splitlines() if x.startswith("Pages:")]
+    return got[0] if len(got) == 1 else None
+
+
+def brief_of(c, tpath):
+    return c.run(["--audit-brief"], {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo,
+                                     "hook_event_name": "PreCompact"})
+
+
+def paged(c, records):
+    """Write `records` as the transcript and run --audit-brief. Returns (the run, the lines of every page in order)."""
+    tpath = os.path.join(c.root, "transcript.jsonl")
+    write_transcript(tpath, records)
+    p = brief_of(c, tpath)
+    check("pages: --audit-brief exits 0 (%s)" % c.session_id, p.returncode == 0,
+          "rc=%r err=%r" % (p.returncode, p.stderr[-300:]))
+    return p, [line for path in page_paths(c) for line in read_text(path).splitlines()]
+
+
+def entry_of(lines, n, kind):
+    """The text of the one entry of transcript line `n` and `kind`, or None."""
+    head = "L%d 03 05:00 %s: " % (n, kind)
+    got = [x[len(head):] for x in lines if x.startswith(head)]
+    return got[0] if len(got) == 1 else None
+
+
+def holding(lines, marker):
+    return [x for x in lines if marker in x]
+
+
+def case_audit_pages_start_at_the_previous_boundary():
+    """The pages start at the second to last compaction boundary, and at line 1 when there are fewer than two."""
+    said = ["alpha-mark", "beta-mark", "gamma-mark", "delta-mark"]
+    for boundaries, want in ((0, said), (1, said), (3, said[2:])):
+        c = Case("pages-from-%d" % boundaries)
+        try:
+            records = []
+            for i, mark in enumerate(said):
+                records.append(record("user", mark))
+                if i < boundaries:
+                    records.append(boundary_line())
+            _p, lines = paged(c, records)
+            got = [m for m in said if holding(lines, m)]
+            check("pages from: with %d boundaries the pages hold %r" % (boundaries, want), got == want, "they hold %r" % got)
+        finally:
+            c.cleanup()
+
+
+def case_audit_pages_show_each_kind_with_its_line():
+    """Each kind of entry shows with its transcript line and Central time. A sidechain record and an api-request-blob
+    record show nowhere."""
+    c = Case("pages-kinds")
+    try:
+        _p, lines = paged(c, [
+            record("user", "typed-mark"),
+            record("user", "peer-mark", origin={"kind": "peer"}),
+            record("user", "<task-notification>notice-mark</task-notification>"),
+            record("assistant", [{"type": "text", "text": "says-mark"}]),
+            record("assistant", [call("t1", "Bash", command="git push origin call-mark")]),
+            record("user", [result("t1", "res-mark")]),
+            record("assistant", [call("t2", "Bash", command="false")]),
+            record("user", [result("t2", "err-mark", is_error=True)]),
+            record("user", "Stop hook feedback: hook-mark", isMeta=True),
+            record("user", "summary-mark", isCompactSummary=True),
+            record("user", "side-mark", isSidechain=True),
+            record("assistant", [call("t3", "Bash", command="echo side-call-mark")], isSidechain=True),
+            json.dumps({"type": "api-request-blob", "message": {"content": [{"type": "text", "text": "blob-mark"}]},
+                        "timestamp": PAGE_TS}),
+        ])
+        for n, kind, mark in ((1, "USER", "typed-mark"), (2, "PEER", "peer-mark"), (3, "NOTICE", "notice-mark"),
+                              (4, "SAYS", "says-mark"), (5, "CALL", "call-mark"), (6, "RES", "res-mark"),
+                              (8, "ERR", "err-mark"), (9, "HOOK", "hook-mark"), (10, "SUMMARY", "summary-mark")):
+            check("kinds: transcript line %d shows as %s" % (n, kind), mark in (entry_of(lines, n, kind) or ""),
+                  "the lines holding %s: %r" % (mark, holding(lines, mark)))
+        for mark in ("side-mark", "side-call-mark", "blob-mark"):
+            check("kinds: %s shows nowhere" % mark, bool(holding(lines, "typed-mark")) and not holding(lines, mark),
+                  "no page, or %r" % holding(lines, mark))
+    finally:
+        c.cleanup()
+
+
+def case_audit_pages_say_how_much_an_entry_was_cut():
+    """A cut entry ends with the count of the characters cut. A send of the session is cut at the SAYS length, a plain
+    call at the CALL length. An entry at its length exactly is not cut."""
+    c = Case("pages-cut")
+    try:
+        mail = "python3 bin/mail send lane " + "q" * 2000
+        _p, lines = paged(c, [
+            record("user", "u" * 4100),
+            record("user", "v" * 4000),
+            record("assistant", [{"type": "text", "text": "s" * 1600}]),
+            record("assistant", [call("c1", "Bash", description="d", command="echo " + "c" * 500)]),
+            record("assistant", [call("c2", "SendMessage", summary="s", message="m" * 2000)]),
+            record("assistant", [call("c3", "mcp__dispatch__send_message", summary="s", message="n" * 2000)]),
+            record("assistant", [call("c4", "Bash", description="d", command=mail)]),
+        ])
+        for name, n, kind, full, limit in (
+                ("a long owner message", 1, "USER", "u" * 4100, 4000),
+                ("a long reply", 3, "SAYS", "s" * 1600, 1500),
+                ("a long call", 4, "CALL", "Bash d | echo " + "c" * 500, 260),
+                ("a SendMessage", 5, "CALL", "SendMessage s | " + "m" * 2000, 1500),
+                ("a send_message", 6, "CALL", "mcp__dispatch__send_message s | " + "n" * 2000, 1500),
+                ("a mail send", 7, "CALL", "Bash d | " + mail, 1500)):
+            want = "%s [cut, %d more characters]" % (full[:limit], len(full) - limit)
+            got = entry_of(lines, n, kind)
+            check("cut: %s is cut at %d characters and says how many it lost" % (name, limit), got == want,
+                  "got %r" % (got if got is None else (len(got), got[:40], got[-60:])))
+        got = entry_of(lines, 2, "USER")
+        check("cut control: a message at the length exactly is whole, with no mark", got == "v" * 4000,
+              "got %r" % (got if got is None else (len(got), got[-60:])))
+    finally:
+        c.cleanup()
+
+
+def case_audit_pages_mark_every_left_out_result():
+    """A read call has its own line. Each result that is left out is marked on a line of its own with its size and its
+    call's line, two results of one record each, a question-box answer too."""
+    c = Case("pages-left")
+    try:
+        reads = (("Read", {"file_path": "/x/read-mark"}), ("Grep", {"pattern": "grep-mark"}),
+                 ("Glob", {"pattern": "glob-mark"}), ("ToolSearch", {"query": "search-mark"}),
+                 ("Bash", {"command": "ls ls-mark"}), ("AskUserQuestion", {"questions": []}))
+        records = [record("assistant", [call("r%d" % i, name, **inp)]) for i, (name, inp) in enumerate(reads)]
+        records += [record("user", [result("r%d" % i, "z" * (1000 + i))]) for i in range(4)]
+        records += [record("user", [result("r4", "z" * 1004), result("r5", "z" * 1005)])]
+        _p, lines = paged(c, records)
+        for i, (name, inp) in enumerate(reads[:4]):
+            mark = list(inp.values())[0]
+            check("left out: the %s call has its own CALL line" % name, mark in (entry_of(lines, i + 1, "CALL") or ""),
+                  "the lines holding %s: %r" % (mark, holding(lines, mark)))
+        for i, (name, _inp) in enumerate(reads):
+            want = "L%d RES: [left out, %d characters, of the call at L%d]" % (7 + min(i, 4), 1000 + i, i + 1)
+            check("left out: the %s result is marked with its size and its call's line" % name, want in lines,
+                  "no line %r; left-out lines %r" % (want, holding(lines, "left out")))
+    finally:
+        c.cleanup()
+
+
+def case_audit_pages_show_a_jobs_id():
+    """The result of a call that starts or stops a job shows, so its id is in the pages. A read of the waiting page's
+    data shows too, cut at the SAYS length."""
+    c = Case("pages-jobs")
+    try:
+        jobs = (("Bash", {"command": "sleep 600", "run_in_background": True}), ("Agent", {"prompt": "go"}),
+                ("Task", {"prompt": "go"}), ("Workflow", {"name": "w"}), ("CronCreate", {"cron": "* * * * *"}),
+                ("CronDelete", {"id": "x"}), ("ScheduleWakeup", {"delaySeconds": 60}), ("TaskStop", {"task_id": "x"}))
+        records = []
+        for i, (name, inp) in enumerate(jobs):
+            records.append(record("assistant", [call("j%d" % i, name, **inp)]))
+            records.append(record("user", [result("j%d" % i, "started job-id-%d" % i)]))
+        records.append(record("assistant", [call("p", "ArtifactData", action="list", url="https://x.test/a")]))
+        records.append(record("user", [result("p", "w" * 2000)]))
+        _p, lines = paged(c, records)
+        for i, (name, _inp) in enumerate(jobs):
+            got = entry_of(lines, 2 * i + 2, "RES")
+            check("jobs: the %s result shows the job's id" % name, got == "started job-id-%d" % i, "got %r" % got)
+        got = entry_of(lines, 2 * len(jobs) + 2, "RES")
+        check("jobs: a read of the page's data shows, cut at the SAYS length",
+              got == "w" * 1500 + " [cut, 500 more characters]", "got %r" % (got if got is None else got[-60:]))
+    finally:
+        c.cleanup()
+
+
+def case_audit_pages_read_queued_messages():
+    """A queued peer message is PEER, a queued owner message is USER, a prompt that is a list is read. A queue-operation
+    message that nothing later delivers shows once, by its kind, and one that is delivered shows once too."""
+    c = Case("pages-queued")
+
+    def enqueue(text):
+        return json.dumps({"type": "queue-operation", "operation": "enqueue", "content": text, "timestamp": PAGE_TS})
+
+    try:
+        _p, lines = paged(c, [
+            queued("queued-peer-mark", origin="peer"),
+            queued("queued-owner-mark"),
+            queued([{"type": "text", "text": "listed-mark"}]),
+            enqueue("delivered-mark"),
+            queued("delivered-mark"),
+            enqueue("<task-notification>lost-mark</task-notification>"),
+        ])
+        for n, kind, mark in ((1, "PEER", "queued-peer-mark"), (2, "USER", "queued-owner-mark"),
+                              (3, "USER", "listed-mark"), (6, "NOTICE", "lost-mark")):
+            check("queued: transcript line %d shows as %s" % (n, kind), mark in (entry_of(lines, n, kind) or ""),
+                  "the lines holding %s: %r" % (mark, holding(lines, mark)))
+        for mark in ("lost-mark", "delivered-mark"):
+            check("queued: %s shows once" % mark, len(holding(lines, mark)) == 1, "%r" % holding(lines, mark))
+    finally:
+        c.cleanup()
+
+
+def case_audit_pages_keep_entries_whole():
+    """No page passes PAGE_CHARS unless it holds one entry, and no entry is split between pages."""
+    c = Case("pages-size")
+    try:
+        texts = ["%03d-" % i + "e" * 2990 for i in range(60)]
+        _p, lines = paged(c, [record("user", t) for t in texts])
+        sizes = [len(read_text(path)) for path in page_paths(c)]
+        check("page size: a long stretch makes more than one page", len(sizes) > 1, "page sizes %r" % sizes)
+        check("page size: no page passes 70,000 characters", bool(sizes) and max(sizes) <= 70000, "page sizes %r" % sizes)
+        want = ["L%d 03 05:00 USER: %s" % (i + 1, t) for i, t in enumerate(texts)]
+        check("page size: each entry is whole on one line, in order", lines == want,
+              "%d lines for %d entries" % (len(lines), len(want)))
+        # An entry longer than a page: only a lowered limit can make one, since every entry's cut length is under it.
+        spec = importlib.util.spec_from_file_location("handoff_extract_under_test",
+                                                      os.path.join(os.path.dirname(MODULE), "handoff_extract.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        window_pages = getattr(mod, "window_pages", None)
+        check("page size: handoff_extract.PAGE_CHARS is 70,000", getattr(mod, "PAGE_CHARS", None) == 70000,
+              "it is %r" % getattr(mod, "PAGE_CHARS", None))
+        if window_pages is None:
+            check("page size: an entry longer than a page stands alone on one", False, "handoff_extract has no window_pages")
+            return
+        tpath = os.path.join(c.root, "long.jsonl")
+        write_transcript(tpath, [record("user", "before"), record("user", "g" * 3000), record("user", "after")])
+        mod.PAGE_CHARS = 1000
+        pages = [page.splitlines() for page in window_pages(tpath, 1)]
+        check("page size: an entry longer than a page stands alone on one, whole",
+              ["L2 03 05:00 USER: " + "g" * 3000] in pages and sum(len(page) for page in pages) == 3,
+              "entries per page %r" % [len(page) for page in pages])
+    finally:
+        c.cleanup()
+
+
+def case_audit_brief_without_pages_is_todays():
+    """When the pages cannot be made or written, the brief has no Pages: line, keeps today's read order word for word,
+    and the command exits 0. Control: the same session with a good transcript gets a Pages: line, two pages named as
+    first to last."""
+    c = Case("pages-none")
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [record("user", "%02d-" % i + "h" * 3900) for i in range(30)])
+        p = brief_of(c, tpath)
+        pages = page_paths(c)
+        check("no pages control: a long stretch is named as first page to last",
+              len(pages) == 2 and pages_line(p.stdout) == "Pages: %s to %s" % (pages[0], pages[-1]),
+              "pages %r, line %r" % (pages, pages_line(p.stdout)))
+
+        def todays(name, proc):
+            check("no pages: %s, the command exits 0" % name, proc.returncode == 0,
+                  "rc=%r err=%r" % (proc.returncode, proc.stderr[-300:]))
+            check("no pages: %s, the brief is today's" % name,
+                  pages_line(proc.stdout) is None and OLD_READ_PARAGRAPH in proc.stdout.splitlines(),
+                  "brief: %r" % proc.stdout[-700:])
+
+        todays("an unreadable transcript", brief_of(c, os.path.join(c.root, "no-such.jsonl")))
+        for path in pages:
+            os.remove(path)
+        sdir = os.path.join(c.cfg, "state", "handoff")
+        first = os.path.join(sdir, "%s.1.window" % c.session_id)
+        os.makedirs(first)  # a folder where the first page goes: the write is refused, to root too
+        todays("a page that cannot be written", brief_of(c, tpath))
+        shutil.rmtree(sdir)
+        put(sdir, "a file, so no page can be written\n")
+        todays("an unwritable state folder", brief_of(c, tpath))
+    finally:
+        c.cleanup()
+
+
+def run_brief_here(c, mod, tpath):
+    """run_audit_brief of `mod` in this process, its stdout dropped."""
+    with contextlib.redirect_stdout(io.StringIO()):
+        mod.run_audit_brief({"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo}, [])
+
+
+def case_audit_pages_are_replaced_not_cleared_first():
+    """A second run with fewer pages leaves no old page, and the first page exists at every moment: it is swapped in,
+    never removed or opened for write, and the surplus pages go after it. Another session's page stays."""
+    c = Case("pages-again")
+    import file_lock
+    saved = (os.remove, os.unlink, os.rename, os.replace, builtins.open, file_lock.replace_file)
+
+    def restore():
+        os.remove, os.unlink, os.rename, os.replace, builtins.open, file_lock.replace_file = saved
+
+    try:
+        long_path = os.path.join(c.root, "long.jsonl")
+        write_transcript(long_path, [record("user", "%02d-old-" % i + "h" * 3900) for i in range(60)])
+        short_path = os.path.join(c.root, "short.jsonl")
+        write_transcript(short_path, [record("user", "new-mark")])
+        other = os.path.join(c.cfg, "state", "handoff", "other-session.3.window")
+        put(other, "other\n")
+        with Env(CLAUDE_CONFIG_DIR=c.cfg):
+            mod = under_test()
+            run_brief_here(c, mod, long_path)
+            old = page_paths(c)
+            check("again control: the first run writes three pages or more", len(old) >= 3, "pages %r" % old)
+            if len(old) < 3:
+                return
+            first, broken, swapped = old[0], [], []
+
+            def watched(name, real):
+                def run(*args, **kwargs):
+                    path = str(args[0])
+                    if name in ("remove", "unlink") and path.endswith(".window") and path in old:
+                        with saved[4](first, encoding="utf-8") as f:
+                            if "new-mark" not in f.read():
+                                broken.append("%s was removed before the new first page was in" % path)
+                    out = real(*args, **kwargs)
+                    if not os.path.exists(first):
+                        broken.append("no first page after %s %r" % (name, args[:2]))
+                    return out
+                return run
+
+            def opened(path, mode="r", *args, **kwargs):
+                if str(path) == first and set(mode) & set("wax+"):
+                    broken.append("the first page was opened for write in place")
+                return saved[4](path, mode, *args, **kwargs)
+
+            def swap(temp, path, *args, **kwargs):
+                swapped.append(path)
+                return saved[5](temp, path, *args, **kwargs)
+
+            os.remove, os.unlink = watched("remove", saved[0]), watched("unlink", saved[1])
+            os.rename, os.replace = watched("rename", saved[2]), watched("replace", saved[3])
+            builtins.open, file_lock.replace_file = opened, swap
+            try:
+                run_brief_here(c, mod, short_path)
+            finally:
+                restore()
+        check("again: no old page is left", page_paths(c) == [first], "pages %r" % page_paths(c))
+        check("again: the one page is the new one", "new-mark" in (read_text(first) or ""), "the first page is old")
+        check("again: the first page exists at every moment", not broken, "; ".join(broken))
+        check("again: the first page is swapped in with file_lock.replace_file", first in swapped, "swapped %r" % swapped)
+        check("again: another session's page stays", os.path.isfile(other), "removed")
+    finally:
+        restore()
+        c.cleanup()
+
+
+def case_audit_pages_cost_only_their_files():
+    """A brief run writes the session's pages and nothing else new, and starts no process."""
+    c = Case("pages-cost")
+    spawners = [(owner, name) for owner, name in ((subprocess.Popen, "__init__"), (os, "system"), (os, "posix_spawn"),
+                                                  (os, "fork")) if hasattr(owner, name)]
+    started = []
+
+    def refuse(*args, **kwargs):
+        started.append(repr(args[1:2] or args[:1]))
+        raise OSError("no process may start (test)")
+
+    try:
+        tpath = os.path.join(c.root, "transcript.jsonl")
+        write_transcript(tpath, [record("user", "cost-mark")])
+        c.run_precompact(tpath)
+        with Env(CLAUDE_CONFIG_DIR=c.cfg):
+            mod = under_test()
+            before = tree_bytes(c.cfg), tree_bytes(c.repo)
+            saved = [(owner, name, getattr(owner, name)) for owner, name in spawners]
+            try:
+                for owner, name in spawners:
+                    setattr(owner, name, refuse)
+                run_brief_here(c, mod, tpath)
+            finally:
+                for owner, name, real in saved:
+                    setattr(owner, name, real)
+            after = tree_bytes(c.cfg), tree_bytes(c.repo)
+        pages = page_paths(c)
+        changed = changed_paths(before[0], after[0])
+        check("cost: the run writes the page", len(pages) == 1, "pages %r" % pages)
+        check("cost: it writes nothing else new in the config folder",
+              len(changed) == len(pages) and all(str(x).endswith(".window") for x in changed), "changed %r" % (changed,))
+        check("cost: it writes nothing in the repo", not changed_paths(before[1], after[1]),
+              "changed %r" % (changed_paths(before[1], after[1]),))
+        check("cost: it starts no process", not started, "started %r" % started)
     finally:
         c.cleanup()
 
@@ -6309,6 +6738,16 @@ def main() -> int:
     case_cut_file_keeps_every_row_past_the_size_limit()
     case_find_transcript_takes_the_latest_record()
     case_audit_brief_names_extract_and_the_rules()
+    case_audit_pages_start_at_the_previous_boundary()
+    case_audit_pages_show_each_kind_with_its_line()
+    case_audit_pages_say_how_much_an_entry_was_cut()
+    case_audit_pages_mark_every_left_out_result()
+    case_audit_pages_show_a_jobs_id()
+    case_audit_pages_read_queued_messages()
+    case_audit_pages_keep_entries_whole()
+    case_audit_brief_without_pages_is_todays()
+    case_audit_pages_are_replaced_not_cleared_first()
+    case_audit_pages_cost_only_their_files()
     case_extract_keeps_an_ask_typed_before_an_earlier_boundary()
     case_extract_keeps_long_and_mid_turn_messages_whole()
     case_owner_quote_is_kept_only_when_its_words_are_whole()
