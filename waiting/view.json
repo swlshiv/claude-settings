@@ -10,13 +10,13 @@
       "note": "send some refuters on this but i imagine all briefs cna be the same templatized ofrmat that are then just filled out as expected and then checked against our rules, im sujre theres tons of toher awys to do this so let me know "
     },
     "draft-runs-reached-tests": {
-      "at": "2026-12-30T23:20:17.936Z",
+      "at": "2026-12-30T23:48:48.794Z",
       "choice": "none",
       "commentOnly": true,
       "item": "draft-runs-reached-tests",
       "label": "comment",
       "n": 1456,
-      "note": "how do we have such established timings and are they time limits or what exactly? like basially. u know me i dislike static limits and also want testing to be minimal locally where I can but see the strong value in A and so I wanna land thsi right "
+      "note": "i wonder if we let some stuff run on the draft run then would we take them out correspnodningly fromt he merge run? or it needs to run again? i think we generally avoid that right "
     },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -28,19 +28,37 @@
       "note": "Send two refuters on this idea"
     },
     "merged-pr-closes-its-step": {
-      "at": "2026-12-30T23:20:17.936Z",
+      "at": "2026-12-30T23:48:48.794Z",
       "choice": "none",
       "commentOnly": true,
       "item": "merged-pr-closes-its-step",
       "label": "comment",
       "n": 1467,
-      "note": "this seems like way too simple for something that's far more nuanced?"
+      "note": "Tell me more about D"
+    },
+    "old-facts-after-summary": {
+      "at": "2026-12-30T23:48:48.794Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "old-facts-after-summary",
+      "label": "comment",
+      "n": 1471,
+      "note": "A thourhg C are all good ideas, can i get some more refuters and blended suggestions?"
     },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
       "item": "put-checks-key-on-windows-and-cloud",
       "n": 1389,
       "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
+    },
+    "session-does-it-itself": {
+      "at": "2026-12-30T23:48:48.794Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "session-does-it-itself",
+      "label": "comment",
+      "n": 1472,
+      "note": "saying \" and not to spawn when unsure\" is wrong i feel like i never ruled on this, but yea in general i think.... we should delete this? and/or especially for a session like triage ik for sure it shouldn't see that \n\nalso, i actually always thought that triage's AGENTS can also write onto the page just like triage the session can, i kinda thought they're all one, is that a grave misunderstanding i've had this whole tiem about the issue here?"
     },
     "sessions-save-state-to-git": {
       "at": "2026-12-30T23:22:20.645Z",
@@ -858,70 +876,6 @@
     }
   },
   "items": {
-    "behind-main-plan": {
-      "added": "2026-12-30T17:46:00-06:00",
-      "alone": true,
-      "context": "Goal: a long-lived session does not keep working on an old copy of main.\nProblem (rule): you asked for the plan first, and bringing main in without a clash would change what you ruled, so which way?\nBased on (ruling): on Nov 17 you ruled that a session brings main in only when the two clash, and you held to that on Nov 29 (merge-needs-current-base).\nBased on (ruling): on Dec 27 you ruled that the warning after 20 merged pull requests only warns and moves nothing (fast-forward-clean-start).\nBased on (notes): a refuter found that a merge left unpushed gets pushed early in cloud sessions and starts an extra test run.\nDeparts from: main only warns \u2014 it could also report a clash, or tell the session to merge just before its next push.\nWaiting on: nothing stopped; you pick, then a session builds it or the step closes.\nThe third way reverses the Nov 17 ruling, and the warning would ask for a merge; the first two reverse nothing.",
-      "home": "step lane-brings-main-in-when-behind",
-      "kind": "decision",
-      "n": 1473,
-      "options": [
-        {
-          "gain": "No ruling changes and no new risk to a session's work.",
-          "how": "Nothing is built and the step closes with the warning as its result.",
-          "id": "warn-only",
-          "key": "a",
-          "label": "Keep the warning only",
-          "lose": "A long session keeps testing on old code until a clash.",
-          "source": "unmeasured: checked the refuter's read of the records; one past false test failure was found"
-        },
-        {
-          "gain": "The session learns of a clash early, and no ruling changes.",
-          "how": "The warning adds one line when main would clash with the session's work.",
-          "id": "warn-of-clash",
-          "key": "b",
-          "label": "Also say when main now clashes",
-          "lose": "A clean but old branch still stays old.",
-          "source": "unmeasured: checked the refuter's read of the code; no build exists"
-        },
-        {
-          "gain": "Branches catch up without you.",
-          "how": "The warning tells the session to merge main, run its tests and push both together, when nothing clashes and nothing is unsaved.",
-          "id": "merge-before-push",
-          "key": "c",
-          "label": "Merge just before the next push",
-          "lose": "It reverses your Nov 17 ruling, and small pushes lose their short test run.",
-          "source": "unmeasured: checked the refuter's read of the test scripts; no run was made"
-        }
-      ],
-      "rank": 44,
-      "rankAt": "2026-12-30T17:46:00-06:00",
-      "rankWhy": "You asked to see the plan.",
-      "recommended": "a",
-      "ref": "step lane-brings-main-in-when-behind (sessions catching up with main)",
-      "repo": "swlshiv/claude-settings",
-      "short": "Bring main in: plan",
-      "shown": [
-        {
-          "id": "warn-only",
-          "key": "a",
-          "label": "Keep the warning only"
-        },
-        {
-          "id": "warn-of-clash",
-          "key": "b",
-          "label": "Also say when main now clashes"
-        },
-        {
-          "id": "merge-before-push",
-          "key": "c",
-          "label": "Merge just before the next push"
-        }
-      ],
-      "status": "open",
-      "title": "Now it is planned, how far should a session that is behind main bring main in?",
-      "why": "No ignored warning has been seen, and the other ways cost rulings or test time."
-    },
     "briefs-from-shared-tool": {
       "added": "2026-12-30T17:44:00-06:00",
       "alone": true,
@@ -969,8 +923,8 @@
       "rankWhy": "A lane waits on it now.",
       "recommended": "a",
       "ref": "ruling own-brief-pointer-a-every-subagent (hand-written briefs); step brief-pointer-from-bin-brief",
-      "replied": "2026-12-30T17:46:00-06:00",
-      "reply": "Refuters are on your template idea now, with other ways beside it. I will put the results on this card.",
+      "replied": "2026-12-30T17:50:00-06:00",
+      "reply": "My refuter favours a: a hook writes the shared parts and flags missing names, and refuses nothing. The brief session is running three more refuters and will send one joined answer, which I will put here.",
       "repo": "swlshiv/claude-settings",
       "short": "Force shared briefs?",
       "shown": [
@@ -1234,6 +1188,12 @@
       "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges, but a merge does not prove a step is finished, so how should they be closed?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (notes): a probe sorted 39 doing steps with a merged pull request and found only 15 finished.\nDeparts from: main closes a step only by hand \u2014 the page would show the true state and one judged pass would close the finished ones.\nWaiting on: nothing stopped; you pick, then a session builds it.",
       "home": "step step-state-reads-live",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T23:48:48.794Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "Tell me more about D"
+      },
       "n": 1467,
       "options": [
         {
@@ -1278,8 +1238,8 @@
       "rankWhy": "You asked why this is not solved by itself.",
       "recommended": "d",
       "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
-      "replied": "2026-12-30T17:44:00-06:00",
-      "reply": "Agreed, it is more nuanced: of 39 doing steps with a merged pull request, only 15 are finished; the rest wait on a trial, on you, or on more work. I added d and now recommend it over a.",
+      "replied": "2026-12-30T17:50:00-06:00",
+      "reply": "D has two parts. First, the page says doing only while a session holds the step or a pull request is open; after a merge it says landed, not checked. Second, agents read each doing step once and sort it: finished ones are closed, ones waiting on you become a card, ones with work left keep that work written down. The catch: nothing closes new steps by itself. A sweep like this on Nov 19 closed 44, and the pile came back.",
       "repo": "swlshiv/claude-settings",
       "short": "steps close on merge",
       "shown": [
@@ -1753,7 +1713,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T23:45:16.860Z",
+    "lastSend": "2026-12-30T23:48:48.794Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {

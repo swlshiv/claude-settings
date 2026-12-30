@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-30T23:20:17.936Z",
+  "at": "2026-12-30T23:48:48.794Z",
   "choice": "none",
   "commentOnly": true,
   "item": "draft-runs-reached-tests",
   "label": "comment",
   "n": 1456,
-  "note": "how do we have such established timings and are they time limits or what exactly? like basially. u know me i dislike static limits and also want testing to be minimal locally where I can but see the strong value in A and so I wanna land thsi right "
+  "note": "i wonder if we let some stuff run on the draft run then would we take them out correspnodningly fromt he merge run? or it needs to run again? i think we generally avoid that right "
 }

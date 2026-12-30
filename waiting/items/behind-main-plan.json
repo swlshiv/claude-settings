@@ -1,9 +1,15 @@
 {
   "added": "2026-12-30T17:46:00-06:00",
   "alone": true,
+  "closed": "2026-12-30T23:50:00Z",
   "context": "Goal: a long-lived session does not keep working on an old copy of main.\nProblem (rule): you asked for the plan first, and bringing main in without a clash would change what you ruled, so which way?\nBased on (ruling): on Nov 17 you ruled that a session brings main in only when the two clash, and you held to that on Nov 29 (merge-needs-current-base).\nBased on (ruling): on Dec 27 you ruled that the warning after 20 merged pull requests only warns and moves nothing (fast-forward-clean-start).\nBased on (notes): a refuter found that a merge left unpushed gets pushed early in cloud sessions and starts an extra test run.\nDeparts from: main only warns \u2014 it could also report a clash, or tell the session to merge just before its next push.\nWaiting on: nothing stopped; you pick, then a session builds it or the step closes.\nThe third way reverses the Nov 17 ruling, and the warning would ask for a merge; the first two reverse nothing.",
   "home": "step lane-brings-main-in-when-behind",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T23:48:48.794Z",
+    "choice": "b",
+    "note": ""
+  },
   "n": 1473,
   "options": [
     {
@@ -58,7 +64,7 @@
       "label": "Merge just before the next push"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Now it is planned, how far should a session that is behind main bring main in?",
   "why": "No ignored warning has been seen, and the other ways cost rulings or test time."
 }

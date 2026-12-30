@@ -4,6 +4,12 @@
   "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges, but a merge does not prove a step is finished, so how should they be closed?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (notes): a probe sorted 39 doing steps with a merged pull request and found only 15 finished.\nDeparts from: main closes a step only by hand \u2014 the page would show the true state and one judged pass would close the finished ones.\nWaiting on: nothing stopped; you pick, then a session builds it.",
   "home": "step step-state-reads-live",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T23:48:48.794Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "Tell me more about D"
+  },
   "n": 1467,
   "options": [
     {
@@ -48,8 +54,8 @@
   "rankWhy": "You asked why this is not solved by itself.",
   "recommended": "d",
   "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
-  "replied": "2026-12-30T17:44:00-06:00",
-  "reply": "Agreed, it is more nuanced: of 39 doing steps with a merged pull request, only 15 are finished; the rest wait on a trial, on you, or on more work. I added d and now recommend it over a.",
+  "replied": "2026-12-30T17:50:00-06:00",
+  "reply": "D has two parts. First, the page says doing only while a session holds the step or a pull request is open; after a merge it says landed, not checked. Second, agents read each doing step once and sort it: finished ones are closed, ones waiting on you become a card, ones with work left keep that work written down. The catch: nothing closes new steps by itself. A sweep like this on Nov 19 closed 44, and the pile came back.",
   "repo": "swlshiv/claude-settings",
   "short": "steps close on merge",
   "shown": [
