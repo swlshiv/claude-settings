@@ -3,7 +3,7 @@
 #        sim-test [--device duo|pro] --hold [--for S] [-- CMD ARGS...]
 # Runs the tests on one phone simulator, by role: the Duo by default (decision sim-test-is-the-one-boot-path), the 18 Pro
 # with --device pro. Its flags are double-dash and come first; the first argument it does not know starts xcodebuild's own
-# arguments, which pass through unchanged. But as the first argument, -h or --help prints the usage and exits 0, and another
+# arguments, which pass through unchanged. But before xcodebuild's own, -h or --help prints the usage and exits 0, and another
 # two-dash word it does not know prints it and exits 2 (xcodebuild's flags take one dash): no lock. Any other --device value, or a bad --for: one usage line, exit 2, no lock.
 # It keeps no UDID: `sim-lease take --device <role> --udid` grants one (bin/sim-lease finds the device by its name, SLOT_NAME).
 # Reuse: duo reuses the first booted device whose name contains "iPhone Duo", pro the first booted iPhone whose name does
@@ -145,11 +145,6 @@ usage() {
   echo "$USAGE; $1" >&2
   exit 2
 }
-case ${1-} in
-  -h|--help) echo "$USAGE"; exit 0 ;;
-  --device|--hold|--for|--) ;;
-  --*) usage "unknown flag '$1'" ;;
-esac
 role=duo
 hold=
 hold_for=300
@@ -161,6 +156,8 @@ while [ $# -gt 0 ]; do
     --hold) hold=1; shift ;;
     --for) [ $# -ge 2 ] || usage "--for needs a value"; hold_for=$2; for_set=1; shift 2 ;;
     --) if [ -n "$hold" ]; then shift; dashdash=1; fi; break ;;
+    -h|--help) echo "$USAGE"; exit 0 ;;
+    --*) usage "unknown flag '$1'" ;;
     *) break ;;
   esac
 done
