@@ -42,6 +42,10 @@ Branch `lane/status-file-build`. No deploy.
 - A step commit pushed with plain git passes through neither tool. The next export or store write picks it up. The page says "steps changed since <time>" when the tree id it reads live differs from the file's. So `/live` also returns that tree id.
 - Red: a changed step file gives a new status file in the same commit; no change gives none; a failed build leaves the old file, commits the rest and says so.
 
+## Part 3: sessions and threads
+
+Not designed yet. Owner, 2026-12-30 17:06 CST, to this session's line that sessions may stay unknown because each account sees only its own: "well that's gotta be thought about and part of the fix, no?" So the tab shows live sessions from every account. A Plan agent and a refuter design it, and it goes into the same deploy as part 1.
+
 ## Order
 
 Parts 1 and 2 are built at the same time, and share no file. Part 2 names the field `build.stepsTree`; part 1 reads it, and treats a missing one as unknown.
@@ -50,7 +54,7 @@ Before the merge: each screen gets a verdict at each size and theme (skill `desi
 
 ## What stays unknown
 
-- Sessions and threads: only a Claude session can list them, and each account sees only its own.
+- Sessions and threads, until part 3 lands: only a Claude session can list them, and each account sees only its own.
 - A lane with no lease and no pull, and a dead lane whose lease is still held (debt `lane-lease-never-given-back`).
 - Next acts and owners stay as old as the last build that had a ledger.
 
