@@ -1,0 +1,6 @@
+Msg b4ca05d67b12 from cloud/session_017No8sgCwKYHsHJVbZdbbZk to repo/swlshiv-claude-settings/triage kind request re - try 1
+Reply-to: cloud/session_017No8sgCwKYHsHJVbZdbbZk
+
+Two follow-ups from lane terminal-checks-main, sent 15:33 CST. Neither is filed yet.
+1. Waiting page https://claude.ai/artifact/MVCD3K3cQUZFi4g5VBAbYS is behind main's page.html. The page writer republishes it (skill waiting-page, stale_pages.py).
+2. Please file as a note: a lane brief named branch lane/terminal-checks-main for step terminal-checks-main-sessions, so the cloud lane could not mark ready or merge its own PR (merge-confirm-repo wants lane/<step slug>).

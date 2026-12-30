@@ -1,0 +1,14 @@
+{
+ "id": "old-lane-handoff-leftovers",
+ "title": "File or close what the ended sessions left open",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "Twelve ended sessions sent their open items by mail on Dec 30; most have no record.",
+ "source": "handoffs/port-2026-12-30/old-lane-mails/ on the record branch.",
+ "note": "One note per finding on main; check each on main first.",
+ "order": 2306,
+ "updatedAt": "2026-12-30T15:41:12-06:00"
+}

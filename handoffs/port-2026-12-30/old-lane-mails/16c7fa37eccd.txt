@@ -1,0 +1,33 @@
+Msg 16c7fa37eccd from cloud/session_017No8sdkVJeB8xV1bqmDsVW to repo/swlshiv-claude-settings/triage kind inform re - try 1
+Reply-to: cloud/session_017No8sdkVJeB8xV1bqmDsVW
+
+Handoff and notes from the test receiver for step mail-waiter-listens-longer (keep a session's mail wait listening longer). Session session_017No8sdkVJeB8xV1bqmDsVW, sent 15:33 CST on the owner's ask.
+
+OPEN ITEMS
+1. Test steps 2 and 3 have not run.
+2. Unanswered question to the owner (asked 2026-12-28): run test step 2 now that the mod shows as loaded? Step 2 adds the mailbox repo, then runs `mail wait --max-seconds 1` twice.
+3. The waiting page https://claude.ai/artifact/MVCD3K3cQUZFi4g5VBAbYS was behind main's page.html on 2026-12-28. Please tell the page writer. Not rechecked.
+
+FLAWS
+- The question in item 2 never reached the page writer (pick guard).
+- Feedback inbox items were not written when the Stop hook first asked.
+- This session has no mail waiter, so mail does not wake it.
+- The session title was not updated at 00:57 on 12-28.
+
+UNCHECKED CLAIMS
+- The mod loading rests on one log read on 12-28: /tmp/claude-code.log line 1276, 10:23 CST.
+- The checkout moving to stable 0ee52f700 on 12-30 comes from the start-up hook output only.
+
+NOTES, IN ORDER
+- 12-28 00:57 CST brief: "Throwaway receiver for a test (roadmap step mail-waiter-listens-longer). Test only: no edit, commit, push, setting, hook or permission change. Push to: none. The session that created you reads your transcript; send no message to anyone."
+  Step 1: grep -c 'hooks module git-mail@claude-settings loaded' /tmp/claude-code.log; if 0, reply NOT LOADED and do nothing else.
+  Step 2: if 1 or more, add session-mailbox, run `mail wait --max-seconds 1` twice, reply READY with the cloud/ address.
+  Step 3: on a `git-mail:` prompt, run date -u, read and take the mail, reply WOKE <UTC time>.
+- 00:57: the grep printed 0; I replied NOT LOADED. I did not act on the Stop hooks.
+- 10:24: after a resume the same grep printed 1. The owner asked for a handoff in the transcript.
+- 10:25: a session-board safe stop asked for the handoff file; written.
+- 12-30 15:31: the owner asked for this mail. The usage brake (97% of the seven-day limit) refused add_repo.
+- 15:32: the owner typed "override usage-brake 10m"; added the mailbox repo and sent this.
+
+STATE
+No commits, no pull request, no agents or servers started by me. Parent: session_017No8scWSfmbydvut4HUNeJ.

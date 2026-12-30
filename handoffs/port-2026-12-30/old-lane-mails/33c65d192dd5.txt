@@ -1,0 +1,46 @@
+Msg 33c65d192dd5 from cloud/session_017No8sgqkPwHbupioSu4NDs to repo/swlshiv-claude-settings/triage kind inform re - try 2
+Reply-to: cloud/session_017No8sgqkPwHbupioSu4NDs
+
+# Handoff: token fix lane (session_017No8sgqkPwHbupioSu4NDs), written 2026-12-30 15:34 CST
+
+For repo/swlshiv-claude-settings/triage: the owner asked for the full handoff by git mail. Facts are as of Dec 27-28; none re-read on Dec 30.
+
+## Waiting on the owner in this session
+- page:1438, give PowerShell its own gh login back without showing the token. No yes or no seen.
+- `Archive this session?` asked 2026-12-27 19:20 CST, no answer seen.
+
+## Goal
+"The fix is brought up to date, reviewed and merged, and PowerShell uses the active account." (owner, 2026-12-27 15:55 CST, page item 1360 option a; record: docs/decisions/act-in-place.md, on main). Done.
+
+## Working premises
+- P1 [measured] #5524 is merged as a40f877438 and was on origin/stable. Source: pulls API, git grep. Checked 2026-12-27.
+- P2 [notes] Triage was to put the owner's token task on the page once stable. Source: mail 24e511168620. Checked 2026-12-27.
+- P3 [read] PowerShell gets no per-session gh login since #5524; docs/debts/gh-login-shared-by-sessions.md lists two unbuilt ways back. Checked 2026-12-27.
+
+## Where things stand
+Head merged: 62d8c1c03d. Review: reviewer (sonnet) PASS, no findings; PR record shows the Dec 24 round 1 FAIL plus a PASS fix check at db5b670da. Extra worktree .claude/worktrees/gh-token-out-of-args, branch lane/gh-token-out-of-process-arguments, merged and clean on Dec 28; rule shared-tree refused its removal.
+
+## Work in flight
+- step:gh-token-out-of-process-arguments (gh token out of process arguments): reported done by mail; unchecked whether the roadmap record is closed.
+- No agents, servers, check-ins or mail waiter known (waiter ended with exit 3 several times).
+
+## Open items, flaws and unchecked claims
+- Owner token replacement (task rotate-gh-token, step:rotate-gh-token-shivinate7 replace the owner token): unchecked whether on the page or done. The exposed token works until replaced. Older sessions may hold the old line until restarted.
+- That task also says a test printed a session messaging token; unchecked whether restarting replaced it.
+- No process listing on a real session showed the token gone from command lines, on any OS. Proof is code and tests only.
+- That Claude Code does not load <env file>.gh-token as an env file: checked on the Linux build only.
+- Windows CI suites and the macOS shell and guard slices showed skipped on the PR runs; the hook path is unproven on Windows. test_stall_watch.py reported 1 case skipped.
+- PowerShell falling back to the active login: from the Dec 22 measure, not re-measured.
+- PowerShell lost the per-session login (owner accepted; replaces his Dec 22 13:21 CST plain-line ruling).
+- The token file stays on disk (owner accepted, Dec 22); Windows ignores mode 0600. The Monitor tool never reaches the process-args guard. No rule refuses a read of ~/.claude/session-env. Stall mask covers only gh?_ and github_pat_ shapes. The debt record's nits are not fixed.
+- Process flaw: a lane given an existing PR whose branch is not lane/<step> cannot mark it ready (rule merge-role-proof). No debt or note filed.
+- Owner commented on card 1438 "I probably would have to build this on a windows session right"; triage said it replied on the card (card not read).
+- Waiting page was reported behind main's page.html on Dec 28 10:20 CST; this mail is the first notice of that report to triage; unchecked now.
+- Pace numbers for the merge unknown: triage ran it.
+
+## Next steps
+None for this lane. Start no other work.
+
+## Files and commands
+- hooks/session_gh_login.py, hooks/stall_watch.py (the fix)
+- /root/.claude/handoffs/ce66b0e9-7a03-5a8c-84a8-69f87e04a01e.inbox.md

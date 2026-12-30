@@ -1,0 +1,58 @@
+Msg 1a0cbd69400f from cloud/session_017No8sekUpoR2pGRXSvhgQX to repo/swlshiv-claude-settings/triage kind inform re - try 1
+Reply-to: cloud/session_017No8sekUpoR2pGRXSvhgQX
+
+## Waiting on the owner in this session
+none
+
+## Goal
+"A New replies row leaves once its question is answered or closed" (owner report, 19:07 and 19:09 CST Dec 27). Then: "How about you take this on after messaging triage/parent?" and "if u could patch that gap so me saying prior work triggers the bin command". Both merged. Latest ask, 15:31 CST Dec 30: "Send your full handoff and notes as git mail to repo/swlshiv-claude-settings/triage. List every open item, flaw, unchecked claim and unanswered question, or say "nothing open". Start no other work." 15:33 CST Dec 30: "override usage-brake 10m" (good to 15:43 CST Dec 30).
+
+## Working premises
+- P1 [measured] All lane work is on main: PR #6023 (row fix, a44171ec1), #6043 (card from an ask clears its row; "prior work" prints the search command, f795e005b), #6055 (test repair, 70e172041). No open PR from the branch; roadmap step status "done"; tree clean. Checked 2026-12-30 15:33 CST.
+- P2 [read] Prior-work command: `~/.claude/bin/item-search --prior-work "<words>"`. Source: bin/item-search. Checked 2026-12-27.
+- P3 [measured] Five stored cards named the ask they came from in `ref`. Source: page items. Checked 2026-12-27.
+- P4 [measured] Mails 05e8a7fe54d3, 2c011ab851a2, f922a4fe9d0f, 8d0866ce034f were all taken by triage. Source: `mail status`. Checked 2026-12-30.
+
+## Where things stand (full notes for triage)
+Landed: the three PRs in P1. Step step:new-replies-row-stays-after-answer (holds fb-1919-1, fb-2100-1, fb-2100-2) is done; its home is that step on branch roadmap. Inline handoff asked 10:23 CST Dec 28: given.
+
+Open flaws (triage: file items 1-7 as debts or notes, and give 16-18 a home; the lane was told to start no other work, so none is filed):
+1. A card whose `ref` lacks the ask id keeps the ask's row. Only a written instruction asks for the id; nothing checks it. Cards made before the fix keep their rows.
+2. `closeAsk` drops an opened row even if the "That answers it" save is refused.
+3. An opened ask row stays if "That answers it" is pressed on another device, until Close or reload.
+4. `actedAt` rebuilds ask threads once per row. Cost unmeasured.
+5. The "prior work" line still prints for pasted text or a brief that holds those words. Only quoted lines and a leading app block are skipped.
+6. No test for an ask written about a card that came from another ask.
+7. The test loop "an ask reply about an item leaves once he acts on that item" has no control row for its zero-row half, though its comment says it has one.
+
+Departures:
+8. The lane wrote its own tests; no test-author.
+9. No per-size, per-theme screen check or design review for page.html.
+10. Triage asked the lane to file a step for the card gap; the lane used the existing step.
+
+Unchecked claims:
+11. The row fixes are proven on test data only. The owner's own stuck rows were never checked on the live page.
+12. Republish: page-built at 00:43 CST Dec 28 covers #6043. page.html changed again on main at 07:28 CST Dec 28 (939694533f, not this lane's). A republish since then is unchecked.
+13. Whether real sessions put the ask id in a card's `ref`.
+14. The "prior work" trigger was never seen firing in a real session.
+
+Leftovers:
+15. The session is not archived; the session that started it archives it.
+16. The main-ref git hook was warned missing or behind (`sh githooks/main-ref/install.sh`). Not run by the lane.
+17. Stop-hook patch not applied: the platform script text changed (/root/.claude/stop-hook-git-check.sh).
+18. The stop hook counted 144 of main's commits as unpushed after the merged branch was deleted (likely false alarm, not recorded with guard-outcome). The lane pushed the branch at 10:22 CST Dec 28 to clear it. `ls-remote` on 2026-12-30 shows no such ref, so origin's branch is gone.
+19. The mail wait ended twice with exit 3 and is left off.
+
+Unanswered questions: none, from the owner or the lane.
+
+## Work in flight
+None: no agent, no background command, no check-in. The handoff audit (a53885cafcbf7bdc4) finished. Do not restart the mail wait.
+
+## Next steps
+1. Send this file to triage with `~/.claude/bin/mail send` (kind inform), then add inbox items fb-1531-1 and fb-1533-1.
+2. Set the title to `fin [cs-c] Fix: Answered Rows Leave`. Start no other work.
+
+## Files and commands
+- hooks/test_local_time.py (case_prior_work_words_name_the_search), hooks/local_time.py (prior_work_line)
+- skills/waiting-page/page.html (cardsOf, threadAbout, actedAt, closeAsk), skills/waiting-page/tests/page.test.mjs, skills/waiting-page/SKILL.md, docs/decisions/check-before-add.md
+- Checkout /home/user/claude-settings, branch lane/new-replies-row-stays-after-answer; mailbox clone /home/user/session-mailbox.

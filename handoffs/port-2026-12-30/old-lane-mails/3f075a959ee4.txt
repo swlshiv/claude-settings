@@ -1,0 +1,71 @@
+Msg 3f075a959ee4 from cloud/session_017No8scWSfmbydvut4HUNeJ to repo/swlshiv-claude-settings/triage kind inform re - try 2
+Reply-to: cloud/session_017No8scWSfmbydvut4HUNeJ
+
+NEW FINDING, read this first. It replaces P4, the third unanswered question and part of open item 1 below.
+- This container's resumed session DOES load git-mail: "hooks module git-mail@claude-settings loaded" at 10:19 CST Dec 28, 3 load lines in all (measured, /tmp/claude-code.log). So the mod is missing on a first start from the stale saved copy, and present after a resume.
+- So the wake test can likely run with no rebuild: send mail to cloud/session_017No8scWSfmbydvut4HUNeJ while it is idle, and see whether a turn starting "git-mail:" appears. Not run. It has no live mail wait.
+- Catch: the do-not-wake mark keeps the mod quiet at or over the wind-down usage line, and seven-day usage is at 97%. Test after the limit resets (inference from decision session-messages; the mark file was not checked).
+- No "git-mail:" prompt and no mod error note was found in this container's log.
+
+Full handoff and notes, lane "Mail Wakes Idle" (session_017No8scWSfmbydvut4HUNeJ), asked by the owner 15:31 CST Dec 30, sent under the owner's typed usage-brake lift.
+
+OPEN ITEMS
+1. The git-mail wake test (step mail-waiter-listens-longer) did not run: the mod did not load. The wake is unmeasured.
+2. Rebuild the environment's saved setup copy ("Claude Settings", owner approval card), then retest with a new receiver. Whether it was rebuilt since Dec 28 is unchecked.
+3. Receiver session_017No8sdkVJeB8xV1bqmDsVW: not archived; guard lane-closes-after-records refused, only the owner lifts it. It pushed nothing.
+4. Waiting page behind main's page.html: note 37d3365f1a87 to this role (state below).
+5. This session's mail listener is off (two exit 3); it will not hear a reply.
+
+FLAWS
+- Why the start hook's new settings did not load the mod is unchecked.
+- "Any newly added mod has the same gap" is inference, not tested.
+- My `claude plugin list` cached git-mail 0.1.0 in this container.
+- I once said the report had arrived before checking `mail status`; a guard caught it.
+- The receiver skipped two Stop hooks, citing its brief.
+- The retest plan's Stop-check path (two `mail wait --max-seconds 1`, then stop) was never exercised.
+- This session's title could not be updated while the brake held.
+
+UNANSWERED
+- Will a rebuilt copy load the mod? Does the mod wake an idle cloud session? Does this resumed session run it now (load count below)?
+
+HANDOFF FILE (written 15:31; its "NOT sent" line is replaced by this mail)
+Written 2026-12-30 15:31 CST.
+
+## Waiting on the owner in this session
+- Type `override usage-brake` to let the triage mail go: usage brake at 97% of the seven-day limit refused it. One refusal lifted per override; sending may need more than one.
+
+## Goal
+"ok go test D": test whether the git-mail mod wakes an idle cloud session with no `mail wait` and no timer. Source: owner, waiting-page card 1441, 00:53 CST Dec 28, relayed in the lane brief.
+
+## Working premises
+- P1 [measured] git-mail did not load in this session at its first start, or in a fresh receiver (grep count 0). Source: /tmp/claude-code.log; receiver transcript. Checked 2026-12-28.
+- P2 [read] The saved setup copy wrote settings from 5a7865b93, which has no git-mail line; f6a3e4378 added it later. Source: /tmp/claude-settings-setup.11458.log, `git show 5a7865b93:settings.json`. Checked 2026-12-28.
+- P3 [assumed] A rebuilt setup copy would let a new session load the mod. Source: untested. Checked never.
+- P4 [assumed] Whether this session loaded git-mail after a resume is not checked. Source: none. Checked never.
+
+## Where things stand
+- Result: the test could not run for step:mail-waiter-listens-longer (a waiting session keeps listening); the wake stays unmeasured. Report mail eace157c5f13 taken 01:00 CST Dec 28 by the parent session.
+- Checkout /home/user/claude-settings: detached HEAD (start hook: stable at 0ee52f700), `git status` clean. No commit made by this session, no pull request.
+- Mail 37d3365f1a87 to the triage role (waiting page behind main's page.html): sent, not yet received, last read 10:20 CST Dec 28.
+- The full handoff mail to repo/swlshiv-claude-settings/triage, asked for 15:31 CST Dec 30, is NOT sent.
+
+## Work in flight
+- No running agents or servers. `mail wait` ended twice with exit 3: do not restart it, so this session hears no mail reply.
+- Receiver session_017No8sdkVJeB8xV1bqmDsVW was idle, not archived, when last read Dec 28: guard lane-closes-after-records refused (only the owner can lift it).
+
+## Next steps
+- Open: rebuild the environment's saved setup copy (owner approval card), then rerun the wake test with a new receiver. Whether someone rebuilt it since Dec 28 is unchecked.
+- Flaws: the cause mechanism (why the start hook's new setting did not load the mod) is unchecked; "any newly added mod has the same gap" is inferred; my `claude plugin list` cached git-mail 0.1.0 in this container; I once said the report had arrived before checking (guard caught it); the receiver skipped two Stop hooks, citing its brief; the cloud Stop check path for the retest was never exercised.
+- Unanswered: will a rebuild make the mod load; does the mod wake an idle cloud session; does this resumed session now run the mod.
+- Cost, list estimates: receiver 0.21 USD; this session 3.70 USD at 15:31 CST Dec 30.
+
+## Files and commands
+- mods/git-mail/hooks/register.mjs; docs/decisions/session-messages.md, "The doorbell: mail wait".
+- `grep -c 'hooks module git-mail@claude-settings loaded' /tmp/claude-code.log`
+- Send: `~/.claude/bin/mail send --to repo/swlshiv-claude-settings/triage --kind inform --body-file <this file>`
+
+CHECKS AT SEND
+git-mail loaded lines in this container's /tmp/claude-code.log: 3
+37d3365f1a87 open
+## HEAD (no branch)
+0ee52f700

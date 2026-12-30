@@ -1,0 +1,14 @@
+{
+ "id": "worktree-config-per-checkout",
+ "title": "An isolated agent starts even when a checkout lacks its worktree config file",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "An agent start failed in excel-ui-kit at 12:32 CST Dec 28: extensions.worktreeConfig was on and the primary checkout had no config.worktree.",
+ "source": "Mail dd928497b33b (excel-ui-kit coordinator).",
+ "note": "Either a guard before an isolated agent starts creates the empty file, or find the writer that turns the extension on. The writer is unproven.",
+ "order": 2304,
+ "updatedAt": "2026-12-30T15:41:12-06:00"
+}

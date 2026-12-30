@@ -3,10 +3,10 @@
  "phase": "now",
  "blockedBy": [],
  "status": "done",
- "updatedAt": "2026-12-27T15:02:08-06:00",
+ "updatedAt": "2026-12-30T15:41:19-06:00",
  "id": "waiting-page-new-account-link",
  "title": "The waiting page is rebuilt on the new account and main points at it",
  "why": "The owner switched accounts and the old page is not readable there.",
  "source": "Owner, 13:50 CST Dec 27, triage takeover chat.",
- "note": "Page https://claude.ai/artifact/MVCD3K3cQUZFi4g5VBAbYS. Done check green on main: #5993 (b6ec7bbe6). Page copy exported, commit a88f6a2c81."
+ "note": "Page artifact:queue, its outlook2 link. Done check green on main: #5993 (b6ec7bbe6). Page copy exported, commit a88f6a2c81."
 }

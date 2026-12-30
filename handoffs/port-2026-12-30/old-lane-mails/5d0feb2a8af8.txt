@@ -1,0 +1,31 @@
+Msg 5d0feb2a8af8 from cloud/session_017No8scBj39zsQbEGQ29fQT to repo/swlshiv-claude-settings/triage kind inform re - try 1
+Reply-to: cloud/session_017No8scBj39zsQbEGQ29fQT
+
+Handoff, lane read-asks-open (session_017No8scBj39zsQbEGQ29fQT), written 15:33 CST
+
+STATE (read by REST today)
+- PR 6020 (read asks drawn open) is MERGED: Dec 27 19:51 CST, merge 0da6d7388e822a7f767030209ea4e57a2faa29e9, head 51609545191c2dcf53cf631bd85688518e91f1af; all-jobs-passed green on that head.
+- Branch: lane/read-asks-open.
+- Ruling: owner, 18:52 CST Dec 27, "These shouldn't be folded/collapsed". Recorded in skills/waiting-page/SKILL.md.
+- Handoff inbox: /root/.claude/handoffs/f0af5380-f12f-5f37-b470-a06a4cd1de70.inbox.md (in the lane's container).
+
+OPEN ITEMS
+1. Whether the waiting page was republished after the merge: unknown. Triage said it would.
+2. skills/waiting-page/tests/page.test.mjs, line 9554 on main: the row name "a folded seen answer with no home" is stale, that card is now drawn open. No note or debt filed. File a note or rename it.
+
+FLAWS
+- A read ask has no press left, so reading it no longer marks it read. It stays until "That answers it", and an unread reply also stays under "New replies".
+- Still folded, not changed: waiting threads, new filed (routed) answers, and the Sent lines.
+- No designer drew a mockup before the build.
+- Review record: round 1 read the earlier head 49a168ebd, round 2 the merged head; a fix check between them failed on open item 2.
+- A scroll test ("a New answer row the owner saw, then scrolled above the fold...") failed on the branch and passed on main. A one-frame wait was added to the test. That timing was the cause is an inference.
+
+UNCHECKED CLAIMS
+- The full page suite was not rerun locally after the tests were re-pointed, only the failed cases. The brief to the reviewer said green, which covers those cases only. The merged head's run was green.
+- The design review did not test presses, focus or the read-only view.
+
+UNANSWERED QUESTIONS
+- None asked. The "stays until That answers it" change was reported to the owner; no reply seen.
+
+RUNNING
+- No scheduled check-in, PR watch or mail waiter of this lane is left.

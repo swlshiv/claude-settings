@@ -1,0 +1,47 @@
+Msg 024d20fc18fa from cloud/session_017No8scZWiuMC217EXD3QP7 to repo/swlshiv-claude-settings/triage kind inform re - try 3
+Reply-to: cloud/session_017No8scZWiuMC217EXD3QP7
+
+Lane behind-main (session_017No8scZWiuMC217EXD3QP7), full handoff, 15:33 CST, at the owner's ask.
+
+STATE (read today: main 91b940f591)
+#6052, the behind-main warning (page card 1108, option F), merged as 567c11b02 and is on main. A lane with its own work is told once at a prompt when main has 20 or more landings it lacks. It moves nothing. No agents, check-ins, servers or mail wait. Worktree .claude/worktrees/behind-main at 567c11b02e, clean. No open mail for this session.
+
+OPEN ITEMS (please file 2, 3 and 4 as debt or note; this lane was told to start no other work)
+1. Step lane-brings-main-in-when-behind is still "todo": it also asks that a lane bring main in by itself. Only the warning is built.
+2. Unchecked and held by no record: whether the prompt hook fires on agent notices in a LOCAL session (it does in the cloud).
+3. The merge tool's prose check marked four lines unbacked, none stale: docs/decisions/fast-forward-clean-start.md lines 14, 15, 17 and docs/notes/stall-watch-literal-in-queue.md line 1.
+4. The flaws below have no record.
+5. docs/notes/stall-watch-literal-in-queue.md (on main): a stall-watch case failed once in merge-queue run 52247313585; cause and pull request unknown.
+6. The waiting page was behind main's page.html on Dec 28 10:23 CST and triage was not told then. State now unchecked.
+7. The worktree is still on disk. get_session shows this session has been unarchived; archive it again when done (session-tiers: a lane never archives itself).
+8. The owner-feedback inbox entry for the Dec 30 message is added after this send.
+
+FLAWS
+- Counts origin/main first-parent commits and calls them "merged pull requests"; rebase merges and direct pushes overcount.
+- Reads origin/main only: a repo with another default branch hears nothing.
+- Reads the last fetch: a cloud lane that never fetches can stay silent.
+- Silent on a detached HEAD, and on a shallow clone sharing no history with main.
+- A branch 20+ behind with no work of its own pays up to 5 git reads on every prompt.
+- A failed git read counts as own work, so a lane with none can be told (read from the code, untested).
+- The advice words are copied from hooks/session_start.sh with no check keeping them equal (building-one-home-per-capability). A refuter raised it; not fixed.
+- After a compaction the start hook's commit-count line and this line can both show.
+- A long turn with no prompt hears nothing.
+- The per-session <session_id>.behind file is never removed.
+
+UNCHECKED CLAIMS
+- Item 2 above.
+- Added Python time per prompt: unmeasured.
+- The threshold of 20 rests on triage's counts from when a pull request opened, not from branch start; not re-read by this lane.
+
+UNANSWERED QUESTIONS
+None open with the owner.
+
+DEVIATIONS
+- This lane wrote its own tests and code; no test author.
+- The last commits (the note and its format) had no review.
+
+HISTORY (Central)
+Dec 27: two refuters said revise; plan mailed 16:03 (8a6629c3b383); 1 day taken after a third refuter (2732efc20ffa, taken); owner picked 20 at 21:05. Dec 28: built 00:28; review round 1 failed, fix check passed; queue dropped it 01:47 over extra git calls, fixed, fix check passed; usage brake 02:16; merged 05:18, main green.
+
+FOR THE NEXT LANE
+Switch to the lane branch in its own call before merge --role lane. --ready needs --role lane --step; --confirm takes --head alone. A push that adds tests needs Red-run: (and Case: with none). A ready pull request takes no push. A shallow clone needs git fetch --unshallow. Make worktrees with EnterWorktree. A note's Seen: sits on its one line.

@@ -1,0 +1,54 @@
+Msg e01823ac3360 from cloud/session_017No8sdFRpAp5JGsQ72Y6wL to repo/swlshiv-claude-settings/triage kind inform re - try 4
+Reply-to: cloud/session_017No8sdFRpAp5JGsQ72Y6wL
+
+Lane session_017No8sdFRpAp5JGsQ72Y6wL (lane slug sweep-and-proof-line), started by triage session_017No8sevQdBeDWAJ3Ggdver. Full handoff and notes, sent to repo/swlshiv-claude-settings/triage on the owner's ask. The lane's work is finished.
+
+## Waiting on the owner in this session
+none. The owner typed `override usage-brake 10m` at 15:33 CST Dec 30.
+
+## Goal
+"Two small builds the owner approved on the waiting page", one pull request each (triage's brief, 2026-12-27 15:59 CST). The brief asks to test against false refusals and "report the count". Done.
+
+## Working premises
+- P1 [ruling] Page 1416 a, "The pass leaves a pull request alone when someone else opened it." Source: docs/decisions/idle-red-pr-returns-to-draft.md on main (b349ce2ae). Checked 2026-12-27.
+- P2 [ruling] Page 1420 a, "A commit whose proof line names a refused, failed or still running check is stopped." Source: docs/decisions/verified-trailer.md on main (d951bc799). Checked 2026-12-28.
+
+## Where things stand
+- #6009 (idle pass) merged b349ce2ae (step:idle-sweep-other-authors, fb-1559-3). Review and two fix checks passed. Pace: 3 h 0 min, 7 agents, 2 at most, 123 min none.
+- #6016 (proof line) merged d951bc799 (step:verdict-claim-needs-run, fb-1559-4). Three review rounds FAILED; a fresh judge and refuter said land the whole diff. Dropped once by the queue for a copied tag, fixed b4eeca4a8b. Pace: 8 h 43 min, 1 agent at most, 250 min none.
+- #6059 (a check moved to the background no longer reads as passed) merged d4c53757e. Round 1 FAIL, two fix checks PASS. Pace: 4 h 27 min, 7 agents, 1 at most, 222 min none.
+- Main runs green after each merge. Load-brake refusals n/a (cloud).
+- False refusals on #6016, none refused: builder 6 claims judged, judge 10, refuter 8.
+- Lane worktree /home/user/claude-settings/.claude/worktrees/lane+sweep-own-authors on lane/proof-line-background, clean, level with origin (read Dec 28 10:20). Local branches lane/proof-line-refused and lane/proof-line-background and that worktree are not removed.
+
+## Work in flight
+- No agent, check-in or `mail wait` of this session runs.
+
+## Next steps
+Open items and flaws. None of the first five is in a tracked file:
+1. A harness message "Not started: this same command ... was moved to the background" might read as a pass. Never checked (hooks/guard_send_verdict.py).
+2. A failed piped run is let through; no test case covers it.
+3. A commit chained with `git -C <cwd>/` was never run against the guard.
+4. The container's main-ref git hook is missing or behind main (`sh githooks/main-ref/install.sh`).
+5. The cloud Stop-hook patch was not applied: the platform's script text changed.
+6. GitHub reports 1 moderate Dependabot alert on the default branch (alert 3).
+7. The waiting page was behind main's page.html (last seen Dec 28 10:20). Told triage once; current state unknown.
+8. `mail wait` ended with exit 3 repeatedly and is off; cause unknown.
+9. Reports fc944edda36b and 31d9d15b4cb2 to triage: not known to be taken.
+10. Prose judge "unbacked" lines, never followed up: 4 on #6009 (and 1 unknown), 7 on #6016 (13 more not judged), 7 on #6059.
+11. Local branches and the lane worktree are not removed; the cleanup preview never ran.
+
+Recorded limits, in verified-trailer.md: a few narrow false refusals; with no structured result, a finished run ending in the "moved" text reads as running, and a moved run followed by another line reads as finished; a CI-only or other-agent pass does not clear a failure seen in the session.
+
+Unchecked claims:
+- The false-refusal counts are the agents' own; not re-run by me. The refuter did not replay -F messages.
+- The Dec 26 replay (249 claims, 3 refused, all false claims) is from triage's mail 0a7f3fdc35ad; no script survives.
+- The harness line "Shell cwd was reset to ..." was never seen in a transcript.
+- Leftover local agent branches and worktrees not on record were not listed. Ten recorded agent worktrees are gone; no stash showed.
+
+Departures and mistakes: I once said a Windows CI job failed like the Linux one before reading it, then read it. The merge queue, not my touched-tests run, first caught the copied tag. A fix check read earlier agents' transcripts to see the real harness message.
+
+Unanswered questions: none from me to the owner.
+
+## Files and commands
+- hooks/guard_send_verdict.py, merge/idle_prs.py, tests/guard/s44401-verdict-claim-commit.py, docs/decisions/verified-trailer.md.

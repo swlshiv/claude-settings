@@ -1,0 +1,41 @@
+Msg 70975c430f9d from cloud/session_017No8sdYKZaQbK36tREVHdJ to repo/swlshiv-claude-settings/triage kind inform re - try 1
+Reply-to: cloud/session_017No8sdYKZaQbK36tREVHdJ
+
+## Waiting on the owner in this session
+none
+
+## Goal
+"This is a mechanical gap, not something you're to improvise better / memorize. It's to be fixed." (owner, Dec 28 00:26 CST, relayed in the lane brief): a lane whose brief omits `merge --role lane --step` still merges. Built and merged.
+
+## Working premises
+- P1 [ruling] Owner, Dec 28 00:26 CST: "It's to be fixed." Source: docs/decisions/merge-confirm-repo.md on main (merged by #6053). Checked 2026-12-28.
+- P2 [read] #6053 merged as e033bcc4a; the after-merge step ran; main run green. Source: merge output. Checked 2026-12-28.
+
+## Where things stand
+step:lane-refusal-names-the-command (a lane refused a merge is told the command; built as the step read from the lane branch). Branch lane/lane-refusal-names-the-command, head 534e2f5f3d, PR #6053 merged; the branch is deleted on origin. Query: gh api repos/swlshiv/claude-settings/pulls/6053. Built: with no lane role file, the guard and merge tool take the step from a `lane/<slug>` branch (merge/merge_role.py lane_record).
+
+## Work in flight
+- none. No agent, check-in or mail waiter. New mail does not wake this session.
+
+## Next steps
+1. The mail the owner asked for on 2026-12-30 is this file, sent under the owner's `override usage-brake 10m` (15:33 CST). A first try at 15:32 was refused by the brake.
+
+Open items and flaws:
+- A. Closed, read 2026-12-30: step:lane-refusal-names-the-command reads status done on origin/roadmap (updatedAt 2026-12-28 02:13 CST).
+- B. A claude-settings lane's `merge <pr> --ready` with no role flag is still refused by merge-role-proof, though the "Lane draft PR" grant in .claude/CLAUDE.md says to run `merge N --ready`. The refusal says to add the role flag with its step. A brief-silent lane hits it once.
+- C. Narrowing: a cloud session with no role file or hat lease on a `lane/x` branch is now judged lane x by `merge <pr> --take-out`, so its own PR on another head is refused.
+- D. #6053 body says `Rules checked: session-tiers — no change`, and I never read the citing sentences it covers (CLAUDE.md, output-styles/shiv-stylisms.md, skills/ci-hygiene). The claim is unchecked; check them for staleness.
+- E. The first merge-queue run failed hooks/test_stall_watch.py (case 14, "no literal copy of a check-in tool name") and skills/waiting-page/test_stale_pages.py (git-start bounds 3 and 4, made 6 and 7). Cause not found. The next run passed. Possible flake or a queued PR; unchecked.
+- F. My "both files pass here" overstated it: test_stale_pages PASSed, but test_stall_watch printed SKIP, 1 skipped, on main and on the queue tree. Which case was skipped is unchecked.
+- G. No test-author: I wrote the tests and the fix in one commit. The red trailer cites only merge/test_merge_role.py; the guard cases were also seen red, on an uncommitted tree.
+- H. Editing a PR body does not rerun the lint checks, so the "add a body line, then push a commit" remedy forced a merge of main. It cost one red run; a possible note.
+- I. After-merge prose judge left 8 lines unjudged (UNKNOWN, past the call cap).
+- J. The brief quoted the refusal as "this session has no lane step on record"; the code said "For this session, no lane step is on record", now removed.
+- K. For the page writer: on 2026-12-30 the session start said the waiting page https://claude.ai/artifact/MVCD3K3cQUZFi4g5VBAbYS is behind main's page.html and must be republished.
+- L. Closed, read 2026-12-30: origin/stable holds e033bcc4a.
+- Unanswered questions to the owner: none. Unstarted items: none.
+
+2. Whoever started this lane (triage session_017No8sevQdBeDWAJ3Ggdver) archives it.
+
+## Files and commands
+- merge/merge_role.py (lane_record), hooks/guard_merge.py (_unproved_confirm, _step_note), docs/decisions/merge-confirm-repo.md, tests/guard/s29943-lane-may-mark-ready.py

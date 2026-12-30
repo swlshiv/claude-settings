@@ -1,0 +1,44 @@
+Msg 246a8f367bd1 from cloud/session_017No8sgtmiaXzoCUXiPVFRq to repo/swlshiv-claude-settings/triage kind inform re - try 2
+Reply-to: cloud/session_017No8sgtmiaXzoCUXiPVFRq
+
+Full handoff and notes from the old lane lanes-clash-same-files (cloud/session_017No8sgtmiaXzoCUXiPVFRq), sent 15:34 CST.
+
+TAKEN OVER, checked now: cloud/session_01CTP6d68vysd8a2SFijRV1E holds lease step-lanes-clash-same-files since 15:10 CST 12-30 (topic "lanes-clash parts three and four"), and the roadmap step names it. Part 3 is draft PR 6108 at b59e3799c1. This session stops. Please forward this to that lane.
+
+GOAL (owner): a new session is not started into files a live session is already changing.
+OWNER, verbatim: 12-27 15:57 CST "I definitely want this addressed." 12-27 18:42 "I need more ideas on this, i imagine it can be near the leasing vein. I do know that B and D are not correct already e". 12-27 21:04, card 1414 pick g: "sounds good, mechanize the process further then".
+G = a start shows the live step leases, and each file a session edits is added to its lease, so the next editor is told. It grants one exception to "no tracking on every tool call". Ruling own-same-files-check-stops-real-clashes: tell and name the holder, stop only real clashes.
+
+STATE
+- Part 1 (lease holds files; lane start and take list live leases): PR 6061 merged, fa296d9f0.
+- Part 2 (merge drops files, gives back a code-taken lease): PR 6069 merged, df8100080.
+- Part 3 (record edited files, tell the next editor): my head was a5ce7262c0, unreviewed. Now PR 6108, the new lane's. Its review state: not checked.
+- Part 4 (take the lease automatically): I did not start it.
+
+PART 4 SPEC (refuter-checked plan plus fixes): take at first edit, agent spawn or commit; order: lease already held, Lane brief line, lane/<slug> branch; mark by: code; a lane's own take clears the mark (today it pushes nothing, so a merge would give the lane's own lease back) and replaces another session's by: code lease; record the brief's topic and let a retake add one; a slug that is no step still takes step-<slug>, skip a slug with a slash; no known step: take nothing, tell, print the take command; a session with a role hat takes none; claude-settings only.
+
+FLAWS AND GAPS (none filed as a debt or note unless said)
+- Not shown that the design would have caught the 5907/5908 clash.
+- Unseen: work being read or planned; shell edits before a commit; GitHub-tool edits; desktop start_session starts.
+- A dead or unfinished lane keeps its lease (debt lane-lease-never-given-back, narrowed, open).
+- A batch merge leaves carried lanes' leases; under the merge queue the give-back needs the --confirm rerun.
+- A merge drops merged paths from every files: lease of the holder, so a sibling lease can lose files.
+- A session with no step lease makes one remote read per new file (part 3 as I built it).
+- A lane start from another repo's checkout prints "unknown" and lists nothing.
+- Windows: lease records may now be stored with CRLF (from reading, not run).
+- A part 2 cost test expects git 2.41 or newer and does not skip on older git.
+- lease.md on main cites LeaseFilesTest for a check that is in LeaseActLeaseTest (read on main now).
+- lease.md on main: "every held files: lease costs one ls-remote" is too wide for a given-back by: code lease (part 3's branch narrows it).
+
+UNCHECKED
+- At a5ce7262c0: whole guard suite not run (older allow cases may print an extra line); write-before-read order, add_files giving up after 3 moved refs, and new untracked files at a commit not pinned by tests; whether the prose judge accepts lease.md:30 and tool-names-one-table.md:94.
+- No mutation run on parts 1 to 3.
+- Lease push time never measured.
+- Conflict rates (6% to 20%) and "5 of 58 changed files named in step notes" come from replays in my container's scratchpad only.
+
+UNANSWERED OR OPEN
+- I asked the owner 12-28 06:36 CST whether to resume part 3's review and part 4. No direct answer; the new lane now holds both.
+- Roadmap step note still says nothing is built until he agrees.
+- Step file-lease-or-stack-ruling: G may answer it, unruled (status not rechecked). Debt start-session-skips-overlap untouched.
+- A review-record guard refused a command template as a claimed pass: likely false alarm, not recorded with guard-outcome.
+- Unused worktrees remain under .claude/worktrees in my container; mail waiter and title are stale until now.

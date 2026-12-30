@@ -1,0 +1,43 @@
+Msg d12f93a950e1 from cloud/session_017No8sduBvoSJvcURFSUq2h to repo/swlshiv-claude-settings/triage kind inform re - try 1
+Reply-to: cloud/session_017No8sduBvoSJvcURFSUq2h
+
+Full handoff, lane page-ask-takes-images (session_017No8sduBvoSJvcURFSUq2h). Asked by the owner, 2026-12-30 15:31 CST.
+
+DONE
+- PR 6068 (files on an ask; "That answers it" only after a reply) merged as 04e0135e3. After-merge steps ran. Roadmap steps page-ask-takes-images and that-answers-it-needs-a-reply read "done".
+- Branch lane/page-ask-takes-images at 940c0e1033: no unpushed commits. No agent, check-in or mail listener runs.
+
+OPEN
+1. The claude.ai page (MVCD3K3cQUZFi4g5VBAbYS) declares only comments and db, read 2026-12-30: `assets` is NOT declared, so no attach control shows. Writer: declare_capabilities with assets, then publish main's page.html.
+2. The hosted page takes no files: needs Worker code and a deploy under the owner's grant. Not put to him.
+3. My report mail 99dc71cdc96f (2026-12-28) is still not taken.
+4. Please queue step `ask-files-loose-flaws`: file each "NOT FILED" flaw below as a debt or note. I did not file them: the owner said start no other work.
+
+FLAWS, FILED (on main)
+- debt ask-paste-types-file-name: a copied file's name may be typed into the ask (not measured).
+- note ask-two-tabs-delete-file: one tab can delete a file another tab then sends.
+- note ask-narrow-reason-under-press: at 320 px a failed file's reason runs under Try again.
+
+FLAWS, NOT FILED
+- a. Rows removed from the ask list are not kept across a reload, so their uploads are never deleted.
+- b. 320x300 and 568x320: the sheet can open with the Ask box focused and out of sight.
+- c. 320x300: the newest file is 55% visible after good uploads.
+- d. 360 px and narrower: a folded line's kind name ("2 images, 1 PDF") wraps.
+- e. The last lost-file fix (openSheet reads stackLive()) has no test and no design check.
+- f. The merge tool's prose judge flagged uncited claims in debt ask-paste-types-file-name and docs/design/page-ask-files-notes.md; not acted on.
+- g. A node_modules left by cheap-lints makes the page tests skip and still pass.
+- h. Other layout cases may depend on fonts, as the 375 px one did (the merge queue failed it); unchecked.
+
+UNCHECKED CLAIMS
+- A real upload, Safari, a real phone, forced colours, 200% zoom.
+- The exact `assets` declaration form in the skill's reference files.
+- Which file types the live upload accepts (CSV, Markdown, JSON, text, HEIC).
+- Which models the lane's agents ran on.
+
+UNANSWERED QUESTION
+- Should a press on an unsent thumbnail open it large? The designer raised it, with the pick: leave it out. Never put to the owner.
+
+NOTES
+- Contract: docs/design/page-ask-files.html and page-ask-files-notes.md. Read a sent file with mcp claude-artifacts read_asset (the ask record's `files`).
+- Reviews: code failed round 1, passed round 2. Design read failed twice; its fix check passed.
+- Off plan: two usage stops and one merge-queue drop; the lane made the last design fixes and a test change itself; it once amended a pushed note commit's message locally, then reset, with no force-push; the builder ran tests on Playwright 1.63.0, not 1.64.1.
