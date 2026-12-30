@@ -3,7 +3,7 @@
 **The waiting page now (rebuilt 14:57 CST Dec 30, 2026 from this branch's `waiting/` copy):
 https://claude.ai/artifact/9MBcWz2KrcoWoiViWbumEP**, the gmail login's page. The owner deleted the earlier gmail
 page (D3iWB5L77HWMPCnZh6vFVo) on Dec 30; the dec7 and outlook pages are unreachable from this login. Main's
-`.claude/layout-extras.json` names the new link once PR 6106 merges.
+`.claude/layout-extras.json` names it (PR 6106).
 
 This branch holds the record for the claude-settings project on claude.ai: the roadmap, briefs,
 plans and hand-off notes. It shares no history with main, needs no PR, and runs no CI. Never merge

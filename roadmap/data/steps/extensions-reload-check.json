@@ -1,0 +1,14 @@
+{
+ "id": "extensions-reload-check",
+ "title": "Reload two Chrome extensions, then check all 13",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "owner",
+ "blockedBy": [],
+ "why": "Dame Dayo Toggle and Interception still ran November worker code on Dec 30.",
+ "source": "Mail cdbaf57040b3 from Mac session local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e; page card 1461.",
+ "note": "The owner reloads them (card 1461). That session then checks all 13 extensions.",
+ "order": 2307,
+ "updatedAt": "2026-12-30T16:16:11-06:00"
+}
