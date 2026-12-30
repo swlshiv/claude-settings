@@ -1,0 +1,1 @@
+- find-time-pinned-fail-by-name: The nested stops() in lint/find_time_pinned.py (about line 1876) counts any call named fail as a stop of a wait. A local helper named fail that does not fail makes the finder read the wait as a hang bound, so the wait is not flagged. Seen: 2026-12-28 x1

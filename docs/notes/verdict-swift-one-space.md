@@ -1,0 +1,1 @@
+- verdict-swift-one-space: The Swift Testing pattern in bin/verdict (FINISHED, its last alternative) needs exactly one space after the symbol. A finished Swift test line with two spaces is not read as finished. The repeat rule then never ends that run on its own. Seen: 2026-12-28 x1
