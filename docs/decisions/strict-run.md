@@ -19,6 +19,8 @@ Owner, 14:57 CST Dec 26, 2026, typed to the Mac session and relayed by mail d1bb
 
 Owner, 13:56 CST Dec 27, 2026: "New compliance checks start as warnings; bring me the trial numbers before one refuses a merge." So `fixed-wait` is a warning group (`WARNING_GROUPS` in `lint/compliance_probes.py`): `strict` prints its findings as `warning:` lines and `parent` as one CI warning, and neither counts them. It also lists a `ui-wait`, a UI wait with its own bound, which the finder's `--check` does not fail on. Once he has the numbers and says yes, the group leaves that constant and counts. It adds 13 to 17 s to a strict run on degen (load 6 to 9) and 34 s here (2026-12-27, one run each).
 
+A new hand row starts with `warn` in its marker until he has its trial numbers and says yes: `strict` prints its gap or unread reading as a `warning:` line and counts neither. That those words of 13:56 CST Dec 27, 2026 cover hand rows is the session's reading of them, not his words; a refuter checked it on Dec 28, 2026. `presses-never-wait`, `save-tests`, `route-trips` and `screen-requests` landed after his words, so they hold `warn`.
+
 ## Status
 
 Lane 1, the command, lane 2, the exception list, lane 3, the hand readings, lane 4, the CI probe unknowns, and lane 5, the UI row, are built. A strict run can print pass.

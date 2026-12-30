@@ -10438,7 +10438,7 @@ class TestPick(unittest.TestCase):
         self.unknown(out, code, "mystery")
 
 
-HAND_PARTS = r"(?: w\d+)?(?: reads:(?: [^\s>]+)+)?"  # what a hand marker may hold after its id and n/a
+HAND_PARTS = r"(?: warn)?(?: w\d+)?(?: reads:(?: [^\s>]+)+)?"  # what a hand marker may hold after its id and n/a
 HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)?%s -->" % HAND_PARTS)
 ANY_MARK = re.compile(r"<!-- (?:hand:[\w.-]+(?: n/a)?%s|probe:([\w-]+)|none) -->" % HAND_PARTS)
 SKILL_FILES = ("skills/compliance-check/probes.md", "skills/ci-hygiene/SKILL.md")  # the two files that mark the rows
@@ -11764,6 +11764,14 @@ class HandSteps(StrictSteps):
         self.assertRegex(lines[0].lower(), reason, lines)
         self.assertTrue(lines[-1].startswith("strict: unknown - "), lines)
 
+    def warned(self, result, rid, said):
+        """Exit 0, one `warning: hand: <rid>:` line that matches `said`, then the pass line. No other line."""
+        code, lines = result[0], result[1]
+        self.assertEqual((code, len(lines)), (0, 2), "want one warning line and the pass line, exit 0: %r" % (result[:2],))
+        self.assertTrue(lines[0].startswith("warning: hand: %s: " % rid), "the warn row's line is no warning: %r" % lines)
+        self.assertRegex(lines[0].lower(), said, lines)
+        self.assertTrue(lines[-1].startswith(self.PASS), "a warn row was counted: %r" % lines)
+
 
 class HandRows(HandSteps, unittest.TestCase):
     """The hand rows of `strict`: one reading per marker, read back from the child's scorecard, each with a source the tool
@@ -11961,6 +11969,26 @@ class HandRows(HandSteps, unittest.TestCase):
         with self.subTest(case="a hand pass never overrides a probe"):
             repo, _ = self.judged(parent)
             self.missed(self.strict(repo, parent=parent.root, slugs=("slugs: out - 1 slug\n", 1)), "slugs", "out")
+        warn = self.parent(FIXTURE_PROBES_MD.replace("hand:tests-first", "hand:tests-first warn"))
+        for case, reading, extra, said in (
+                ("a gap", "gap - no test lands first (%s:1)" % EVIDENCE, (), r"gap - no test lands first"),
+                ("partial", "partial - no test lands first (%s:1)" % EVIDENCE, (), r"partial - no test"),
+                ("out", "out - no test lands first (%s:1)" % EVIDENCE, (), r"out - no test"),
+                ("no reading", None, (), r"no reading"),
+                ("two readings", READING, (("tests-first", READING),), r"2 readings"),
+                ("a word that is no grade", "maybe - it looks fine (%s:1)" % EVIDENCE, (), r"no grade"),
+                ("a pass with no source", "pass - it looks fine to me", (), r"source|form|cite")):
+            with self.subTest(case="a warn row: " + case):
+                self.warned(self.judged(warn, {"tests-first": reading}, extra, repo=Repo(self, origin=True))[1],
+                            "tests-first", said)
+        with self.subTest(case="a warn row whose pass holds prints as a plain one"):
+            self.passed(self.judged(warn)[1], 6)
+        with self.subTest(case="a plain row beside a warn row still fails"):
+            readings = {rid: "gap - none of it (%s:1)" % EVIDENCE for rid in ("tests-first", "rollup-job")}
+            code, lines, _ = self.judged(warn, readings)[1]
+            self.counted((code, lines), 1)
+            self.assertTrue([line for line in lines if line.startswith("hand: rollup-job: gap - ")], lines)
+            self.assertTrue([line for line in lines if line.startswith("warning: hand: tests-first: gap - ")], lines)
 
     def test_every_sleep_hit_is_among_the_waiter_loop_lines(self):
         parent = self.parent()
@@ -12010,6 +12038,12 @@ class HandRows(HandSteps, unittest.TestCase):
         parent.write(SKILL_FILES[0], FIXTURE_PROBES_MD.replace("tests land first", "tests land before code")).commit("row")
         with self.subTest(case="the row's text changed"):
             self.refused(self.strict(repo, parent=parent.root), "tests-first", r"stale|changed")
+        with self.subTest(case="a warn row's text changed"):
+            warn = FIXTURE_PROBES_MD.replace("hand:tests-first", "hand:tests-first warn")
+            parent = self.parent(warn)
+            repo, _ = self.judged(parent)
+            parent.write(SKILL_FILES[0], warn.replace("tests land first", "tests land before code")).commit("row")
+            self.warned(self.strict(repo, parent=parent.root), "tests-first", r"stale|changed")
 
     def test_nothing_excuses_the_duo_workflow_of_mailaudit(self):
         duo = ".github/workflows/duo-ui.yml"
@@ -12138,9 +12172,9 @@ class HandFresh(HandSteps, unittest.TestCase):
         return parent, repo
 
     def said(self, repo, parent):
-        """(exit code, lines, {id whose own line says stale}, {id the kept note names})."""
+        """(exit code, lines, {id whose own line says stale, a `warn` row's warning included}, {id the kept note names})."""
         code, lines, _ = self.strict(repo, parent=parent.root)
-        stale = {found.group(1) for found in (re.match(r"hand: ([\w.-]+): unknown - stale:", line) for line in lines)
+        stale = {found.group(1) for found in (re.match(r"(?:warning: )?hand: ([\w.-]+): unknown - stale:", line) for line in lines)
                  if found}
         kept = set()
         for found in filter(None, map(KEPT.fullmatch, lines)):
@@ -12154,6 +12188,16 @@ class HandFresh(HandSteps, unittest.TestCase):
         self.assertEqual((got, held), (set(stale), set(kept)), "(stale rows, kept rows) of %r" % lines)
         self.assertEqual(code, 2 if stale else 0, lines)
         return lines
+
+    def warned_only(self, repo, parent, rid, said):
+        """Exit 0, each line that names `rid` is a warning, at least one matches `said`, and the pass line ends the run."""
+        code, lines, _ = self.strict(repo, parent=parent.root)
+        self.assertEqual(code, 0, "a warn row's stale reading fails strict: %r" % lines)
+        named = [line for line in lines[:-1] if rid in line and not KEPT.fullmatch(line)]
+        self.assertTrue(named, "no line names the warn row: %r" % lines)
+        self.assertEqual([line for line in named if not line.startswith("warning: hand: %s: " % rid)], [], lines)
+        self.assertTrue([line for line in named if re.search(said, line)], lines)
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
 
     def test_only_a_row_whose_list_holds_a_changed_file_goes_stale(self):
         workflow = ".github/workflows/checks.yml"
@@ -12174,6 +12218,14 @@ class HandFresh(HandSteps, unittest.TestCase):
                     continue
                 lines = self.only_stale(repo, parent, ("gh-row",), ("app-row",))
                 self.assertIn(FILES_STALE % ("gh-row", child[:7]) + named, lines)
+        warn_row = GH_ROW[:2] + (" warn reads: .github",)
+        for case, change in (("a warn row, a pass gone stale", None),
+                             ("a warn row, a gap gone stale", {"gh-row": "gap - no trigger (%s:1)" % EVIDENCE})):
+            with self.subTest(case=case):
+                parent = self.parent(*fresh_texts((warn_row, APP_ROW)))
+                repo, _ = self.judged(parent, change)
+                repo.write(workflow, "on:\n  push:\n").commit()
+                self.warned_only(repo, parent, "gh-row", r"stale|gap - ")
 
     def test_a_cited_file_outside_the_list_makes_its_row_stale(self):
         # The list excludes every .md file, and the cited file is one: only an exact match of the cited path finds it.
@@ -12205,6 +12257,10 @@ class HandFresh(HandSteps, unittest.TestCase):
         self.assertIn("hand: unknown - stale: 1 row(s) list no files they read, and files changed since child %s: "
                       "src/later.py; read again: any-row" % child[:7], lines)
         self.assertEqual((code, stale, kept), (2, set(), {"gh-row"}), lines)
+        with self.subTest(case="a warn row with no list"):
+            parent, repo = self.fresh(GH_ROW, ("any-row", "tests land first", " warn"))
+            repo.write("src/later.py").commit()
+            self.warned_only(repo, parent, "any-row", r"stale")
 
     def test_a_list_that_git_cannot_compare_makes_its_row_stale(self):
         parent = self.parent(*fresh_texts((GH_ROW, ("bad-row", "a list git refuses", " reads: :(nope)src"))))
@@ -12216,11 +12272,11 @@ class HandFresh(HandSteps, unittest.TestCase):
         self.assertEqual((code, stale, kept), (2, {"bad-row"}, {"gh-row"}), lines)
 
     def test_a_marker_that_does_not_parse_keeps_its_row_with_no_reading(self):
-        for case, parts in (("a w with no number", " w"), ("reads with no path", " reads:")):
+        for case, parts in (("a w with no number", " w"), ("reads with no path", " reads:"), ("a wrong word", " wran")):
             with self.subTest(case=case):
                 parent = self.parent(*fresh_texts((GH_ROW, ("bad-row", "a mistyped marker", parts))))
-                code, lines, _ = self.judged(parent)[1]
-                self.assertEqual(code, 2, "a row with a marker that does not parse was dropped: %r" % lines)
+                code, lines, _ = self.judged(parent, {"bad-row": READING})[1]  # a reading must not rescue the row
+                self.assertEqual(code, 2, "a row with a marker that does not parse was dropped or read: %r" % lines)
                 self.assertTrue([line for line in lines if "bad-row" in line and "no reading" in line], lines)
 
     def reworded(self, parent, words, parts, commit=True):
@@ -12233,6 +12289,8 @@ class HandFresh(HandSteps, unittest.TestCase):
     def test_only_a_raised_w_number_keeps_a_reading_through_a_new_row_text(self):
         words = "the workflow files are all in shape"
         for case, text, parts, commit, fresh in (
+                ("a warn word added, the text unchanged", GH_ROW[1], " warn reads: .github", True, True),
+                ("a warn word added, not yet committed", GH_ROW[1], " warn reads: .github", False, True),
                 ("a marker part added, the text unchanged", GH_ROW[1], " reads: .github app", True, True),
                 ("new words and a raised w", words, " w1 reads: .github", True, True),
                 ("new words and a raised w, not yet committed", words, " w1 reads: .github", False, True),
@@ -12248,6 +12306,10 @@ class HandFresh(HandSteps, unittest.TestCase):
                 lines = self.only_stale(repo, parent, ("gh-row",), ())
                 self.assertIn(TEXT_STALE % ("gh-row", named[:7])
                               + ", and no raised w number marks each change as words only", lines)
+        with self.subTest(case="a warn word dropped, the text unchanged"):
+            parent, repo = self.fresh(GH_ROW[:2] + (" warn reads: .github",), APP_ROW)
+            self.reworded(parent, GH_ROW[1], " reads: .github")
+            self.passed(self.strict(repo, parent=parent.root), 2)
 
     def test_each_step_of_the_parent_history_must_raise_w(self):
         for case, steps, fresh in (
@@ -12326,7 +12388,7 @@ class HandFresh(HandSteps, unittest.TestCase):
             with open(os.path.join(CHECKOUT, *rel.split("/")), encoding="utf-8") as handle:
                 text = handle.read()
             shipped.write(rel, text)
-            listed.update(re.findall(r"<!-- hand:([\w.-]+)(?: n/a)?(?: w\d+)? reads: ", text))
+            listed.update(re.findall(r"<!-- hand:([\w.-]+)(?: n/a)?(?: warn)?(?: w\d+)? reads: ", text))
         shipped.write("lint/keep.txt").commit("parent")
         samples = {path for paths in SHIPPED_SAMPLES.values() for path in paths} | set(WHOLE_REPO_SAMPLES.values())
         for sample in sorted(samples):
