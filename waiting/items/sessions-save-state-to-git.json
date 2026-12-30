@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-30T17:17:00-06:00",
+  "alone": true,
+  "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run on each change of state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): the lane puts the design in part 3 of plan docs/plans/status-tab-live.md on its branch.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save this one state file.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1469,
+  "options": [
+    {
+      "gain": "The tab shows which sessions work, wait on you, stopped or failed, on every account.",
+      "how": "Each session saves its state to the mailbox repo when the state changes.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "About two more small background saves per turn go to the mailbox repo.",
+      "source": "unmeasured: checked mail 3f73dcdd97c6; the writer is not built, and its test will count the saves"
+    },
+    {
+      "gain": "No new tracking and no exception to your rule.",
+      "how": "No session saves its state.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "The tab says 'Sessions not read' and shows only sessions that hold a step or an open pull request.",
+      "source": "unmeasured: checked mail 3f73dcdd97c6; it cites the plan's part 1, not read here"
+    }
+  ],
+  "rank": 29,
+  "rankAt": "2026-12-30T17:17:00-06:00",
+  "rankWhy": "A lane's work waits on it, and you want the Status tab built out.",
+  "recommended": "a",
+  "ref": "rule outcomes-mechanize-rules (tracking runs only when you ask for it); plan status-tab-live (the live Status tab)",
+  "repo": "swlshiv/claude-settings",
+  "short": "session state to git",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "May every session save its state to git each time that state changes?",
+  "why": "The live tab is what the page switch now waits for."
+}
