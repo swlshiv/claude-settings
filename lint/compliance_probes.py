@@ -92,7 +92,8 @@ words: each retired word in a checked repo, one item per line: `  <word>: <file>
   it: its path, identifier, rule anchor, record slug and hook message reads, run on what the child's change
   adds against the merge base with its origin/main (the paths and lines its commits, work tree and untracked
   files add, as lint/check_glossary.py reads them); the whole tracked tree when it has no origin/main or no
-  merge base. The probe holds no list. A glossary that cannot be read, or has no rows, or a file that does not
+  merge base. A backticked slug in Markdown that names a tracked record (`<slug>.md` in a record folder or the notes
+  folder of the layout) is no item; the record's own new path still is. The probe holds no list. A glossary that cannot be read, or has no rows, or a file that does not
   parse, makes the group unknown. It prints the claude-settings commit whose glossary it read. A term of
   the child's own GLOSSARY.md, at its root, spans a retired word, as a claude-settings term does. A child
   term that repeats a claude-settings term, or is the retired word itself, does not. It is an item at its
@@ -2900,6 +2901,16 @@ def probe_words(root):
     if "GLOSSARY.md" in files and child is None:  # an unread child glossary hides each clash: unknown, not clean
         raise CannotRun("the child's GLOSSARY.md cannot be read as UTF-8")
     spans = check_glossary.child_spans(check_glossary.rows(child.lstrip("\ufeff")), table) if child else []
+    import check_record_slugs  # the one home of the record and notes folders
+    try:
+        folders = check_record_slugs.record_dirs(root) + (check_record_slugs.note_dir(root),)
+    except layout.LayoutError as err:
+        raise CannotRun("the record folders cannot be found: %s" % err)
+    held = set(files)
+
+    def recorded(slug):  # a tracked record, cited by its name
+        return check_glossary.record_slug(slug, folders, held.__contains__)
+
     clashes = check_glossary.child_clashes(child.lstrip("\ufeff"), table) if child else []
 
     def add(rel, line, problem, detail):
@@ -2973,7 +2984,7 @@ def probe_words(root):
             if body.startswith("\ufeff"):  # the check's own read uses utf-8-sig; a BOM would fail the Python parse
                 body = body[1:]
             try:
-                problems = check_glossary.code_problems(rel, body, table, lines, spans, prose=False)
+                problems = check_glossary.code_problems(rel, body, table, lines, spans, prose=False, recorded=recorded)
             except SyntaxError as err:
                 raise CannotRun("%s does not parse (%s)" % (rel, err.msg))
             for problem in problems:  # "<rel>:<line>: <where> uses '<word>'; ..."

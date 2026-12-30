@@ -6230,6 +6230,34 @@ class Words(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertEqual(hits(out), [(word, "docs/guide.md", "2")], out)
 
+    def test_a_cite_of_a_tracked_record_by_its_slug_is_not_read(self):
+        # A record keeps its old name, so a text that cites it by that name is clean, in backticks or bare.
+        word = planted()
+        slug = word.replace(" ", "-") + "-cap-%s"
+        for rolled in (False, True):  # the child's own record folders, before and after the layout
+            with self.subTest(rolled=rolled):
+                extras = [(EXTRAS, '{"kinds": {}, "rolled-out": true}')] if rolled else []
+                repo = self.based(*extras, ("docs/keep.md", "x\n"))
+                folders = layout.folders(repo.root, "record") + (layout.path(repo.root, "notes"),)
+                slugs = [slug % kind for kind in ("decision", "debt", "note")]
+                for folder, name in zip(folders, slugs):
+                    repo.write("%s/%s.md" % (folder, name), "# Record\n")
+                repo.publish()
+                self.changed(repo, ("docs/guide.md", "".join("See `%s` here.\nSee %s too.\n" % (s, s) for s in slugs)))
+                code, out = repo.run("words")
+                self.assertEqual((code, head(out), hits(out)), (0, "words: in shape", []), out)
+
+    def test_a_slug_with_no_record_and_a_new_record_name_are_still_red(self):
+        word = planted()
+        slug = word.replace(" ", "-") + "-cap-rule"
+        # a file of that name outside the record folders is no record
+        repo = self.based(("docs/guides/%s.md" % slug, "x\n"))
+        new = "%s/%s-new-rule.md" % (layout.folders(repo.root, "record")[0], word.replace(" ", "-"))
+        self.changed(repo, ("docs/guide.md", "See `%s` here.\n" % slug), (new, "# Record\n"))
+        code, out = repo.run("words")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(sorted(hits(out)), sorted([(word, "docs/guide.md", "1"), (word, new, "-")]), out)
+
     def test_everyday_word_as_an_identifier_is_not_read(self):
         # An everyday name is read in a path, an anchor or a slug, never in a code name.
         word = planted(prose=True)
