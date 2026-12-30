@@ -5604,10 +5604,10 @@ def case_audit_pages_say_how_much_an_entry_was_cut():
             want = "%s [cut, %d more characters]" % (full[:limit], len(full) - limit)
             got = entry_of(lines, n, kind)
             check("cut: %s is cut at %d characters and says how many it lost" % (name, limit), got == want,
-                  "got %r" % (got if got is None else (len(got), got[:40], got[-60:])))
+                  "got %r" % ((got if got is None else (len(got), got[:40], got[-60:])),))
         got = entry_of(lines, 2, "USER")
         check("cut control: a message at the length exactly is whole, with no mark", got == "v" * 4000,
-              "got %r" % (got if got is None else (len(got), got[-60:])))
+              "got %r" % ((got if got is None else (len(got), got[-60:])),))
     finally:
         c.cleanup()
 
