@@ -1,0 +1,64 @@
+{
+  "added": "2026-12-30T17:44:00-06:00",
+  "alone": true,
+  "context": "Goal: the session hands each item that needs facts to its own agent instead of working them one by one.\nProblem (goal): the app's agent tool says to do small checks yourself and not to spawn when unsure, so should a mod cut those lines?\nBased on (notes): an investigation found the session hands off big batches but works single comments, answers and mails itself.\nBased on (notes): the harness text also asks for parallel work, so the cut's effect is unproven.\nDeparts from: main leaves the app's text as it is \u2014 a mod would cut that paragraph.\nWaiting on: nothing stopped; you pick, then a session builds it.\nThe two fixes from your card 1468 answer are built and getting tests, whatever you pick here.",
+  "home": "step items-get-own-agent",
+  "kind": "decision",
+  "n": 1472,
+  "options": [
+    {
+      "gain": "Removes the one instruction that pulls against handing work out.",
+      "how": "A mod that already runs removes the do-it-yourself paragraph from the agent tool's text and adds no new rule.",
+      "id": "cut-the-lines",
+      "key": "a",
+      "label": "Cut those lines",
+      "lose": "Its effect is unmeasured, the app's text can change, and more agents use more tokens.",
+      "source": "unmeasured: checked the investigation; no run tested the change"
+    },
+    {
+      "gain": "Nothing new to keep in step with the app.",
+      "how": "Only the two built fixes land.",
+      "id": "leave-text",
+      "key": "b",
+      "label": "Leave it",
+      "lose": "The habit you named stays.",
+      "source": "unmeasured: checked the investigation; our own rule already says one agent per check and it did not hold"
+    },
+    {
+      "gain": "Long page lists stay out of the main session.",
+      "how": "As the first, and the triage instructions name a general agent for reading your page.",
+      "id": "cut-and-page-reads",
+      "key": "c",
+      "label": "Cut them and hand page reads out",
+      "lose": "That agent can also write, which goes around the role limits, and it saves little time.",
+      "source": "unmeasured: checked the refuter's read; no page read by such an agent was tried"
+    }
+  ],
+  "rank": 32,
+  "rankAt": "2026-12-30T17:44:00-06:00",
+  "rankWhy": "You named this the larger blocker.",
+  "recommended": "a",
+  "ref": "the app's agent tool text; your card 1468 note on the habit",
+  "repo": "swlshiv/claude-settings",
+  "short": "Cut do-it-yourself line?",
+  "shown": [
+    {
+      "id": "cut-the-lines",
+      "key": "a",
+      "label": "Cut those lines"
+    },
+    {
+      "id": "leave-text",
+      "key": "b",
+      "label": "Leave it"
+    },
+    {
+      "id": "cut-and-page-reads",
+      "key": "c",
+      "label": "Cut them and hand page reads out"
+    }
+  ],
+  "status": "open",
+  "title": "Should we cut the app's own line that tells a session to do checks itself?",
+  "why": "It is the smallest change aimed at the habit itself."
+}

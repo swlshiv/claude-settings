@@ -1,7 +1,7 @@
 {
   "added": "2026-12-30T17:10:00-06:00",
   "alone": true,
-  "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay \"doing\" after their pull request merges, and a new refusal at merge needs your word, so should a pull request have to name its step?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (read): `skills/roadmap/SKILL.md` on main says the build never closes a step and triage closes it.\nBased on (notes): the investigating session counted 23 of them with a merged pull request that names them (mail 560afb884dec).\nDeparts from: main closes a step only by hand \u2014 a pull request would name its step and triage's publish would close it.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+  "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges, but a merge does not prove a step is finished, so how should they be closed?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (notes): a probe sorted 39 doing steps with a merged pull request and found only 15 finished.\nDeparts from: main closes a step only by hand \u2014 the page would show the true state and one judged pass would close the finished ones.\nWaiting on: nothing stopped; you pick, then a session builds it.",
   "home": "step step-state-reads-live",
   "kind": "decision",
   "n": 1467,
@@ -12,8 +12,8 @@
       "id": "name-and-close",
       "key": "a",
       "label": "Require the step line and close by script",
-      "lose": "Each pull request needs one more line, and one without it is refused.",
-      "source": "unmeasured: checked mail 560afb884dec; it gives no false-refusal count"
+      "lose": "It closes steps that still wait on a trial, on you or on a second pull request.",
+      "source": "(measured 2026-12-30, 15 of 39 merged doing steps were finished)"
     },
     {
       "gain": "No new refusal.",
@@ -21,8 +21,8 @@
       "id": "script-only",
       "key": "b",
       "label": "Close by script only, refuse nothing",
-      "lose": "It misses the many pull requests that name no step.",
-      "source": "unmeasured: checked mail 560afb884dec; its counts were not rerun"
+      "lose": "It misses many finished steps and still closes some unfinished ones.",
+      "source": "(measured 2026-12-30, the same 39 steps)"
     },
     {
       "gain": "No work is spent.",
@@ -32,13 +32,24 @@
       "label": "Keep closing by hand",
       "lose": "Steps keep reading doing after their work merged.",
       "source": "(measured 2026-12-30, 101 steps read doing)"
+    },
+    {
+      "gain": "Nothing is closed wrongly, and finished steps close now with their leftovers filed.",
+      "how": "The page reads doing only while someone is on a step, shows 'landed, not checked' after a merge, and agents then judge the backlog once.",
+      "id": "true-state-then-sweep",
+      "key": "d",
+      "label": "Show the true state, then one judged pass",
+      "lose": "The pile can build again, since nothing closes a step by itself.",
+      "source": "unmeasured: checked the refuter's read; an earlier sweep on Nov 19 did not hold"
     }
   ],
   "rank": 30,
   "rankAt": "2026-12-30T17:10:00-06:00",
   "rankWhy": "You asked why this is not solved by itself.",
-  "recommended": "a",
+  "recommended": "d",
   "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
+  "replied": "2026-12-30T17:44:00-06:00",
+  "reply": "Agreed, it is more nuanced: of 39 doing steps with a merged pull request, only 15 are finished; the rest wait on a trial, on you, or on more work. I added d and now recommend it over a.",
   "repo": "swlshiv/claude-settings",
   "short": "steps close on merge",
   "shown": [
@@ -56,9 +67,14 @@
       "id": "keep-hand",
       "key": "c",
       "label": "Keep closing by hand"
+    },
+    {
+      "id": "true-state-then-sweep",
+      "key": "d",
+      "label": "Show the true state, then one judged pass"
     }
   ],
   "status": "open",
   "title": "Should a pull request have to name its step, so steps close themselves?",
-  "why": "Without the required line the script sees too little to fix the gap."
+  "why": "It is honest about what a merge proves."
 }

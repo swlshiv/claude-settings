@@ -1,0 +1,64 @@
+{
+  "added": "2026-12-30T17:46:00-06:00",
+  "alone": true,
+  "context": "Goal: a long-lived session does not keep working on an old copy of main.\nProblem (rule): you asked for the plan first, and bringing main in without a clash would change what you ruled, so which way?\nBased on (ruling): on Nov 17 you ruled that a session brings main in only when the two clash, and you held to that on Nov 29 (merge-needs-current-base).\nBased on (ruling): on Dec 27 you ruled that the warning after 20 merged pull requests only warns and moves nothing (fast-forward-clean-start).\nBased on (notes): a refuter found that a merge left unpushed gets pushed early in cloud sessions and starts an extra test run.\nDeparts from: main only warns \u2014 it could also report a clash, or tell the session to merge just before its next push.\nWaiting on: nothing stopped; you pick, then a session builds it or the step closes.\nThe third way reverses the Nov 17 ruling, and the warning would ask for a merge; the first two reverse nothing.",
+  "home": "step lane-brings-main-in-when-behind",
+  "kind": "decision",
+  "n": 1473,
+  "options": [
+    {
+      "gain": "No ruling changes and no new risk to a session's work.",
+      "how": "Nothing is built and the step closes with the warning as its result.",
+      "id": "warn-only",
+      "key": "a",
+      "label": "Keep the warning only",
+      "lose": "A long session keeps testing on old code until a clash.",
+      "source": "unmeasured: checked the refuter's read of the records; one past false test failure was found"
+    },
+    {
+      "gain": "The session learns of a clash early, and no ruling changes.",
+      "how": "The warning adds one line when main would clash with the session's work.",
+      "id": "warn-of-clash",
+      "key": "b",
+      "label": "Also say when main now clashes",
+      "lose": "A clean but old branch still stays old.",
+      "source": "unmeasured: checked the refuter's read of the code; no build exists"
+    },
+    {
+      "gain": "Branches catch up without you.",
+      "how": "The warning tells the session to merge main, run its tests and push both together, when nothing clashes and nothing is unsaved.",
+      "id": "merge-before-push",
+      "key": "c",
+      "label": "Merge just before the next push",
+      "lose": "It reverses your Nov 17 ruling, and small pushes lose their short test run.",
+      "source": "unmeasured: checked the refuter's read of the test scripts; no run was made"
+    }
+  ],
+  "rank": 44,
+  "rankAt": "2026-12-30T17:46:00-06:00",
+  "rankWhy": "You asked to see the plan.",
+  "recommended": "a",
+  "ref": "step lane-brings-main-in-when-behind (sessions catching up with main)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Bring main in: plan",
+  "shown": [
+    {
+      "id": "warn-only",
+      "key": "a",
+      "label": "Keep the warning only"
+    },
+    {
+      "id": "warn-of-clash",
+      "key": "b",
+      "label": "Also say when main now clashes"
+    },
+    {
+      "id": "merge-before-push",
+      "key": "c",
+      "label": "Merge just before the next push"
+    }
+  ],
+  "status": "open",
+  "title": "Now it is planned, how far should a session that is behind main bring main in?",
+  "why": "No ignored warning has been seen, and the other ways cost rulings or test time."
+}

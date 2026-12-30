@@ -45,8 +45,8 @@
   "rankWhy": "A lane's work waits on it, and you want the Status tab built out.",
   "recommended": "c",
   "ref": "rule outcomes-mechanize-rules (tracking runs only when you ask for it); plan status-tab-live (the live Status tab)",
-  "replied": "2026-12-30T17:38:00-06:00",
-  "reply": "Probed. I would not take a as written: it breaks your tracking rule in more places than the card said. I added c, which keeps your goal with far less of it.",
+  "replied": "2026-12-30T17:45:00-06:00",
+  "reply": "Probed. I would not take a as written: it breaks your tracking rule in more places than the card said. I added c. One correction to c's downside: nothing has to be cleared if each save is filed under its day. You would only lose sessions idle longer than the days the tab shows.",
   "repo": "swlshiv/claude-settings",
   "short": "session state to git",
   "shown": [

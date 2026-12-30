@@ -1,5 +1,14 @@
 {
   "answers": {
+    "briefs-from-shared-tool": {
+      "at": "2026-12-30T23:45:16.860Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "briefs-from-shared-tool",
+      "label": "comment",
+      "n": 1470,
+      "note": "send some refuters on this but i imagine all briefs cna be the same templatized ofrmat that are then just filled out as expected and then checked against our rules, im sujre theres tons of toher awys to do this so let me know "
+    },
     "draft-runs-reached-tests": {
       "at": "2026-12-30T23:20:17.936Z",
       "choice": "none",
@@ -849,10 +858,146 @@
     }
   },
   "items": {
+    "behind-main-plan": {
+      "added": "2026-12-30T17:46:00-06:00",
+      "alone": true,
+      "context": "Goal: a long-lived session does not keep working on an old copy of main.\nProblem (rule): you asked for the plan first, and bringing main in without a clash would change what you ruled, so which way?\nBased on (ruling): on Nov 17 you ruled that a session brings main in only when the two clash, and you held to that on Nov 29 (merge-needs-current-base).\nBased on (ruling): on Dec 27 you ruled that the warning after 20 merged pull requests only warns and moves nothing (fast-forward-clean-start).\nBased on (notes): a refuter found that a merge left unpushed gets pushed early in cloud sessions and starts an extra test run.\nDeparts from: main only warns \u2014 it could also report a clash, or tell the session to merge just before its next push.\nWaiting on: nothing stopped; you pick, then a session builds it or the step closes.\nThe third way reverses the Nov 17 ruling, and the warning would ask for a merge; the first two reverse nothing.",
+      "home": "step lane-brings-main-in-when-behind",
+      "kind": "decision",
+      "n": 1473,
+      "options": [
+        {
+          "gain": "No ruling changes and no new risk to a session's work.",
+          "how": "Nothing is built and the step closes with the warning as its result.",
+          "id": "warn-only",
+          "key": "a",
+          "label": "Keep the warning only",
+          "lose": "A long session keeps testing on old code until a clash.",
+          "source": "unmeasured: checked the refuter's read of the records; one past false test failure was found"
+        },
+        {
+          "gain": "The session learns of a clash early, and no ruling changes.",
+          "how": "The warning adds one line when main would clash with the session's work.",
+          "id": "warn-of-clash",
+          "key": "b",
+          "label": "Also say when main now clashes",
+          "lose": "A clean but old branch still stays old.",
+          "source": "unmeasured: checked the refuter's read of the code; no build exists"
+        },
+        {
+          "gain": "Branches catch up without you.",
+          "how": "The warning tells the session to merge main, run its tests and push both together, when nothing clashes and nothing is unsaved.",
+          "id": "merge-before-push",
+          "key": "c",
+          "label": "Merge just before the next push",
+          "lose": "It reverses your Nov 17 ruling, and small pushes lose their short test run.",
+          "source": "unmeasured: checked the refuter's read of the test scripts; no run was made"
+        }
+      ],
+      "rank": 44,
+      "rankAt": "2026-12-30T17:46:00-06:00",
+      "rankWhy": "You asked to see the plan.",
+      "recommended": "a",
+      "ref": "step lane-brings-main-in-when-behind (sessions catching up with main)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Bring main in: plan",
+      "shown": [
+        {
+          "id": "warn-only",
+          "key": "a",
+          "label": "Keep the warning only"
+        },
+        {
+          "id": "warn-of-clash",
+          "key": "b",
+          "label": "Also say when main now clashes"
+        },
+        {
+          "id": "merge-before-push",
+          "key": "c",
+          "label": "Merge just before the next push"
+        }
+      ],
+      "status": "open",
+      "title": "Now it is planned, how far should a session that is behind main bring main in?",
+      "why": "No ignored warning has been seen, and the other ways cost rulings or test time."
+    },
+    "briefs-from-shared-tool": {
+      "added": "2026-12-30T17:44:00-06:00",
+      "alone": true,
+      "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): on Dec 7 you picked refusing hand-written briefs, but a hook can now write the missing parts into any brief as the agent starts, so should that replace the refusal?\nBased on (ruling): own-brief-pointer-a-every-subagent, your Dec 7 pick, may be stale because filling a brief was unmeasured that day.\nBased on (notes): the brief lane says a guard already writes search results into agents' briefs (mail 62283ae47e58).\nDeparts from: main has your Dec 7 refusal still unbuilt \u2014 a hook fills each brief and refuses none.\nWaiting on: the brief work; you pick here or in that session's chat.",
+      "home": "step brief-pointer-from-bin-brief",
+      "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T23:45:16.860Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "send some refuters on this but i imagine all briefs cna be the same templatized ofrmat that are then just filled out as expected and then checked against our rules, im sujre theres tons of toher awys to do this so let me know "
+      },
+      "n": 1470,
+      "options": [
+        {
+          "gain": "No agent starts without them, and nothing is refused.",
+          "how": "A hook writes the rules, rulings, checks and context into each brief as the agent starts, and names any missing part.",
+          "id": "fill-every",
+          "key": "a",
+          "label": "Fill every brief",
+          "lose": "The task words are still typed by hand, which you objected to on Dec 6.",
+          "source": "unmeasured: checked mail 62283ae47e58; it cites the ruling and gives no count"
+        },
+        {
+          "gain": "No brief is written by hand.",
+          "how": "A brief that the shared printer did not make is refused, as you picked on Dec 7.",
+          "id": "refuse-hand",
+          "key": "b",
+          "label": "Refuse hand-written briefs",
+          "lose": "Each agent start needs one more command, and a wrong refusal stops work.",
+          "source": "unmeasured: checked mail 62283ae47e58; no build exists to measure"
+        },
+        {
+          "gain": "A brief with a missing part never reaches an agent.",
+          "how": "The hook fills first and refuses a brief that still misses a part its role needs.",
+          "id": "fill-then-refuse",
+          "key": "c",
+          "label": "Fill, then refuse what still lacks a part",
+          "lose": "Most builder starts would be refused at first.",
+          "source": "(measured 2026-12-30, 44 of 1,416 builder briefs carry a Push to line)"
+        }
+      ],
+      "rank": 20,
+      "rankAt": "2026-12-30T17:44:00-06:00",
+      "rankWhy": "A lane waits on it now.",
+      "recommended": "a",
+      "ref": "ruling own-brief-pointer-a-every-subagent (hand-written briefs); step brief-pointer-from-bin-brief",
+      "replied": "2026-12-30T17:46:00-06:00",
+      "reply": "Refuters are on your template idea now, with other ways beside it. I will put the results on this card.",
+      "repo": "swlshiv/claude-settings",
+      "short": "Force shared briefs?",
+      "shown": [
+        {
+          "id": "fill-every",
+          "key": "a",
+          "label": "Fill every brief"
+        },
+        {
+          "id": "refuse-hand",
+          "key": "b",
+          "label": "Refuse hand-written briefs"
+        },
+        {
+          "id": "fill-then-refuse",
+          "key": "c",
+          "label": "Fill, then refuse what still lacks a part"
+        }
+      ],
+      "status": "open",
+      "title": "How should agents' briefs be forced to come from the shared tool?",
+      "why": "It gets every agent the shared parts without stopping any work."
+    },
     "draft-runs-reached-tests": {
       "added": "2026-12-30T15:28:32-06:00",
       "alone": true,
-      "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): about half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft had found and left out, and your Dec 13 ruling keeps those tests off drafts.\nBased on (notes): the CI speed lane measured that 17 of the 36 real breaks that first showed in the merge queue from Dec 25 to Dec 30 sit in tests that the change reached and did not edit.\nBased on (notes): it measured that those 17 breaks threw away 58 queue runs of other pull requests, which covered 217 minutes of clock time.\nBased on (notes): it reports that decision draft-until-reviewed has a draft run the tests a pull request edits, and a reached test wait for the merge queue.\nDeparts from: a draft runs only the tests that the change edits, plus two named suites \u2014 it also runs the reached tests that your pick names, on Linux.\nWaiting on: the lane's build of the wider draft run; the CI speed lane acts next.\nThe merge queue runs every test under every option. Actions minutes are free in this repo. Draft lint checks take a median of 12.9 minutes, so a new job that ends sooner adds no wait. Replay: each red queue commit's own test picker, and 40 merged pull requests for the cost. In 3 of the 17, main had also changed the failing test, so a draft may have missed them. One more of the 17 was red for a second reason that option a would not show. Option a needs a time table for all suites, since today's table lists 41 files and the sample reaches 210.",
+      "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): about half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft had found and left out, and your Dec 13 ruling keeps those tests off drafts.\nBased on (notes): the CI speed lane measured that 17 of the 36 real breaks first seen in the merge queue from Dec 25 to 30 sit in reached tests.\nBased on (notes): a probe found the test times are a hand-kept list of measured runs, which never stops a running test.\nDeparts from: a draft runs only the tests that the change edits, plus two named suites \u2014 it also runs the reached tests that your pick names, on Linux.\nWaiting on: the lane's build of the wider draft run; the CI speed lane acts next.",
       "home": "step draft-runs-reached-tests",
       "kind": "decision",
       "lastAnswer": {
@@ -898,16 +1043,25 @@
           "label": "Keep it as it is",
           "lose": "About three pull requests a day still leave the queue for a break that the draft had found and skipped.",
           "source": "(measured 2026-12-30, 17 breaks in the merge queue runs of Dec 25 to 30)"
+        },
+        {
+          "gain": "No time line at all, and the same change always gets the same tests.",
+          "how": "A draft runs each reached test that no draft job runs yet, leaving out the guard suite, the merge tool's suite and browser tests.",
+          "id": "all-not-yet-run",
+          "key": "e",
+          "label": "Every reached test, no minute line",
+          "lose": "Runner minutes and when the draft ends are unmeasured.",
+          "source": "unmeasured: checked the refuter's read of the picker; no replay was run"
         }
       ],
       "port": false,
       "rank": 16,
       "rankAt": "2026-12-30T15:28:32-06:00",
       "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
-      "recommended": "a",
+      "recommended": "e",
       "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
-      "replied": "2026-12-30T17:15:00-06:00",
-      "reply": "Nothing measured fixes 4. The CI speed lane proposed it so that the added tests mostly finish before the draft's lint check. A 3 minute line would also drop four tests that sit just under 4.",
+      "replied": "2026-12-30T17:44:00-06:00",
+      "reply": "They are not time limits. The times are a hand-kept list of measured runs; it splits test jobs and stops whole local runs of long files, and never stops a running test. Nothing measured fixes 4 minutes, so I added e, which has no minute line. No option adds a local run.",
       "repo": "swlshiv/claude-settings",
       "short": "Drafts run reached tests?",
       "shown": [
@@ -930,11 +1084,16 @@
           "id": "keep-as-is",
           "key": "d",
           "label": "Keep it as it is"
+        },
+        {
+          "id": "all-not-yet-run",
+          "key": "e",
+          "label": "Every reached test, no minute line"
         }
       ],
       "status": "open",
       "title": "Should a draft also run the tests that a change reaches but does not edit?",
-      "why": "It shows 16 of the 17 missed breaks early, and its jobs mostly end before the draft's lint checks do."
+      "why": "It keeps what you like in a and drops the static line."
     },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
@@ -1072,7 +1231,7 @@
     "merged-pr-closes-its-step": {
       "added": "2026-12-30T17:10:00-06:00",
       "alone": true,
-      "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay \"doing\" after their pull request merges, and a new refusal at merge needs your word, so should a pull request have to name its step?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (read): `skills/roadmap/SKILL.md` on main says the build never closes a step and triage closes it.\nBased on (notes): the investigating session counted 23 of them with a merged pull request that names them (mail 560afb884dec).\nDeparts from: main closes a step only by hand \u2014 a pull request would name its step and triage's publish would close it.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+      "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges, but a merge does not prove a step is finished, so how should they be closed?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (notes): a probe sorted 39 doing steps with a merged pull request and found only 15 finished.\nDeparts from: main closes a step only by hand \u2014 the page would show the true state and one judged pass would close the finished ones.\nWaiting on: nothing stopped; you pick, then a session builds it.",
       "home": "step step-state-reads-live",
       "kind": "decision",
       "n": 1467,
@@ -1083,8 +1242,8 @@
           "id": "name-and-close",
           "key": "a",
           "label": "Require the step line and close by script",
-          "lose": "Each pull request needs one more line, and one without it is refused.",
-          "source": "unmeasured: checked mail 560afb884dec; it gives no false-refusal count"
+          "lose": "It closes steps that still wait on a trial, on you or on a second pull request.",
+          "source": "(measured 2026-12-30, 15 of 39 merged doing steps were finished)"
         },
         {
           "gain": "No new refusal.",
@@ -1092,8 +1251,8 @@
           "id": "script-only",
           "key": "b",
           "label": "Close by script only, refuse nothing",
-          "lose": "It misses the many pull requests that name no step.",
-          "source": "unmeasured: checked mail 560afb884dec; its counts were not rerun"
+          "lose": "It misses many finished steps and still closes some unfinished ones.",
+          "source": "(measured 2026-12-30, the same 39 steps)"
         },
         {
           "gain": "No work is spent.",
@@ -1103,13 +1262,24 @@
           "label": "Keep closing by hand",
           "lose": "Steps keep reading doing after their work merged.",
           "source": "(measured 2026-12-30, 101 steps read doing)"
+        },
+        {
+          "gain": "Nothing is closed wrongly, and finished steps close now with their leftovers filed.",
+          "how": "The page reads doing only while someone is on a step, shows 'landed, not checked' after a merge, and agents then judge the backlog once.",
+          "id": "true-state-then-sweep",
+          "key": "d",
+          "label": "Show the true state, then one judged pass",
+          "lose": "The pile can build again, since nothing closes a step by itself.",
+          "source": "unmeasured: checked the refuter's read; an earlier sweep on Nov 19 did not hold"
         }
       ],
       "rank": 30,
       "rankAt": "2026-12-30T17:10:00-06:00",
       "rankWhy": "You asked why this is not solved by itself.",
-      "recommended": "a",
+      "recommended": "d",
       "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
+      "replied": "2026-12-30T17:44:00-06:00",
+      "reply": "Agreed, it is more nuanced: of 39 doing steps with a merged pull request, only 15 are finished; the rest wait on a trial, on you, or on more work. I added d and now recommend it over a.",
       "repo": "swlshiv/claude-settings",
       "short": "steps close on merge",
       "shown": [
@@ -1127,11 +1297,94 @@
           "id": "keep-hand",
           "key": "c",
           "label": "Keep closing by hand"
+        },
+        {
+          "id": "true-state-then-sweep",
+          "key": "d",
+          "label": "Show the true state, then one judged pass"
         }
       ],
       "status": "open",
       "title": "Should a pull request have to name its step, so steps close themselves?",
-      "why": "Without the required line the script sees too little to fix the gap."
+      "why": "It is honest about what a merge proves."
+    },
+    "old-facts-after-summary": {
+      "added": "2026-12-30T17:44:00-06:00",
+      "alone": true,
+      "context": "Goal: a session does not act on something that was true once and is not now.\nProblem (goal): after a summary a session treats old values, such as a pull request still being a draft, as true now, and which fix is worth building?\nBased on (notes): the audits after this session's three summaries listed 20 stale lines, and by hand count none was a changed file.\nBased on (notes): a refuter found that the file check on the old card would help none of the recorded premise lines.\nDeparts from: main prints no fresh state after a summary \u2014 it would, or the session would be told to carry less.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+      "home": "step handoff-stale-guard",
+      "kind": "decision",
+      "n": 1471,
+      "options": [
+        {
+          "gain": "Plain code puts the true state in front of the session without it choosing to look.",
+          "how": "The note after a summary reads each named pull request and prints open, draft or ready, and merged.",
+          "id": "print-pr-states",
+          "key": "a",
+          "label": "Print fresh pull request states",
+          "lose": "It covers no page answers, jobs or test runs, and each summary costs up to ten reads.",
+          "source": "unmeasured: checked the refuter's read of the code; no build exists to time"
+        },
+        {
+          "gain": "It covers pull requests and files before the first write.",
+          "how": "The agent that already checks the handoff also reads each changeable claim now and lists the old ones.",
+          "id": "audit-reads-live",
+          "key": "b",
+          "label": "Have the audit re-read them",
+          "lose": "The check gets slower, which you asked to shrink, and it cannot read your page.",
+          "source": "unmeasured: checked the refuter's read of the code; no run was timed"
+        },
+        {
+          "gain": "Two lines of text and no running cost.",
+          "how": "One line in the handoff rules says to record how to read a changing value instead of the value.",
+          "id": "carry-the-lookup",
+          "key": "c",
+          "label": "Write where to look, not the value",
+          "lose": "It is advice, and similar advice has already been ignored.",
+          "source": "unmeasured: checked the handoff prompt, which already asks this for lists"
+        },
+        {
+          "gain": "No work spent on a harm nobody has seen.",
+          "how": "Stale lines stay caught by the audit that runs today.",
+          "id": "build-nothing",
+          "key": "d",
+          "label": "Build nothing yet",
+          "lose": "Nothing shows whether a session ever acted on an old fact, so the harm stays unknown.",
+          "source": "unmeasured: checked the refuter's report; it found no act on a stale line"
+        }
+      ],
+      "rank": 33,
+      "rankAt": "2026-12-30T17:44:00-06:00",
+      "rankWhy": "You asked for new ideas in place of the old card.",
+      "recommended": "a",
+      "ref": "step handoff-stale-guard (the handoff check after a summary)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Old facts after summary",
+      "shown": [
+        {
+          "id": "print-pr-states",
+          "key": "a",
+          "label": "Print fresh pull request states"
+        },
+        {
+          "id": "audit-reads-live",
+          "key": "b",
+          "label": "Have the audit re-read them"
+        },
+        {
+          "id": "carry-the-lookup",
+          "key": "c",
+          "label": "Write where to look, not the value"
+        },
+        {
+          "id": "build-nothing",
+          "key": "d",
+          "label": "Build nothing yet"
+        }
+      ],
+      "status": "open",
+      "title": "After a summary, how should a session be stopped from acting on old facts?",
+      "why": "It is the one fix that does not rely on a session choosing to check."
     },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
@@ -1286,6 +1539,70 @@
       ],
       "title": "Replace your GitHub command line token"
     },
+    "session-does-it-itself": {
+      "added": "2026-12-30T17:44:00-06:00",
+      "alone": true,
+      "context": "Goal: the session hands each item that needs facts to its own agent instead of working them one by one.\nProblem (goal): the app's agent tool says to do small checks yourself and not to spawn when unsure, so should a mod cut those lines?\nBased on (notes): an investigation found the session hands off big batches but works single comments, answers and mails itself.\nBased on (notes): the harness text also asks for parallel work, so the cut's effect is unproven.\nDeparts from: main leaves the app's text as it is \u2014 a mod would cut that paragraph.\nWaiting on: nothing stopped; you pick, then a session builds it.\nThe two fixes from your card 1468 answer are built and getting tests, whatever you pick here.",
+      "home": "step items-get-own-agent",
+      "kind": "decision",
+      "n": 1472,
+      "options": [
+        {
+          "gain": "Removes the one instruction that pulls against handing work out.",
+          "how": "A mod that already runs removes the do-it-yourself paragraph from the agent tool's text and adds no new rule.",
+          "id": "cut-the-lines",
+          "key": "a",
+          "label": "Cut those lines",
+          "lose": "Its effect is unmeasured, the app's text can change, and more agents use more tokens.",
+          "source": "unmeasured: checked the investigation; no run tested the change"
+        },
+        {
+          "gain": "Nothing new to keep in step with the app.",
+          "how": "Only the two built fixes land.",
+          "id": "leave-text",
+          "key": "b",
+          "label": "Leave it",
+          "lose": "The habit you named stays.",
+          "source": "unmeasured: checked the investigation; our own rule already says one agent per check and it did not hold"
+        },
+        {
+          "gain": "Long page lists stay out of the main session.",
+          "how": "As the first, and the triage instructions name a general agent for reading your page.",
+          "id": "cut-and-page-reads",
+          "key": "c",
+          "label": "Cut them and hand page reads out",
+          "lose": "That agent can also write, which goes around the role limits, and it saves little time.",
+          "source": "unmeasured: checked the refuter's read; no page read by such an agent was tried"
+        }
+      ],
+      "rank": 32,
+      "rankAt": "2026-12-30T17:44:00-06:00",
+      "rankWhy": "You named this the larger blocker.",
+      "recommended": "a",
+      "ref": "the app's agent tool text; your card 1468 note on the habit",
+      "repo": "swlshiv/claude-settings",
+      "short": "Cut do-it-yourself line?",
+      "shown": [
+        {
+          "id": "cut-the-lines",
+          "key": "a",
+          "label": "Cut those lines"
+        },
+        {
+          "id": "leave-text",
+          "key": "b",
+          "label": "Leave it"
+        },
+        {
+          "id": "cut-and-page-reads",
+          "key": "c",
+          "label": "Cut them and hand page reads out"
+        }
+      ],
+      "status": "open",
+      "title": "Should we cut the app's own line that tells a session to do checks itself?",
+      "why": "It is the smallest change aimed at the habit itself."
+    },
     "sessions-save-state-to-git": {
       "added": "2026-12-30T17:17:00-06:00",
       "alone": true,
@@ -1333,8 +1650,8 @@
       "rankWhy": "A lane's work waits on it, and you want the Status tab built out.",
       "recommended": "c",
       "ref": "rule outcomes-mechanize-rules (tracking runs only when you ask for it); plan status-tab-live (the live Status tab)",
-      "replied": "2026-12-30T17:38:00-06:00",
-      "reply": "Probed. I would not take a as written: it breaks your tracking rule in more places than the card said. I added c, which keeps your goal with far less of it.",
+      "replied": "2026-12-30T17:45:00-06:00",
+      "reply": "Probed. I would not take a as written: it breaks your tracking rule in more places than the card said. I added c. One correction to c's downside: nothing has to be cleared if each save is filed under its day. You would only lose sessions idle longer than the days the tab shows.",
       "repo": "swlshiv/claude-settings",
       "short": "session state to git",
       "shown": [
@@ -1436,7 +1753,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T23:38:55.316Z",
+    "lastSend": "2026-12-30T23:45:16.860Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {

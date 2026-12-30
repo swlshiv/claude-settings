@@ -1,0 +1,78 @@
+{
+  "added": "2026-12-30T17:44:00-06:00",
+  "alone": true,
+  "context": "Goal: a session does not act on something that was true once and is not now.\nProblem (goal): after a summary a session treats old values, such as a pull request still being a draft, as true now, and which fix is worth building?\nBased on (notes): the audits after this session's three summaries listed 20 stale lines, and by hand count none was a changed file.\nBased on (notes): a refuter found that the file check on the old card would help none of the recorded premise lines.\nDeparts from: main prints no fresh state after a summary \u2014 it would, or the session would be told to carry less.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+  "home": "step handoff-stale-guard",
+  "kind": "decision",
+  "n": 1471,
+  "options": [
+    {
+      "gain": "Plain code puts the true state in front of the session without it choosing to look.",
+      "how": "The note after a summary reads each named pull request and prints open, draft or ready, and merged.",
+      "id": "print-pr-states",
+      "key": "a",
+      "label": "Print fresh pull request states",
+      "lose": "It covers no page answers, jobs or test runs, and each summary costs up to ten reads.",
+      "source": "unmeasured: checked the refuter's read of the code; no build exists to time"
+    },
+    {
+      "gain": "It covers pull requests and files before the first write.",
+      "how": "The agent that already checks the handoff also reads each changeable claim now and lists the old ones.",
+      "id": "audit-reads-live",
+      "key": "b",
+      "label": "Have the audit re-read them",
+      "lose": "The check gets slower, which you asked to shrink, and it cannot read your page.",
+      "source": "unmeasured: checked the refuter's read of the code; no run was timed"
+    },
+    {
+      "gain": "Two lines of text and no running cost.",
+      "how": "One line in the handoff rules says to record how to read a changing value instead of the value.",
+      "id": "carry-the-lookup",
+      "key": "c",
+      "label": "Write where to look, not the value",
+      "lose": "It is advice, and similar advice has already been ignored.",
+      "source": "unmeasured: checked the handoff prompt, which already asks this for lists"
+    },
+    {
+      "gain": "No work spent on a harm nobody has seen.",
+      "how": "Stale lines stay caught by the audit that runs today.",
+      "id": "build-nothing",
+      "key": "d",
+      "label": "Build nothing yet",
+      "lose": "Nothing shows whether a session ever acted on an old fact, so the harm stays unknown.",
+      "source": "unmeasured: checked the refuter's report; it found no act on a stale line"
+    }
+  ],
+  "rank": 33,
+  "rankAt": "2026-12-30T17:44:00-06:00",
+  "rankWhy": "You asked for new ideas in place of the old card.",
+  "recommended": "a",
+  "ref": "step handoff-stale-guard (the handoff check after a summary)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Old facts after summary",
+  "shown": [
+    {
+      "id": "print-pr-states",
+      "key": "a",
+      "label": "Print fresh pull request states"
+    },
+    {
+      "id": "audit-reads-live",
+      "key": "b",
+      "label": "Have the audit re-read them"
+    },
+    {
+      "id": "carry-the-lookup",
+      "key": "c",
+      "label": "Write where to look, not the value"
+    },
+    {
+      "id": "build-nothing",
+      "key": "d",
+      "label": "Build nothing yet"
+    }
+  ],
+  "status": "open",
+  "title": "After a summary, how should a session be stopped from acting on old facts?",
+  "why": "It is the one fix that does not rely on a session choosing to check."
+}

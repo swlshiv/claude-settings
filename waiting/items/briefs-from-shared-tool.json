@@ -1,0 +1,72 @@
+{
+  "added": "2026-12-30T17:44:00-06:00",
+  "alone": true,
+  "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): on Dec 7 you picked refusing hand-written briefs, but a hook can now write the missing parts into any brief as the agent starts, so should that replace the refusal?\nBased on (ruling): own-brief-pointer-a-every-subagent, your Dec 7 pick, may be stale because filling a brief was unmeasured that day.\nBased on (notes): the brief lane says a guard already writes search results into agents' briefs (mail 62283ae47e58).\nDeparts from: main has your Dec 7 refusal still unbuilt \u2014 a hook fills each brief and refuses none.\nWaiting on: the brief work; you pick here or in that session's chat.",
+  "home": "step brief-pointer-from-bin-brief",
+  "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T23:45:16.860Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "send some refuters on this but i imagine all briefs cna be the same templatized ofrmat that are then just filled out as expected and then checked against our rules, im sujre theres tons of toher awys to do this so let me know "
+  },
+  "n": 1470,
+  "options": [
+    {
+      "gain": "No agent starts without them, and nothing is refused.",
+      "how": "A hook writes the rules, rulings, checks and context into each brief as the agent starts, and names any missing part.",
+      "id": "fill-every",
+      "key": "a",
+      "label": "Fill every brief",
+      "lose": "The task words are still typed by hand, which you objected to on Dec 6.",
+      "source": "unmeasured: checked mail 62283ae47e58; it cites the ruling and gives no count"
+    },
+    {
+      "gain": "No brief is written by hand.",
+      "how": "A brief that the shared printer did not make is refused, as you picked on Dec 7.",
+      "id": "refuse-hand",
+      "key": "b",
+      "label": "Refuse hand-written briefs",
+      "lose": "Each agent start needs one more command, and a wrong refusal stops work.",
+      "source": "unmeasured: checked mail 62283ae47e58; no build exists to measure"
+    },
+    {
+      "gain": "A brief with a missing part never reaches an agent.",
+      "how": "The hook fills first and refuses a brief that still misses a part its role needs.",
+      "id": "fill-then-refuse",
+      "key": "c",
+      "label": "Fill, then refuse what still lacks a part",
+      "lose": "Most builder starts would be refused at first.",
+      "source": "(measured 2026-12-30, 44 of 1,416 builder briefs carry a Push to line)"
+    }
+  ],
+  "rank": 20,
+  "rankAt": "2026-12-30T17:44:00-06:00",
+  "rankWhy": "A lane waits on it now.",
+  "recommended": "a",
+  "ref": "ruling own-brief-pointer-a-every-subagent (hand-written briefs); step brief-pointer-from-bin-brief",
+  "replied": "2026-12-30T17:46:00-06:00",
+  "reply": "Refuters are on your template idea now, with other ways beside it. I will put the results on this card.",
+  "repo": "swlshiv/claude-settings",
+  "short": "Force shared briefs?",
+  "shown": [
+    {
+      "id": "fill-every",
+      "key": "a",
+      "label": "Fill every brief"
+    },
+    {
+      "id": "refuse-hand",
+      "key": "b",
+      "label": "Refuse hand-written briefs"
+    },
+    {
+      "id": "fill-then-refuse",
+      "key": "c",
+      "label": "Fill, then refuse what still lacks a part"
+    }
+  ],
+  "status": "open",
+  "title": "How should agents' briefs be forced to come from the shared tool?",
+  "why": "It gets every agent the shared parts without stopping any work."
+}
