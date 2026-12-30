@@ -114,6 +114,17 @@ REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))  # the checkout; it
 AGENTS = os.path.join(REPO, "agents")
 # The real decision record the guard reads for the role table and the round rows.
 DECISION_RECORD = os.path.abspath(os.path.join(HERE, "..", "..", "..", "docs", "decisions", "agent-model-cap.md"))
+# A task with no roadmap step: the typed words, and one distinct value for each flag that fills a part of the brief.
+TASK_WORDS = "Make the toast stay until it is dismissed."
+DONE_WORDS = "the toast case is green on the pull request run"
+PUSH_BRANCH = "lane/toast-stays"
+FINDING_WORDS = "the toast closes after one second"
+PR_NUMBER = "4912"
+HEAD_SHA = "0a1b2c3d4e5f"
+NOT_GIVEN = "brief: not given: "  # the one stderr line that names each part nobody gave
+UNFILLED = ("<coordinator", "<topic-slug>")  # the markers a brief made with --task never prints
+NO_FAILURE_ROLES = ("designer", "design-reviewer", "record-writer")  # they use no failure classes or test lines
+TEST_LINES = "For test or merge changes"
 # The --role flag (plan R2). Each role below prints a brief that the real guard passes on the model the printer names.
 # The refuter is left out: its brief takes two files, so the role loops below cannot run it bare.
 def printer_roles():
@@ -741,6 +752,12 @@ class Cli(BriefCase):
                          % (done.returncode, done.stderr.strip()))
         self.assertIn("brief-destructive-git", done.stderr, "the refusal does not name its rule")
         self.assertEqual(done.stdout, "", "a refused brief was printed")
+        # A typed task is judged the same way, with no step to read.
+        typed = cli("--role", "builder", "--task", "Then run `git reset --hard`.", cwd=repo)
+        self.assertEqual(typed.returncode, 3, "a typed discard order did not exit 3 (exit %d): %s"
+                         % (typed.returncode, typed.stderr.strip()))
+        self.assertIn("brief-destructive-git", typed.stderr, "the refusal of the typed task does not name its rule")
+        self.assertEqual(typed.stdout, "", "a refused typed brief was printed")
 
     def test_build_role_with_prior_work_fills_the_prior_work_line(self):
         repo = self.make_repo(step=step_doc())
@@ -783,6 +800,120 @@ class Cli(BriefCase):
         self.assertEqual(data.get("subagent_type"), "builder", "--json does not name the agent type")
         self.assertRegex(str(data.get("model")), MODEL_NAME, "--json names no model from the round table")
         self.assertTrue(data.get("effort"), "--json names no effort from the round table")
+        # The form a Workflow agent() call passes, for a task with no step.
+        typed = cli("--role", "builder", "--task", TASK_WORDS, "--json", cwd=repo)
+        self.assertEqual(typed.returncode, 0, "--task --json with no step did not exit 0 (exit %d): %s"
+                         % (typed.returncode, typed.stderr.strip()))
+        data = role_json(typed.stdout, self)
+        self.assertIn(TASK_WORDS, str(data.get("prompt")), "--json prompt does not hold the typed task")
+        self.assertEqual(data.get("subagent_type"), "builder", "--json for a typed task does not name the agent type")
+        self.assertRegex(str(data.get("model")), MODEL_NAME, "--json for a typed task names no model")
+        self.assertTrue(data.get("effort"), "--json for a typed task names no effort")
+
+
+class TaskBriefs(BriefCase):
+    """A brief for a task with no roadmap step (--task), and the parts its flags fill."""
+
+    def typed(self, role, *extra, task=TASK_WORDS):
+        """The printer's run for one role on a typed task, with no SLUG, from a repo that holds no step."""
+        done = cli("--role", role, "--task", task, *extra, cwd=self.repo)
+        self.assertEqual(done.returncode, 0, "--role %s --task with no step printed no brief (exit %d): %s"
+                         % (role, done.returncode, done.stderr.strip()))
+        return done
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.make_repo()
+
+    def not_given(self, done):
+        """The parts the one `brief: not given:` stderr line names, or "" with no such line."""
+        lines = [line for line in done.stderr.splitlines() if line.startswith(NOT_GIVEN)]
+        self.assertLessEqual(len(lines), 1, "the parts not given are named on %d lines, not one" % len(lines))
+        return lines[0][len(NOT_GIVEN):] if lines else ""
+
+    def test_each_role_takes_a_typed_task_with_no_step(self):
+        for role in printer_roles():
+            with self.subTest(role=role):
+                done = self.typed(role)
+                self.assertIn(TASK_WORDS, section(done.stdout, "Task") or "",
+                              "the %s brief's Task does not hold the typed task" % role)
+                rulings = section(done.stdout, "Rulings") or ""
+                self.assertRegex(rulings, r"(?i)\bno step\b",
+                                 "the %s brief's Rulings does not say that no step was named" % role)
+                self.assertNotIn("no rulings", rulings.lower(), "a task with no step reads as no rulings")
+                self.assertNotIn("in the store", rulings, "a task with no step reads as a store that was searched")
+                for marker in UNFILLED:
+                    self.assertNotIn(marker, done.stdout, "the %s brief prints the unfilled marker %s" % (role, marker))
+
+    def test_parts_nobody_gave_are_named_on_one_stderr_line(self):
+        needed = {"builder": (r"files", r"done", r"push"), "test-author": (r"files", r"done", r"push"),
+                  "reviewer": (r"\bPR\b|pull request|head",), "fix-verifier": (r"finding",)}
+        for role, parts in needed.items():
+            with self.subTest(role=role):
+                named = self.not_given(self.typed(role))
+                for part in parts:
+                    self.assertRegex(named, "(?i)%s" % part, "the %s brief does not name a part nobody gave" % role)
+
+    def test_each_given_part_lands_in_its_place(self):
+        done = self.typed("builder", "--files", PLAIN_FILE, "--done", DONE_WORDS, "--push", PUSH_BRANCH,
+                          "--prior-work", PRIOR, "--round", "2")
+        self.assertEqual(done.stdout.splitlines()[0], "Round 2 of 3", "--round does not open the typed brief")
+        self.assertIn(PLAIN_FILE, section(done.stdout, "Files") or "", "--files is not under Files")
+        self.assertIn(DONE_WORDS, section(done.stdout, "Done-check") or "", "--done is not under Done-check")
+        lines = [line.strip() for line in (section(done.stdout, "Task") or "").splitlines()]
+        self.assertIn("Push to: %s" % PUSH_BRANCH, lines, "--push does not fill the Push to line")
+        self.assertIn("Prior work: %s" % PRIOR, lines, "--prior-work does not fill the Prior work line")
+        named = self.not_given(done)
+        self.assertNotRegex(named, r"(?i)\bfiles\b|\bpush\b|done.?check", "a part that was given is named as not given")
+        none = self.typed("builder", "--push", "none")
+        self.assertIn("Push to: none", section(none.stdout, "Task") or "", "--push none does not say none")
+        self.assertNotRegex(self.not_given(none), r"(?i)\bpush\b", "--push none is named as not given")
+
+    def test_pr_head_and_finding_reach_the_review_briefs(self):
+        for role, extra in (("reviewer", ()), ("fix-verifier", ("--finding", FINDING_WORDS))):
+            with self.subTest(role=role):
+                done = self.typed(role, "--pr", PR_NUMBER, "--head", HEAD_SHA, *extra)
+                task = section(done.stdout, "Task") or ""
+                self.assertIn(PR_NUMBER, task, "--pr is not in the %s brief's Task" % role)
+                self.assertIn(HEAD_SHA, task, "--head is not in the %s brief's Task" % role)
+                if extra:
+                    self.assertIn("Finding: %s" % FINDING_WORDS, done.stdout.splitlines(),
+                                  "--finding does not fill the finding line")
+
+    def test_design_reviewer_has_a_labelled_slot_for_each_screen_input(self):
+        values = {"screens": "settings-and-home", "mockup": "docs/design/step-9/toast.html",
+                  "blind": "notes/round1-list.txt"}
+        done = self.typed("design-reviewer", *[a for flag, value in values.items() for a in ("--" + flag, value)])
+        for label, value in values.items():
+            self.assertRegex(done.stdout, r"(?i)\b%s[^\n:]*:\s*(?:[-*]\s*)?%s" % (label, re.escape(value)),
+                             "the design-reviewer brief has no slot labelled %s that holds its value" % label)
+
+    def test_typed_task_replaces_the_step_title_and_why_and_keeps_its_rulings(self):
+        repo = self.make_repo(step=step_doc(), rulings=two_rulings())
+        for role in ("builder", "reviewer"):
+            with self.subTest(role=role):
+                done = cli(*role_args(repo, role, "--task", TASK_WORDS))
+                self.assertEqual(done.returncode, 0, "--role %s SLUG --task printed no brief (exit %d): %s"
+                                 % (role, done.returncode, done.stderr.strip()))
+                task = section(done.stdout, "Task") or ""
+                self.assertIn(TASK_WORDS, task, "the typed task is not the %s brief's task" % role)
+                self.assertNotIn(TITLE, task, "the step's title stays beside the typed task")
+                self.assertNotIn(WHY, task, "the step's why stays beside the typed task")
+                self.assertIn(Q_OPEN, section(done.stdout, "Rulings") or "",
+                              "the step's ruling is lost when the task is typed")
+
+    def test_step_briefs_without_task_keep_their_markers_and_name_nothing(self):
+        repo = self.make_repo(step=step_doc())
+        for role in printer_roles():
+            with self.subTest(role=role):
+                done = self.role_run(repo, role)
+                self.assertEqual(done.returncode, 0, "--role %s did not exit 0: %s" % (role, done.stderr.strip()))
+                self.assertIn(FILES_MARKER, done.stdout, "the %s step brief lost its files marker" % role)
+                self.assertIn("Push to: <coordinator", done.stdout, "the %s step brief lost its Push to marker" % role)
+                if role != "explore":
+                    self.assertIn("Fences: <coordinator", done.stdout, "the %s step brief lost its Fences line" % role)
+                    self.assertIn(CHECK_MARKER, done.stdout, "the %s step brief lost its check marker" % role)
+                self.assertNotIn(NOT_GIVEN, done.stderr, "a step brief with no --task names parts not given")
 
 
 class RecordBranch(BriefCase):
@@ -870,6 +1001,12 @@ class FixedLayout(BriefCase):
                 self.assertEqual([name for name in fields if name in got], got,
                                  "the %s brief's headings are not BRIEF_FIELDS in order: %s" % (role, got))
                 self.assertIn("Done-check", got, "the %s brief has no ## Done-check section" % role)
+                unused = role in NO_FAILURE_ROLES  # the other roles are the control: they keep both
+                self.assertEqual("Failure classes" not in got, unused,
+                                 "the %s brief's ## Failure classes section is wrongly %s"
+                                 % (role, "printed" if unused else "dropped"))
+                self.assertEqual(TEST_LINES not in done.stdout, unused,
+                                 "the %s brief's test lines are wrongly %s" % (role, "printed" if unused else "dropped"))
         # Explore's brief has no Done-check section, so its headings are checked here, apart from the loop above.
         explore = cli(*role_args(repo, "explore"))
         self.assertEqual(explore.returncode, 0, "--role explore did not exit 0 (exit %d): %s"
@@ -1228,6 +1365,17 @@ class DoneCheckFields(BriefCase):
         after = "\n".join(self.fix_verifier_lines())
         self.assertIsNotNone(re.search(r"^\s*\W*finding\b.*<[^<>]+>", after, re.I | re.M),
                              "the fix-verifier brief has no named-finding placeholder line after Fix check")
+
+
+class BinBrief(unittest.TestCase):
+
+    def test_exit_one_summary_names_the_refuter_files(self):
+        with open(os.path.join(REPO, "bin", "brief"), encoding="utf-8") as handle:
+            comments = " ".join(line.lstrip("# ").strip() for line in handle if line.startswith("#"))
+        summary = re.search(r"\bExit 0\b.*?\b1\b(.*?)\b2\b", comments)
+        self.assertIsNotNone(summary, "scope: bin/brief has no exit-code summary")
+        self.assertRegex(summary.group(1), r"(?i)refuter|(?:task|plan).file",
+                         "bin/brief's exit-1 summary does not name a missing or empty refuter file")
 
 
 class AgentBriefs(unittest.TestCase):
