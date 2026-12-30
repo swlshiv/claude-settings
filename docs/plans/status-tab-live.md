@@ -37,7 +37,7 @@ Branch `lane/status-live`. Needs one deploy, which only the owner runs. The page
 
 Branch `lane/status-file-build`. No deploy.
 
-`build.py --status-json` with no `--live` reads every step from the record branch (measured 2026-12-30: 11.4 s, 6.27 MB). `export_page.py` (a repo not yet moved) and `store_write.py` (a moved repo) run it inside the commit they already make, only when the step files changed since the file's own build. The file records the tree id of `roadmap/data/steps` it was built from. No timer, no new long-lived process.
+`build.py --status-json` with no `--live` reads every step from the record branch (measured 2026-12-30: 11.4 s, 6.27 MB). `export_page.py` (a repo not yet moved) and `store_write.py` (a moved repo) run it inside the commit they already make, only when the step files changed since the file's own build. The file records the tree id of `roadmap/data/steps` it was built from. No timer, no new long-lived process. An automatic build has no live file, so it carries over the old file's live data (open pulls, acts and owners, merged pulls, stalled items) with its old read times. Without that, a hosted repo would lose its pull list until part 1 is deployed.
 
 - A step commit pushed with plain git passes through neither tool. The next export or store write picks it up. The page says "steps changed since <time>" when the tree id it reads live differs from the file's. So `/live` also returns that tree id.
 - Red: a changed step file gives a new status file in the same commit; no change gives none; a failed build leaves the old file, commits the rest and says so.
@@ -82,7 +82,7 @@ Before the merge: each screen gets a verdict at each size and theme (skill `desi
 
 - Sessions and threads, until part 3 lands: only a Claude session can list them, and each account sees only its own.
 - A lane with no lease and no pull, and a dead lane whose lease is still held (debt `lane-lease-never-given-back`).
-- Next acts and owners stay as old as the last build that had a ledger.
+- Next acts and owners stay as old as the last build that had a ledger, which part 2 carries over.
 
 ## Cost
 
