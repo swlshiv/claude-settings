@@ -8,7 +8,6 @@
  "supersedes": [],
  "supersedes_none": "adds one line to each agent role file and the lane start text, plus a check; replaces no main sentence",
  "title": "Agents write little that no one reads.",
- "step": "agent-output-terse-line",
  "audit": "read against origin/main and later entries, 2026-11-12 15:20 CST: No short-output line in agents/*.md on main. Step agent-output-terse-line is doing.",
  "audit_quote": "quote restored from docs/plans/restart-plan.md R36 on main, triage 2026-11-12 20:58 CST (retro 48 h audit)"
 }

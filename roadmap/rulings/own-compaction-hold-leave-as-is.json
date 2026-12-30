@@ -6,6 +6,5 @@
   "quote": "leave compaction hold as is",
   "source": "Message from lane coordinator-role to triage, Dec 19 2026, quoting the owner (relayed).",
   "status": "open",
-  "supersedes_none": "no earlier ruling covers the compaction hold on sends",
-  "step": "compaction-hold-refuses-sends"
+  "supersedes_none": "no earlier ruling covers the compaction hold on sends"
 }
