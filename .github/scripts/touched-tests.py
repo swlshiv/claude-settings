@@ -23,7 +23,8 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
                                 over its own files, as JSON text). The Windows and macOS shards are balanced by the seconds of SECONDS_TABLE, and a
                                 class unit that the table gives `parts` runs as `unit::i/parts` items (class-shard.py), each with its key in
                                 commands_windows; a file that the table gives `shard` (its own shard variable) runs as
-                                `path::VAR=i/n` items (switch_split) on Windows, and on Linux when that row is in `files`; the Linux
+                                `path::VAR=i/n` items (switch_split), each with its key in that leg's commands: on Windows from its
+                                `windows_units` row, else its `files` row, and on Linux and macOS from its `files` row; the Linux
                                 shards of a pick that holds such a file are balanced by seconds too;
                                 a table that cannot be read, or a picked entry's bad row, exits 1. Edited tests/guard
                                 section files add one Linux and one Windows entry (`ubuntu-latest, guard sections`), each for GUARD_SUITE
@@ -1054,7 +1055,8 @@ def row_switch(entry, row, leg):
 def switch_split(items, switched, count):
     """`items` ({item: (seconds, entry)}) with each file of `switched` ({path: shard variable}) cut into `path::VAR=i/n` items, each with
     its share of the seconds. One n holds for every such file: the one that makes the longest of `count` shards shortest, and the
-    smallest of equals. It is at most twice `count`, since each more part costs one more start of the file."""
+    smallest of equals. It is at most twice `count`, since each more part costs one more start of the file. The shares leave out what a
+    file runs whole in every part, so a part of such a file takes longer than its share."""
     if not switched:
         return items
     best = None
@@ -1113,16 +1115,30 @@ def windows_entries(items):
     return shard_entries("windows-latest", balanced({item: items[item][0] for item in items}, WINDOWS_SHARDS))
 
 
-def macos_entries(files):
-    """The matrix entries of the macOS leg for the non-empty pick `files`: one per non-empty shard, balanced by the table's `files`
-    rows (a file with no row counts `windows_unlisted_s`). The `windows_units` rows are Windows times and class units, so they are
-    not read."""
+def macos_items(files):
+    """{item: (seconds, entry)} for the macOS pick `files`. An item is an entry, or, for a file whose `files` row has `shard`, each part
+    that switch_split cuts it into. An entry's seconds are its `files` row's `macos_s`, else that row's `s`, else `windows_unlisted_s`;
+    the `windows_units` rows are Windows times and class units, so they are not read. No files, and the table is not read."""
+    items, switched = {}, {}
+    if not files:
+        return items
     table = seconds_table("macOS")
     rows, unlisted = table["files"], {"s": table["windows_unlisted_s"]}
     if not isinstance(rows, dict):
         fail(f"{SECONDS_TABLE} holds no `files` map, so the macOS split is unknown")
-    seconds = {f: row_seconds(f, rows.get(f, unlisted), "macOS") for f in files}
-    return shard_entries("macos-latest", balanced(seconds, MACOS_SHARDS))
+    for entry in files:
+        row = rows.get(entry, unlisted)
+        timed = {**row, "s": row["macos_s"]} if isinstance(row, dict) and "macos_s" in row else row
+        items[entry] = (row_seconds(entry, timed, "macOS"), entry)
+        var = row_switch(entry, row, "macOS")
+        if var:
+            switched[entry] = var
+    return switch_split(items, switched, MACOS_SHARDS)
+
+
+def macos_entries(items):
+    """The matrix entries of the macOS leg: one per non-empty shard of `items` (macos_items), balanced by their seconds."""
+    return shard_entries("macos-latest", balanced({item: items[item][0] for item in items}, MACOS_SHARDS))
 
 
 def leg_command(suite, word, texts):
@@ -1196,15 +1212,15 @@ def write_outputs(windows, macos, cmds, linux=(), extra=()):
     files = sorted(set(windows) | set(macos))
     items = windows_items(windows)
     commands_windows = {**cmds["windows"], **{item: cmds["windows"][entry] for item, (_, entry) in items.items()}}
-    matrix = windows_entries(items)
-    if macos:
-        matrix += macos_entries(macos)
+    mac_items = macos_items(macos)
+    commands_macos = {**cmds["macos"], **{item: cmds["macos"][entry] for item, (_, entry) in mac_items.items()}}
+    matrix = windows_entries(items) + macos_entries(mac_items)
     matrix += linux_entries(linux, cmds.get("linux", {})) + list(extra)
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
              f"matrix={json.dumps({'include': matrix})}\n"
-             f"commands_windows={json.dumps(commands_windows)}\ncommands_macos={json.dumps(cmds['macos'])}\n"
+             f"commands_windows={json.dumps(commands_windows)}\ncommands_macos={json.dumps(commands_macos)}\n"
              f"commands_linux={json.dumps(cmds.get('linux', {}))}\n")
     target = os.environ.get("GITHUB_OUTPUT")
     if target:

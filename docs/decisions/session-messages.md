@@ -70,7 +70,7 @@ The mailbox stays the route for every message between sessions, as "One route" a
 
 ## The doorbell: mail wait
 
-Who watches. A session remembers nothing where it can (owner, 13:21 CST Dec 26, 2026: "make the mail watcher a little more mechanically robust so that it's not at the victim of other sessions having to remember to turn ti back on"; granted 13:38 CST; this one change is ahead of decision `mailbox-core-waits`).
+Who watches. A session remembers nothing where it can (owner, 13:21 CST Dec 26, 2026: "make the mail watcher a little more mechanically robust so that it's not at the victim of other sessions having to remember to turn ti back on"; this change is ahead of decision `mailbox-core-waits`).
 
 - A session with the git-mail mod has the mod's beat as its watcher, local or cloud (paragraph "Local: the mod").
 - A local session with the mod starts no `mail wait`.

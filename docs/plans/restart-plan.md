@@ -26,8 +26,7 @@ no stage.
 1. The drain finishes (stage 1); the H1 lane lands as the one exception.
    Then a fresh start. Owner 10:52 CST Nov 11: "once the drain completes i'll archive coordinator,
    batch runner, and all other claude-settings sessions except you. and respawn the others as new".
-   Before he archives: the plan follow-up PR is merged, #2591 (Windows guard shard caps) lands (owner
-   12:55 CST Nov 11, to the coordinator: "yes land #2591 before archive"), and each session writes its
+   Before he archives: the plan follow-up PR is merged, #2591 (Windows guard shard caps) lands, and each session writes its
    handoff with what it holds open. #2593 (cloud CI-done wake) and lane mail-send-no-file carry over in
    the handoffs if they have not landed. R22's guard is not built yet, so after the respawn the retrospective session
    finds the new sessions by their tags and rewrites every stored session id by hand.
@@ -52,7 +51,7 @@ Nov 11 (GitHub read): #2379 and #2431 in batch 79 (#2587, draft, CI not started)
      replaces, with its branch kept so it can reopen. The rest wait as stage 3 input.
   3. Stage 2 starts as soon as #2575 is on main, without waiting for the sort.
 
-Freeze exception, owner 16:02 CST: "i see yes fix it then". One lane makes the settings.json guard
+One lane makes the settings.json guard
 matcher route the GitHub MCP write tools to guard.py (hole H1, under R11 below), with a test that every
 tool the guard judges is reached by the matcher.
 

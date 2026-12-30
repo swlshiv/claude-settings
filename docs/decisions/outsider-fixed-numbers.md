@@ -22,14 +22,10 @@ owner did not pick does not stop a run, unless it is a self-set size limit with 
 The owner's own words, with their times:
 
 - Owner, 2026-12-02 10:27 CST: "the only fixed nubmers i want anywhere like time/size/etc are for outsiders enforcement on us, for example the amount of tokens a sesison will read in a handoff, the duration a check needs to be to not time out on another platform, etc, i never wanna be the imposer of any of them, and i only want to oblige to the ones that need them and i want them clearly noted in one referenceable area so they can be changed in one spot and others just point to it yanno? (ig glossary?)"
-- Owner, 2026-12-02 11:25 CST, on option 45a (this record's build): "ok 45a is approved then"
 - Owner, 2026-12-02 12:06 CST, on option 46a ("only numbers that stop, refuse, fail or cut a run"): "id use/include the words alter/affect a run too ? but yea prose numbers were a bit too broad i remember last time u thought a number couldn't eixst anywhere  even if it wa slike the page telling me this question is 5 days old -- if u need a planner to set this delineation more clearly for  u to then execute on that is allowed"
 - Owner, 2026-12-02 12:59 CST, on "three review rounds per change. Round 4 needs your grant.": "keep". The round 4 part is overridden: there is no round 4 (ruling `own-no-fourth-review-round`, owner, 2026-12-22 23:31 CST)
 - Owner, 2026-12-02 13:25 CST, on the 10,000-character hook cap: "ah i see -- this is probably still a worthwhile number to keep tucked away somehwere cuz im sure its applicable somewhere of ours?"
 - Owner, 2026-12-02 13:25 CST, on changing the handoff's 10,000 tokens: "wait on changing this for now"
-- Owner, 2026-12-02 15:23 CST, on the one local test of the hook cap (plan 52a): "approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens"
-- Owner, 2026-12-02 15:40 CST, on plan 54d ("build the safe part, test the rest, then flip a row"): "go"
-- Owner, 2026-12-02 20:07 CST, on QUESTION 55 (option 55a: "one more one-cent test of plain output, then cut it at prompt and session start if the test shows the cap"): "55 a is approved"
 - Owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists, on 58b (the guard hook's kill goes from 60 s to the app's 600 s): "approving this for now with follow ups/re-check as a debt".
 - Owner, 2026-12-03 09:24 CST, on adding `source_kind` to each row of the home (feedback fb-0924-2): "ah understood add iii". The four kinds and their evidence are in the step-one list below.
 - Owner, 2026-12-04 09:26 CST, answering question 92 in the Sim Manager's chat (ruling 92), on options 92b (a flat 600 s) and 92c (raise those hooks above 600 s): "one of these, the goal is that ok first let's just ensure they're not timing out as in bandaid for now and then we measure and cut as we can". The option taken is pick 92b, the Sim Manager's pick (section Judge limits), not an owner ruling.
@@ -40,7 +36,7 @@ The owner's own words, with their times:
   Ideally no fixed number remains anywhere, such as on word counts.
   Ruling `own-static-numbers-banned-unless-exception` (the Dec 11 ruling on fixed numbers) says it rewrites this record in place.
 
-- Owner, 2026-12-13 11:27 CST: "yeah let it merge, but just know they're not part of the approved citations so they're technically not permitted, so once that size limits pr lands it'll be flagged until I resolve all of the size limit stuff (but obviously im not saying like main goes red or whatever just that there'll be a table of mandatory flagging of these does that make sense think of it like cattle tagging?"
+- Owner, 2026-12-13 11:27 CST: "... but just know they're not part of the approved citations so they're technically not permitted, so once that size limits pr lands it'll be flagged until I resolve all of the size limit stuff (but obviously im not saying like main goes red or whatever just that there'll be a table of mandatory flagging of these does that make sense think of it like cattle tagging?"
 
 Sim Manager's reading, 2026-12-02 22:49 CST. Not an owner ruling.
 
@@ -117,8 +113,8 @@ Step one deletes and moves no existing number.
 
 ## Hook text rows
 
-A row may cap the text of hook output fields. The owner's 15:40 CST "go" on plan 54d set the order: build the
-safe part, test the rest, then flip a row.
+A row may cap the text of hook output fields. Owner, 2026-12-02 15:40 CST: build the safe part, test the rest,
+then flip a row (row `hook-text-chars`).
 
 - `fields`: a list of hook output field names that the row caps, such as `additionalContext`. It may name
   `stdout`, meaning a hook's plain stdout, not a JSON field. A row with no `fields` caps no field.

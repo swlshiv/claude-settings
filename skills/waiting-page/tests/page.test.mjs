@@ -61,16 +61,19 @@ const ASKED_AFTER_SEND = "2026-10-30T00:00:00Z";
 // window.__failAnswers = true, set by a case after load: every write of an answer is refused with denied, so the Send's write fails.
 // window.__failAnswerIds = [id, ...], set by a case after load: only the answers of those ids are refused, so a Send of two answers saves one and refuses the other.
 // A case disarms it with window.__hold = null, since the init script arms it again on every load (a reload).
+// assets: null (the default, so use("assets") gives null) or { hold, fail, code }. Each upload is listed in window.__uploads as { id, name, type, size }
+// and each delete's id in window.__unassets. With hold, an upload waits for window.__finishUploads(). The first `fail` uploads are refused with `code` (unavailable when unset).
+// hold: { landed: n } lets an asks write after the first n reach the store, then never answers it until window.__release().
 // failRead: each listener of these collections gets its error callback (code unavailable) and no snapshot; window.__failed lists the
 // reads that were told. holdRead: the same with no error, a first snapshot that has not come. Either way no later write reaches the
 // listener until window.__recoverRead(name) delivers the snapshot. failGet: a get of a document in these collections is refused with unavailable.
-function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText = "", failUpdate = false, comments, meta, groups, receipts, holdReceipts, holdAsks = false, dbExtra = {}, noStore = false, hold = {}, keepItems = false, failRead = [], holdRead = [], failGet = [] }) {
+function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText = "", failUpdate = false, comments, meta, groups, receipts, holdReceipts, holdAsks = false, dbExtra = {}, noStore = false, hold = {}, keepItems = false, failRead = [], holdRead = [], failGet = [], assets = null }) {
   const { meta: metaExtra, ...otherExtra } = dbExtra;
   const data = { items: { ...Object.fromEntries(items.map((i) => [i.id, i])), ...rawItems }, answers: { ...answers }, meta: { ...(meta ? { page: meta } : {}), ...metaExtra }, groups: { ...groups }, receipts: { ...receipts }, ...otherExtra };
   window.__reads = []; window.__uses = [];
   window.__hold = hold; window.__held = 0;
   let openLatch; const latch = new Promise((r) => { openLatch = r; }); window.__release = () => openLatch();
-  const seen = { set: 0, delete: 0, answer: 0, answerDelete: 0, update: 0 };
+  const seen = { set: 0, landed: 0, delete: 0, answer: 0, answerDelete: 0, update: 0 };
   const holdFor = async (op) => { const h = window.__hold; if (!h || h[op] === undefined || ++seen[op] <= h[op]) return; window.__held++; await latch; };
   // The asks are kept in the page's localStorage, so a reload finds them as the store held them.
   try { const kept = JSON.parse(localStorage.getItem("__stub.asks")); if (kept) data.asks = kept; } catch (e) {}
@@ -111,7 +114,7 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
       orderBy: () => ({ onSnapshot: (cb, eb) => listen(name, cb, eb) }),
       doc: (id) => ({
         get: async () => { window.__reads.push([name, id]); if (failGet.includes(name)) throw { code: "unavailable" }; return dsnap(name, id); },
-        set: async (body) => { if (name === "asks") await holdFor("set"); if (name === "answers" && window.__hold && window.__hold.answer !== undefined) await holdFor("answer"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") keepAsks(); setTimeout(() => fire(name, id), 0); },
+        set: async (body) => { if (name === "asks") await holdFor("set"); if (name === "answers" && window.__hold && window.__hold.answer !== undefined) await holdFor("answer"); if (failSet || (name === "answers" && (window.__failAnswers === true || (window.__failAnswerIds || []).includes(id))) || (name === "asks" && failSetText && String(body.text).includes(failSetText))) throw { code: "denied" }; window.__log.push(["set", name, id, body]); (data[name] = data[name] || {})[id] = body; if (name === "asks") { keepAsks(); await holdFor("landed"); } setTimeout(() => fire(name, id), 0); },
         // A merge write, as the runtime's update: the fields given are set, the rest of the record stays. It is refused when the record is gone.
         // failUpdate refuses every asks update with permission-denied, as a store that cannot write does.
         update: async (body) => { if (name === "asks") await holdFor("update"); if (failUpdate && name === "asks") throw { code: "permission-denied" }; if (!(data[name] || {})[id]) throw { code: "not-found" }; window.__log.push(["update", name, id, body]); data[name][id] = { ...data[name][id], ...body }; if (name === "asks") keepAsks(); if (name === "items") keepItemsStore(); setTimeout(() => fire(name, id), 0); },
@@ -137,7 +140,20 @@ function stubDb({ items, rawItems, answers, failDelete, failDeleteIn, failSet, f
       return { threadId: target.threadId || "t-new-" + window.__sent.length, commentId: "c" + window.__sent.length };
     },
   };
-  window.claude = { use: async (cap) => { window.__uses.push(cap); return cap === "db" ? (noStore ? null : db) : cap === "comments" ? (cm || null) : null; } };
+  window.__uploads = []; window.__unassets = [];
+  let finishUploads; const uploaded = new Promise((r) => { finishUploads = r; }); window.__finishUploads = () => finishUploads();
+  let toFail = (assets && assets.fail) || 0;
+  const as = assets && {
+    upload: async (blob, opts) => {
+      const n = window.__uploads.length + 1, id = "asset-" + n;
+      window.__uploads.push({ id, name: blob.name, type: opts && opts.type, size: blob.size });
+      if (assets.hold) await uploaded;
+      if (toFail > 0) { toFail--; throw { code: assets.code || "unavailable", message: "stub" }; }
+      return { id, url: "/_assets/" + id };
+    },
+    delete: async (id) => { window.__unassets.push(id); },
+  };
+  window.claude = { use: async (cap) => { window.__uses.push(cap); return cap === "db" ? (noStore ? null : db) : cap === "comments" ? (cm || null) : cap === "assets" ? as || null : null; } };
 }
 
 let browser;
@@ -155,7 +171,7 @@ after(async () => { if (browser) await browser.close(); });
 // clock: a fixed browser time (an ISO string), so a case reads the page's clock without the real one. keepStorage: each storage key is set
 // only when absent, so a reload keeps what the page wrote on the earlier load (a reload that resets storage would undo it).
 // timers: the page's timers run on a fake clock, installed before load, so a case moves time on with clock.runFor and never waits on it.
-async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [], init = null, query = "" } = {}) {
+async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, failDelete = false, failDeleteIn = "", failSet = false, failSetText = "", comments = { can: "available" }, storage = {}, meta = null, groups = {}, receipts = {}, holdReceipts = false, holdAsks = false, designData = null, dbExtra = {}, pageHtml = html, viewport = { width: 1280, height: 900 }, hasTouch = false, scheme = "light", errors = null, platform = null, noStore = false, hold = {}, clock = null, keepStorage = false, failUpdate = false, keepItems = false, timers = false, timezone = null, host = null, failRead = [], holdRead = [], failGet = [], init = null, query = "", assets = null } = {}) {
   browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   if (!browser) return null;
   // hasTouch: a touch device, so the page's pointer: coarse rules apply.
@@ -183,7 +199,7 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
     return r.abort();
   });
   await page.addInitScript(() => { new MutationObserver(() => { const w = document.querySelector(".dfitwrap"); if (w && window.__firstFit === undefined) window.__firstFit = w.getBoundingClientRect().height; }).observe(document, { childList: true, subtree: true }); });
-  if (!host) await page.addInitScript(stubDb,{ items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText, failUpdate, comments, meta, groups, receipts, holdReceipts, holdAsks, dbExtra, noStore, hold, keepItems, failRead, holdRead, failGet });
+  if (!host) await page.addInitScript(stubDb,{ items, rawItems, answers, failDelete, failDeleteIn, failSet, failSetText, failUpdate, comments, meta, groups, receipts, holdReceipts, holdAsks, dbExtra, noStore, hold, keepItems, failRead, holdRead, failGet, assets });
   await page.addInitScript(({ kv, keep }) => { for (const k in kv) { if (keep && localStorage.getItem(k) !== null) continue; localStorage.setItem(k, kv[k]); } }, { kv: storage, keep: keepStorage });
   // platform: the OS a browser reports, as navigator.platform with no userAgentData (a Windows or a Mac browser).
   if (platform) await page.addInitScript((p) => { Object.defineProperty(navigator, "platform", { get: () => p }); Object.defineProperty(navigator, "userAgentData", { get: () => undefined }); }, platform);
@@ -9513,8 +9529,9 @@ test("dismiss: with no store, the list says it cannot be read and no Mark read i
   assert.equal(await page.locator('[id^="dis-"], .dismiss').count(), 0, "a Mark read is drawn with no store");
 });
 
-// ---------------------------------------------------------------- "That answers it" on every ask (step asks-can-be-closed)
+// ---------------------------------------------------------------- "That answers it" on a replied ask (step asks-can-be-closed)
 // Contract: docs/design/asks-can-be-closed-notes.md. Owner, 14:34 CST Dec 26, 2026: an ask needs a "that answers it" press, not only Fold.
+// Owner, 21:06 CST Dec 27, 2026: the press is only on a thread that holds a reply from a session, never on one he has not heard back on.
 // The press writes `dismissed` on the thread's root ask with update, and nothing else: his words and every reply stay. On a thread that waits it
 // writes the thread's newest time, and the thread is closed only while `dismissed` equals it, so an answer never lands hidden.
 const TAI_NOW = "2026-12-01T12:00:00.000Z";
@@ -9522,6 +9539,8 @@ const TAI_HOMELESS = ASK_ANSWERED;
 const TAI_BARE = { id: "ask-tai-bare", text: "Who owns the queue page now?", at: "2026-10-31T08:00:30Z", owner: "triage" };
 const TAI_WAIT = { id: "ask-tai-w", text: "Is the queue still right after the fix?", at: "2026-10-31T09:00:00Z", re: TAI_HOMELESS.id };
 const TAI_AP_WAIT = { ...TAI_WAIT, id: "ask-tai-apw", re: AP_ASK.id, at: "2026-11-11T09:00:00Z" };
+// A replied ask with a newer follow-up that waits.
+const TAI_THREAD = [TAI_HOMELESS, TAI_WAIT];
 const taiOpen = (t, asks, o = {}) => open(t, { dbExtra: { asks: Object.fromEntries(asks.map((a) => [a.id, a])) }, clock: TAI_NOW, keepStorage: true, ...o });
 const taiRow = (page, id) => page.locator(`li#row-${id}`);
 // Waits for the press on the row the page has drawn, so a press that is absent fails by name.
@@ -9542,13 +9561,26 @@ const newest = (asks) => asks.flatMap((a) => [a.at, a.answered]).filter(Boolean)
 // [name, asks (root first), viewed storage, presses that open the card first, the thread waits]
 const TAI_KINDS = [
   ["an open answer with no home", [TAI_HOMELESS], RPL_NEW, false, false],
-  ["an ask with no reply", [TAI_BARE], RPL_NEW, false, true],
+  ["an unanswered ask whose follow-up has a reply", [TAI_BARE, { ...TAI_WAIT, id: "ask-tai-late", re: TAI_BARE.id, answered: "2026-11-05T09:00:00Z", reply: "Triage does." }], RPL_NEW, false, true],
   ["a folded routed line", [AP_ASK], RPL_NEW, false, false],
   ["a folded seen answer with no home", [TAI_HOMELESS], RPL_SEEN, false, false],
   ["a folded ask with a waiting reply", [TAI_HOMELESS, TAI_WAIT], RPL_NEW, false, true],
   ["an open card with a waiting reply", [AP_ASK, TAI_AP_WAIT], RPL_NEW, true, true],
   ["a card opening marked read", [AP_ASK], RPL_NEW, true, false],
 ];
+test("thats-it: a thread with no reply from a session draws no That answers it", async (t) => {
+  const about = mk("tai-item", 1140);
+  const aboutAsk = { ...TAI_BARE, id: "ask-tai-about", text: "Is No. 1140 still needed?", about: about.n };
+  const chased = { ...TAI_BARE, id: "ask-tai-chased", text: "Did the sweep run last night?" };
+  const chase = { ...TAI_WAIT, id: "ask-tai-chase", re: chased.id };
+  const page = await taiOpen(t, [TAI_BARE, aboutAsk, chased, chase, ...TAI_THREAD], { items: [about], storage: RPL_NEW }); if (!page) return;
+  await mustHave(page, `li#row-${RPL_ROOT} #close-${RPL_ROOT}`, "the press on the replied thread, the control");
+  for (const [kind, ask] of [["a bare ask", TAI_BARE], ["an ask about an item", aboutAsk], ["an ask with his own follow-up", chased]]) {
+    await mustHave(page, `li#row-${ask.id} .atext`, `the words of ${kind}`);
+    assert.equal(await taiRow(page, ask.id).getByRole("button", { name: /That answers it/ }).count() + await page.locator(`#close-${ask.id}`).count(), 0, `${kind} with no reply draws That answers it`);
+  }
+});
+
 for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
   test(`thats-it: on ${kind}, That answers it writes only dismissed on the root, keeps every word, and the ask leaves`, async (t) => {
     const root = asks[0].id;
@@ -9595,8 +9627,8 @@ for (const [kind, asks, storage, opens, waits] of TAI_KINDS) {
 
 test("thats-it: the Ask count and the line on the item's card leave out a closed waiting ask, at once and after a load", async (t) => {
   const about = mk("tai-item", 1140);
-  const a = { ...TAI_BARE, about: about.n }, b = { ...TAI_BARE, id: "ask-tai-bare2", text: "Does the second ask wait?" };
-  const page = await taiOpen(t, [a, b], { items: [about], storage: RPL_NEW }); if (!page) return;
+  const a = { ...TAI_HOMELESS, about: about.n }, b = { ...TAI_BARE, id: "ask-tai-bare2", text: "Does the second ask wait?" };
+  const page = await taiOpen(t, [a, TAI_WAIT, b], { items: [about], storage: RPL_NEW }); if (!page) return;
   await mustHave(page, `#item-${about.id} .askline`, "the ask line on the item's card");
   assert.equal((await page.textContent("#askCount")).trim(), "2", "setup: the Ask count is not 2");
   await taiPress(page, a.id);
@@ -9608,23 +9640,24 @@ test("thats-it: the Ask count and the line on the item's card leave out a closed
   assert.equal((await page.textContent("#askCount")).trim(), "1", "the closed ask is counted again after the load");
 });
 
-// A reply that lands after the press brings the thread back: [name, root, the record that lands]. Each case also loads a page seeded with the
-// stored mark and the record, so an answer never lands hidden on a later load.
+// A reply that lands after the press brings the thread back: [name, the record that lands on the waiting thread]. Each case also loads a page
+// seeded with the stored mark and the record, so an answer never lands hidden on a later load.
 const TAI_RETURNS = [
-  ["an answer stamped before the press", TAI_BARE, { ...TAI_BARE, answered: "2026-11-05T09:00:00Z", reply: "Triage does." }],
-  ["an answer with no answered time", TAI_BARE, { ...TAI_BARE, reply: "Triage does." }],
-  ["an answer stamped below the ask's own time", TAI_BARE, { ...TAI_BARE, answered: "2026-10-31T08:00:00Z", reply: "Triage does." }],
-  ["his own later reply", TAI_BARE, { id: "ask-tai-mine", text: "Please answer this one.", at: "2026-12-01T13:00:00Z", re: TAI_BARE.id }],
+  ["an answer stamped before the press", { ...TAI_WAIT, answered: "2026-11-05T09:00:00Z", reply: "Triage does." }],
+  ["an answer with no answered time", { ...TAI_WAIT, reply: "Triage does." }],
+  ["an answer stamped below the follow-up's own time", { ...TAI_WAIT, answered: "2026-10-31T08:00:00Z", reply: "Triage does." }],
+  ["his own later reply", { id: "ask-tai-mine", text: "Please answer this one.", at: "2026-12-01T13:00:00Z", re: TAI_HOMELESS.id }],
 ];
-for (const [name, root, lands] of TAI_RETURNS) {
+for (const [name, lands] of TAI_RETURNS) {
   test(`thats-it: a closed waiting ask comes back after ${name}`, async (t) => {
-    const page = await taiOpen(t, [root], { storage: RPL_NEW }); if (!page) return;
+    const root = TAI_HOMELESS;
+    const page = await taiOpen(t, TAI_THREAD, { storage: RPL_NEW }); if (!page) return;
     await taiPress(page, root.id);
     await taiClosed(page, root.id);
     const mark = (await storedAsk(page, root.id)).dismissed;
-    await page.evaluate((r) => window.__putDoc("asks", r.id, r), lands.id === root.id ? { ...lands, dismissed: mark } : lands);
+    await page.evaluate((r) => window.__putDoc("asks", r.id, r), lands);
     await taiBack(page, root.id, "on the open page");
-    const seeded = lands.id === root.id ? [{ ...lands, dismissed: mark }] : [{ ...root, dismissed: mark }, lands];
+    const seeded = [{ ...root, dismissed: mark }, ...TAI_THREAD.slice(1).filter((a) => a.id !== lands.id), lands];
     const next = await taiOpen(t, seeded, { storage: RPL_NEW }); if (!next) return;
     await taiBack(next, root.id, "at the next load");
   });
@@ -9679,8 +9712,9 @@ test("thats-it: the press while the read-on-open write is still busy closes the 
 });
 
 test("thats-it: a refused save keeps the ask, says why, and leaves focus on the press", async (t) => {
-  for (const ask of [TAI_BARE, TAI_HOMELESS]) {
-    const page = await taiOpen(t, [ask], { storage: RPL_NEW, failUpdate: true }); if (!page) return;
+  for (const asks of [TAI_THREAD, [TAI_HOMELESS]]) {
+    const ask = asks[0];
+    const page = await taiOpen(t, asks, { storage: RPL_NEW, failUpdate: true }); if (!page) return;
     await mustHave(page, `li#row-${ask.id} #close-${ask.id}`, "That answers it press");
     await page.click(`#close-${ask.id}`);
     const said = await page.waitForFunction((id) => document.getElementById("row-" + id).textContent.includes("Not marked read (permission-denied). It stays on the list."), ask.id, { timeout: 3000 }).then(() => true, () => false);
@@ -9691,17 +9725,17 @@ test("thats-it: a refused save keeps the ask, says why, and leaves focus on the 
 });
 
 test("thats-it: Mark unread on the closed line writes dismissed null and brings the ask back", async (t) => {
-  const page = await taiOpen(t, [TAI_BARE], { storage: RPL_NEW }); if (!page) return;
-  await taiPress(page, TAI_BARE.id);
-  await mustHave(page, `#res-${TAI_BARE.id}`, "Mark unread on the line");
+  const page = await taiOpen(t, TAI_THREAD, { storage: RPL_NEW }); if (!page) return;
+  await taiPress(page, RPL_ROOT);
+  await mustHave(page, `#res-${RPL_ROOT}`, "Mark unread on the line");
   const before = (await dismissWrites(page)).length;
-  await page.click(`#res-${TAI_BARE.id}`);
+  await page.click(`#res-${RPL_ROOT}`);
   await waitUpdates(page, before + 1);
   assert.deepEqual((await dismissWrites(page)).slice(before).map((u) => u.body), [{ dismissed: null }], "Mark unread did not write dismissed: null once");
-  await taiBack(page, TAI_BARE.id, "after Mark unread");
-  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${TAI_BARE.id}`, "focus did not go to the press");
+  await taiBack(page, RPL_ROOT, "after Mark unread");
+  assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.id), `close-${RPL_ROOT}`, "focus did not go to the press");
   await page.reload();
-  await taiBack(page, TAI_BARE.id, "at the next load after Mark unread");
+  await taiBack(page, RPL_ROOT, "at the next load after Mark unread");
 });
 
 test("thats-it: reply words typed and not sent stay on the closed line at the next load, and Reply opens them", async (t) => {
@@ -21593,6 +21627,409 @@ test("claude.ai page: with no host config the name is no button, and stored item
   const keys = await page.evaluate(() => Object.keys(localStorage).sort());
   for (const k of ["waiting.askDraft", "waiting.draft", "waiting.visit"]) assert.ok(keys.includes(k), `the claude.ai page no longer stores ${k}: ${keys}`);
   assert.deepEqual(keys.filter((k) => k === "waiting.repo" || k.includes("repo/")), [], "the claude.ai page stores a repo");
+});
+
+// ---------------------------------------------------------------- files on an ask (step page-ask-takes-images)
+// Contract: docs/design/page-ask-files-notes.md. The attach press is #askAttach, its input #askPick, the box's files #askFiles .fi,
+// a file's cross .fx, a sent ask's files .afiles. The record holds files [{ id, name, type, size }] and a non-empty text.
+const SHOT = { name: "shot.png", mimeType: "image/png", buffer: Buffer.from("png bytes") };
+const RUNS = { name: "runs.csv", mimeType: "text/csv", buffer: Buffer.from("a,b\n1,2\n") };
+const uploads = (page) => page.evaluate(() => window.__uploads);
+const boxFiles = (page) => page.locator("#askFiles .fi");
+// Waits up to 3 s for n of them, so the caller's assert names a count that never came.
+const upTo = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 3000 }).catch(() => {});
+const nUploads = (page, n) => upTo(page, (k) => window.__uploads.length >= k, n);
+async function openFiles(t, opts = {}) {
+  const page = await open(t, { assets: {}, ...opts }); if (!page) return null;
+  await openAskSheet(page);
+  await mustHave(page, "#askAttach", "attach control");
+  return page;
+}
+async function pick(page, ...files) {
+  await page.setInputFiles("#askPick", files);
+  await nUploads(page, 1);
+}
+const sendOn = (page) => upTo(page, () => !document.querySelector("#askSend").disabled);
+const sendOff = (page) => page.locator("#askSend").isDisabled();
+const asRecord = (ups) => ups.map(({ id, name, type, size }) => ({ id, name, type, size }));
+const has = (loc, name) => loc.evaluateAll((els, n) => els.some((e) => e.textContent.includes(n) || [...e.querySelectorAll("img")].some((i) => i.alt === n)), name);
+
+test("files: the attach control is in the Ask sheet alone, with none on a reply, none when assets is null and none on the hosted page", async (t) => {
+  const page = await openFiles(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } } }); if (!page) return;
+  assert.equal(await page.locator("#askSheet #askAttach").count(), 1, "the attach control is not inside the Ask sheet");
+  await openReply(page, ASK_ANSWERED.id);
+  await page.evaluate((id) => { const dt = new DataTransfer(); dt.items.add(new File(["x"], "r.png", { type: "image/png" })); document.getElementById("rt-" + id).dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); }, ASK_ANSWERED.id);
+  assert.equal(await page.locator(".attach").count(), 1, "a reply box has its own attach control");
+  assert.deepEqual(await uploads(page), [], "a paste in a reply box uploaded a file");
+  const none = await open(t); if (!none) return;
+  await openAskSheet(none);
+  await upTo(none, () => window.__uses.includes("assets"));
+  assert.ok((await none.evaluate(() => window.__uses)).includes("assets"), "the page never asked for the assets capability");
+  assert.equal(await none.locator(".attach").count(), 0, "a null assets capability still draws an attach control");
+  const hosted = await openHost(t, hostStore()); if (!hosted) return;
+  await openAskSheet(hosted);
+  assert.equal(await hosted.locator(".attach").count(), 0, "the hosted page draws an attach control");
+});
+
+test("files: a picked file uploads at once, an ask with no words sends its files and names, the wake comment names the ids, and Undo gives the files back", async (t) => {
+  const page = await openFiles(t); if (!page) return;
+  await pick(page, SHOT, RUNS);
+  await nUploads(page, 2);
+  const ups = await uploads(page);
+  assert.deepEqual(ups.map((u) => [u.name, u.type]), [["shot.png", "image/png"], ["runs.csv", "text/csv"]], "the upload at pick time");
+  assert.deepEqual(await askWrites(page), [], "a pick wrote an ask");
+  await sendOn(page);
+  assert.equal(await sendOff(page), false, "Send ask is off with two files and no words");
+  await page.click("#askSend");
+  await waitAskWrites(page, 1);
+  const [body] = await askWrites(page);
+  assert.ok(body, "Send wrote no ask");
+  assert.deepEqual(body.files, asRecord(ups), "the record's files");
+  assert.match(body.text, /^Attached: .*shot\.png.*runs\.csv/, "the text of an ask with no words");
+  await upTo(page, () => window.__sent.length > 0);
+  const said = await page.evaluate(() => window.__sent.map((s) => s.text).join(" "));
+  for (const u of ups) assert.ok(said.includes(u.id), `the wake comment does not name ${u.id}: ${said}`);
+  const sent = page.locator("li.askc .afiles > li");
+  await upTo(page, () => document.querySelectorAll("li.askc .afiles > li").length === 2);
+  assert.equal(await sent.count(), 2, "the sent ask does not show its two files");
+  for (const u of ups) assert.ok(await has(sent, u.name), `the sent ask does not show ${u.name}`);
+  await page.click(ASK.undo);
+  await upTo(page, () => document.querySelectorAll("ol.stack > li .fi").length === 2);
+  assert.equal(await page.locator("ol.stack > li .fi").count(), 2, "Undo did not give the files back");
+  assert.deepEqual(await page.evaluate(() => window.__unassets), [], "Undo deleted an asset");
+});
+
+test("files: they stay through Add to list, a reload and an edit, and go with the words in the record", async (t) => {
+  const page = await openFiles(t); if (!page) return;
+  await page.fill("#askText", "Look at this one");
+  await pick(page, SHOT);
+  await sendOn(page);
+  await page.click("#askAdd");
+  assert.equal(await boxFiles(page).count(), 0, "Add to list left the file in the box");
+  const row = page.locator("ol.stack > li").first();
+  assert.equal(await row.locator(".fi").count(), 1, "the listed ask shows no file");
+  await pick(page, RUNS);
+  await nUploads(page, 2);
+  await sendOn(page);
+  await page.reload();
+  await page.waitForFunction("state.items.length > 0");
+  await openAskSheet(page);
+  await upTo(page, () => document.querySelectorAll("#askFiles .fi").length === 1);
+  assert.ok(await has(boxFiles(page), "runs.csv"), "a reload lost the box's file");
+  assert.ok(await has(row.locator(".fi"), "shot.png"), "a reload lost the listed ask's file");
+  await page.getByRole("button", { name: "Edit ask 1", exact: true }).click();
+  assert.equal(await row.locator(".fx").count(), 1, "an ask open for edit has no cross on its file");
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  assert.ok(await has(row.locator(".fi"), "shot.png"), "an edit lost the listed ask's file");
+  await sendOn(page);
+  await page.click("#askSend");
+  await waitAskWrites(page, 2);
+  const writes = await askWrites(page);
+  assert.equal(writes[0] && writes[0].text, "Look at this one", "the words changed");
+  assert.deepEqual(writes.map((w) => (w.files || []).map((f) => f.name)), [["shot.png"], ["runs.csv"]], "the files of each ask sent");
+});
+
+test("files: a paste and a drop each attach to the ask", async (t) => {
+  const page = await openFiles(t); if (!page) return;
+  await page.evaluate(() => {
+    const at = (type, key, name) => { const dt = new DataTransfer(); dt.items.add(new File(["x"], name, { type: "image/png" })); const E = type === "paste" ? ClipboardEvent : DragEvent; document.getElementById("askText").dispatchEvent(new E(type, { [key]: dt, bubbles: true, cancelable: true })); };
+    at("paste", "clipboardData", "pasted.png");
+    at("drop", "dataTransfer", "dropped.png");
+  });
+  await nUploads(page, 2);
+  assert.deepEqual((await uploads(page)).map((u) => u.name), ["pasted.png", "dropped.png"], "the files uploaded");
+  assert.equal(await boxFiles(page).count(), 2, "the box does not show both files");
+});
+
+test("files: removing an unsent file deletes its asset, in the box and in a listed ask", async (t) => {
+  const page = await openFiles(t); if (!page) return;
+  await pick(page, SHOT);
+  await sendOn(page);
+  await page.click("#askFiles .fx");
+  assert.equal(await boxFiles(page).count(), 0, "the cross left the file in the box");
+  await page.fill("#askText", "A listed ask");
+  await pick(page, RUNS);
+  await nUploads(page, 2);
+  await sendOn(page);
+  await page.click("#askAdd");
+  await page.getByRole("button", { name: "Edit ask 1", exact: true }).click();
+  await page.click("ol.stack > li .fx");
+  await upTo(page, () => window.__unassets.length >= 2);
+  assert.deepEqual(await page.evaluate(() => window.__unassets), (await uploads(page)).map((u) => u.id), "the assets deleted");
+});
+
+test("files: Send waits for an upload", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true } }); if (!page) return;
+  await page.fill("#askText", ASK_TEXT);
+  await pick(page, SHOT);
+  assert.equal(await sendOff(page), true, "Send ask is on while a file uploads");
+  await page.evaluate(() => window.__finishUploads());
+  await sendOn(page);
+  assert.equal(await sendOff(page), false, "Send ask stays off after the upload ended");
+});
+
+test("files: a failed upload holds Send until it is retried or removed", async (t) => {
+  const page = await openFiles(t, { assets: { fail: 2 } }); if (!page) return;
+  await page.fill("#askText", ASK_TEXT);
+  await pick(page, SHOT);
+  const again = page.getByRole("button", { name: "Try shot.png again", exact: true });
+  await mustHave(page, '[aria-label="Try shot.png again"]', "Try again press on a failed upload");
+  assert.equal(await sendOff(page), true, "Send ask is on with a failed upload");
+  await again.click(); // fails a second time
+  await nUploads(page, 2);
+  await mustHave(page, '[aria-label="Try shot.png again"]', "Try again press after a second failure");
+  await again.click();
+  await sendOn(page);
+  assert.equal(await sendOff(page), false, "Send ask stays off after a retry that worked");
+  assert.equal(await again.count(), 0, "the retried file still reads as failed");
+  const two = await openFiles(t, { assets: { fail: 1 } }); if (!two) return;
+  await two.fill("#askText", ASK_TEXT);
+  await pick(two, SHOT);
+  await mustHave(two, "#askFiles .fx", "cross on a failed upload");
+  assert.equal(await sendOff(two), true, "Send ask is on with a failed upload");
+  await two.click("#askFiles .fx");
+  await sendOn(two);
+  assert.equal(await sendOff(two), false, "Send ask stays off after the failed file was removed");
+});
+
+test("files: a refused type or a file over 32 MB never uploads and does not hold Send", async (t) => {
+  const page = await openFiles(t); if (!page) return;
+  await page.fill("#askText", ASK_TEXT);
+  // Made in the page: a 32 MB buffer is slow to pass to the browser.
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add(new File(["x"], "logs.zip", { type: "application/zip" }));
+    dt.items.add(new File([new Uint8Array(32 * 1024 * 1024 + 1)], "big.mov", { type: "video/quicktime" }));
+    const p = document.getElementById("askPick"); p.files = dt.files; p.dispatchEvent(new Event("change"));
+  });
+  await upTo(page, () => document.querySelectorAll("#askFiles .fi").length === 2);
+  for (const n of ["logs.zip", "big.mov"]) assert.ok(await has(boxFiles(page), n), `no note names ${n}`);
+  assert.deepEqual(await uploads(page), [], "a refused file was uploaded");
+  assert.equal(await sendOff(page), false, "a refused file holds Send ask");
+  await page.click("#askSend");
+  await waitAskWrites(page, 1);
+  const [body] = await askWrites(page);
+  assert.equal(body && body.text, ASK_TEXT, "the ask with refused files did not go");
+  assert.deepEqual(body.files || [], [], "a refused file is in the record");
+});
+
+// A files-only ask, never written with nothing in it. The control ask typed in the box is written last, so every write before it is in.
+const sendControl = async (page) => {
+  await page.fill("#askText", "Control ask");
+  await sendOn(page);
+  await page.click("#askSend");
+  await upTo(page, () => window.__log.some((l) => l[0] === "set" && l[1] === "asks" && l[3].text === "Control ask"));
+  const writes = await askWrites(page);
+  assert.ok(writes.some((w) => w.text === "Control ask"), "setup: the control ask was not written");
+  return writes;
+};
+const emptyWrites = (writes) => writes.filter((w) => !String(w.text || "").trim() && !(w.files || []).length).map((w) => ({ text: w.text, files: w.files }));
+
+test("files: a listed ask with no words whose only file is refused by the upload after Add to list is never written empty", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true, fail: 1, code: "too_large" } }); if (!page) return;
+  await pick(page, SHOT);
+  await page.click("#askAdd");
+  assert.equal(await page.locator("ol.stack > li").count(), 1, "setup: Add to list did not list the files-only ask");
+  await page.evaluate(() => window.__finishUploads());
+  await upTo(page, () => /Not added/.test(document.querySelector("ol.stack > li")?.textContent || ""));
+  assert.match(await page.locator("ol.stack > li").first().textContent(), /Not added/, "setup: the listed ask's file was not refused");
+  assert.deepEqual(emptyWrites(await sendControl(page)), [], "Send wrote an ask with no words and no files, after its only file was refused");
+});
+
+test("files: a listed ask with no words is never written empty after its last file is removed", async (t) => {
+  const page = await openFiles(t, { assets: { fail: 1 } }); if (!page) return;
+  await pick(page, SHOT);
+  await mustHave(page, '[aria-label="Try shot.png again"]', "failed upload");
+  await page.click("#askAdd");
+  await mustHave(page, "ol.stack > li .fx", "cross on a listed ask's failed file");
+  await page.click("ol.stack > li .fx");
+  assert.equal(await page.locator("ol.stack > li .fi").count(), 0, "setup: the cross left the file on the listed ask");
+  assert.deepEqual(emptyWrites(await sendControl(page)), [], "Send wrote an ask with no words and no files, after its last file was removed");
+});
+
+// The asks the store holds, and the asset ids they name.
+const namedIds = (page) => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem("__stub.asks") || "{}")).flatMap((a) => (a.files || []).map((f) => f.id)));
+const deletedNamed = async (page) => { const named = await namedIds(page); return (await page.evaluate(() => window.__unassets)).filter((id) => named.includes(id)); };
+async function reloadToSent(page) {
+  await page.reload();
+  await page.waitForFunction("state.items.length > 0");
+  await page.evaluate(() => { window.__hold = null; });
+  await upTo(page, () => !!document.querySelector("li.askc .afiles"));
+  await openAskSheet(page);
+}
+
+test("files: a row reloaded while saving, after its write landed, never deletes the sent ask's file when removed", async (t) => {
+  const page = await openFiles(t, { hold: { landed: 0 } }); if (!page) return;
+  await page.fill("#askText", "First ask");
+  await pick(page, SHOT);
+  await sendOn(page);
+  await page.click("#askSend");
+  await waitAskWrites(page, 1);
+  assert.deepEqual(await namedIds(page), ["asset-1"], "setup: the write did not land with its file");
+  await reloadToSent(page);
+  // A page that drops the written row at load has no press here, which is as good.
+  const rm = page.getByRole("button", { name: "Remove ask 1", exact: true });
+  if (await rm.count()) await rm.click();
+  await sendControl(page);
+  assert.deepEqual(await deletedNamed(page), [], "the page deleted an asset a sent ask names, from the row it reloaded");
+});
+
+test("files: a stale draft of a file already sent, as a second tab leaves it, never deletes the sent ask's file when removed", async (t) => {
+  const page = await openFiles(t); if (!page) return;
+  await pick(page, SHOT);
+  await sendOn(page);
+  const stale = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.includes("waiting.askFiles")));
+  assert.equal(stale.length, 1, "setup: the box's file was not kept as a draft");
+  await page.click("#askSend");
+  await waitAskWrites(page, 1);
+  assert.deepEqual(await namedIds(page), ["asset-1"], "setup: the sent ask does not name its file");
+  await page.evaluate((kv) => kv.forEach(([k, v]) => localStorage.setItem(k, v)), stale);
+  await reloadToSent(page);
+  if (await page.locator("#askFiles .fx").count()) await page.click("#askFiles .fx");
+  assert.deepEqual(await deletedNamed(page), [], "the page deleted an asset a sent ask names, from a stale draft");
+});
+
+test("files: a paste of files with text keeps the text", async (t) => {
+  const page = await openFiles(t); if (!page) return;
+  const kept = await page.evaluate(() => {
+    const dt = new DataTransfer(); dt.items.add("see this shot", "text/plain"); dt.items.add(new File(["x"], "pasted.png", { type: "image/png" }));
+    const box = document.getElementById("askText"), e = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
+    box.dispatchEvent(e);
+    // A made paste types nothing itself: the text stays when the page lets the browser paste it, or puts it in the box.
+    return !e.defaultPrevented || box.value.includes("see this shot");
+  });
+  await nUploads(page, 1);
+  assert.deepEqual((await uploads(page)).map((u) => u.name), ["pasted.png"], "setup: the pasted file did not upload");
+  assert.equal(kept, true, "a paste with a file and text stopped the browser's paste and did not put the text in the box");
+});
+
+// A sent ask with files and no words. Its record's text names the files; the page does not draw that text.
+const FILES_ONLY = { id: "ask-files-only", text: "Attached: one.png, two.png, plan.pdf", at: "2026-11-10T17:00:00Z", owner: "triage",
+  files: [["a1", "one.png", "image/png"], ["a2", "two.png", "image/png"], ["a3", "plan.pdf", "application/pdf"]].map(([id, name, type]) => ({ id, name, type, size: 10 })) };
+const FILES_ONLY_ANSWERED = { ...FILES_ONLY, answered: "2026-11-10T18:01:00Z", reply: "Seen." };
+const FILES_NAME = "2 images, 1 PDF";
+const openFilesOnly = (t, ask, opts = {}) => open(t, { clock: "2026-11-10T19:00:00Z", dbExtra: { asks: { [ask.id]: ask } }, ...opts });
+// What a place draws and what it tells a screen reader.
+const saidBy = (loc) => loc.evaluate((e) => [e.textContent, ...[e, ...e.querySelectorAll("[aria-label]")].map((x) => x.getAttribute("aria-label") || "")].join(" | "));
+async function placeSays(loc, place, named = true) {
+  await loc.waitFor({ state: "attached", timeout: 3000 }).catch(() => {});
+  assert.equal(await loc.count(), 1, `setup: ${place} is not drawn once`);
+  const said = await saidBy(loc);
+  assert.ok(!said.includes("Attached:"), `${place} draws the record's text of a files-only ask: ${said}`);
+  if (named) assert.ok(said.includes(FILES_NAME), `${place} does not name a files-only ask "${FILES_NAME}": ${said}`);
+}
+
+test("files: a sent files-only ask's card shows its files and not the record's text", async (t) => {
+  const page = await openFilesOnly(t, FILES_ONLY); if (!page) return;
+  await mustHave(page, "#row-ask-files-only .afiles", "files on the sent ask's card");
+  await placeSays(page.locator("#row-ask-files-only"), "the ask's card", false);
+});
+
+test("files: a files-only ask's folded line reads by the kinds of its files", async (t) => {
+  const page = await openFilesOnly(t, FILES_ONLY_ANSWERED); if (!page) return;
+  await mustHave(page, '#row-ask-files-only .morebtn[data-ask]', "Fold press");
+  await page.click("#row-ask-files-only .morebtn[data-ask]");
+  await placeSays(page.locator("#row-ask-files-only.folded .frow"), "the folded line");
+});
+
+test("files: a files-only ask's Marked read line reads by the kinds of its files", async (t) => {
+  const page = await openFilesOnly(t, FILES_ONLY_ANSWERED); if (!page) return;
+  await mustHave(page, '[data-close="ask-files-only"]', "That answers it press");
+  await page.click('[data-close="ask-files-only"]');
+  await placeSays(page.locator("#row-ask-files-only.dropped"), "the Marked read line");
+});
+
+test("files: the New replies row of a files-only ask reads by the kinds of its files", async (t) => {
+  const page = await openFilesOnly(t, FILES_ONLY_ANSWERED); if (!page) return;
+  await stripMust(page);
+  const row = stripRow(page, "Your ask");
+  await placeSays(row, "the New replies row");
+  await headOf(row).click();
+  await placeSays(row, "the open New replies row");
+});
+
+test("files: an item card's line for a files-only ask reads by the kinds of its files", async (t) => {
+  const page = await openFilesOnly(t, { ...FILES_ONLY, about: DECISION.n }); if (!page) return;
+  await placeSays(page.locator(`#item-${DECISION.id} .askline`), "the item card's line");
+});
+
+// The part of the sheet that scrolls, and whether each element is whole inside it. fit: the failed file and the newest one fit it together.
+const sheetView = (page) => page.evaluate(() => {
+  const sheet = document.getElementById("askSheet"), tight = sheet.classList.contains("tight"), sc = document.getElementById(tight ? "askForm" : "askFields");
+  const top = sc.getBoundingClientRect().top, foot = tight ? Math.min(sc.getBoundingClientRect().bottom, sheet.querySelector(".askrow").getBoundingClientRect().top) : sc.getBoundingClientRect().bottom;
+  const inside = (e) => { const r = e.getBoundingClientRect(); return r.top >= top - 1 && r.bottom <= foot + 1; };
+  const files = [...document.querySelectorAll("#askFiles .fi")], first = files[0], last = files[files.length - 1];
+  return { fit: Math.max(first.getBoundingClientRect().bottom, last.getBoundingClientRect().bottom) - Math.min(first.getBoundingClientRect().top, last.getBoundingClientRect().top) <= foot - top,
+    presses: [...first.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), inside(b)]), newest: inside(last) };
+});
+
+test("files: after an upload fails at 667x420, its presses and the newest file both stay in view", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 667, height: 420 } }); if (!page) return;
+  await pick(page, SHOT, RUNS);
+  await nUploads(page, 2);
+  await page.evaluate(() => window.__finishUploads());
+  await upTo(page, () => !!document.querySelector("#askFiles .fi.bad") && !document.querySelector("#askFiles .fi.up"));
+  await frameWait(page, 3);
+  const v = await sheetView(page);
+  assert.deepEqual(v.presses.map((p) => p[0]), ["Try shot.png again", "Remove shot.png"], "setup: the first file did not fail");
+  assert.equal(v.fit, true, "setup: the failed file and the newest do not fit the sheet together");
+  assert.deepEqual({ presses: v.presses.map((p) => p[1]), newest: v.newest }, { presses: [true, true], newest: true }, "a failed upload left its presses or the newest file out of view");
+});
+
+test("files: at 320x300, an upload that fails leaves its cross in view", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 320, height: 300 } }); if (!page) return;
+  await pick(page, SHOT);
+  await page.evaluate(() => window.__finishUploads());
+  await upTo(page, () => !!document.querySelector("#askFiles .fi.bad"));
+  await frameWait(page, 3);
+  const cross = (await sheetView(page)).presses.find((p) => p[0] === "Remove shot.png");
+  assert.ok(cross, "setup: the failed file has no cross");
+  assert.equal(cross[1], true, "a failed upload left its cross out of view");
+});
+
+test("files: an upload lost to a reload is not told to be tried again", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true } }); if (!page) return;
+  await pick(page, SHOT);
+  await page.reload();
+  await page.waitForFunction("state.items.length > 0");
+  await openAskSheet(page);
+  await mustHave(page, "#askFiles .fi.bad", "lost upload after a reload");
+  assert.equal(await page.getByRole("button", { name: /^Try /i }).count(), 0, "setup: a Try again press exists for a file the page no longer holds");
+  assert.doesNotMatch(await page.locator("#askHint").textContent(), /\btry\b/i, "the hint says to try an upload again, and no press does that");
+});
+
+test("files: a listed ask with no words draws a failed upload's reason clear of its presses", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 1280, height: 800 } }); if (!page) return;
+  await pick(page, SHOT);
+  await page.click("#askAdd");
+  await page.evaluate(() => window.__finishUploads());
+  await upTo(page, () => !!document.querySelector("#askStack .fi.bad"));
+  await frameWait(page, 3);
+  const over = await page.evaluate(() => {
+    const fi = document.querySelector("#askStack .fi.bad"), a = fi.querySelector(".fs").getBoundingClientRect();
+    return [...fi.querySelectorAll("button")].filter((x) => { const b = x.getBoundingClientRect(); return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom; }).length;
+  });
+  assert.equal(over, 0, "the failure reason is drawn under a press");
+});
+
+test("files: an item card's line for a files-only ask does not quote the kind name as his words", async (t) => {
+  const ask = { id: "ask-fo-q", text: "Attached: shot.png", at: "2026-10-31T08:00:00Z", about: DECISION.n, files: [{ id: "a".repeat(32), name: "shot.png", type: "image/png", size: 10 }] };
+  const page = await openFiles(t, { assets: {}, dbExtra: { asks: { [ask.id]: ask } } }); if (!page) return;
+  await mustHave(page, `#item-${DECISION.id} .askline .what`, "the card's ask line");
+  assert.equal(await page.locator(`#item-${DECISION.id} .askline q`).count(), 0, "a file name is quoted as his words");
+});
+
+test("files: at 320x300, a file lost to a reload is in view when the sheet opens", async (t) => {
+  const page = await openFiles(t, { assets: { hold: true }, viewport: { width: 320, height: 300 } }); if (!page) return;
+  await pick(page, SHOT);
+  await page.reload();
+  await page.waitForFunction("state.items.length > 0");
+  await openAskSheet(page);
+  await mustHave(page, "#askFiles .fi.bad", "lost upload after a reload");
+  await frameWait(page, 3);
+  const cross = (await sheetView(page)).presses.find((p) => p[0] === "Remove shot.png");
+  assert.ok(cross, "setup: the lost file has no cross");
+  assert.equal(cross[1], true, "a file lost to a reload opened out of sight");
 });
 
 shardDone();

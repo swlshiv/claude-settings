@@ -438,7 +438,7 @@ def run_for_origin(sb, url, extra=None, process_cwd=None):
     return res, read_text(sb.env_file)
 
 
-OWNER_LOGINS = (("compassdc", GH_FALLBACK_LOGIN), ("ssemwal-cdc", GH_FALLBACK_LOGIN),
+OWNER_LOGINS = (("compassdc", GH_DEFAULT_LOGIN), ("ssemwal-cdc", GH_DEFAULT_LOGIN),
                 ("swlshiv", GH_DEFAULT_LOGIN), ("shivinate7", GH_DEFAULT_LOGIN))
 URL_FORMS = (("https", "https://github.com/%s/proj.git"), ("ssh", "git@github.com:%s/proj.git"))
 
@@ -461,10 +461,24 @@ for _owner, _login in OWNER_LOGINS:
 
 @case
 def upper_case_owner_matches_the_map():
-    """The origin owner COMPASSDC in upper case still maps to ssemwal-cdc."""
+    """The repo COMPASSDC/OPS_HANDBOOK in upper case still matches its repo entry, which maps to ssemwal-cdc."""
     sb = Sandbox("upper")
-    res, text = run_for_origin(sb, "https://github.com/COMPASSDC/proj.git")
+    res, text = run_for_origin(sb, "https://github.com/COMPASSDC/OPS_HANDBOOK.git")
     return exit_zero(res) + stderr_traceback(res) + picked_login_problems(sb, text, GH_FALLBACK_LOGIN)
+
+
+@case
+def repo_entry_beats_its_owner_entry():
+    """compassdc/ops_handbook, which shivinate7 cannot reach, maps to ssemwal-cdc in both URL forms, while another
+    compassdc repo takes the owner entry, shivinate7."""
+    problems = []
+    for tag, url, login in (("https", "https://github.com/compassdc/ops_handbook.git", GH_FALLBACK_LOGIN),
+                            ("ssh", "git@github.com:compassdc/ops_handbook.git", GH_FALLBACK_LOGIN),
+                            ("other", "https://github.com/compassdc/q_max.git", GH_DEFAULT_LOGIN)):
+        sb = Sandbox("repo-entry-" + tag)
+        res, text = run_for_origin(sb, url)
+        problems += ["%s: %s" % (tag, p) for p in exit_zero(res) + stderr_traceback(res) + picked_login_problems(sb, text, login)]
+    return problems
 
 
 @case
@@ -520,11 +534,11 @@ def event_without_cwd_never_uses_the_process_folder():
 
 @case
 def claude_gh_login_beats_the_owner_map():
-    """CLAUDE_GH_LOGIN set to each login wins over the origin owner: ssemwal-cdc on a swlshiv repo, shivinate7 on a compassdc one."""
+    """CLAUDE_GH_LOGIN set to each login wins over the map: ssemwal-cdc on a swlshiv repo, shivinate7 on ops_handbook."""
     problems = []
-    for login, owner in ((GH_FALLBACK_LOGIN, "swlshiv"), (GH_DEFAULT_LOGIN, "compassdc")):
+    for login, slug in ((GH_FALLBACK_LOGIN, "swlshiv/proj"), (GH_DEFAULT_LOGIN, "compassdc/ops_handbook")):
         sb = Sandbox("beats-" + login)
-        res, text = run_for_origin(sb, "https://github.com/%s/proj.git" % owner, extra={"CLAUDE_GH_LOGIN": login})
+        res, text = run_for_origin(sb, "https://github.com/%s.git" % slug, extra={"CLAUDE_GH_LOGIN": login})
         problems += ["%s: %s" % (login, p) for p in exit_zero(res) + stderr_traceback(res) + picked_login_problems(sb, text, login)]
     return problems
 
@@ -546,9 +560,9 @@ def bad_claude_gh_login_still_refuses_on_a_mapped_repo():
 
 @case
 def owner_lookup_runs_only_the_one_token_read():
-    """Picking the login from a compassdc origin starts no gh but the one `auth token -u` read for the picked login."""
+    """Picking the login from a compassdc/ops_handbook origin starts no gh but the one `auth token -u` read for the picked login."""
     sb = Sandbox("onegh")
-    res, text = run_for_origin(sb, "https://github.com/compassdc/proj.git")
+    res, text = run_for_origin(sb, "https://github.com/compassdc/ops_handbook.git")
     return exit_zero(res) + stderr_traceback(res) + pair_problems(sb, GH_FALLBACK_LOGIN) + read_problems(sb, GH_FALLBACK_LOGIN)
 
 

@@ -299,6 +299,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   Not read: a script that the scope step calls, a value set through GITHUB_ENV, and `paths:` and `branches:` filters.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Under `strict` alone,
+  it adds `--every-code-file`, so each code file is judged and not only the files of recent changes. Its
+  `every-code-file` line counts the files asked and is not graded; strict prints it on a pass too. A list cut at three
+  is followed by the command that prints every hit. Under `strict` alone too,
   the files of the child's `test-pick: shared` exception row go in as `--also`, and their `also` lines judge the row
   (class Exceptions). Out: a
   `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
@@ -6936,13 +6939,15 @@ def pick_line_kinds():
     return LINE_KINDS
 
 
-# What a strict run asks of the test-pick probe beyond its root: the files of the child's shared exception row, each
+# The files of the child's shared exception row, which a strict run asks the test-pick probe about, each
 # mapped to pick_check's answer (`213/319 wide`, `no rule`, `gone`), or None while unread. Empty outside strict and with no row.
 PICK_ALSO = {}
+# The pick_check flag of a strict run, which judges each code file that HEAD holds. Empty outside strict.
+PICK_EVERY = []
 
 
 def probe_test_pick(root):
-    argv = [sys.executable, PICK_CHECK, "--root", root] + ["--also=" + path for path in PICK_ALSO]
+    argv = [sys.executable, PICK_CHECK, "--root", root] + ["--also=" + path for path in PICK_ALSO] + PICK_EVERY
     try:
         code, output, hung = _nowindow.run_until_hang(argv, stdin=subprocess.DEVNULL)
     except OSError as err:
@@ -6968,7 +6973,7 @@ def probe_test_pick(root):
         if words[0] in PICK_ALSO:
             PICK_ALSO[words[0]] = " ".join(words[1:])
     skips = found.get("skip-any", [""])[0]
-    lines = []
+    lines, cut = [], False
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
                         ("pick-miss", "gap"), ("stale-case", "unknown"),
                         ("shared", "partial"), ("whole-tree", None)):
@@ -6976,6 +6981,11 @@ def probe_test_pick(root):
         if hits:
             detail = "%s (pick_check.py)" % cut_list.joined(hits, 3)
             lines.append("  %s: %s%s" % (kind, grade + " - " if grade else "", detail))
+            cut = cut or bool(grade) and len(hits) > 3
+    lines += ["  every-code-file: %s (pick_check.py)" % hit for hit in found.get("every-code-file", [])]
+    if cut and PICK_EVERY:
+        shown = '"%s"' % root if " " in root else root
+        lines.append("  every hit: python3 ~/.claude/skills/ci-hygiene/pick_check.py --root %s --every-code-file" % shown)
     if found.keys() & {"missing-test", "no-rule", "pick-miss"}:
         verdict, code = "out", 1
     elif "stale-case" in found:  # a stored run that was not judged proves nothing about the pick
@@ -9141,6 +9151,8 @@ def judge(group, text, exceptions=None, left_out=None):
             rows.append(("unknown", "%s: unknown - %s" % (group, one_line(line).removeprefix(LAG_UNREAD_LINE))))
             if exceptions:
                 exceptions.unread_groups.add(group)
+        elif group == "test-pick" and line.strip().startswith("every-code-file: "):  # what was asked, on a pass too
+            rows.append(("note", one_line(line)))
         elif line.strip().startswith(EXEMPTION_PASSES + ": "):
             rows.append(("exemption", "%s: %s" % (group, one_line(line))))
         elif item:
@@ -9656,8 +9668,8 @@ class Exceptions:
     A row excuses a miss of its own item and grade in its own repo. A row with a fault excuses nothing and is a miss
     in each run. A stale row of this child is a miss: its item passes.
 
-    The shared row is judged by its own files (`picked`) instead, since a `shared` line names only files a recent
-    change holds. It is in use when one of them is wide. A narrow or gone file is a miss, and so is a file that no rule
+    The shared row is judged by its own files (`picked`) instead, since a `shared` line is cut at three files and names
+    no data file that no recent change holds. It is in use when one of them is wide. A narrow or gone file is a miss, and so is a file that no rule
     names a test for. It is stale when none of its files is wide, has no rule or had a failed select."""
 
     def __init__(self, repo):
@@ -9845,6 +9857,7 @@ def main_strict(argv):
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         PICK_ALSO.clear()
         PICK_ALSO.update(exceptions.picked)
+        PICK_EVERY[:] = ["--every-code-file"]
         warnings = []
         RETIRED_WHOLE_TREE = True
         for group in GROUPS:
@@ -9859,6 +9872,7 @@ def main_strict(argv):
         RETIRED_WHOLE_TREE = False
         exceptions.picked.update(PICK_ALSO)
         PICK_ALSO.clear()
+        PICK_EVERY.clear()
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
