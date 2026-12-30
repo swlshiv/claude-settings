@@ -3307,7 +3307,7 @@ class ExportCommit(RecordBranch):
 
         write_text(step, '{"status": "todo"}\n')
         commit("a step")
-        build = {"builtAt": "2026-11-23T00:00:00+00:00"}
+        build = {"builtAt": "2026-11-23T00:00:00+00:00", **status_stub.LIVE_DATA}
         if file == "built":
             build["stepsTree"] = self.git(clone, "rev-parse", "HEAD:roadmap/data/steps")
         write_text(os.path.join(clone, STATUS_FILE), json.dumps({"build": build}) + "\n")
@@ -3340,6 +3340,21 @@ class ExportCommit(RecordBranch):
                 held = json.loads(self.git(clone, "show", "HEAD:" + STATUS_FILE))
                 self.assertEqual(held["build"].get("stepsTree"), self.git(clone, "rev-parse", "HEAD:roadmap/data/steps"),
                                  "the committed file was not built from the steps on the branch")
+                for key, was in status_stub.LIVE_DATA.items():
+                    self.assertEqual(held["build"].get(key), was, "the automatic build lost the old file's build.%s" % key)
+
+    def test_an_export_that_commits_only_the_status_file_names_its_commit_and_never_says_same(self):
+        clone = self.record_with_steps("status-only", "built", True)
+        before, log = self.head(clone), os.path.join(self.tmp.name, "status-only-builds")
+        r = self.run_cmd("--fetched", self.fetch_120(revised=(50,)), "--out", os.path.join(clone, COPY_FOLDER),
+                         env=status_stub.env(git_env(DAY_ONE), log))
+        self.assertEqual(r.returncode, 0, shown(r))
+        new = self.new_commits(clone, before)
+        self.assertEqual([self.files_of(clone, rev) for rev in new], [{STATUS_FILE}],
+                         "scope: the run did not commit the status file alone. Output:\n" + shown(r))
+        self.assertIn("committed " + self.git(clone, "rev-parse", "--short", "HEAD"), verdict_lines(r),
+                      "no line names the commit. Output:\n" + shown(r))
+        self.assertFalse(says(r, "same"), "`same` reads as exported, and this commit is not pushed. Output:\n" + shown(r))
 
     def test_an_export_with_no_step_change_runs_no_build_and_leaves_the_status_file(self):
         clone = self.record_with_steps("steps-same", "built")

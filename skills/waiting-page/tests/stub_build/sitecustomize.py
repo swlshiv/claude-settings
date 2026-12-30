@@ -3,7 +3,7 @@
 tests/status_stub.py puts this folder on PYTHONPATH, so each python the script under test starts loads this file. A start
 of roadmap/build.py then runs this file in its place, and an in-process `import build` gets its `main`. It takes the flags
 build.py takes, logs its argv, and writes the status file with `build.stepsTree`, the tree id of roadmap/data/steps on the
-record branch. STUB_BUILD_MODE: `fail` writes no file and exits 1; `red` writes the file and exits 1, as a real build does
+record branch, and the `build.live` and `build.stalled` of a real build with no --live file. STUB_BUILD_MODE: `fail` writes no file and exits 1; `red` writes the file and exits 1, as a real build does
 when it reports a stalled step.
 """
 import json
@@ -14,6 +14,9 @@ import types
 
 LOG = os.environ.get("STUB_BUILD_LOG")
 HOOKS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "hooks")
+
+NO_LIVE = {"live": {"read": "unknown (no --live file)", "threads": None, "threadsWhy": "unknown (no thread list)"},
+           "stalled": {"why": "unknown (no --live file)", "steps": None}}
 
 
 def main(argv=None):
@@ -46,7 +49,7 @@ def main(argv=None):
         git("fetch", "--quiet", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch))
         ref = "origin/" + branch
     data = {"steps": {}, "build": {"builtAt": "2026-12-03T00:00:00+00:00", "builtBy": "stub",
-                                   "stepsTree": git("rev-parse", "%s:roadmap/data/steps" % ref)}}
+                                   "stepsTree": git("rev-parse", "%s:roadmap/data/steps" % ref), **NO_LIVE}}
     with open(flag("--status-json"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(data, sort_keys=True, indent=2) + "\n")
     if mode == "red":

@@ -713,27 +713,29 @@ class StatusBuild(StoreCase):
     def beside(self):
         return {self.STEP: json.dumps({"id": "s-one", "status": "todo"}) + "\n"}
 
-    def tip(self, branch=LIVE):
-        return StoreCase.tip(self, branch)
+    branch = LIVE  # the store branch the case writes
+
+    def tip(self, branch=None):
+        return StoreCase.tip(self, branch or self.branch)
 
     def setUp(self):
         super().setUp()
-        self.mark(True)
+        self.start = self.mark(True)
         self.log = os.path.join(self.base, "builds")
 
     def on_record(self, files):
-        """Another writer's plain-git commit of {path: text} on the record branch, which becomes self.start."""
-        self.git(self.seeder, "fetch", "-q", "origin", LIVE)
+        """Another writer's plain-git commit of {path: text} on the store branch, which becomes self.start."""
+        self.git(self.seeder, "fetch", "-q", "origin", self.branch)
         self.git(self.seeder, "checkout", "-q", "--detach", "FETCH_HEAD")
         for path, text in files.items():
             self.put(self.seeder, path, text)
         self.commit(self.seeder, "on the record branch")
-        self.git(self.seeder, "push", "-q", "origin", "HEAD:refs/heads/" + LIVE)
+        self.git(self.seeder, "push", "-q", "origin", "HEAD:refs/heads/" + self.branch)
         self.git(self.seeder, "checkout", "-q", STORE)
         self.start = self.tip()
 
     def steps_tree(self):
-        return self.git(self.bare, "rev-parse", LIVE + ":roadmap/data/steps")
+        return self.git(self.bare, "rev-parse", self.branch + ":roadmap/data/steps")
 
     def file_built_now(self, keyed=True):
         """Commit a status file built from the steps as they are; with keyed False, one from before `stepsTree`."""
@@ -747,7 +749,7 @@ class StatusBuild(StoreCase):
         self.on_record({self.STEP: json.dumps({"id": "s-one", "status": "done"}) + "\n"})
 
     def write_item(self, mode="", **more):
-        return self.store([write("set", "items/item-0003", item(3))], branch=LIVE,
+        return self.store([write("set", "items/item-0003", item(3))], branch=self.branch,
                           env=status_stub.env(self.env, self.log, mode), **more)
 
     def assertRebuilt(self, done):
@@ -758,13 +760,35 @@ class StatusBuild(StoreCase):
         self.assertNotIn("--live", calls[0], "the build was given a live file")
         self.assertEqual(self.paths_of(new), {STATUS_PATH, "waiting/items/item-0003.json"},
                          "the new status file and the write are not in one commit")
-        self.assertEqual(self.held_status(LIVE)["build"].get("stepsTree"), self.steps_tree(),
+        self.assertEqual(self.held_status(self.branch)["build"].get("stepsTree"), self.steps_tree(),
                          "the committed file was not built from the steps on the branch")
 
     def test_a_changed_step_gives_a_new_status_file_in_the_writes_commit(self):
         self.file_built_now()
         self.change_a_step()
         self.assertRebuilt(self.write_item())
+
+    def test_a_store_branch_of_another_name_is_built_too(self):
+        self.branch = STORE
+        self.file_built_now()
+        self.change_a_step()
+        self.assertRebuilt(self.write_item())
+
+    def test_a_build_keeps_the_old_files_live_data_and_with_no_old_file_reads_it_unknown(self):
+        self.assertWrote(self.write_item())
+        first = self.held_status(LIVE)["build"]
+        self.assertTrue(first["live"]["read"].startswith("unknown"), "with no old file the live read is not unknown")
+        self.assertNotIn("pulls", first["live"], "with no old file a pull list was made up")
+        old = status_data(OLD_BUILT)
+        old["build"].update(status_stub.LIVE_DATA, stepsTree=self.steps_tree())
+        self.on_record({STATUS_PATH: status_text(old)})
+        self.change_a_step()
+        self.assertWrote(self.write_item())
+        held = self.held_status(LIVE)
+        self.assertEqual(held["build"]["stepsTree"], self.steps_tree(), "the file was not rebuilt")
+        self.assertEqual(held["steps"], {}, "the steps are not the fresh build's")
+        for key, was in status_stub.LIVE_DATA.items():
+            self.assertEqual(held["build"][key], was, "the automatic build lost the old file's build.%s" % key)
 
     def test_a_status_file_with_no_steps_tree_counts_as_changed(self):
         self.file_built_now(keyed=False)

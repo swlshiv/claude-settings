@@ -5961,6 +5961,19 @@ class StatusJsonBuild(Fixture):
         del rest["build"]
         self.assertEqual(rest, data, "the roadmap's own top-level keys moved")
 
+    def test_record_ref_reads_the_steps_and_their_tree_from_that_commit_not_the_working_tree(self):
+        commit = git(self.repo, "rev-parse", "HEAD").strip()
+        self.commit_step("later", status="todo")
+        self.write_step("stuck", dict(STEP, status="done", title="A stalled step"))
+        code, out = run_build("--repo", str(self.repo), "--record-ref", commit, "--status-json", str(self.status))
+        self.assertIn(code, (0, 1, None), out)  # 1: the build writes, and reports the stalled step the fixture holds
+        got = json.loads(self.status.read_text(encoding="utf-8"))
+        self.assertEqual((got["steps"]["stuck"]["status"], "later" in got["steps"]), ("doing", False),
+                         "the steps are not the named commit's")
+        self.assertEqual(got["build"]["stepsTree"],
+                         git(self.repo, "rev-parse", commit + ":roadmap/data/steps").strip(),
+                         "build.stepsTree is not the named commit's step folder")
+
     def test_status_file_takes_no_field_the_tab_does_not_draw(self):
         # Unknown fields at each level of ROADMAP_BUILD, beside the session rows and thread titles the live file carries.
         self.live_file()
