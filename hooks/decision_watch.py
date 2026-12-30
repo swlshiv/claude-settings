@@ -59,9 +59,7 @@ an UNKNOWN read is never cached and always reported again.
 
 THE CONFIG REPORT. The same Stop run also prints the config report: the project config files,
 merges into main and unreadable subjects of this turn. It is a separate section with its own
-message, joined to the judgment's with a space, and it never calls the model. Under a split flag
-(below) the output also carries `verdict` (the judgment's text alone) and `notices` (one line per
-kind of notice), so a caller can show each notice apart from the verdict.
+message, joined to the judgment's with a space, and it never calls the model.
 """
 import hashlib
 import json
@@ -110,17 +108,14 @@ from shared_names import SHELL_TOOLS, STATE_DIR_NAME  # noqa: E402
 sys.path.insert(0, os.path.join(shared_names.install_root(HERE), "lint"))
 from _transcript import last_human_epoch, head_moved_since, is_last_human  # noqa: E402
 
-# THE TIME BUDGET. No hook row and no mod runs this script, so no outer timeout is set here. In
-# split mode (--emit-prompt, --model-text, --model-error) the script calls no model: the caller
-# makes the model call under its own cap. Inside one run, every git call stops on a hang (the
+# THE TIME BUDGET. No hook row and no mod runs this script, so no outer timeout is set here. Inside one run, every git call stops on a hang (the
 # row hook-read-silence-seconds of hooks/limits.json), and the first stopped call ends the watch.
 # At most MAX_DIFFED_FILES protected files are diffed; the rest are still named in the evidence,
-# with no git call. A direct run with no split flag also makes one model call (MODEL_TIMEOUT,
+# with no git call. A run also makes at most one model call (MODEL_TIMEOUT,
 # 120s). A model timeout is an error from
 # invoke_model, which the caller reports as UNKNOWN, never ALLOW.
 from guard_agent_spawn import JUDGE_FALLBACK_MODEL as MODEL  # noqa: E402, F401  decision_watch.MODEL is read by hooks/test_feedback_inbox.py (the stub's default model); the fallback model of a table that cannot be read, the model table holds every other
 DECISION_WATCH_ROW = "decision watch"  # the row of a call that names none: this script's own judge
-DECISION_WATCH_MOD_ROW = "decision watch mod"  # the row `--emit-prompt` reads its model from. The model table holds no such row, so that read gives the judge fallback model
 MODEL_TIMEOUT = 120
 MAX_DIFFED_FILES = 8
 
@@ -1103,8 +1098,7 @@ def _run_attempt(prompt, model, timeout, shape, effort, keys, key, whole=False):
 
 
 def parse_verdict(text, shape=VERDICT_SHAPE):
-    """Return (verdict_dict, error) from the model's reply text. The one home of this parse:
-    `invoke_model` and the `--model-text` entry below both call it. No error holds any of the reply's words: a
+    """Return (verdict_dict, error) from the model's reply text. The one home of this parse. No error holds any of the reply's words: a
     judge's words are data, and a refusal's text is written by code."""
     match = re.search(r"\{.*\}", text, re.DOTALL)
     if not match:
@@ -1134,14 +1128,11 @@ def parse_verdict(text, shape=VERDICT_SHAPE):
 
 # ------------------------------------------------------------------ orchestration
 
-def run(hook, model_call=invoke_model, expect_key=None):
+def run(hook, model_call=invoke_model):
     """Return a systemMessage string, or '' when there is nothing to report.
 
     `model_call` is swapped in tests, so a case can assert it was never called (the common,
     nothing-protected-touched path) or stub its answer without a real subprocess.
-
-    `expect_key` is the key phase 1 printed (a split caller's `--key`). A live key that differs means
-    the evidence moved between the two phases, so the reply is not used and the answer is UNKNOWN.
     """
     path = hook.get("transcript_path")
     if not path or not isinstance(path, str) or not os.path.exists(path):
@@ -1219,8 +1210,6 @@ def run(hook, model_call=invoke_model, expect_key=None):
     # cap" above.
     session_id = hook.get("session_id") or ""
     key = incident_key(protected, evidence, content_digest(cwd, protected))
-    if expect_key is not None and key != expect_key:
-        return MOVED_MESSAGE
     if key in _load_seen(session_id):
         return ""
 
@@ -1236,10 +1225,7 @@ def run(hook, model_call=invoke_model, expect_key=None):
             "length this prompt is passed with.]" % cut
         )
 
-    try:
-        verdict, error = model_call(prompt)
-    except NeedsModel as need:
-        raise NeedsModel(need.args[0], key)
+    verdict, error = model_call(prompt)
     if error is not None:
         return UNKNOWN_PREFIX + "the model judgment could not be completed (%s)." % error
     # An ALLOW is cached like a FLAG: one model call per change, not one per Stop. The key
@@ -1456,15 +1442,7 @@ def collect_unread(stamp):
         return []
     bound = start - 1
     try:
-        # A caller that sets CLAUDE_CONFIG_DIR to its own state folder hands the real config folder
-        # in DW_REAL_CONFIG_DIR. guard.log lives in the real one.
-        real = os.environ.get("DW_REAL_CONFIG_DIR")
-        if not real:
-            real = guard.config_dir()
-            if os.path.basename(real).startswith("decision-watch-"):
-                print("decision_watch: DW_REAL_CONFIG_DIR is not set under the mod, so unread-subject "
-                      "notices read guard.log from the mod state folder " + real, file=sys.stderr)
-        path = os.path.join(real, "guard.log")
+        path = os.path.join(guard.config_dir(), "guard.log")
     except Exception:
         return []
     if not os.path.exists(path):
@@ -1552,44 +1530,6 @@ def config_notices(hook):
     return parts
 
 
-LOST_MESSAGE = UNKNOWN_PREFIX + "verdict lost: the model reply was not used (the watch ended before the model step)."
-
-
-MOVED_MESSAGE = UNKNOWN_PREFIX + "the evidence changed between the two phases, so the model reply was not used."
-
-
-class NeedsModel(Exception):
-    """`--emit-prompt`: the cheap path ended at the model call. `args[0]` is the prompt, `args[1]`
-    the evidence key phase 2 gets back as `--key`."""
-
-
-def _model_call_from_argv(argv):
-    """Pick `run`'s model_call. Default: `claude -p`. A caller with its own model login
-    splits the call in two runs of this file, same Stop JSON on stdin each:
-      --emit-prompt       prints {"needs_model": true, "prompt", "model"} and exits, only when
-                          a model call is due; otherwise the normal output (usually nothing).
-      --model-text TEXT   the model's reply text; parsed by parse_verdict, then normal output.
-      --model-error TEXT  the call failed; prints the UNKNOWN message, never a pass.
-    Phase 2 may end with `--key K`, the "key" phase 1 printed; `main` strips it (`_split_key`).
-    Under any of these flags, printed output also carries `verdict` and `notices` (see `main`)."""
-    if argv[:1] == ["--emit-prompt"] and len(argv) == 1:
-        def emit(prompt):
-            raise NeedsModel(prompt)
-        return emit
-    if argv[:1] == ["--model-text"] and len(argv) == 2:
-        return lambda prompt: parse_verdict(argv[1])
-    if argv[:1] == ["--model-error"] and len(argv) == 2:
-        return lambda prompt: (None, argv[1][:200])
-    return invoke_model
-
-
-def _split_key(args):
-    """Return (args without a trailing `--key K`, K or None). Only a reply flag takes a key."""
-    if len(args) == 4 and args[0] in ("--model-text", "--model-error") and args[2] == "--key":
-        return args[:2], args[3]
-    return args, None
-
-
 def main():
     guard._force_utf8_streams()
     del JUDGE_FAILURES[:]  # a run's alert names only its own judge calls, though main may run more than once in a process
@@ -1605,36 +1545,13 @@ def main():
         sys.exit(0)  # this Stop firing is already a rewrite; do not re-judge it
 
     try:
-        argv, expect_key = _split_key(sys.argv[1:])
-        model_call = _model_call_from_argv(argv)
-        used = []
-
-        def tracked(prompt):
-            used.append(True)
-            return model_call(prompt)
-
-        message = run(hook, tracked, expect_key)
-        handed_reply = sys.argv[1:2] in (["--model-text"], ["--model-error"]) and model_call is not invoke_model
-        if handed_reply and not message and not used:
-            # A reply was handed in, but the run ended before the model step (the turn's verdict
-            # is already recorded). Silence here would read as an ALLOW. Say it was lost.
-            message = LOST_MESSAGE
-    except NeedsModel as need:
-        print(json.dumps({"needs_model": True, "prompt": need.args[0], "model": judge_row(DECISION_WATCH_MOD_ROW)[0], "key": need.args[1]}))
-        sys.exit(0)
+        message = run(hook, invoke_model)
     except Exception as exc:
         print(json.dumps({"systemMessage": UNKNOWN_PREFIX + "the watch itself raised (%s)." % exc}))
         sys.exit(0)
 
-    notices = config_notices(hook)
-    joined = " ".join(m for m in (message, _report_text(notices)) if m)
-    out = None
-    if joined:
-        out = {"systemMessage": joined}
-        if model_call is not invoke_model:
-            # A split caller shows the verdict and each notice apart (decision
-            # stop-guardrail-is-command-hook). The default output keeps the one Stop-hook field only.
-            out.update(verdict=message, notices=[n + TAIL for n in notices])
+    joined = " ".join(m for m in (message, config_report(hook)) if m)
+    out = {"systemMessage": joined} if joined else None
     emit_judge_alert(out)
     sys.exit(0)
 

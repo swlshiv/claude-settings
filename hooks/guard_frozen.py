@@ -35,7 +35,7 @@ from guard_env import INLINE_HOME, INLINE_UNREAD, _JS_NAME, _quoted_words, _subs
 # when it sits under the config directory. A file at the root of the clone does not.
 #
 # A PROJECT'S OWN `.claude/settings.json`, `.claude/settings.local.json`, and `.claude/hooks/*` are
-# a SEPARATE, UNFROZEN set (Decision 7: "allow and report"). They decide only that one project's
+# a SEPARATE, UNFROZEN set (Decision 7: allowed; no hook runs a report of the edit). They decide only that one project's
 # session, the owner is often away from the desk, and the edit is not sensitive enough for a hard
 # wall. `is_project_config` answers that question; `is_frozen` never does.
 CONFIG_FROZEN_FILES = (

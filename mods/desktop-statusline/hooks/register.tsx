@@ -10,7 +10,7 @@ const compactions = atom({ plugin: 'desktop-statusline', key: 'compactions' } as
 const gitRead = atom({ plugin: 'desktop-statusline', key: 'git' } as const, null)
 const gitTry = atom({ plugin: 'desktop-statusline', key: 'gitTry' } as const, null)
 
-const REFRESH_MS = 60_000 // the band's own snapshot (idle time, limit countdowns); it reads no git
+const REFRESH_MS = 60_000 // the band's own snapshot (idle time, limit countdowns); git only as refresh() allows, such as a last try GIT_IDLE_MS old
 const GIT_IDLE_MS = 300_000 // an idle session reads git this often at most; a turn end and an attach read too
 const LABELS: Record<string, string> = { five_hour: '5-hour', seven_day: 'Weekly' }
 const LABEL_CELLS = 8

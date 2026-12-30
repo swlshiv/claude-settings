@@ -117,8 +117,7 @@ Nothing here is deleted before its owner question is ruled. Each delete names it
    watcher stays (Q1a, decided).
 4. **Log readers.** Name a reader for each log, with no delete (Q5, ruling `watchers-log-reader-249b`). Size S.
 5. **SessionEnd scope.** The SessionEnd half of Q4 (ruling `watchers-sessionend-250a`). Size M.
-6. **Decision watch log.** Append-only. Any skip on a quiet turn uses the same protected-path set as
-   `--emit-prompt`, so a protected change is still judged. Size M.
+6. **Decision watch log.** Dropped: its mod is deleted (ruling `own-delete-decision-watch`).
 7. **Agent-end reap.** Bound the delete child by time. One process scan per session end. Size M.
 8. **Record lint.** The check for rules 4 to 8. Size M.
 9. **Stall watcher and `ci_wake`.** Cap or replace the long-lived watch. Ruling `stall-watch-exceptions-180a` keeps both as named exceptions, so a cap is a new question, not this lane. Size L.
@@ -162,7 +161,6 @@ One line each, with the reason the text stays.
 - ci-wait: "owner, 2026-10-21, back-off" is date-only. The code cannot re-derive it. Not false.
 - ci-wait: `ci_wake.py` header matches the record. No stale text.
 - agents-wait: remedy names the CI-wake notice or Monitor. Checked true (`WAITER_REASON`, `hooks/guard_stream.py` line 248).
-- decision-watch: marketplace copy of sec-default. Unchecked, unmeasured.
 - decision-watch.py docstring ("Replaces the type: agent guardrail", "old markdown sweep"). Fixed in this change.
 - config-watch.py docstring (history words: "used to", "now", "version on main"). Fixed in this change.
 - daily_note.py docstring: volume figure dropped in this change. The weekly id stays, because a slug never changes.
