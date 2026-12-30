@@ -898,7 +898,7 @@ def create(payload, flag, base_head=False):
         if not (os.path.isdir(path) and registered(main, path)):
             say("git did not make the worktree at %s" % path, sys.stderr)
             return 1
-        kind = "existing" if outcome.get("existing") else "reused" if outcome.get("old_head") else "fresh"
+        kind = "existing" if outcome.get("existing") else "reused" if "old_head" in outcome else "fresh"
     try:
         log_create(tree, name, path, kind, outcome.get("old_head"), base)
         made = locate(path)
