@@ -44,7 +44,33 @@ Branch `lane/status-file-build`. No deploy.
 
 ## Part 3: sessions and threads
 
-Not designed yet. Owner, 2026-12-30 17:06 CST, to this session's line that sessions may stay unknown because each account sees only its own: "well that's gotta be thought about and part of the fix, no?" So the tab shows live sessions from every account. A Plan agent and a refuter design it, and it goes into the same deploy as part 1.
+Owner, 2026-12-30 17:06 CST, to this session's line that sessions may stay unknown because each account sees only its own: "well that's gotta be thought about and part of the fix, no?" So the tab shows live sessions from every account.
+
+Refuter: refuter, 2026-12-30, revise (run a75b05b01c9bb6cda). It read the plan agent's draft, not this text; its changes are in this text.
+
+**Choice.** Each session saves one small state file to git when its state changes, and `/live` reads them all. The writer (below) needs the owner's yes first: it is an exception to rule `outcomes-mechanize-rules`, since it runs on a change and not on an ask.
+
+**Why not ask the sessions when the tab opens.** An idle cloud session's container is reclaimed, and its `mail wait` ends at the background time limit (measured 2026-12-30: stopped after 30 minutes). So a session that waits for the owner's answer, the row that matters most, could not reply. Leases and mail show activity, never "asking". A lister per account misses local sessions and freezes when he leaves the account. Session-board tracks these states already, on one computer only, and the owner said on Dec 27 that it is stretched past its intent (decision `session-messages`).
+
+**State file.** Branch `sessions` of `swlshiv/session-mailbox`, `s/<session id>.json`: `id`, `hostId`, `host`, `repo`, `title`, `code`, `state`, `why`, `since`, `at`. The step and the pull are not in it: the page joins them by session id from the lease and the pull body.
+
+**States**, the first row that fits wins:
+
+1. A Stop with code `!!` or `??`: blocked ("asking in its chat"), also while an agent runs, since `bz` never hides a question.
+2. A question box or a permission prompt in mid-turn: blocked. The next tool result or prompt sets working again.
+3. `StopFailure`: failed, with its reason.
+4. A prompt, or a Stop with an agent or workflow still open: working.
+5. A Stop with `rev`: in review; `fin`: done; any other: stopped, with the code in words. `Interrupt`: stopped. A local `SessionEnd`: done, unless blocked.
+
+**A dead session leaves the list**, worked out by the page as it draws: working with no write for 2 hours reads "no word since <time>" and leaves the count. Any state but blocked with no write for 24 hours goes to a closed fold. A blocked row stays in view with its age. The next writer drops files older than 7 days once the branch holds over 200.
+
+**Worker** (part 1's deploy): `/live` also reads the `sessions` branch, in a second GitHub call with the mail App's token, which already reads that repo through GraphQL (`queryRepo`). The body passes on unread. A missing branch is a state, not a failure. Red: a mailbox error leaves the other lists intact.
+
+**Page**: the thread list and counts from the files of this repo; other repos in one fold. A failed read says "Sessions not read", never zero. One line counts sessions that a live lease or an open pull names but that have no file.
+
+**Writer** (branch `lane/session-state-file`, waits for his yes): `hooks/session_state.py`, called by hooks that already run. The push runs detached, so no prompt or stop waits for it. It writes only on a change, never replaces a newer file, and skips agents and headless runs. `mail wait` writes the state again at its start, because a new cloud lane gets the mailbox only during its first turn. The retry loop that `bin/mail` holds twice moves into `hooks/mail.py` first, so that no third copy is made. Red: each state above; a dead remote adds no wait; a lost race lands; the `mail` branch never moves; and a count of process starts and commits for one turn.
+
+**Unknown until measured:** whether `StopFailure` fires at a subscription limit; whether a detached push finishes in a cloud container after the turn ends; which event a question box fires. The builder measures each first. An idle session whose account dies shows its last state until the 24 hours pass. Another Stop hook that blocks can show "stopped" while the turn goes on, until its next stop.
 
 ## Order
 
