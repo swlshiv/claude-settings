@@ -49,7 +49,10 @@ the page's bytes land in `page/page.html`, and its designData block in `page/des
 only when its bytes differ.
 The commit step also writes `view.json` beside the copy (view.py: the open items and rulings the phone page
 reads), in the same commit. It is derived: `changed N` does not count it, and a copy that did not change makes no diff.
-`status.json`, the hosted page's Status data (`roadmap build --status-json`), is no doc: committed, not counted.
+`status.json`, the hosted page's Status data (`roadmap build --status-json`), is no doc: committed, not counted. The commit
+step builds it again when HEAD's roadmap/data/steps changed since the file's own build (`build.stepsTree`; no file counts
+as changed), so such a run commits it even when no doc changed. A build that writes no whole file prints one line and the
+old file stays.
 
 An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
 `unknown` and nothing is written or committed. One difference: a copy folder with no commit yet, a repo's first export,
@@ -190,14 +193,17 @@ into a checkout adds one `git show` of the page mark. A --from-session export re
 transcript twice, and adds 3 git starts (and up to 2 `git show` where the checkout has no extras file). An export into a checkout adds 7 git starts for its check, one the fetch, 3 to
 find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
 verdict. --all runs the check and that find per artifact,
-with one fetch for the run, and commits once. No timer.
+with one fetch for the run, and commits once. A committing export of the waiting page adds one `git ls-tree`, and when the
+steps changed one roadmap build (about 11 s). No timer.
 """
 import argparse
 import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -1361,6 +1367,57 @@ def session_set(out, page):
     return found, note
 
 
+STEPS_PATH = "roadmap/data/steps"
+
+
+def status_stale(top, ref, held):
+    """True when `ref` holds step files and `held`, the status file's text or None for no file, was not built from them
+    (`build.stepsTree`). A read that fails prints one line and is False."""
+    try:
+        run = git_run(top, "ls-tree", ref, "--", STEPS_PATH)
+        if run.returncode != 0:
+            raise OSError("git ls-tree failed")
+        row = run.stdout.split()  # mode, type, id, path
+        if not row:
+            return False
+        try:
+            built = json.loads(held)["build"]["stepsTree"]
+        except (TypeError, ValueError, KeyError):
+            built = None
+        return built != row[2]
+    except Exception as err:  # the status file never stops the write that carries it
+        print("status.json not rebuilt: its age could not be read (%s)" % (str(err) or type(err).__name__))
+        return False
+
+
+def build_status(top, branch, ref):
+    """The status file `roadmap build --status-json` writes from the record at `ref`, or None after one line that says why
+    there is none. A whole file is a success whatever the build's exit code: it exits 1 on a stalled step. Stopped only on
+    a hang (decision hang-stop)."""
+    try:
+        import _nowindow  # page_check put hooks/ on the path
+        script = os.path.join(os.path.dirname(HERE), "roadmap", "build.py")
+        with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryFile() as errors:
+            out = os.path.join(scratch, STATUS_FILE)
+            code, _, hung = _nowindow.run_until_hang(
+                [sys.executable, script, "--repo", top, "--record-branch", branch, "--record-ref", ref, "--status-json", out],
+                cwd=top, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), stdin=subprocess.DEVNULL, stderr=errors)
+            try:
+                with open(out, encoding="utf-8") as handle:
+                    text = handle.read()
+                if isinstance(json.loads(text)["build"], dict):
+                    return text
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            errors.seek(0)
+            said = errors.read().decode("utf-8", errors="replace").strip().splitlines()
+        why = "the build hung and was stopped" if hung else said[-1] if said else "the build exited %d" % code
+    except Exception as err:
+        why = str(err) or type(err).__name__
+    print("status.json not rebuilt, the old file stays: %s" % why)
+    return None
+
+
 def commit_copies(folders, unchecked=False, viewed=(), note=None):
     """One commit of what is uncommitted under the copy `folders` of one checkout, and of no other path. It never
     pushes: the push stays the session's own act, which the roadmap-one-writer guard reads. A folder in no checkout is
@@ -1369,6 +1426,7 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
     when nothing may be committed (`unchecked`, a folder that is the checkout root, HEAD neither on the record branch nor
     detached at its tip) or git refused: the copy is written either way. A folder in `viewed` (a waiting page copy) also
     gets its `view.json` (view.py) written, in the same commit; a view that is already what the file holds makes no diff.
+    Its `status.json` is built again, into the same commit, when HEAD's step files changed since the file's own build.
     An `unchecked` run (no node) builds no view, so a clean copy stays True with no line. `note` is a last paragraph of
     the commit message."""
     folders = [folder for folder in folders if in_checkout(folder)]
@@ -1376,30 +1434,47 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
         return True
     try:
         placed = [place_in_checkout(folder) for folder in folders]
-        top, wheres, views = placed[0][0], [], {}
+        top, wheres, views, stale = placed[0][0], [], {}, []
         # this read comes before each refusal, so a clean copy is never refused; a clean folder also stays out of the add
         for folder, (_top, where) in zip(folders, placed):
             if folder in viewed and not unchecked and os.path.isdir(folder):  # an unchecked run commits nothing, and node is what it lacks
                 views[where] = view_change(folder)
+                status, held = os.path.join(folder, STATUS_FILE), None
+                if os.path.isfile(status):
+                    with open(status, encoding="utf-8", errors="replace") as handle:
+                        held = handle.read()
+                if status_stale(top, "HEAD", held):
+                    stale.append((status, where))
             if uncommitted(top, where) or views.get(where):
                 wheres.append(where)
-        if not wheres:
+        if not wheres and not stale:
             return True
         if unchecked:
             raise Stop("no picture was checked (%s). Once node runs, export again: that run commits the copy"
                        % page_check.NODE_MISSING, UNKNOWN)
         # each refusal comes before the add, so nothing is staged
-        if "." in wheres:
+        if "." in wheres + [where for _status, where in stale]:
             raise Stop("a copy folder is the checkout root, so a commit would take every file. Export into the copy's own "
                        "folder", UNKNOWN)
         branch = record_branch_of(top)
         code, head = git_out(top, "symbolic-ref", "--quiet", "HEAD")  # exit 1 is a detached HEAD
         if head != "refs/heads/" + branch and not (code == 1 and holds_commit(top, "refs/remotes/origin/" + branch)):
+            if not wheres:  # a clean copy is never refused
+                return True
             raise Stop("HEAD is neither on the record branch %s nor detached at its tip. Export in a worktree of that "
                        "branch" % branch, UNKNOWN)
         for path, data in filter(None, views.values()):  # each refusal above came first: a refused run writes no view
             with open(path, "wb") as handle:
                 handle.write(data)
+        for status, where in stale:
+            text = build_status(top, branch, "HEAD")
+            if text is not None:
+                with open(status, "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(text)
+                if where not in wheres:
+                    wheres.append(where)
+        if not wheres:  # `git add -A` with no path would take every file
+            return True
         run = git_run(top, "add", "-A", "--", *wheres)
         if run.returncode == 0:
             # --no-renames: a moved doc is a delete too, and the DELETE message lists every path that leaves
