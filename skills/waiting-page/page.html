@@ -984,6 +984,8 @@ body.sheet-open { overflow: hidden; }
 .wip li.unkrow pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .wip li.more { border-top: 1px solid var(--line); }
 .wip li.more .morelink { border-top: 0; }
+.wip details.sfold { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.wip details.sfold > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; padding: 0 14px; font-size: 13.5px; color: var(--muted); }
 .wip details.live, .wip .livenone { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
 @container (max-width: 559px) { .wip li.wi { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 @media (pointer: coarse) { .wip li.ws .tx { min-height: 44px; } }
@@ -7214,13 +7216,13 @@ if (hostConfig() && !heldKey()) { keyState.open = true; paintKey(); }
    branch the block holds ROADMAP_DATA = null, and the tab says the plan is unknown. A part that was not read says so and why, and
    never reads as none, zero or To do. The page draws it the first time the tab opens. The hosted page (#hostConfig) takes both
    from GET /status instead, read at that first opening; until a read succeeds the tab says the status was not read. It also reads
-   GET /live at each opening and lays the open pulls, merged pulls and step leases over the file. */
+   GET /live at each opening and lays the open pulls, merged pulls, step leases and session states over the file. */
 (() => {
 const root = $("sView");
 
 const PAGE_ROWS = 50, STALL_SHOWN = 5, LANDED_SHOWN = 10, LANDED_KEPT = 50, NOTE_CLAMP = 260;
 const CLOSED = ["done", "dropped", "done-obsolete"];
-const LBL = { todo: "To do", active: "In progress", blocked: "Blocked", folded: "Folded", stalled: "Stalled", paused: "Paused" };
+const LBL = { marked: "Marked in progress", todo: "To do", active: "In progress", blocked: "Blocked", folded: "Folded", stalled: "Stalled", paused: "Paused" };
 const THREAD_NAME = { blocked: "asking in its chat", working: "working", review_ready: "ready for review", failed: "failed", stopped: "stopped", done: "done" };
 const RING = '<span class="rg unk" aria-hidden="true"></span>';
 
@@ -7243,6 +7245,7 @@ const GLY = {
   active: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"/><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"/></svg>',
   todo: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/></svg>',
   blocked: '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" rx="2.5" fill="var(--holds)"/><path d="M4 7h6" stroke="var(--surface)" stroke-width="1.8"/></svg>',
+  marked: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--muted)"/></svg>',
   // Stalled: a ring broken off part way, red. Paused: a ring with two bars, grey. Folded: a ring with an arrow out, grey.
   stalled: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5a5.5 5.5 0 1 1-5.2 3.7" fill="none" stroke="var(--holds)" stroke-width="1.8" stroke-linecap="round"/><circle cx="7" cy="7" r="1.7" fill="var(--holds)"/></svg>',
   paused: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/><path d="M5.6 4.7v4.6M8.4 4.7v4.6" stroke="var(--muted)" stroke-width="1.6"/></svg>',
@@ -7297,7 +7300,26 @@ function leaseOf(message) {
   });
   if (fields.get("expires") === "0") return { state: "free" };
   if (fields.has("pid") || fields.has("child")) return { state: "unknown" };
-  return { state: "live", taken: fields.get("taken") };
+  return { state: "live", taken: fields.get("taken"), holder: fields.get("holder") };
+}
+
+// A lease holder that is a bare uuid is the local session `local_<uuid>`.
+const UUID = /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
+const holderSession = (holder) => (UUID.test(holder || "") ? "local_" + holder : sessionsIn(holder).length === 1 ? sessionsIn(holder)[0] : null);
+
+/* The one reader of the sessions store's shape: the state files as rows, [] for no store yet, or null when unread. A file that
+   cannot be read is left out. */
+function sessionRows({ answer, repo }) {
+  const store = repo.sessions;
+  if (liveBad(answer, "sessions") || store === undefined || (store && !Array.isArray(store.entries))) return null;
+  return (store ? store.entries : []).flatMap((e) => {
+    let row = null;
+    try { if (e && e.object && !e.object.isTruncated) row = JSON.parse(e.object.text); } catch (err) {}
+    return row && typeof row === "object" && typeof row.id === "string" ? [row] : [];
+  });
+}
+async function liveSessions() {
+  try { return sessionRows(await askLive("&list=sessions")); } catch (e) { return null; }
 }
 
 /* {at, pulls, landed, leases, tree}: each is null when unread. */
@@ -7382,6 +7404,7 @@ const ownPause = (s) => !!s.paused && typeof s.paused === "object" && isText(s.p
 // build's paused list is empty, so the step's own paused record says it is paused.
 const shownState = (s) => {
   const st = s.status;
+  if (hosted && (st === "doing" || st === "active")) return hostedActive().includes(s.id) ? "active" : ownValid(s) || pausedIds.has(s.id) ? "paused" : "marked";
   if (st === "doing" || st === "active") return stalledIds.has(s.id) ? "stalled" : pausedIds.has(s.id) || (!stall.steps && ownPause(s)) ? "paused" : "active";
   if (st === "todo" || st === "ready") return "todo";
   return st === "blocked" || st === "folded" || st === "done" ? st : "unknown";
@@ -7443,6 +7466,50 @@ const headHtml = () => {
   const moved = hosted && tree && typeof B?.stepsTree === "string" && B.stepsTree !== tree;
   return readAt() + (moved ? `<p class="asof unk">${RING} Steps changed since ${built ? esc(fmt(built.toISOString())) : "the status file's build"}: Open items is older than the step files.</p>` : "");
 };
+
+/* ---------- sessions: each state file's row, this repo's counted and listed, other repos' in one fold ---------- */
+const SILENT_MS = 2 * 36e5, OLD_MS = 24 * 36e5, BLOCKED_OLD_MS = 7 * 24 * 36e5;
+// A dead session leaves the list by the age of its last write, on the page's clock.
+function sessionAge(x) {
+  const at = when(x.at), ms = at ? Date.now() - at : 0;
+  return { at, ms, silent: x.state === "working" && ms > SILENT_MS, old: ms > (x.state === "blocked" ? BLOCKED_OLD_MS : OLD_MS) };
+}
+/* The sessions a live lease or an open pull names that wrote no state file. */
+function unreported(rows) {
+  const named = new Set();
+  [...((liveGot.leases && liveGot.leases.values()) || [])].forEach((l) => { if (l.state === "live") named.add(holderSession(l.holder)); });
+  (liveGot.pulls || []).forEach((p) => named.add(p.session));
+  rows.forEach((x) => named.delete(x.id));
+  named.delete(null);
+  return named.size;
+}
+function sessionRow(x, elsewhere) {
+  const a = sessionAge(x);
+  const mine = elsewhere ? [] : [...((liveGot.leases && liveGot.leases.keys()) || [])].filter((id) => { const l = liveLease(id); return l && holderSession(l.holder) === x.id; });
+  const pulls = elsewhere ? [] : (liveGot.pulls || []).filter((p) => p.session === x.id);
+  const said = [elsewhere ? x.repo : "", ...mine.map((id) => "step " + id), ...pulls.map((p) => "#" + p.number), isText(x.why) ? x.why : "",
+    !a.at ? "time of last word not read" : a.silent ? "no word since " + fmt(a.at.toISOString())
+      : x.state === "blocked" ? "waiting " + span(a.ms) : "active " + fmt(a.at.toISOString())];
+  return `<li><span><span class="tag st-${esc(x.state)}">${esc(THREAD_NAME[x.state] || x.state || "state not read")}</span></span><span>${esc(isText(x.title) ? x.title : x.id)}<span class="nm">${said.filter(Boolean).map(esc).join(", ")}</span></span></li>`;
+}
+/* {tags, html}: the counts for Live work's line, and the Sessions part under its own heading. */
+function sessionPart() {
+  const rows = liveGot && liveGot.sessions;
+  const line = (text) => `<p class="asof" style="padding:4px 14px">${text}</p>`;
+  if (!rows) return { tags: "", html: (liveGot ? `<p class="asof unk" style="padding:4px 14px">${RING} Sessions not read.</p>` : line("Reading sessions now.")) };
+  const shown = rows.filter((x) => x.state !== "done").sort((a, b) => (b.state === "blocked") - (a.state === "blocked") || String(b.at).localeCompare(String(a.at)));
+  const here = shown.filter((x) => x.repo === host.addr), away = shown.filter((x) => x.repo !== host.addr);
+  const now = here.filter((x) => !sessionAge(x).old), old = here.filter((x) => sessionAge(x).old);
+  const tags = Object.keys(THREAD_NAME).map((k) => [k, now.filter((x) => x.state === k && !sessionAge(x).silent).length]).filter(([, n]) => n)
+    .map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("");
+  const fold = (name, list, words, elsewhere) => (list.length ? `<details class="sfold" data-fold="${name}"><summary>${list.length} ${words}</summary><ul>${list.map((x) => sessionRow(x, elsewhere)).join("")}</ul></details>` : "");
+  const done = rows.filter((x) => x.state === "done" && x.repo === host.addr).length, missing = unreported(rows);
+  const html = (now.length ? `<ul>${now.map((x) => sessionRow(x)).join("")}</ul>` : line(rows.length ? "No session of this repo is in view." : "No session has reported yet."))
+    + fold("old", old, "with no word for a long time", false) + fold("away", away, "in other repos", true)
+    + (done ? line(`${done} done session${done === 1 ? "" : "s"} not shown.`) : "")
+    + (missing ? line(`${missing} session${missing === 1 ? "" : "s"} that a lease or a pull request names ${missing === 1 ? "has" : "have"} reported no state.`) : "");
+  return { tags, html };
+}
 
 /* ---------- Work in progress ---------- */
 /* Open pull requests with each next act (step status-tab-lists-coord-prs), one heading per owning session (owner, card 964 option c,
@@ -7581,6 +7648,7 @@ function prKept(box) {
   });
 }
 function liveWork() {
+  const sessions = hosted ? sessionPart() : null;
   const w = shownLive, failed = unreadLive("pulls") ? liveFailed("Open pull requests") : "";
   // Gate on pulls, as the roadmap page does: a live file with no threads list is still a valid read, and only the thread count is unknown.
   if (!Array.isArray(w.pulls)) {
@@ -7589,7 +7657,8 @@ function liveWork() {
     const plain = !w.read ? "this page holds no roadmap build yet" : left ? "every open pull row was left out" : /--live/.test(w.read) ? "the build had no live file"
       : noName(w.read) ? "the repo's GitHub name is unknown" : "the build could not read it";
     return `<div class="livenone"><p><span class="lh">Live work</span> <span class="unk"><span class="rg unk" aria-hidden="true"></span> not read: ${plain}</span></p>`
-      + (left ? skippedNote(w) : w.read ? `<details><summary>What the build said</summary><pre>${esc(reason(w.read))}</pre></details>` : "") + "</div>" + failed;
+      + (left ? skippedNote(w) : w.read ? `<details><summary>What the build said</summary><pre>${esc(reason(w.read))}</pre></details>` : "") + "</div>" + failed
+      + (sessions ? `<details class="live"><summary><span class="lh">Sessions</span>${sessions.tags}</summary>${sessions.html}</details>` : "");
   }
   const day = (iso) => { const d = when(iso); return d ? fmt(d.toISOString()) : ""; };
   const link = (url, text) => (/^https?:\/\//.test(url || "") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${text}</a>` : text);
@@ -7597,14 +7666,12 @@ function liveWork() {
   const open = (threads || []).filter((t) => t.state !== "done"), done = threads ? threads.length - open.length : 0;
   const counts = Object.keys(THREAD_NAME).filter((k) => k !== "done").map((k) => [k, open.filter((t) => t.state === k).length]).filter(([, n]) => n);
   const pulls = w.pulls || [], branches = w.branches || [], pr = prActs(w, pulls, day, span), nred = pulls.filter(pr.red).length;
-  // The hosted page reads no threads, and says so beside its steps.
-  const noThreads = hosted && !threads;
-  return `${failed}<details class="live"><summary><span class="lh">Live work</span>${counts.map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("")}`
+  return `${failed}<details class="live"><summary><span class="lh">Live work</span>${sessions ? sessions.tags : counts.map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("")}`
     // A .tag pill would read as a thread state (failed and stopped share --due), so an unknown count takes the panel's not-read ring.
-    + (threads || noThreads ? "" : '<span class="unk thr-unk"><span class="rg unk" aria-hidden="true"></span>threads unknown</span>')
+    + (threads || sessions ? "" : '<span class="unk thr-unk"><span class="rg unk" aria-hidden="true"></span>threads unknown</span>')
     + `<span>${pulls.length} open pull request${pulls.length === 1 ? "" : "s"}${nred ? ` <span class="tag redm" role="img" aria-label="${nred} red" title="${nred} red">${PR_RED_GLY}<span class="num">${nred}</span> red</span>` : ""}${leftOut(w, "open") ? ' <span class="unk">some left out</span>' : ""}</span><span class="asof">read <span class="num">${esc(unknownRead(w.read) ? reason(w.read) : day(w.read))}</span>${pr.asof ? "; " + pr.asof : ""}</span></summary>`
-    + (noThreads ? "" : `<h4>Threads</h4><ul>${!threads ? `<li><span></span><span class="unk"><span class="rg unk" aria-hidden="true"></span> Thread count: ${esc(w.threadsWhy || "unknown (the live file has no threads list)")}</span></li>` : open.length ? open.map((t) => `<li><span><span class="tag st-${esc(t.state)}">${esc(THREAD_NAME[t.state] || t.state)}</span></span><span>${esc(t.title)}<span class="nm">${[t.step ? "step " + t.step : "", t.pr || "", t.lastActivity ? "active " + day(t.lastActivity) : ""].filter(Boolean).map(esc).join(", ")}</span></span></li>`).join("") : "<li><span></span><span>No thread is open.</span></li>"}</ul>`)
-    + (done ? `<p class="asof" style="padding:4px 14px">${done} done thread${done === 1 ? "" : "s"} not shown.</p>` : "")
+    + (sessions ? "<h4>Sessions</h4>" + sessions.html : `<h4>Threads</h4><ul>${!threads ? `<li><span></span><span class="unk"><span class="rg unk" aria-hidden="true"></span> Thread count: ${esc(w.threadsWhy || "unknown (the live file has no threads list)")}</span></li>` : open.length ? open.map((t) => `<li><span><span class="tag st-${esc(t.state)}">${esc(THREAD_NAME[t.state] || t.state)}</span></span><span>${esc(t.title)}<span class="nm">${[t.step ? "step " + t.step : "", t.pr || "", t.lastActivity ? "active " + day(t.lastActivity) : ""].filter(Boolean).map(esc).join(", ")}</span></span></li>`).join("") : "<li><span></span><span>No thread is open.</span></li>"}</ul>`)
+    + (!sessions && done ? `<p class="asof" style="padding:4px 14px">${done} done thread${done === 1 ? "" : "s"} not shown.</p>` : "")
     + pr.list(link)
     + (branches.length ? `<h4>Branches with no open pull request${hosted && liveGot && liveGot.pulls && day(fileLive.read) ? `, as read ${esc(day(fileLive.read))}` : ""}</h4><ul>${branches.map((r) => `<li><span class="num">${esc(day(r.updatedAt))}</span><span class="nm">${esc(r.name)}</span></li>`).join("")}</ul>` : "")
     + skippedNote(w) + "</details>";
@@ -7616,6 +7683,9 @@ const laneOf = (id) => {
   const threads = Array.isArray(fileLive.threads) ? fileLive.threads : [];
   return threads.filter((t) => t.step === id && t.state !== "done").flatMap((t) => [t.title, t.pr || ""]).filter(Boolean);
 };
+const liveLease = (id) => { const l = liveGot && liveGot.leases && liveGot.leases.get(id); return l && l.state === "live" ? l : null; };
+const sessionOf = (id) => ((liveGot && liveGot.sessions) || []).find((x) => x.id === id);
+const holderTitle = (id) => { const l = liveLease(id), x = l && sessionOf(holderSession(l.holder)); return x && isText(x.title) ? [x.title] : []; };
 const pausedRow = (id) => {
   const p = (byId.get(id) || {}).paused || {}, at = when(p.at), who = DECIDES[p.decides];
   const line = [who ? who + " decides" : "", at ? `paused <span class="num">${esc(fmt(at.toISOString()))}</span>` : ""].filter(Boolean).join("; ");
@@ -7635,32 +7705,42 @@ const stepsHead = (act, pzd) => {
 };
 
 /* The hosted page's steps, told apart by the live read and never called stalled: in progress by a live step lease, or as a doing
-   step with an open pull on its branch, its pr number or its lane's session. Every other doing step is paused or folded. */
-function hostedSteps() {
+   step with an open pull on its branch, its pr number or its lane's session. Every other doing step is paused or marked. */
+const isDoing = (s) => s.status === "doing" || s.status === "active";
+let activeFor, activeIds; // the answer for one live read: every Open items row asks
+function hostedActive() {
+  if (activeFor === liveGot && activeIds) return activeIds;
+  activeFor = liveGot;
   const leases = liveGot && liveGot.leases, pulls = Array.isArray(shownLive.pulls) ? shownLive.pulls : [];
-  const doing = steps.filter((s) => s.status === "doing" || s.status === "active");
-  const lease = (id) => { const l = leases && leases.get(id); return l && l.state === "live" ? l : null; };
   const pulled = (s) => {
     const pr = /^#?(\d+)$/.exec(String(s.pr)), lane = sessionsIn(s.lane);
     return pulls.some((p) => p.branch === s.id || p.branch === "lane/" + s.id || (pr && p.number === Number(pr[1])) || (lane.length === 1 && p.session === lane[0]));
   };
   // With the leases unread no step is listed.
-  const act = !leases ? [] : [
-    ...steps.filter((s) => !CLOSED.includes(s.status) && (lease(s.id) || (doing.includes(s) && pulled(s)))).map((s) => s.id),
-    ...[...leases.keys()].filter((id) => !byId.has(id) && lease(id)),
+  activeIds = !leases ? [] : [
+    ...steps.filter((s) => !CLOSED.includes(s.status) && (liveLease(s.id) || (isDoing(s) && pulled(s)))).map((s) => s.id),
+    ...[...leases.keys()].filter((id) => !byId.has(id) && liveLease(id)),
   ];
-  const ownValid = (s) => ownPause(s) && !!DECIDES[s.paused.decides] && /(Z|[+-]\d\d:?\d\d)$/.test(s.paused.at) && !!when(s.paused.at) && s.paused.by === "triage";
+  return activeIds;
+}
+function ownValid(s) {
+  return ownPause(s) && !!DECIDES[s.paused.decides] && /(Z|[+-]\d\d:?\d\d)$/.test(s.paused.at) && !!when(s.paused.at) && s.paused.by === "triage";
+}
+function hostedSteps() {
+  const leases = liveGot && liveGot.leases, act = hostedActive(), doing = steps.filter(isDoing);
   const rest = doing.filter((s) => !act.includes(s.id)), pzd = rest.filter(ownValid);
   const rows = act.map((id) => {
-    const l = lease(id), at = l && when(l.taken);
+    const l = liveLease(id), at = l && when(l.taken);
     const held = l ? `<span class="fx">lease held since ${at ? `<span class="num">${esc(fmt(at.toISOString()))}</span>` : "a time not read"}</span>` : "";
-    return stepLine("act", "active", id, [id, ...laneOf(id)].join(", "), held);
+    return stepLine("act", "active", id, [id, ...laneOf(id), ...holderTitle(id)].join(", "), held);
   }).join("") + pzd.map((s) => pausedRow(s.id)).join("");
   const quiet = rest.length - pzd.length;
-  const lead = !liveGot ? '<p class="wlead">Reading live work now. Sessions are not read.</p>'
-    : quiet ? `<p class="wlead">${quiet} marked in progress, with no live lease and no open pull request. Sessions are not read.</p>`
-      : `<p class="wlead">${act.length || unreadLive("leases") || unreadLive("pulls") ? "" : "No step is in progress. "}Sessions are not read.</p>`;
-  return stepsHead(act.length, pzd.length) + (unreadLive("leases") ? liveFailed("Step leases") : "") + lead + (rows ? `<ul>${rows}</ul>` : "") + waitingPart();
+  // Said here only while the session states are unread; Live work holds them once read.
+  const unread = liveGot && liveGot.sessions ? "" : "Sessions are not read.";
+  const lead = !liveGot ? "Reading live work now. " + unread
+    : quiet ? `${quiet} marked in progress, with no live lease and no open pull request. ${unread}`
+      : `${act.length || unreadLive("leases") || unreadLive("pulls") ? "" : "No step is in progress. "}${unread}`;
+  return stepsHead(act.length, pzd.length) + (unreadLive("leases") ? liveFailed("Step leases") : "") + (lead.trim() ? `<p class="wlead">${lead.trim()}</p>` : "") + (rows ? `<ul>${rows}</ul>` : "") + waitingPart();
 }
 
 /* A stalled step is marked in progress with no live lane and no open pull request; a waiting item is stalled when the lane it was
@@ -7693,8 +7773,10 @@ function renderWip() {
   const tag = n ? `<span class="tag stl" role="img" aria-label="${n} stalled steps" title="${n} stalled steps">${GLY.stalled}<span class="num">${n}</span></span>` : "";
   // A rebuild keeps an open Live work open.
   const box = $("svWip"), liveOpen = !!box.querySelector("details.live[open]"), keep = prKept(box);
+  const folds = [...box.querySelectorAll("details[data-fold][open]")].map((d) => d.dataset.fold);
   box.innerHTML = `<div class="whead"><h2>Work in progress</h2>${tag}</div>${wipSteps()}${liveWork()}`;
   if (liveOpen) box.querySelector("details.live").open = true;
+  folds.forEach((f) => { const d = box.querySelector(`details[data-fold="${f}"]`); if (d) d.open = true; });
   keep();
 }
 
@@ -7795,14 +7877,17 @@ function noRoadmap() {
     <button type="button" class="btn alt" data-ask>Copy the ask to start a roadmap</button>
     <textarea id="svAsk" rows="4" readonly hidden aria-label="The ask to start a roadmap"></textarea></div>`;
 }
+function stateMix() {
+  const c = {};
+  openItems.forEach((s) => { const k = shownState(s); c[k] = (c[k] || 0) + 1; });
+  return [[c.todo, "to do"], [c.active, hosted || stall.steps ? "in progress" : "in progress or stalled"], [c.marked, "marked in progress"], [c.stalled, "stalled"], [c.paused, "paused"], [c.blocked, "blocked"], [c.folded, "folded"], [c.unknown, "status not known"]]
+    .filter((x) => x[0]).map((x) => `${n0(x[0])} ${x[1]}`).join(", ");
+}
 function renderOpen() {
   const el = $("svOpen");
   if (!hasData) { el.innerHTML = noRoadmap(); return; }
-  const c = {};
-  openItems.forEach((s) => { const k = shownState(s); c[k] = (c[k] || 0) + 1; });
-  const mix = [[c.todo, "to do"], [c.active, stall.steps ? "in progress" : "in progress or stalled"], [c.stalled, "stalled"], [c.paused, "paused"], [c.blocked, "blocked"], [c.folded, "folded"], [c.unknown, "status not known"]]
-    .filter((x) => x[0]).map((x) => `${n0(x[0])} ${x[1]}`).join(", ");
-  el.innerHTML = `<div class="bx-h"><h2>Open items</h2><span class="ct num">${n0(openItems.length)}</span>${mix ? `<span class="mix">${mix}</span>` : ""}</div>`
+  const mix = stateMix();
+  el.innerHTML = `<div class="bx-h"><h2>Open items</h2><span class="ct num">${n0(openItems.length)}</span><span class="mix">${mix}</span></div>`
     + (openItems.length ? '<div class="ofind"><label for="ofq">Find</label><input id="ofq" type="search" placeholder="Id, title or note"><span class="hits" id="ohits"></span></div><div id="svOL"></div>'
       : '<p class="bx-lead">No step is open.</p>');
   if (openItems.length) renderList();
@@ -7862,6 +7947,11 @@ if (hosted) redrawLive = () => {
   head.innerHTML = headHtml();
   if (wasOpen) head.querySelector("details.readat").open = true;
   renderWip(); renderLanded();
+  if (!hasData || !openItems.length) return;
+  const at = document.activeElement, row = at && at.dataset ? at.dataset.row : null;
+  $("svOpen").querySelector(".mix").textContent = stateMix();
+  renderList();
+  if (row) { const again = root.querySelector(`[data-row="${CSS.escape(row)}"]`); if (again) again.focus({ preventScroll: true }); }
 };
 }
 
@@ -7873,7 +7963,8 @@ let liveGot = null, liveReading = false, redrawLive = null;
 async function readLive() {
   if (liveReading) return;
   liveReading = true;
-  try { liveGot = await liveLists(); } catch (e) { liveGot = { at: null, pulls: null, landed: null, leases: null, tree: null }; }
+  const [lists, sessions] = await Promise.all([liveLists().catch(() => ({ at: null, pulls: null, landed: null, leases: null, tree: null })), liveSessions()]);
+  liveGot = { ...lists, sessions };
   liveReading = false;
   if (redrawLive) redrawLive();
 }
