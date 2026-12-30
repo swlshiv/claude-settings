@@ -37,15 +37,6 @@
       "n": 1388,
       "note": "Send two refuters on this idea"
     },
-    "home-ci-reads-adblock": {
-      "at": "2026-12-30T22:52:45.190Z",
-      "choice": "a",
-      "item": "home-ci-reads-adblock",
-      "label": "A: Turn on the Actions access setting",
-      "n": 1447,
-      "note": "",
-      "optionId": "actions-access-setting"
-    },
     "mail-waiter-listens-longer": {
       "at": "2026-12-30T22:52:45.190Z",
       "choice": "none",
@@ -1260,81 +1251,6 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
-    "home-ci-reads-adblock": {
-      "added": "2026-12-30T15:24:08-06:00",
-      "alone": true,
-      "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
-      "context": "Goal: The home repo's CI can build the ad-list image, which needs code from the ad blocker repo.\nProblem (goal): The home CI job for that image is not built, because no way to read the other private repo has been picked.\nBased on (notes): The old cloud lane recommended the access setting on Dec 28, and nothing here rechecked it.\nBased on (assumed): That setting shares actions and workflows between your private repos, so the home job may need the ad blocker repo to offer one.\nDeparts from: main records no way for the home repo to read the ad blocker repo - this picks one.\nWaiting on: The home image job; you pick, then a home lane builds it, and CI itself stays off until you say yes.",
-      "home": "step c-ci-reactivate-private-repo-ci",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T22:52:45.190Z",
-        "choice": "a",
-        "commentOnly": true,
-        "note": ""
-      },
-      "n": 1447,
-      "options": [
-        {
-          "gain": "There is no key to store or renew.",
-          "how": "You set the ad blocker repo's Actions access to 'Accessible from repositories owned by the user'.",
-          "id": "actions-access-setting",
-          "key": "a",
-          "label": "Turn on the Actions access setting",
-          "lose": "Your other private repos can also use that repo's actions, and you have to click the setting yourself.",
-          "source": "handoffs/port-2026-12-30/child-repo-pass.md:42 and :46; the reach of the setting is unmeasured: checked the lane notes only, which give no test of it"
-        },
-        {
-          "gain": "Only the home repo gets access, and it can check out the code directly.",
-          "how": "A key that can only read the ad blocker repo is kept as a secret in the home repo.",
-          "id": "read-only-deploy-key",
-          "key": "b",
-          "label": "Add a read-only deploy key",
-          "lose": "You have one more secret to create, keep and replace.",
-          "source": "unmeasured: checked handoffs/port-2026-12-30/child-repo-pass.md:43, which names the option and gives no cost"
-        },
-        {
-          "gain": "Nothing has to be set up or shared.",
-          "how": "The CI coverage check gets a dated exception for the image, with your words quoted in it.",
-          "id": "dated-exception",
-          "key": "c",
-          "label": "Give the home repo a dated exception",
-          "lose": "The ad-list image goes untested in CI.",
-          "source": "handoffs/port-2026-12-30/child-repo-pass.md:44; docs/decisions/strict-run.md, Picks (an exception row needs your dated grant)",
-          "widens": true
-        }
-      ],
-      "port": false,
-      "rank": 20,
-      "rankAt": "2026-12-30T15:24:08-06:00",
-      "rankWhy": "A home CI job waits on this pick.",
-      "recommended": "a",
-      "ref": "row ci-coverage (the check that every test runs in CI); swlshiv/ios-adblock (the ad blocker repo)",
-      "replied": "2026-12-30T17:07:00-06:00",
-      "reply": "Your pick is a. The switch is yours: open https://github.com/swlshiv/ios-adblock/settings/actions and choose 'Accessible from repositories owned by the user'. I told the child-repo lane to check it before it builds.",
-      "repo": "swlshiv/home",
-      "short": "Home CI reads adblock",
-      "shown": [
-        {
-          "id": "actions-access-setting",
-          "key": "a",
-          "label": "Turn on the Actions access setting"
-        },
-        {
-          "id": "read-only-deploy-key",
-          "key": "b",
-          "label": "Add a read-only deploy key"
-        },
-        {
-          "id": "dated-exception",
-          "key": "c",
-          "label": "Give the home repo a dated exception"
-        }
-      ],
-      "status": "open",
-      "title": "How may the home repo's CI read the ad blocker repo?",
-      "why": "It needs no secret and takes one setting, though the lane that builds it must first show that the home job can read what it needs."
-    },
     "hosted-page-takes-files": {
       "added": "2026-12-30T16:51:28-06:00",
       "alone": true,
@@ -1558,6 +1474,70 @@
       "status": "open",
       "title": "How should a session waiting on you keep listening?",
       "why": "It removes the limit and the empty wakes, if the cloud test passes."
+    },
+    "merged-pr-closes-its-step": {
+      "added": "2026-12-30T17:10:00-06:00",
+      "alone": true,
+      "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay \"doing\" after their pull request merges, and a new refusal at merge needs your word, so should a pull request have to name its step?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (read): `skills/roadmap/SKILL.md` on main says the build never closes a step and triage closes it.\nBased on (notes): the investigating session counted 23 of them with a merged pull request that names them (mail 560afb884dec).\nDeparts from: main closes a step only by hand \u2014 a pull request would name its step and triage's publish would close it.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+      "home": "step step-state-reads-live",
+      "kind": "decision",
+      "n": 1467,
+      "options": [
+        {
+          "gain": "A finished step closes at the next publish.",
+          "how": "Marking a pull request ready refuses a body with no step line, and triage's publish closes the steps it names.",
+          "id": "name-and-close",
+          "key": "a",
+          "label": "Require the step line and close by script",
+          "lose": "Each pull request needs one more line, and one without it is refused.",
+          "source": "unmeasured: checked mail 560afb884dec; it gives no false-refusal count"
+        },
+        {
+          "gain": "No new refusal.",
+          "how": "Triage's publish closes the steps that a merged pull request body already names.",
+          "id": "script-only",
+          "key": "b",
+          "label": "Close by script only, refuse nothing",
+          "lose": "It misses the many pull requests that name no step.",
+          "source": "unmeasured: checked mail 560afb884dec; its counts were not rerun"
+        },
+        {
+          "gain": "No work is spent.",
+          "how": "Nothing is built.",
+          "id": "keep-hand",
+          "key": "c",
+          "label": "Keep closing by hand",
+          "lose": "Steps keep reading doing after their work merged.",
+          "source": "(measured 2026-12-30, 101 steps read doing)"
+        }
+      ],
+      "rank": 30,
+      "rankAt": "2026-12-30T17:10:00-06:00",
+      "rankWhy": "You asked why this is not solved by itself.",
+      "recommended": "a",
+      "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
+      "repo": "swlshiv/claude-settings",
+      "short": "steps close on merge",
+      "shown": [
+        {
+          "id": "name-and-close",
+          "key": "a",
+          "label": "Require the step line and close by script"
+        },
+        {
+          "id": "script-only",
+          "key": "b",
+          "label": "Close by script only, refuse nothing"
+        },
+        {
+          "id": "keep-hand",
+          "key": "c",
+          "label": "Keep closing by hand"
+        }
+      ],
+      "status": "open",
+      "title": "Should a pull request have to name its step, so steps close themselves?",
+      "why": "Without the required line the script sees too little to fix the gap."
     },
     "mods-leftovers-build": {
       "added": "2026-12-30T15:45:56-06:00",
@@ -2014,9 +1994,6 @@
   "receipts": {
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
-    },
-    "home-ci-reads-adblock": {
-      "read": "2026-12-30T23:07:00Z"
     },
     "mail-waiter-listens-longer": {
       "read": "2026-12-28T06:54:39Z"

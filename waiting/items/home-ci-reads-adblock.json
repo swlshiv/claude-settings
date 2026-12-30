@@ -2,6 +2,7 @@
   "added": "2026-12-30T15:24:08-06:00",
   "alone": true,
   "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
+  "closed": "2026-12-30T23:10:00Z",
   "context": "Goal: The home repo's CI can build the ad-list image, which needs code from the ad blocker repo.\nProblem (goal): The home CI job for that image is not built, because no way to read the other private repo has been picked.\nBased on (notes): The old cloud lane recommended the access setting on Dec 28, and nothing here rechecked it.\nBased on (assumed): That setting shares actions and workflows between your private repos, so the home job may need the ad blocker repo to offer one.\nDeparts from: main records no way for the home repo to read the ad blocker repo - this picks one.\nWaiting on: The home image job; you pick, then a home lane builds it, and CI itself stays off until you say yes.",
   "home": "step c-ci-reactivate-private-repo-ci",
   "kind": "decision",
@@ -48,8 +49,8 @@
   "rankWhy": "A home CI job waits on this pick.",
   "recommended": "a",
   "ref": "row ci-coverage (the check that every test runs in CI); swlshiv/ios-adblock (the ad blocker repo)",
-  "replied": "2026-12-30T17:07:00-06:00",
-  "reply": "Your pick is a. The switch is yours: open https://github.com/swlshiv/ios-adblock/settings/actions and choose 'Accessible from repositories owned by the user'. I told the child-repo lane to check it before it builds.",
+  "replied": "2026-12-30T17:10:00-06:00",
+  "reply": "You saved the setting. I told the child-repo lane to check it by building on it; I cannot read the setting from here.",
   "repo": "swlshiv/home",
   "short": "Home CI reads adblock",
   "shown": [
@@ -69,7 +70,7 @@
       "label": "Give the home repo a dated exception"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How may the home repo's CI read the ad blocker repo?",
   "why": "It needs no secret and takes one setting, though the lane that builds it must first show that the home job can read what it needs."
 }

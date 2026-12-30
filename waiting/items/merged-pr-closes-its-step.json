@@ -1,0 +1,64 @@
+{
+  "added": "2026-12-30T17:10:00-06:00",
+  "alone": true,
+  "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay \"doing\" after their pull request merges, and a new refusal at merge needs your word, so should a pull request have to name its step?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (read): `skills/roadmap/SKILL.md` on main says the build never closes a step and triage closes it.\nBased on (notes): the investigating session counted 23 of them with a merged pull request that names them (mail 560afb884dec).\nDeparts from: main closes a step only by hand \u2014 a pull request would name its step and triage's publish would close it.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+  "home": "step step-state-reads-live",
+  "kind": "decision",
+  "n": 1467,
+  "options": [
+    {
+      "gain": "A finished step closes at the next publish.",
+      "how": "Marking a pull request ready refuses a body with no step line, and triage's publish closes the steps it names.",
+      "id": "name-and-close",
+      "key": "a",
+      "label": "Require the step line and close by script",
+      "lose": "Each pull request needs one more line, and one without it is refused.",
+      "source": "unmeasured: checked mail 560afb884dec; it gives no false-refusal count"
+    },
+    {
+      "gain": "No new refusal.",
+      "how": "Triage's publish closes the steps that a merged pull request body already names.",
+      "id": "script-only",
+      "key": "b",
+      "label": "Close by script only, refuse nothing",
+      "lose": "It misses the many pull requests that name no step.",
+      "source": "unmeasured: checked mail 560afb884dec; its counts were not rerun"
+    },
+    {
+      "gain": "No work is spent.",
+      "how": "Nothing is built.",
+      "id": "keep-hand",
+      "key": "c",
+      "label": "Keep closing by hand",
+      "lose": "Steps keep reading doing after their work merged.",
+      "source": "(measured 2026-12-30, 101 steps read doing)"
+    }
+  ],
+  "rank": 30,
+  "rankAt": "2026-12-30T17:10:00-06:00",
+  "rankWhy": "You asked why this is not solved by itself.",
+  "recommended": "a",
+  "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
+  "repo": "swlshiv/claude-settings",
+  "short": "steps close on merge",
+  "shown": [
+    {
+      "id": "name-and-close",
+      "key": "a",
+      "label": "Require the step line and close by script"
+    },
+    {
+      "id": "script-only",
+      "key": "b",
+      "label": "Close by script only, refuse nothing"
+    },
+    {
+      "id": "keep-hand",
+      "key": "c",
+      "label": "Keep closing by hand"
+    }
+  ],
+  "status": "open",
+  "title": "Should a pull request have to name its step, so steps close themselves?",
+  "why": "Without the required line the script sees too little to fix the gap."
+}
