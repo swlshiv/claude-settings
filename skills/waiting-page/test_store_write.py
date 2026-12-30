@@ -26,7 +26,9 @@ The contract the cases hold.
 
 Setup (docs/plans/one-step-page-setup.md): in a repo of the swlshiv account with no waiting page, the first write starts a
 missing record branch from an empty tip and sets the page mark and identity. A caller that read no record branch gives
---tip 0000000000000000000000000000000000000000.
+--tip 0000000000000000000000000000000000000000. `--branch roadmap --setup`, with no --tip, --writes or --status, makes the
+branch and the mark alone, and on a set up repo says so and commits nothing. A repo with a live artifact page is always
+refused, and the refusal names the roll-out: the freeze and the last export.
 
 Each case runs with a stub `claude` on PATH and a config folder of its own: no case calls a real model.
 
@@ -252,8 +254,9 @@ class StoreCase(unittest.TestCase):
         self.put(self.seeder, "waiting/%s.json" % path, export_page.canonical(data))
         return self.commit(self.seeder, message)
 
-    def store(self, writes, branch=STORE, tip=None, env=None, cwd=None, status=None, **more):
-        """Run the writer on `writes`, or with no --writes when it is None. `status` is the value of a --status file."""
+    def store(self, writes, branch=STORE, tip=None, env=None, cwd=None, status=None, setup=False, **more):
+        """Run the writer on `writes`, or with no --writes when it is None. `status` is the value of a --status file.
+        `setup` runs the --setup form, which takes no --tip."""
         flags = []
         if writes is not None:
             payload = os.path.join(self.base, "writes.json")
@@ -267,7 +270,8 @@ class StoreCase(unittest.TestCase):
             flags += ["--status", given]
         if not os.path.isfile(SCRIPT):
             return subprocess.CompletedProcess([], 0, "", "")  # the stub: no writer yet
-        return subprocess.run([sys.executable, SCRIPT, "--branch", branch, "--tip", tip or self.start, *flags],
+        pinned = ["--setup"] if setup else ["--tip", tip or self.start]
+        return subprocess.run([sys.executable, SCRIPT, "--branch", branch, *pinned, *flags],
                               cwd=cwd or self.clone, env=env or self.env, capture_output=True, text=True, timeout=120)
 
     def mark(self, hosted):
@@ -684,13 +688,19 @@ class SetupCase(StoreCase):
         self.put(self.clone, os.path.relpath(layout._extras(self.clone), self.clone).replace(os.sep, "/"),
                  json.dumps(dict({"kinds": {}}, **keys)))
 
-    def assertSetUp(self, done):
+    def setup_call(self):
+        return self.store(None, branch=LIVE, setup=True)
+
+    def assertMarked(self, done):
         said = done.stdout + done.stderr
         self.assertEqual(done.returncode, 0, "the first write of a repo with no page was refused: " + said)
         page = self.doc("meta/page", ref=LIVE) or {}
         self.assertIs(page.get("hosted"), True, "the first write did not set the page mark")
         self.assertEqual((page.get("identity") or {}).get("brand"), repo_colour.identity(self.clone)[0]["brand"],
                          "the page mark does not hold the repo's identity")
+
+    def assertSetUp(self, done):
+        self.assertMarked(done)
         self.assertEqual(self.doc("items/item-0003", ref=LIVE), item(3), "the write did not reach the record branch")
 
     def assertSetupRefused(self, done, before, code=None):
@@ -708,8 +718,12 @@ class SetupCase(StoreCase):
             with self.subTest(name):
                 self.extras(**keys)
                 self.assertEqual(layout.waiting_page(self.clone, hosted=False), ARTIFACT, "setup: the page was not read")
-                before = self.heads()
-                self.assertSetupRefused(self.first_write(), before)
+                for form, call in (("the first write", self.first_write), ("--setup", self.setup_call)):
+                    with self.subTest(form):
+                        before = self.heads()
+                        said = self.assertSetupRefused(call(), before).lower()
+                        for step in ("freeze", "export"):  # the roll-out way, plan step 10
+                            self.assertIn(step, said, "the refusal does not name the roll-out: freeze, then last export")
 
 
 class SetupNoBranch(SetupCase):
@@ -721,6 +735,12 @@ class SetupNoBranch(SetupCase):
                          "the new record branch holds more than the store")
         shared = subprocess.run(["git", "merge-base", "main", LIVE], cwd=self.bare, env=self.env, capture_output=True)
         self.assertEqual(shared.returncode, 1, "the new record branch does not start from an empty tip")
+
+    def test_setup_alone_starts_the_record_branch_with_the_mark_and_no_item(self):
+        self.assertMarked(self.setup_call())
+        self.assertEqual(self.git(self.bare, "ls-tree", "--name-only", LIVE), "waiting",
+                         "the new record branch holds more than the store")
+        self.assertEqual(self.git(self.bare, "ls-tree", "--name-only", LIVE, "waiting/items/"), "", "setup made an item")
 
     def test_a_renamed_record_branch_is_refused_and_the_refusal_names_the_key(self):
         self.extras(**{layout.RECORD_BRANCH: "fork-roadmap"})
@@ -765,6 +785,17 @@ class SetupDone(SetupCase):
                 self.assertEqual(done.returncode, 0, "refused: " + done.stdout + done.stderr)
                 self.assertEqual(self.doc("meta/page", ref=LIVE), page, "a write to a set up repo changed meta/page")
 
+    def test_setup_alone_on_a_set_up_repo_says_so_and_commits_nothing(self):
+        for hosted in (True, False):
+            with self.subTest(hosted=hosted):
+                self.mark(hosted)
+                before = self.heads()
+                done = self.setup_call()
+                said = done.stdout + done.stderr
+                self.assertEqual(done.returncode, 0, "setup of a set up repo failed: " + said)
+                self.assertIn("already", said.lower(), "it does not say the repo is already set up")
+                self.assertEqual(self.heads(), before, "setup of a set up repo committed")
+
     def test_a_live_artifact_page_with_an_unmarked_store_is_refused(self):
         self.assertArtifactPageRefused()
 
@@ -775,7 +806,9 @@ class SetupLeaseElsewhere(SetupCase):
 
     def test_setup_under_another_sessions_lease_is_refused_and_makes_no_branch(self):
         before = self.heads()
-        self.assertSetupRefused(self.first_write(), before, "lease")
+        for form, call in (("the first write", self.first_write), ("--setup", self.setup_call)):
+            with self.subTest(form):
+                self.assertSetupRefused(call(), before, "lease")
 
 
 class SetupOldOrigin(SetupCase):
