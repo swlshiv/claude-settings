@@ -19,6 +19,7 @@
     python3 lint/compliance_probes.py ci <child root>
     python3 lint/compliance_probes.py test-pick <child root>
     python3 lint/compliance_probes.py lag <child root>
+    python3 lint/compliance_probes.py fixed-wait <child root>
     python3 lint/compliance_probes.py stale-cites <child root>
     python3 lint/compliance_probes.py artifacts <child root>
     python3 lint/compliance_probes.py lists <child root>
@@ -54,7 +55,8 @@ layout: lint/layout.json through lint/layout.py, plus the child's extras file. I
   told, so they are unknown. In a child that is not rolled out these are preview lines too, with no grade: `strict`
   counts them in its one miss for the roll-out.
 design: screen readiness against docs/design/. The shoot config names the screens, sizes and themes. The
-  shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. One token
+  shared `bin/shoot` is the screenshot command, and a config it would refuse is a gap. A root
+  `.claude/screens-ios.json`, the iPhone picture list, is a gap when `bin/screen-check` would refuse it. One token
   file: a `tokens.*` file (the layout's tokens path is one), tests and generated files aside. ui copy:
   ste_lint reads the text of every app screen file (lint/ui_suffixes.py screen_files). Each item has its own grade.
   It reads the strings a text sink takes in plain .js and .ts, and grades a gap for each app screen file that an
@@ -74,7 +76,8 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   path, the project file, the Kit package, Swift 6, the CI runner, the CI checks, slow tests (one gap line
   per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
   label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile, an action
-  file or a shell script sets `-collect-test-diagnostics never`), and account IDs in the repo. A repo with no
+  file or a shell script sets `-collect-test-diagnostics never`), account IDs in the repo, and `ui wait` (each tracked
+  UIWait.swift of an app with UI tests equals the skill's template but for line ends; it warns and never grades a miss). A repo with no
   iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
   one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
   with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
@@ -89,7 +92,8 @@ words: each retired word in a checked repo, one item per line: `  <word>: <file>
   it: its path, identifier, rule anchor, record slug and hook message reads, run on what the child's change
   adds against the merge base with its origin/main (the paths and lines its commits, work tree and untracked
   files add, as lint/check_glossary.py reads them); the whole tracked tree when it has no origin/main or no
-  merge base. The probe holds no list. A glossary that cannot be read, or has no rows, or a file that does not
+  merge base. A backticked slug in Markdown that names a tracked record (`<slug>.md` in a record folder or the notes
+  folder of the layout) is no item; the record's own new path still is. The probe holds no list. A glossary that cannot be read, or has no rows, or a file that does not
   parse, makes the group unknown. It prints the claude-settings commit whose glossary it read. A term of
   the child's own GLOSSARY.md, at its root, spans a retired word, as a claude-settings term does. A child
   term that repeats a claude-settings term, or is the retired word itself, does not. It is an item at its
@@ -296,6 +300,9 @@ ci: a child's CI against skill ci-hygiene, from tracked files: each workflow und
   Not read: a script that the scope step calls, a value set through GITHUB_ENV, and `paths:` and `branches:` filters.
 test-pick: how well the child picks the tests of a change. It runs skills/ci-hygiene/pick_check.py, the one home
   of that check, on the child and grades its report. It runs the child's own `select` command. Under `strict` alone,
+  it adds `--every-code-file`, so each code file is judged and not only the files of recent changes. Its
+  `every-code-file` line counts the files asked and is not graded; strict prints it on a pass too. A list cut at three
+  is followed by the command that prints every hit. Under `strict` alone too,
   the files of the child's `test-pick: shared` exception row go in as `--also`, and their `also` lines judge the row
   (class Exceptions). Out: a
   `missing-test`, `no-rule` or `pick-miss` line. Partial: a `shared` line, or no judged change that skips a test.
@@ -316,12 +323,21 @@ lag: the setup a child repo lacks, one `  <short name>: gap - <fix>` line per it
   because, until or since, in at least four words), is shown as `pinned on purpose` and is not an item. claude-settings and another
   owner's repo are n/a. No GitHub origin, or a file that cannot be read, is unknown. Not read: a pin in a .md or .json
   file, or one built from parts that are not in the file.
+fixed-wait: a warning group: `strict` and `parent` print its findings and count none. Each file of the child's whole
+  tree with a fixed wait, one item per file with the count per category and the first line. lint/find_time_pinned.py
+  chooses the files and judges them, and the group grades what its `--check` fails on (CHECK_FAILS): a `sleep`, an
+  `elapsed-assert` or a `retry`; and a `ui-wait`, a UI wait whose bound is not `UIWait.hang` (the finder's docstring
+  says which waits are UI waits), which `--check` allows. A hang guard (`wait-cap`, `test-cap`) and a finding that `time-pinned-ok` keeps are
+  no gap. A file it cannot read makes the group unknown unless a gap stands. A child where it reads no file is n/a.
 stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
   one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose
   new place is known (STALE003 <cite> moved to <path>): git renamed it there, or the one tracked file of its name holds
   like content. Not counted: a path with `...`, a new place named notes.md or README.md, a dead path with no new place, one
-  whose only match is a file of its name (shown as `no such file`), a line that also names the new path or its folder, and
-  a cite in a code fence, a CHANGELOG or a dated folder. n/a: no tracked .md. A git or file read that fails is unknown.
+  whose only match is a file of its name (shown as `no such file`), a line that also names the new path or its folder, a
+  dead path on a line marked `ste-disable-line STALE001` or STALE003, a cite in a code fence or a CHANGELOG, and a cite on
+  a page under a dated folder, save a line anchor past a file of that page's own folder, and a cite of a file moved in
+  that folder (a file there of the cite's name is its new place with no move in git only where the cite names that
+  folder or holds its date, or the page is `<stem>-notes.md` for a cite of `<stem>` with any ending). n/a: no tracked .md. A git or file read that fails is unknown.
 artifacts: a bare claude.ai artifact link or an unregistered `artifact:<id>` cite in a decision or a debt, by
   lint/check_artifact_cites.py `check`, one item per find. A find in a roadmap step is shown and not counted. With no
   record branch on origin the steps are said to be unknown, and the group is not. n/a: no decision, debt or step.
@@ -368,7 +384,8 @@ strict: every group but scorecard, and lint/find_copies.py, over one child in th
   score with ungraded lines shows them under its group line. They add nothing to the miss count.
   Each row the parent marks `hand:<id>` (HAND_FILES) is read from the `hand` group of the child's scorecard. A `gap`,
   `partial` or `out` reading is a miss. A `pass` whose source is not proven is unknown, and so is a missing, duplicate,
-  unknown or stale id. A marker is `<!-- hand:<id>[ n/a][ w<N>][ reads: <git pathspec> ...] -->`. A reading is stale
+  unknown or stale id. A marker is `<!-- hand:<id>[ n/a][ warn][ w<N>][ reads: <git pathspec> ...] -->`. On a `warn`
+  row, each of these prints one `warning:` line and counts as neither a miss nor an unknown. A reading is stale
   when a file that its row reads or that it cites changed since the named child commit, the scorecard aside; a row with
   no `reads:` reads every file. It is also stale when the row's text changed since the named parent commit and some
   change did not raise `w`. The group line may add `; child <sha>, parent <sha>: <id>, <id>` for rows read later.
@@ -445,11 +462,12 @@ import layout  # noqa: E402  the one home of every kind's path
 import git_reads  # noqa: E402  the one home of the shallow probe (hooks/git_reads.py)
 import ruled_store  # noqa: E402  the one home of a git status read of named paths (uncommitted_paths)
 import rule_audit  # noqa: E402  the one home of the live rule anchors
+import swift_scan  # noqa: E402  the one home of the Swift reader (lint/swift_scan.py)
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 from ui_suffixes import SCREEN_SUFFIXES, SCRIPT_UI_SUFFIXES, app_files, has_reader, screen_files  # noqa: E402  the screen files, and those ste_lint reads
-from shared_names import LOCK_FILES, SETTINGS_REPO, config_dir  # noqa: E402  the one home of the lock files, the repo name and the live config folder
+from shared_names import LOCK_FILES, SETTINGS_REPO, VERSION_HOME_FILES, config_dir  # noqa: E402  the one home of the lock and version files, the repo name and the live config folder
 from guard_core import CD_WORDS, GLUED_OPEN, INLINE_SCRIPT_SHELLS, basename, nested_script, resolve_command, segment_tokens, strip_redirections  # noqa: E402
 from guard_core import ASSIGNMENT, LOOP_KEYWORDS, split_segments, strip_heredoc_bodies  # noqa: E402
 from guard_core import WRAPPER_VALUE_FLAGS, _walk_wrappers, _wrapper_flags  # noqa: E402  the one home of a command wrapper's flags
@@ -809,6 +827,10 @@ def shoot_steps_ok(steps):
 # A dot folder holds a tool's copy (a vendored skill), and these folders hold another's code or a build's output: none
 # is the repo's own.
 NOT_OWN = re.compile(r"(^|/)(\.|node_modules/|vendor/|third_party/|dist/)")
+# The same for a read of what someone writes, where a repo's own dot folder counts (.github/, .githooks/, .claude/hooks/):
+# only a dot folder that holds a copy of a tool, or a build's output, is left out.
+TOOL_COPY = re.compile(r"(^|/)(\.(claude|agents|codex|cursor|gemini)/(skills|plugins|worktrees)/|\.github/skills/"
+                       r"|\.(yarn|venv|build)/|node_modules/|vendor/|third_party/|dist/)")
 # A file's own claim that a tool wrote it, as a comment or as a JSON key. A bare "generated" or "do not edit" is none:
 # a generator, a file that only names what it reads, and a list that asks for care are written by hand.
 SAYS_GENERATED = re.compile(
@@ -824,12 +846,12 @@ def says_generated(text):
 
 
 def hand_written(root, rel):
-    """False for a file that nobody writes by hand: not the repo's own (NOT_OWN), a lock file, a minified file, or one
+    """False for a file that nobody writes by hand: a tool's copy (TOOL_COPY), a lock file, a minified file, or one
     that says it is generated."""
     at = rel.rfind("/") + 1
     name = rel[at:]
     # the folders only: a dot file at hand, such as .zshrc, is the repo's own
-    if NOT_OWN.search(rel[:at]) or name in LOCK_FILES or ".min." in name.lower():
+    if TOOL_COPY.search(rel[:at]) or name in LOCK_FILES or ".min." in name.lower():
         return False
     return not says_generated(read(root, rel) or "")
 
@@ -989,9 +1011,10 @@ def own_scripts(root, files, excluded=True):
 
 
 def hidden_screen_copy(root, files):
-    """(entry, screen file) of each thing that hides screen text from the lint: an .ste-lint-exclude entry, a .ste
-    setting that excludes a file or turns a rule off, or a ste-disable mark. One that hides no error in a screen file
-    by a rule or a mark, or no screen file by a path, is none. A plain script counts only where it hides an error."""
+    """([(entry, screen file)] of each thing that hides screen text from the lint, [hidden scripts that cannot be read]).
+    Such a thing is an .ste-lint-exclude entry, a .ste setting that excludes a file or turns a rule off, or a ste-disable
+    mark. One that hides no error in a screen file by a rule or a mark, or no screen file by a path, is none. A plain
+    script counts only where it hides an error."""
     import ste_lint  # lazy, as in ui_copy_grade
     import stale_cites
     shown = screen_files(root, files)
@@ -1012,10 +1035,17 @@ def hidden_screen_copy(root, files):
     for rel in shown:
         hidden += set_excludes(rel)
     scripts = own_scripts(root, files)
+    unread = []
     for rel in own_scripts(root, files, excluded=False):
         by_path = set_excludes(rel) if rel in scripts else [(entry, rel) for entry, rx in entries if rx.match(rel)][:1]
-        if by_path and any(f.severity == "error" for f in whole.check_ui(
-                rel, ste_lint.read_ui_text(os.path.join(root, *rel.split("/"))), marks=False)):
+        if not by_path:
+            continue
+        try:
+            found = whole.check_ui(rel, ste_lint.read_ui_text(os.path.join(root, *rel.split("/"))), marks=False)
+        except Exception:  # ui_copy_grade reads no hidden file, so it is named here
+            unread.append(rel)
+            continue
+        if any(f.severity == "error" for f in found):
             hidden += by_path
     for rel in shown + scripts:
         if not (has_reader(rel) or rel.lower().endswith(SCRIPT_UI_SUFFIXES)):
@@ -1031,7 +1061,22 @@ def hidden_screen_copy(root, files):
         hidden += [("%s (%s)" % (code, name), rel) for code in sorted({f.code for f in unmarked} - linter.enabled)]
         hidden += [("ste-disable mark for %s on line %d" % (f.code, f.line), rel)
                    for f in unmarked if (f.line, f.code) not in marked]
-    return hidden
+    return hidden, unread
+
+
+def screen_list(root):
+    """(screen count, refusal) of the root's iPhone picture list by bin/screen-check's own reader, or None with no
+    list. A refusal gives no count. It reads this root alone and starts nothing."""
+    path = os.path.join(SHARED_TOOLS, "screen-check")
+    loader = importlib.machinery.SourceFileLoader("screen_check_for_design", path)
+    tool = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(tool)
+    if not os.path.exists(os.path.join(root, tool.CONFIG)):
+        return None
+    try:
+        return len(tool.read_config(root)["screens"]), ""
+    except tool.Stop as err:
+        return 0, one_line(str(err))
 
 
 def probe_design(root):
@@ -1053,6 +1098,11 @@ def probe_design(root):
         item("screens named", "pass", "%d route(s) in %s" % (len(config["routes"]), SHOOT_CONFIG))
         for key in ("sizes", "themes"):
             item(key + " named", "pass", ("%s in %s" % (config[key], SHOOT_CONFIG)) if key in config else "shoot's default")
+    listed = screen_list(root)
+    if listed is not None:
+        count, why_not = listed
+        item("iphone pictures", "gap" if why_not else "pass",
+             why_not or "%d screen(s) in .claude/screens-ios.json" % count)
     own, lost = own_screenshot_command(root, files)
     beside = [name for name, text in own if takes_picture(text)] if config is not None else []
     if beside:
@@ -1075,10 +1125,12 @@ def probe_design(root):
         item("token file", "partial", "%d token sources: %s" % (len(sources), ", ".join(sources)))
     item("ui copy", *ui_copy_grade(root, files))
     try:
-        hidden = hidden_screen_copy(root, files)
+        hidden, unread = hidden_screen_copy(root, files)
     except Exception as err:
         item("ui copy", "unknown", "what hides screen text cannot be read: %s" % one_line(str(err)))
-        hidden = []
+        hidden, unread = [], []
+    if unread:
+        item("ui copy", "unknown", "what hides screen text cannot be read: %s" % ", ".join(unread))
     for entry, rel in hidden:
         item("ui copy", "gap", "%s hides screen file %s" % (entry, rel))
     if not is_settings(root, live_anchors()):  # claude-settings is the tools' home
@@ -1578,6 +1630,9 @@ def probe_playwright(root):
 
 IOS_TARGETS = ("phone", "testflight", "native-check")
 WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
+# The one home of the UI tests' wait bound: each app commits an equal copy of it.
+IOS_UI_WAIT = os.path.join(os.path.dirname(HERE), "skills", "ios-apps", "templates", "native", "__APP__UITests",
+                           "UIWait.swift.tmpl")
 PBXPROJ = re.compile(r"(^|/)[^/]+\.xcodeproj/project\.pbxproj$")
 XCODEGEN = re.compile(r"(^|/)project\.yml$")
 SWIFT_VERSION = re.compile(r"\bSWIFT_VERSION\s*[:=]\s*\"?([0-9][0-9.]*)")
@@ -2081,6 +2136,48 @@ def ios_sources(root, files):
             [f for f, text in specs.items() if text is None])
 
 
+def file_bytes(path):
+    """The bytes of the file at `path` with CRLF read as LF, so a checkout's line ends are no difference; None when
+    it cannot be read."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read().replace(b"\r\n", b"\n")
+    except OSError:
+        return None
+
+
+def swift_code(source):
+    """`source`, a Swift file's text, without its comments and the text of its strings."""
+    source = source.replace("\r\n", "\n")
+    comments, strings = swift_scan.scan(source)
+    kept, done = [], 0
+    for start, end in sorted(comments + [span for literal in strings for span in literal.spans]):
+        kept.append(source[done:start])
+        done = end
+    return "".join(kept + [source[done:]])
+
+
+def ui_wait(root, files):
+    """(grade, why) of the `ui wait` item, or None for an app with no UI tests: a tracked Swift file whose code names
+    XCUIApplication. The grade is `pass` or `warning`, never a miss."""
+    swift = [f for f in files if f.endswith(".swift")]
+    sources = {f: read(root, f) for f in swift}
+    lost = [f for f, source in sources.items() if source is None]
+    if not any(source is not None and "XCUIApplication" in swift_code(source) for source in sources.values()):
+        return ("warning", "%s cannot be read, so whether the app has UI tests is unknown" % ", ".join(lost)) if lost else None
+    home = file_bytes(IOS_UI_WAIT)
+    if home is None:
+        return "warning", "the template UIWait.swift.tmpl of skill ios-apps cannot be read, so no copy is compared"
+    copies = {f: file_bytes(os.path.join(root, *f.split("/"))) for f in swift if f.split("/")[-1] == "UIWait.swift"}
+    if not copies:
+        return "warning", "the UI tests hold no UIWait.swift; copy the UIWait.swift.tmpl of skill ios-apps"
+    off = ["%s %s" % (f, "cannot be read" if data is None else "differs from the template of skill ios-apps")
+           for f, data in copies.items() if data != home]
+    if off:
+        return "warning", "; ".join(off)
+    return "pass", "%s equals the template of skill ios-apps" % ", ".join(copies)
+
+
 def newer_xcode(label):
     """True for a preview image `xcode-<N>` whose Xcode major is greater than the pinned image's."""
     major = label[len("xcode-"):]
@@ -2317,6 +2414,13 @@ def probe_ios(root):
              "; ".join(ids + overrides) + "; the default home is ~/.config/ios-ship/account.json", named)
     else:
         item("account ids", "pass", "none in the repo", named)
+    waits = ui_wait(root, files)
+    if waits:
+        grade, why = waits
+        if grade == "warning":  # beside the grades, so it changes neither the verdict nor the exit code
+            lines.append("  ui wait: warning - %s" % why)
+        else:
+            item("ui wait", grade, why)
     worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
     return finish("ios", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
@@ -2798,6 +2902,16 @@ def probe_words(root):
     if "GLOSSARY.md" in files and child is None:  # an unread child glossary hides each clash: unknown, not clean
         raise CannotRun("the child's GLOSSARY.md cannot be read as UTF-8")
     spans = check_glossary.child_spans(check_glossary.rows(child.lstrip("\ufeff")), table) if child else []
+    import check_record_slugs  # the one home of the record and notes folders
+    try:
+        folders = check_record_slugs.record_dirs(root) + (check_record_slugs.note_dir(root),)
+    except layout.LayoutError as err:
+        raise CannotRun("the record folders cannot be found: %s" % err)
+    held = set(files)
+
+    def recorded(slug):  # a tracked record, cited by its name
+        return check_glossary.record_slug(slug, folders, held.__contains__)
+
     clashes = check_glossary.child_clashes(child.lstrip("\ufeff"), table) if child else []
 
     def add(rel, line, problem, detail):
@@ -2871,7 +2985,7 @@ def probe_words(root):
             if body.startswith("\ufeff"):  # the check's own read uses utf-8-sig; a BOM would fail the Python parse
                 body = body[1:]
             try:
-                problems = check_glossary.code_problems(rel, body, table, lines, spans, prose=False)
+                problems = check_glossary.code_problems(rel, body, table, lines, spans, prose=False, recorded=recorded)
             except SyntaxError as err:
                 raise CannotRun("%s does not parse (%s)" % (rel, err.msg))
             for problem in problems:  # "<rel>:<line>: <where> uses '<word>'; ..."
@@ -6784,6 +6898,48 @@ def probe_ci(root):
     return finish("ci", lines, "in shape", 0)
 
 
+def probe_fixed_wait(root):
+    import find_time_pinned as finder  # the one home of which files are read and what is a fixed wait
+    seen, scan = [], finder.scan_file
+
+    def counted(top, rel, kind):
+        seen.append(rel)
+        return scan(top, rel, kind)
+
+    # The finder's report does not say whether it read any file, which is what tells n/a from in shape.
+    finder.scan_file = counted
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            finder.main([root, "--check", "--json"])
+    finally:
+        finder.scan_file = scan
+    try:
+        found = json.loads(out.getvalue())
+    except ValueError:
+        raise CannotRun("find_time_pinned.py: %s" % one_line(out.getvalue()))
+    waits = {}  # path -> the findings that the group grades
+    graded = finder.CHECK_FAILS + (finder.UI_WAIT,)
+    for finding in found["findings"]:
+        if finding["category"] in graded:
+            waits.setdefault(finding["path"], []).append(finding)
+    lines = []
+    for rel, hits in sorted(waits.items()):
+        kinds = [hit["category"] for hit in hits]
+        counts = ", ".join("%s %d" % (name, kinds.count(name)) for name in graded if name in kinds)
+        lines.append("  %s: gap - %s, first at line %d (find_time_pinned.py)"
+                     % (rel, counts, min(hit["line"] for hit in hits)))
+    unread = [entry["path"] for entry in found["unread"]]
+    lines += unread_lines(unread)
+    if waits:
+        return finish("fixed-wait", lines, "out - %d file(s) with a fixed wait" % len(waits), 1)
+    if unread:
+        return finish("fixed-wait", lines, "unknown - %d file(s) cannot be read" % len(unread), 2)
+    if not seen:
+        return finish("fixed-wait", lines, "n/a - no file the finder reads", 0)
+    return finish("fixed-wait", lines, "in shape - %d file(s) read" % len(seen), 0)
+
+
 def pick_line_kinds():
     """pick_check.LINE_KINDS, read beside this file: a case may point PICK_CHECK at a stub."""
     folder = os.path.join(os.path.dirname(HERE), "skills", "ci-hygiene")
@@ -6795,13 +6951,15 @@ def pick_line_kinds():
     return LINE_KINDS
 
 
-# What a strict run asks of the test-pick probe beyond its root: the files of the child's shared exception row, each
+# The files of the child's shared exception row, which a strict run asks the test-pick probe about, each
 # mapped to pick_check's answer (`213/319 wide`, `no rule`, `gone`), or None while unread. Empty outside strict and with no row.
 PICK_ALSO = {}
+# The pick_check flag of a strict run, which judges each code file that HEAD holds. Empty outside strict.
+PICK_EVERY = []
 
 
 def probe_test_pick(root):
-    argv = [sys.executable, PICK_CHECK, "--root", root] + ["--also=" + path for path in PICK_ALSO]
+    argv = [sys.executable, PICK_CHECK, "--root", root] + ["--also=" + path for path in PICK_ALSO] + PICK_EVERY
     try:
         code, output, hung = _nowindow.run_until_hang(argv, stdin=subprocess.DEVNULL)
     except OSError as err:
@@ -6827,7 +6985,7 @@ def probe_test_pick(root):
         if words[0] in PICK_ALSO:
             PICK_ALSO[words[0]] = " ".join(words[1:])
     skips = found.get("skip-any", [""])[0]
-    lines = []
+    lines, cut = [], False
     for kind, grade in (("missing-test", "gap"), ("select-failed", "unknown"), ("no-rule", "gap"),
                         ("pick-miss", "gap"), ("stale-case", "unknown"),
                         ("shared", "partial"), ("whole-tree", None)):
@@ -6835,6 +6993,11 @@ def probe_test_pick(root):
         if hits:
             detail = "%s (pick_check.py)" % cut_list.joined(hits, 3)
             lines.append("  %s: %s%s" % (kind, grade + " - " if grade else "", detail))
+            cut = cut or bool(grade) and len(hits) > 3
+    lines += ["  every-code-file: %s (pick_check.py)" % hit for hit in found.get("every-code-file", [])]
+    if cut and PICK_EVERY:
+        shown = '"%s"' % root if " " in root else root
+        lines.append("  every hit: python3 ~/.claude/skills/ci-hygiene/pick_check.py --root %s --every-code-file" % shown)
     if found.keys() & {"missing-test", "no-rule", "pick-miss"}:
         verdict, code = "out", 1
     elif "stale-case" in found:  # a stored run that was not judged proves nothing about the pick
@@ -7296,10 +7459,12 @@ def new_home(root, cite, named, renamed, files):
     return named if named and like_content(root, cite, named) else None
 
 
+DAY = r"20\d\d-\d\d-\d\d"
+
+
 def of_its_day(rel):
-    """True for a page that records a day: a change log, or a page under a folder named for a date."""
-    return (posixpath.basename(rel).lower().startswith("changelog")
-            or bool(re.search(r"20\d\d-\d\d-\d\d", posixpath.dirname(rel))))
+    """True for a page under a folder named for a date, which records that day."""
+    return bool(re.search(DAY, posixpath.dirname(rel)))
 
 
 def tells_of_the_move(line, new, runs):
@@ -7331,19 +7496,32 @@ def probe_stale_cites(root):
         return rows, stale_cites.fenced_lines(rows)
 
     for (rel, number, code), messages in sorted(found.items()):
-        if of_its_day(rel):
+        if posixpath.basename(rel).lower().startswith("changelog"):
             continue
         rows, fenced = page(rel)
         if number in fenced:
             continue
+        # A dated page records its day, so its cites stand, save a cite of a file that sits in the page's own folder.
+        own = posixpath.dirname(rel) if of_its_day(rel) else None
         for message in messages:
             if code == "STALE003":
                 # Only a move counts. A record may speak of a file that is gone, and `...` elides a path.
-                if "..." in message.cite:
+                # STALE001 is the mark the range check asks for on a gone path, so it holds here too.
+                if "..." in message.cite or "STALE001" in stale_cites.disabled(rows[number - 1]):
                     continue
-                new = new_home(root, message.cite, message.moved_to, renamed, files)
+                # A dated page's own file, cited by a wrong path, needs no move in git to be the place meant.
+                # Its name alone may be another file's, so the cite names the page's folder or holds that folder's date, or
+                # the page is named for that file, as `x-notes.md` is for `x.html`.
+                beside, stem = None, posixpath.splitext(posixpath.basename(message.cite))[0]
+                if own is not None and (posixpath.basename(posixpath.dirname(message.cite)) == posixpath.basename(own)
+                                        or re.findall(DAY, own)[-1] in message.cite
+                                        or posixpath.basename(rel) == stem + "-notes.md"):
+                    beside = posixpath.join(own, posixpath.basename(message.cite))
+                new = beside if beside in files else new_home(root, message.cite, message.moved_to, renamed, files)
                 # A file name as common as these two says nothing about where this one went.
                 if posixpath.basename(new or message.moved_to or "") in ("", "notes.md", "README.md"):
+                    continue
+                if own is not None and (new is None or posixpath.dirname(new) != own):
                     continue
                 if new is None:
                     # Not indented: strict adds a group's indented lines to its first miss.
@@ -7352,6 +7530,8 @@ def probe_stale_cites(root):
                 if tells_of_the_move(rows[number - 1], new, stale_cites.RUN_RE):
                     continue
                 message = "%s moved to %s" % (message.cite, new)
+            elif own is not None and posixpath.dirname(message.split(":", 1)[0]) != own:
+                continue
             items.append("  %s line %d: gap - %s %s" % (rel, number, code, message))
     return graded("stale-cites", items, notes)
 
@@ -7840,7 +8020,7 @@ def probe_map(root):
 
 
 TV_ALIASES = {"nodejs": "node", "golang": "go"}
-TV_HOME_FILES = (".nvmrc", ".node-version", ".python-version", ".tool-versions")  # root files only
+TV_HOME_FILES = VERSION_HOME_FILES  # root files only
 TV_PLAIN_HOMES = {".nvmrc": "node", ".node-version": "node", ".python-version": "python"}
 TV_KNOWN = {"python", "node", "go"}  # read on any step, beside each tool a home or a setup action names
 TV_READS_TOOL_VERSIONS = {"python", "node"}  # setup-go reads a `golang` line there and no `go` line, so no edit tells it to
@@ -8551,9 +8731,13 @@ GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanec
           "secrets": probe_secrets, "scripts": probe_scripts, "markers": probe_markers, "map": probe_map,
           "hookpaths": probe_hookpaths, "ci": probe_ci, "test-pick": probe_test_pick, "lag": probe_lag, "scorecard": scorecard,
           "stale-cites": probe_stale_cites, "artifacts": probe_artifacts, "lists": probe_lists,
-          "suites": probe_suites, "tool-versions": probe_tool_versions}
+          "suites": probe_suites, "tool-versions": probe_tool_versions,
+          "fixed-wait": probe_fixed_wait}
 # The groups that strict leaves out: scorecard reads stdin and writes the child's scorecard file.
 NOT_STRICT = ("scorecard",)
+# A new group warns until the owner has its trial numbers: `strict` and `parent` print its findings and count none
+# (decision `strict-run`).
+WARNING_GROUPS = ("fixed-wait",)
 
 
 # The events whose hook can answer allow for a tool call.
@@ -8885,6 +9069,10 @@ def main_parent(argv):
         if group in PARENT_SKIPS:
             print("%s: n/a on parent - %s" % (group, PARENT_SKIPS[group]))
             continue
+        if group in WARNING_GROUPS:
+            report_only(group, root)
+            sys.stdout.flush()
+            continue
         try:
             codes.add(parent_group(group, probe, root))
         except CannotRun as err:
@@ -8957,7 +9145,7 @@ def one_line(text):
     return " ".join(str(text).split())
 
 
-UNCOUNTED = ("excepted", "left", "note")  # classes that strict prints and counts neither as a miss nor as an unknown
+UNCOUNTED = ("excepted", "left", "note", "warn")  # classes that strict prints and counts neither as a miss nor as an unknown
 
 
 def judge(group, text, exceptions=None, left_out=None):
@@ -8975,6 +9163,8 @@ def judge(group, text, exceptions=None, left_out=None):
             rows.append(("unknown", "%s: unknown - %s" % (group, one_line(line).removeprefix(LAG_UNREAD_LINE))))
             if exceptions:
                 exceptions.unread_groups.add(group)
+        elif group == "test-pick" and line.strip().startswith("every-code-file: "):  # what was asked, on a pass too
+            rows.append(("note", one_line(line)))
         elif line.strip().startswith(EXEMPTION_PASSES + ": "):
             rows.append(("exemption", "%s: %s" % (group, one_line(line))))
         elif item:
@@ -9109,15 +9299,16 @@ def strict_child(root):
 # up to the next item or heading.
 HAND_FILES = (("skills/compliance-check/probes.md", "Probes per group", r"(?m)^\|.*"),
               ("skills/ci-hygiene/SKILL.md", "Audit a repo", r"(?ms)^\d+\. .*?(?=^\d+\. |^#{1,6} |\Z)"))
-HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)?(?: w(\d+))?(?: reads:((?: [^\s>]+)+))? -->")
+HAND_MARK = re.compile(r"<!-- hand:([\w.-]+)( n/a)?( warn)?(?: w(\d+))?(?: reads:((?: [^\s>]+)+))? -->")
 HAND_ANY = re.compile(r"<!-- hand:.*?(?:-->|$)")  # a marker, one that HAND_MARK cannot parse included
 # One pair of the gap cell of the `hand` group line; a pair after the first names the rows that were read at it.
 HAND_HEAD = re.compile(r"child ([0-9a-f]{40}), parent ([0-9a-f]{40})(?:: ([\w.-]+(?:, [\w.-]+)*))?")
 HAND_MISS = ("gap", "known gap", "partial", "out", "not rolled out")
 QUOTE_MIN = 12  # characters of a quote from a cited line
 # may_na: the marker allows n/a. words: the row without its markers. raised: the marker's w number. reads: the git
-# pathspecs of the files the row reads, empty when any file can break its answer.
-HandRow = collections.namedtuple("HandRow", "may_na words raised reads")
+# pathspecs of the files the row reads, empty when any file can break its answer. warn: a fault of its reading is a
+# warning, and counts neither as a miss nor as an unknown.
+HandRow = collections.namedtuple("HandRow", "may_na words raised reads warn")
 
 
 def hand_rows(text, heading, row):
@@ -9136,10 +9327,10 @@ def hand_rows(text, heading, row):
         for mark in HAND_ANY.findall(block):
             found = HAND_MARK.fullmatch(mark)
             if found:
-                name, na, raised, reads = found.groups()
-                rows[name] = HandRow(bool(na), words, int(raised or 0), tuple((reads or "").split()))
+                name, na, warn, raised, reads = found.groups()
+                rows[name] = HandRow(bool(na), words, int(raised or 0), tuple((reads or "").split()), bool(warn))
             else:  # kept under its raw text, so it has no reading and is never dropped
-                rows[mark] = HandRow(False, words, 0, ())
+                rows[mark] = HandRow(False, words, 0, (), False)
     return rows
 
 
@@ -9347,7 +9538,8 @@ def named_files(paths):
 
 
 def strict_hand(root, repo, exceptions=None, only=None, passed=None):
-    """(miss and unknown rows, the lines that show what strict did not check, hand rows) of the child's readings. With
+    """(miss, unknown and warning rows, the lines that show what strict did not check, hand rows) of the child's
+    readings. A `warn` row with a fault gives one warning row, and is not counted as read when unread. With
     `only`, a marker id, that row's reading is judged and no other. `passed` gets {id: finding} of each proven `pass`."""
     parent = os.path.dirname(HERE)
     marks = {}
@@ -9378,9 +9570,14 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
     rows, notes = [], []
     if heads[0][0] != "in shape":
         rows.append(("unknown", "hand: unknown - the group line scores `%s`, not `in shape`" % heads[0][0]))
+    held = {}  # {id of a `warn` row: its faults}
+
+    def place(rid):
+        return held.setdefault(rid, []) if rid in marks and marks[rid].warn else rows
+
     for rid in sorted(twice):
         if not only or rid == only:
-            rows.append(("unknown", "hand: %s: unknown - the group line names it twice" % rid))
+            place(rid).append(("unknown", "hand: %s: unknown - the group line names it twice" % rid))
     for rid in () if only else sorted((set(readings) | named) - set(marks)):
         rows.append(("unknown", "hand: %s: unknown - no marker has this id" % rid))
     changes = {}  # {child commit: the files but the scorecard that changed since it, or None}
@@ -9427,16 +9624,17 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
                          (re.fullmatch(r"(.+):([0-9]+)", part.strip()) for part in source.split(",")) if found}
                 moved = row_changes(root, child_sha, mark.reads, cited, changed)
                 if moved is None:
-                    rows.append(("unknown", one_line('hand: %s: unknown - stale: git cannot compare child %s with HEAD for '
+                    place(rid).append(("unknown", one_line('hand: %s: unknown - stale: git cannot compare child %s with HEAD for '
                                                      'its list "%s"' % (rid, child_sha[:7], " ".join(mark.reads)))))
                 elif moved:
-                    rows.append(("unknown", one_line("hand: %s: unknown - stale: files this row reads changed since child "
+                    place(rid).append(("unknown", one_line("hand: %s: unknown - stale: files this row reads changed since child "
                                                      "%s: %s" % (rid, child_sha[:7], named_files(moved)))))
                 if exceptions and (moved or moved is None):  # a stale reading proves no pass, so its row is not stale
                     exceptions.unread.add("hand: %s" % rid)
             if grade in HAND_MISS:
                 row = ("miss", one_line("hand: %s: %s - %s (%s)" % (rid, grade, finding, source)))
-                rows.append(exceptions.apply("hand: %s" % rid, grade, finding, row) if exceptions else row)
+                place(rid).append(exceptions.apply("hand: %s" % rid, grade, finding, row)
+                                  if exceptions and not mark.warn else row)
             elif grade != "pass":
                 fault = "`%s` is no grade of a reading: pass, gap, partial or out" % grade
             elif finding.startswith("n/a:"):
@@ -9465,10 +9663,16 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
             if not fault and changed and mark.reads and moved == []:
                 kept.setdefault(child_sha, []).append(rid)
         if fault:
-            rows.append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
+            place(rid).append(("unknown", one_line("hand: %s: unknown - %s" % (rid, fault))))
             if exceptions:
                 exceptions.unread.add("hand: %s" % rid)
     for child_sha, ids in unlisted.items():
+        for rid in [rid for rid in ids if marks[rid].warn]:
+            place(rid).append(("unknown", one_line("hand: %s: unknown - stale: the row lists no files it reads, and files "
+                                                   "changed since child %s" % (rid, child_sha[:7]))))
+        ids = [rid for rid in ids if not marks[rid].warn]
+        if not ids:
+            continue
         rows.append(("unknown", one_line("hand: unknown - stale: %d row(s) list no files they read, and files changed since "
                                          "child %s: %s; read again: %s"
                                          % (len(ids), child_sha[:7], named_files(sorted(changes[child_sha])),
@@ -9476,7 +9680,17 @@ def strict_hand(root, repo, exceptions=None, only=None, passed=None):
     for child_sha, ids in kept.items():
         notes.append("hand: %d row(s) kept, no file they read changed since child %s: %s"
                      % (len(ids), child_sha[:7], ", ".join(ids)))
-    return rows, notes, len(marks)
+    unread = 0
+    for rid, faults in held.items():
+        if not faults:
+            continue
+        # One line: the miss when there is one, since it says what the gap is.
+        line = next((line for kind, line in faults if kind == "miss"), faults[0][1])
+        rows.append(("warn", "warning: " + line))
+        unread += any(kind == "unknown" for kind, _ in faults)
+        if exceptions:  # its item is not judged, so no exception row of it is stale
+            exceptions.unread.add("hand: %s" % rid)
+    return rows, notes, len(marks) - unread
 
 
 # The named exceptions of a strict run, beside this file (decision `strict-run`). Only the parent's copy is read.
@@ -9490,8 +9704,8 @@ class Exceptions:
     A row excuses a miss of its own item and grade in its own repo. A row with a fault excuses nothing and is a miss
     in each run. A stale row of this child is a miss: its item passes.
 
-    The shared row is judged by its own files (`picked`) instead, since a `shared` line names only files a recent
-    change holds. It is in use when one of them is wide. A narrow or gone file is a miss, and so is a file that no rule
+    The shared row is judged by its own files (`picked`) instead, since a `shared` line is cut at three files and names
+    no data file that no recent change holds. It is in use when one of them is wide. A narrow or gone file is a miss, and so is a file that no rule
     names a test for. It is stale when none of its files is wide, has no rule or had a failed select."""
 
     def __init__(self, repo):
@@ -9679,9 +9893,14 @@ def main_strict(argv):
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"  # a probe that runs the child's code leaves no cache in its tree
         PICK_ALSO.clear()
         PICK_ALSO.update(exceptions.picked)
+        PICK_EVERY[:] = ["--every-code-file"]
+        warnings = []
         RETIRED_WHOLE_TREE = True
         for group in GROUPS:
-            if group not in NOT_STRICT:
+            if group in WARNING_GROUPS:
+                exceptions.unread_groups.add(group)  # its rows are not judged, so no exception row of it is stale
+                warnings += ["warning: " + line for _, line in strict_group(group, root)]
+            elif group not in NOT_STRICT:
                 rows += strict_group(group, root, exceptions, lag_left_out(root, rows) if group == "lag" else None)
         rows += strict_copies(root)
         rows += strict_agents(root)
@@ -9689,11 +9908,12 @@ def main_strict(argv):
         RETIRED_WHOLE_TREE = False
         exceptions.picked.update(PICK_ALSO)
         PICK_ALSO.clear()
+        PICK_EVERY.clear()
         os.environ.clear()
         os.environ.update(before)
         sys.dont_write_bytecode = bytecode
     rows += exceptions.own_rows()
-    notes += exceptions.use_lines()
+    notes += warnings + exceptions.use_lines()
     for line in [line for _, line in rows] + notes:
         print(line)
     rows = [row for row in rows if row[0] not in UNCOUNTED]  # shown above, and neither a miss nor an unknown

@@ -1,0 +1,1 @@
+- phone-check-name-newline: `actions/phone-install/phone_install.py --check` prints the phone's DeviceName as the phone gives it, so a name with a line break could write a line of its own in a job log, a workflow command included. Only the owner can name the phone. The note follows the script from swlshiv/degen. Seen: 2026-12-28 x1

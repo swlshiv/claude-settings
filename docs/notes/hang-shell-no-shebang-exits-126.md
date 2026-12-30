@@ -1,0 +1,1 @@
+- hang-shell-no-shebang-exits-126: `bin/hang-shell` exits 126 with `Exec format error` when its command is an executable script with no `#!` line. `bin/sim-test` runs a `--hold -- CMD` command under it, so the hold ends at once. Exit 126 reads as "not executable", not as a missing `#!` line. Seen: 2026-12-30 x1

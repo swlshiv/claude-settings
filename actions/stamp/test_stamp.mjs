@@ -8,7 +8,7 @@
 
 import "../../lint/_test_git.mjs";  // test-run signing opt-out (lint/_test_git.mjs)
 import assert from "node:assert/strict";
-import { symlinkSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, statSync, realpathSync, openSync, closeSync } from "node:fs";
+import { symlinkSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, statSync, realpathSync, openSync, closeSync, renameSync } from "node:fs";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -1410,6 +1410,14 @@ process.on("exit", () => fs.writeFileSync(env[${JSON.stringify(GRACE_LEFT)}], "g
 const t = setInterval(() => { if (fs.existsSync(env[${JSON.stringify(GRACE_EXIT)}])) { clearInterval(t); setTimeout(() => {}, ${GRACE_TAKES_MS}); } }, 20); // ${pidFile}`;
 }
 
+// Writes a file that a reader takes whole: once it exists it is complete. Its source also goes into the
+// fakes' own processes, so it reads nothing outside its arguments.
+function writeWhole(fs, file, data) {
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, data);
+  fs.renameSync(tmp, file);
+}
+
 function hangCommand(pidFile, kind) {
   const escape = kind === "escape" || kind === "grace";
   const winOrphan = kind === "orphan" && !POSIX;
@@ -1419,7 +1427,7 @@ function hangCommand(pidFile, kind) {
     : `{ stdio: "inherit" }`;
   const start = kind === "clean" ? "const c = { pid: process.pid };\n"
     : `const c = require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(sleeper)}], ${spawnOpts});\n${escape ? "c.unref();\n" : ""}`;
-  return `${start}require("fs").writeFileSync(${JSON.stringify(pidFile)}, process.pid + " " + c.pid);
+  return `${start}(${writeWhole})(require("fs"), ${JSON.stringify(pidFile)}, process.pid + " " + c.pid);
 ${kind === "hold" ? "setInterval(() => {}, 1e9);" : "process.exit(0);"}
 // ${pidFile}`;
 }
@@ -1654,13 +1662,14 @@ test("watchdog, CI on Windows: no Job Object fails the run with a line starting 
 // Each case returns early on Windows, which cannot start a script as powershell.
 const JOB_SPEED = 20; // 60 s passes in 3 s, so a fake helper's start stays well inside it
 const JOB_PRELOAD = `
-import { writeFileSync } from "node:fs";
+import { writeFileSync, renameSync } from "node:fs";
+${writeWhole}
 if ((process.argv[1] || "").endsWith("test_stamp.mjs")) {
   const speed = Number(process.env.FAKE_SPEED);
   const real = Date.now, t0 = real();
   Date.now = () => t0 + (real() - t0) * speed;
   if (process.env.${CHILD} === "1") {
-    writeFileSync(process.env.FAKE_CHILD, JSON.stringify({ pid: process.pid, goWait: process.env.STAMP_SUITE_GO_WAIT_MS }));
+    writeWhole({ writeFileSync, renameSync }, process.env.FAKE_CHILD, JSON.stringify({ pid: process.pid, goWait: process.env.STAMP_SUITE_GO_WAIT_MS }));
   } else {
     Object.defineProperty(process, "platform", { value: "win32" });
     for (const name of ["setTimeout", "setInterval"]) {
@@ -1744,6 +1753,38 @@ function fakeJobRun(dir, helpers, ci, speed) {
   }
   return { ...r, ms: performance.now() - t0, events: job.events(), started: job.started(), child: job.child() };
 }
+
+// Stops a fake's process between the create and the write of the FAKE_CUT file, as a kill there would.
+const CUT_PRELOAD = `
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = fs.writeFileSync;
+fs.writeFileSync = (file, data, opts) => {
+  if (!String(file).startsWith(process.env.FAKE_CUT)) return real(file, data, opts);
+  real(file, "");
+  process.exit(7);
+};
+syncBuiltinESMExports();
+`;
+
+test("fakes: a write cut between create and write leaves no half file for the reader of the child or pid file", () =>
+  withTempDir((dir) => {
+    const job = fakeJob(dir, "ok", true);
+    const cut = join(job.run, "cut.mjs"), stub = join(job.run, "test_stamp.mjs"), pidFile = join(job.run, "pids");
+    writeFileSync(cut, CUT_PRELOAD);
+    writeFileSync(stub, ""); // the job preload acts on this name; no suite runs
+    // The cut loads first, so the job preload's own import of writeFileSync is the cut one.
+    const options = `--import=${pathToFileURL(cut).href} ${job.env.NODE_OPTIONS}`;
+    const cutRun = (file, args) => shSync(process.execPath, args,
+      { env: { ...job.env, NODE_OPTIONS: options, [CHILD]: "1", FAKE_CUT: file }, encoding: "utf8", timeout: JOB_HANG_GUARD_MS });
+    const childRun = cutRun(job.env.FAKE_CHILD, [stub]);
+    assert.equal(childRun.status, 7, `scope: the child-file write was not cut\n${childRun.stderr}`);
+    assert.doesNotThrow(job.child, "the reader found a half-written child file");
+    assert.equal(job.child(), null);
+    const pidRun = cutRun(pidFile, ["-e", hangCommand(pidFile, "clean")]);
+    assert.equal(pidRun.status, 7, `scope: the pid-file write was not cut\n${pidRun.stderr}`);
+    assert.deepEqual(readPids(pidFile), [], "the reader found a half-written pid file");
+  }));
 
 // The number every CI step's hang stop uses, read from its home.
 function hangSeconds() {
@@ -2392,7 +2433,7 @@ if (process.env[CHILD] !== "1") {
 else {
   const run = process.env[HANG] ? [hangFixture(process.env[HANG_KIND] ?? "hold")] : tests;
   // The grace case reads whether the grace sleeper was still alive when this suite child exited.
-  if (process.env[GRACE_EXIT]) process.on("exit", () => writeFileSync(process.env[GRACE_EXIT], existsSync(process.env[GRACE_LEFT]) ? "gone" : "alive"));
+  if (process.env[GRACE_EXIT]) process.on("exit", () => writeWhole({ writeFileSync, renameSync }, process.env[GRACE_EXIT], existsSync(process.env[GRACE_LEFT]) ? "gone" : "alive"));
   let failed = 0;
   waitForGo();
   for (const { name, fn } of run) {

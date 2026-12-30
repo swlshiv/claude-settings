@@ -304,20 +304,21 @@ def argv_nodes(tree):
             handed = [a for n in nodes if isinstance(n, ast.Call) for a in [spawn_argument(n, helpers)] if a is not None]
             parts = [part for a in handed for part in argv_parts(a)]
             names = {p.id for p in parts if isinstance(p, ast.Name)}
+            added = []  # what goes in after the head, which is no vector of the function's own
             for node in nodes:
                 if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
                     targets = node.targets if isinstance(node, ast.Assign) else [node.target]
                     if node.value is not None and any(isinstance(t, ast.Name) and t.id in names for t in targets):
-                        parts.extend(argv_parts(node.value))
+                        (added if isinstance(node, ast.AugAssign) else parts).extend(argv_parts(node.value))
                 elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.args
                       and node.func.attr in ("extend", "append", "insert") and isinstance(node.func.value, ast.Name)
                       and node.func.value.id in names):
-                    parts.extend(argv_parts(node.args[-1]))
-            out.update(id(p) for p in parts if isinstance(p, (ast.List, ast.Tuple)))
+                    added.extend(argv_parts(node.args[-1]))
+            out.update(id(p) for p in parts + added if isinstance(p, (ast.List, ast.Tuple)))
             if scope is not tree:
                 params = [a.arg for a in scope.args.posonlyargs + scope.args.args]
                 skip = 1 if params[:1] in (["self"], ["cls"]) else 0
-                for part in (p for a in handed for p in argv_parts(a)):
+                for part in parts:
                     if isinstance(part, ast.Name) and part.id in params[skip:]:
                         helpers[scope.name] = (part.id, params.index(part.id) - skip)
         if len(helpers) == before:

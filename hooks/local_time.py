@@ -73,6 +73,8 @@ per ArtifactData call. Files are written only when a read of `answers` returns a
 and the pagenotes file. `bin/mail take` saves a captured answer's note through the same function (save_page_notes),
 with the mail's address in the key.
 
+Each UserPromptSubmit also prints the behind-main line when clean_forward.behind_line, which states the cost, gives one.
+
 Each UserPromptSubmit in a repo with a waiting page also prints the page-behind or freshness-unknown line, once per session
 per version of main's page.html (decision page-stale-publish; stale_pages.turn_line). A checkout with no extras file reads the
 default branch's file. A hosted repo (lint/layout.py hosted_page) prints no line. A repo with a swlshiv origin and the default
@@ -786,6 +788,19 @@ def page_behind_line(raw):
         sys.path[:] = saved  # stale_pages puts lint folders first; no later import of this hook may resolve there
 
 
+def behind_main_line(raw):
+    """Prints clean_forward.behind_line for the payload's session, which states the cost. Every prompt, a notice too: a
+    lane is mostly driven by those. Advisory: an error goes to stderr."""
+    try:
+        import clean_forward
+        hook = json.loads(raw.decode("utf-8"))
+        text = clean_forward.behind_line(hook, _session_base(hook.get("session_id")))
+        if text:
+            print(text)
+    except Exception as e:
+        print("local_time: behind line: %s" % e, file=sys.stderr)
+
+
 def cwd_gone_line(raw):
     """Prints one line when the payload's cwd no longer exists: the session's worktree was removed under it.
     A regular file is no folder a session stands in, so it counts as gone. A newline in the path shows as a
@@ -876,6 +891,7 @@ def main(argv):
                     checkout_move_line(raw)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
+            behind_main_line(raw)  # after any move, so a moved checkout says nothing
             try:
                 cwd_gone_line(raw)
             except Exception as e:  # a print error here (a path stdout cannot encode) never skips the later lines

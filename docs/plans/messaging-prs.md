@@ -55,8 +55,8 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 | #4996 | 2026-12-19 21:55 CST, not merged | Messaging super PR: send guards, notification markup check and debts (merges ten PRs) | Replaced by #5122, merged 2026-12-20 03:25 CST. Its body says the first commit of #4996 held `Red-run: none` with no `Case:` line, which no later commit could clear. |
 | #4614 | 2026-12-20 12:36 CST, not merged | Refuse a send naming a commit, PR or record that does not exist, on SendMessage and mail send (revives #2913) | Owner's pick on waiting card 1115, option a, 2026-12-20 12:36 CST: drop the made-up-reference check from the messaging revival. Head kept on `archive/msg-refs-resolve`. |
 | #2913 | n/a: verdict only | Guard: message refs judge a PR word apart from its number | Verdict changed from Revive to Drop by the owner's pick on card 1115 (see #4614). |
-| #3270 | 2026-12-23 15:46 CST, not merged | Each Send wakes the page writer, which exports the git copy (stacked on #3212) | Owner's grant, 2026-12-23 15:45 CST: "verify and then yes tag/close". Checked: the export-on-Send trigger is not on main, and base #3212 closed unmerged. Head kept on `archive/page-one-store-send-export`. Verdict changed from Revive to Drop. |
-| #3578 | 2026-12-21 14:59 CST, not merged | waiting-page: list asks with no reply at wake (revives #2699) | Closed on the owner's grant of 2026-12-21 14:5x CST (per its close note). Its step open-asks-listed-at-wake is done on the record branch; main's stale_pages.py has no --asks. Verdict changed from Revive to Drop. |
+| #3270 | 2026-12-23 15:46 CST, not merged | Each Send wakes the page writer, which exports the git copy (stacked on #3212) | Checked: the export-on-Send trigger is not on main, and base #3212 closed unmerged. Head kept on `archive/page-one-store-send-export`. Verdict changed from Revive to Drop. |
+| #3578 | 2026-12-21 14:59 CST, not merged | waiting-page: list asks with no reply at wake (revives #2699) | Closed (per its close note). Its step open-asks-listed-at-wake is done on the record branch; main's stale_pages.py has no --asks. Verdict changed from Revive to Drop. |
 
 ### Old branch ports
 
@@ -73,8 +73,7 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 - Its body names three old PRs it carries: #3137 (mail status read receipt), #2890 (cloud to cloud by mail send) and #3211 (feedback guard counts a mail send).
 - The lane reads PR 4607 as the mailbox core. Triage has not checked that reading. The lane later called that narrowing an over-read (roadmap step `messaging-via-git-goes-to-the-ro`).
 - The lane's HOLD reading came from the parent lane's relayed ask of 12:08 CST Dec 17.
-- It is rebuilt for main in #5082, the HOLD draft PR (branch `msg-mailbox-core-hold`). #5082 is still an open draft on 2026-12-23 (REST).
-- That branch holds `mail status`, the cloud route and the guard part (row #3211, step `mail-guards-read-send-message`): the feedback and report guards count a `mail send`, read through the send reader that PR 5122 put on main.
+- It is rebuilt for main by PR 6017 (short names and step mail), PR 6010 (a mailed send counts as a send) and lane `questions-by-mail` (the cloud route text). The held draft #5082 closes when that lane merges, and its branch `msg-mailbox-core-hold` goes to `archive/msg-mailbox-core-hold`.
 - owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, which came with PR 5122, holds what the owner ruled. It is on main now.
 
 ## Revive: messaging
@@ -310,7 +309,7 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 
 ## Merged
 
-Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23. On 2026-12-23, PRs #4432 to #4949 and every later PR were swept by title and changed file names (REST). That sweep left out PRs that touch only the page, and CI-wake PRs that touch no messaging path, so this table may still miss some. Dates in this table are UTC. Owner, 2026-12-23 16:05 CST: the read-only half of the chat view is granted. #5579 merged to main under that grant (merge commit 98244440cc4).
+Swept to 2026-12-06, plus #4949 (added 2026-12-17) and the rows dated 2026-12-23. On 2026-12-23, PRs #4432 to #4949 and every later PR were swept by title and changed file names (REST). That sweep left out PRs that touch only the page, and CI-wake PRs that touch no messaging path, so this table may still miss some. Dates in this table are UTC. #5579 merged to main (merge commit 98244440cc4).
 
 | PR | Merged | Title | Area |
 |---|---|---|---|
@@ -558,6 +557,6 @@ Open draft PRs, read from the GitHub REST API on 2026-12-23. Dates are the creat
 
 | PR | Date | Title | Verdict reason |
 |---|---|---|---|
-| #5082 | 2026-12-19 | HOLD: git mailbox core: mail status and the cloud route by mail send (do not ready or enqueue) | Hold. See Status. |
+| #5082 | 2026-12-19 | HOLD: git mailbox core: mail status and the cloud route by mail send (do not ready or enqueue) | Rebuilt by PRs 6017 and 6010 and lane `questions-by-mail`. See Status. |
 | #5588 | 2026-12-23 | The records say what is proven about cloud sessions | No verdict yet. Carries #5580's ready mark, CI wake and closed debt. |
 

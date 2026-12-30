@@ -2,7 +2,7 @@
 
 ## The ruling
 
-The session-board mod (`mods/session-board`, commands `/board` and `/safe-stop`) gives one view of all
+The session-board mod (`mods/session-board`, commands `/board`, `/brake`, `/safe-stop` and `/intercom`) gives one view of all
 sessions and a safe stopping point, with no typing of "status?" into each one. Reason: each record is
 small. It holds names and counts, no prompt and no file content. `/safe-stop` is in
 `safe-stop-queues-one-prompt`.
@@ -42,7 +42,7 @@ its work. An ask clears when its tool call returns. A git read that began before
 
 ## The question-box check
 
-session-board holds three guards. Rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Rule `usage-brake` is the second (section "The usage brake" below). Rule `load-brake` is the third (section "The load brake at a session start" below). Every other hook in the mod observes only.
+session-board holds four refusing rules. Rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Rule `usage-brake` is the second (section "The usage brake" below). Rule `load-brake` is the third (section "The load brake at a session start" below). Rule `agent-mcp-kind` is the fourth: it refuses an agent's MCP call that the guard's matcher does not name (decision `agent-no-remote-tools`). Every other hook in the mod observes only.
 
 - **Agents.** The host's agent list, read once per box. A pending, running or waiting agent counts. The asking loop does not count itself.
 - **Background tasks.** A background command or workflow counts. A Bash call whose result names a background task adds it, and a Workflow call adds its task. Its task notice removes it. A TaskStop call removes its task too (see "A missed notice" below). A missed notice holds the box until Claude runs TaskStop on that id or the session ends. A monitor does not count: it watches for as long as the session lives.

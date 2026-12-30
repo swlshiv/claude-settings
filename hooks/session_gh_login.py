@@ -48,15 +48,18 @@ GITHUB_URL = re.compile(r"^\s*(?:[a-z+]+://(?:[^/@]*@)?github\.com(?::\d+)?/|[^/
 
 
 def folder_login(folder):
-    """The login for the owner of the github.com origin of `folder`, or the default login when `folder` is not a string,
-    not a repo, has no github.com origin, or has an owner the map does not list. The read stops only on a hang."""
+    """The login the map gives the github.com origin of `folder`, by its owner/name key first and then its owner, or the
+    default login when `folder` is not a string, not a repo, has no github.com origin, or matches no key. The read stops
+    only on a hang."""
     if not isinstance(folder, str) or not os.path.isdir(folder):
         return GH_DEFAULT_LOGIN
     done = git_reads._git(folder, "remote", "get-url", "origin", hang=10)
     if done is None or done.returncode or not GITHUB_URL.match(done.stdout):
         return GH_DEFAULT_LOGIN
-    slug = git_reads.origin_slug(done.stdout)
-    return GH_LOGIN_BY_OWNER.get(slug.split("/")[0].lower(), GH_DEFAULT_LOGIN) if slug else GH_DEFAULT_LOGIN
+    slug = (git_reads.origin_slug(done.stdout) or "").lower()
+    if not slug:
+        return GH_DEFAULT_LOGIN
+    return GH_LOGIN_BY_OWNER.get(slug, GH_LOGIN_BY_OWNER.get(slug.split("/")[0], GH_DEFAULT_LOGIN))
 
 
 def pick_login(asked):

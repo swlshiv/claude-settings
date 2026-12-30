@@ -20,7 +20,7 @@ def role_path():
 def read_merge_record(repo_dir=None):
     """This session's merge record, a dict with "role" (and "step" for a lane), or None. A standing session's role is the hat lease it holds
     (hat_lease_record, ruling 992a), read once per run. The role file proves a lane only, and only in a session with a cloud id: a file that names another
-    role, another session's file, an unreadable or malformed file and a lane with no step are each None. A cloud session with no id has no role, whatever is on disk.
+    role, another session's file, an unreadable or malformed file and a lane with no step each prove none, and the checkout's `lane/<slug>` branch then does (lane_record). A cloud session with no id has no role, whatever is on disk.
     Every failure is None, so the check fails closed. An absent id never equals an absent record. `repo_dir` is the checkout the lease is read in."""
     sid = _m.os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if not sid and _m.is_cloud():
@@ -32,10 +32,10 @@ def read_merge_record(repo_dir=None):
         if where not in _m._lease_reads:
             _m._lease_reads[where] = _m.hat_lease_record(repo_dir)
         record = _m._lease_reads[where]
-    return record or lane_role_record()
+    return record or lane_record(repo_dir)
 
 def lane_role_record():
-    """This cloud session's lane role file as {"role": "lane", "step": <step>}, or None: the one reader of that file, which read_merge_record and the guard share.
+    """This cloud session's lane role file as {"role": "lane", "step": <step>}, or None: the one reader of that file.
     No session id, another session's file, another role, an unreadable or malformed file and a lane with no step are each None."""
     sid = _m.os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")
     if not sid:
@@ -48,6 +48,19 @@ def lane_role_record():
         return None
     step = data.get("step")
     return {"role": LANE_ROLE, "step": step} if isinstance(step, str) and step else None
+
+def lane_record(repo_dir=None):
+    """The lane this cloud session acts as, which read_merge_record and the guard share: its role file (lane_role_record), else the slug of the
+    `lane/<slug>` branch of the checkout at `repo_dir`, so a lane that recorded no step still merges (ruling own-998-b-lane-branch-proof, a lane
+    proves itself by its branch). No session id, a computer, a bare-slug branch and a failed read are each None. Cost with no role file: one origin read and one `symbolic-ref`."""
+    record = lane_role_record()
+    if record or not (_m.is_cloud() and _m.os.environ.get("CLAUDE_CODE_REMOTE_SESSION_ID")):
+        return record
+    from shared_names import lane_head_refs  # hooks/shared_names.py, the one home of a lane's head refs, on sys.path from the top of merge.py
+    prefix = lane_head_refs("")[1]
+    branch = checkout_of(repo_dir)[1]
+    step = branch[len(prefix):] if branch.startswith(prefix) else ""
+    return {"role": LANE_ROLE, "step": step} if step else None
 
 def read_merge_role(repo_dir=None):
     """This session's recorded merge role (read_merge_record), or None."""
@@ -231,8 +244,9 @@ def pr_owner_refusal(root, n, info):
         raise _m.UnknownStop(f"{said} (decision lease, a pull request has one holder)")
     return said if held else None
 
-def give_back_pr_lease(root, n, info):
-    """Give back each lease this session holds of merged pull request `n` (`info`) and of the lanes it carries. A run that made no holder check (a pull
+def give_back_pr_lease(root, n, info, commit, sha):
+    """Give back each lease this session holds of merged pull request `n` (`info`, merged as `commit` from head `sha`) and of the lanes
+    it carries, and update this session's step leases (lease.after_merge). A run that made no holder check (a pull
     request already merged) reads them here. A failure is one printed line and never a stop, because the merge has landed."""
     if _m._lease_reads is None:
         return
@@ -251,3 +265,21 @@ def give_back_pr_lease(root, n, info):
         except Exception as e:
             why = " ".join(str(e).split())  # git's push output spans lines
         _m.say(f"merge: the merge landed. The lease lease/pr-{m} was not given back: {why}")
+    def merged():
+        # The paths that any commit of head `sha` touched and the base did not hold before the merge. A file changed and then changed back
+        # counts: the pull request is merged, so it has no edit of it left.
+        base = info["base"]
+        c, out = _m.git(root, "fetch", "-q", "origin", f"+refs/heads/{base}:refs/remotes/origin/{base}")
+        if c == 0:
+            c, out = _m.git(root, "log", "--format=", "--name-only", "--no-renames", "-z", f"{commit}^1..{sha}")
+        if c:
+            raise _m.Stop(f"the merged files could not be read: {out} {_m.UNKNOWN_CITE}")
+        return sorted({path.strip("\n") for path in out.split("\0")} - {""})
+    try:
+        import lease
+        failed = lease.after_merge(root, LOCAL_LEASE_REMOTE, lease.holder_id(_m.os.environ), info["branch"], merged)
+    except Exception as e:
+        _m.say(f"merge: the merge landed. The step leases could not be read, so none was updated: {' '.join(str(e).split())}")
+        return
+    for name, why in failed:
+        _m.say(f"merge: the merge landed. The lease lease/{name} was not updated: {why}")

@@ -5,6 +5,7 @@
 Owner, 16:47 CST Dec 24, 2026: tool names in the checks "can keep chagning based on cloud/mac/windows/software/platform", so he asked for "some sort of shared helper concepts". Owner, 16:50 CST Dec 24, 2026 (ruling `own-tool-name-translator`), to the three-part design: "perfect, apprvoed".
 
 - One translator turns every page database call, whatever its server or platform, into one plain form: write this document at this path. It is `as_artifact_data` in `lint/_transcript.py`. Every check reads only that form.
+- A read (`db_get`, `db_list`, `db_query`) keeps its name and gains the page's `url` from its `slug`, and a `db_get` the `collection` and `doc_id` of its `path`, so a read-back counts (mail a8b56a477942, Dec 28, 2026). A read is never a write.
 - `is_page_call` in `hooks/shared_names.py` says what a page database call is: a method named `db_<method>` on any MCP server, when the input carries a `slug` or the server is `claude-artifacts`, or the desktop's `ArtifactData`. The slug decides, not the server's name, so another server's `db_write` is never one.
 - Rule `page-call-unread` refuses a page database call that has an unknown method or an input that the checks cannot read. `page_call_problem` in `lint/_transcript.py` holds the shapes. It never refuses a known read or a call outside the family.
 - Old transcripts are read, never refused: the Stop readers call the translator and never `page_call_problem`.

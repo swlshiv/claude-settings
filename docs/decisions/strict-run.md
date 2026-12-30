@@ -9,11 +9,17 @@ slug: strict-run
 
 Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hosted CI", holds them: the 2026-12-22 23:34 CST ruling on "brought to compliance" and the 2026-12-23 00:43 CST ruling on a strict run.
 
-The rulings below are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part.
+The rulings below are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part. Under strict it reads every code file, not only recent changes.
 
 Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: degen has four server files that each pick more than half of its tests. May it have an exception row, or does it split the shared test class first? On the split: "this shudda been the obvious answer". So a wide `shared` line is fixed by a split, and no exception row is asked for while a split is possible.
 
+Owner, 14:53 CST Dec 26, 2026, typed to the Mac session and relayed by mail a6a0b8400b7f, on the two gaps behind a screen check that waited a fixed six seconds (the finder of fixed waits skipped check tools, and a strict run never looked for a fixed wait in a child): "fix the other two gaps as mentioned here as well, that's a large fault in how compliance check was consturcted". The probe `fixed-wait` closes the second gap.
+
 Owner, 14:57 CST Dec 26, 2026, typed to the Mac session and relayed by mail d1bb3f0769e6, on "I'll send you the full list, along with a change that stops a new rule from slipping through this way": "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". The words answer a list of holes through which a child repo reads in shape while a check is off. So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request: a job that `all-jobs-passed` needs, started by a pull request and the merge queue, red when the check is red, with no input that narrows it. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone. So the item `ci: rollup` runs `child_problems` on the workflow that holds `all-jobs-passed`, and asks for the action's `workflow:` input, so the child's own CI checks its wiring on each change. A rollup written by hand is a gap.
+
+Owner, 13:56 CST Dec 27, 2026: "New compliance checks start as warnings; bring me the trial numbers before one refuses a merge." So `fixed-wait` is a warning group (`WARNING_GROUPS` in `lint/compliance_probes.py`): `strict` prints its findings as `warning:` lines and `parent` as one CI warning, and neither counts them. It also lists a `ui-wait`, a UI wait with its own bound, which the finder's `--check` does not fail on. Once he has the numbers and says yes, the group leaves that constant and counts. It adds 13 to 17 s to a strict run on degen (load 6 to 9) and 34 s here (2026-12-27, one run each).
+
+A new hand row starts with `warn` in its marker until he has its trial numbers and says yes: `strict` prints its gap or unread reading as a `warning:` line and counts neither. That those words of 13:56 CST Dec 27, 2026 cover hand rows is the session's reading of them, not his words; a refuter checked it on Dec 28, 2026. `presses-never-wait`, `save-tests`, `route-trips` and `screen-requests` landed after his words, so they hold `warn`.
 
 ## Status
 
@@ -86,6 +92,24 @@ The reviewer of the child's pull request reads these.
 
 claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, the single items are `PARENT_ITEM_SKIPS`, and a lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
 
+## Every code file (test-pick)
+
+Session picks, 2026-12-26, after a refuter read the plan. Not owner rulings. Each may change on his ruling.
+
+- A strict run adds `pick_check.py --every-code-file`. It asks code files, not every path that is not Markdown: whole trees give mostly false `no-rule` lines on icons, images and data files.
+- Code is a language of `lint/code_check_standard.json`, `sql` and `jinja` aside, or what a replay profile's `code` matches. The design folder and the profile's tests are left out.
+- No time cap (decision `hang-stop`). The pickers of ios-adblock, home, mailaudit, degen and q_max take many paths in one run. banchi's takes one path per process, so banchi is the longest run. q_max's row needs a picker that knows `--each` (compassdc/q_max pull request 45); an older q_max reads it as a path.
+- Measured 2026-12-27 with `pick_check.py` on a fresh clone of each child (q_max at the head of that pull request), one at a time, on a 4-core machine at load 14 to 17, wall time.
+
+| Child | Files asked | Time |
+| --- | --- | --- |
+| ios-adblock | 85 | 6 s |
+| home | 113 | 6 s |
+| mailaudit | 140 | 5 s |
+| banchi | 505 | 98 s |
+| degen | 579 | 22 s |
+| q_max | 778 | 21 s |
+
 ## The exception list (lane 2)
 
 Owner, 2026-12-24 19:32 CST, typed to the Mac compliance session 7268413f, relayed by mail bce6f10dcfad and dea1edf22dd8: "as long as we've been able to split the test as much as we can / particleize it as much as we can and map tests as best as we can ie after two refuters have looked at how the server's setup and th etests that run and at the frequency they run and those all are of consensus that this needs to occur then ok ill allow a named execption".
@@ -114,7 +138,7 @@ The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list 
 - An excused line prints as `excepted: <line> (grant <date>)` and is no miss. It also names a listed path that the `shared` line does not print.
 - A `shared` line that names another file, or that was cut to `showing 3 of N`, stays a miss. So does a `test-pick` that skips for no change.
 - Strict fails on: a row name it does not know; a grade that is no miss grade; a repo not in `docs/children.txt`; a grant with no date, time or quoted words; a missing `paths`, or `paths` on any other row; a `test-pick: shared` row not graded `partial`; a file that is not valid JSON; and a stale row of this child, with the remedy "delete the row". A row is stale when its item passes; the next bullet judges a `test-pick: shared` row instead. An item the run could not read is neither excused nor stale, and no row of a group not read whole is stale.
-- A `test-pick: shared` row is judged by its own files, since a `shared` line names only files that a recent change holds. `strict` passes them to `pick_check.py --also`. The row is in use when one is wide. A narrow or gone file is a miss: take it out of the row. A file that no rule names a test for is a miss of the picker's map. The row is stale when no file is wide, has no rule or had a failed select. A wide file that the `shared` line does not print shows as `exceptions: in use`, unless that line was cut.
+- A `test-pick: shared` row is judged by its own files, since a `shared` line is cut at three files and names no data file that no recent change holds. `strict` passes them to `pick_check.py --also`. The row is in use when one is wide. A narrow or gone file is a miss: take it out of the row. A file that no rule names a test for is a miss of the picker's map. The row is stale when no file is wide, has no rule or had a failed select. A wide file that the `shared` line does not print shows as `exceptions: in use`, unless that line was cut.
 - A row name is known when its group is a probe group, or `hand` with a marked id. A wrong item name in a probe group shows only in its own repo, as a stale row.
 - A child's own exemption, `known exemption` text or `tools/ios-ci-exemption.json`, stays a miss.
 
@@ -124,7 +148,7 @@ The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list 
 - A repo's job times come from its past runs first, where it has them. Owner, 2026-12-23 13:55 CST, typed in chat on waiting-page item 1306: "there'll likely first be a plentiful log of past ci runs depending on the repo, and, i think plenty of parts of ci dont need an actual clock to be measured of its ci time". Session's reading: a repo with past runs need not turn CI on only to time a job. `ci-hygiene` audit item 19 says how. Measured 2026-12-23 13:56 CST over REST: each private repo has 400 or more past runs (compassdc/q_max has none; its runs are in the old repo, swlshiv/q_max), and the job times of joyous and degen still read.
 - The CI-on commit is made locally. It holds the triggers, a `merge_group` trigger, and `requiredChecks` from `none` to `first-proof`. Strict runs on that commit. Then it is pushed.
 - With a `pull_request` trigger present, the probe never reaches the "waits for compliance" known gap. No exception is needed.
-- Unlock: the CI-on pull request cites the strict verdict line. A reviewer reruns strict on the same head. No merge-tool gate is planned: it would be a new guard and needs a grant. Decision `private-repos-no-ci` does not name this step yet.
+- Unlock: the CI-on pull request cites the strict verdict line. A reviewer reruns strict on the same head. No merge-tool gate is planned: it would be a new guard and needs a grant. The words of 14:57 CST Dec 26, 2026 above name no gate, and those of 13:56 CST Dec 27, 2026 want trial numbers first. Decision `private-repos-no-ci` does not name this step yet.
 
 ## A strict run of ci-hygiene
 

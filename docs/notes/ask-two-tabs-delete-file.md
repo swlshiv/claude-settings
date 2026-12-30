@@ -1,0 +1,1 @@
+- ask-two-tabs-delete-file: with two tabs on one kept ask list, removing a file in one tab deletes its asset before the other tab's Send names it, so the sent record points at a deleted file; `sentNames` in `skills/waiting-page/page.html` guards only a file a record already names. Seen: 2026-12-28 x1
