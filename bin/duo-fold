@@ -36,14 +36,29 @@ _duo_fold_refuse() {
   return 1
 }
 
-# duo_fold_fetch_hinge [work dir]: clones hinge at the pinned sha under the work dir and sets HINGE to its tool.
+# _duo_fold_whole <dir>: the clone holds every file of the pin. macOS clears old files from TMPDIR and keeps the folders, so a
+# .git folder proves nothing. --git-dir stops git from reading a repository in a parent folder.
+_duo_fold_whole() {
+  [[ -x "$1/skills/hinge/scripts/hinge" ]] &&
+    git --git-dir="$1/.git" --work-tree="$1" diff --quiet "$DUO_FOLD_HINGE_SHA" -- >/dev/null 2>&1
+}
+
+# duo_fold_fetch_hinge [work dir]: sets HINGE to the tool of a whole clone of the pin under the work dir, and clones one when
+# there is none. Each clone gets a folder of its own, and no run changes another's, so folds at the same time need no lock.
 duo_fold_fetch_hinge() {
-  local work="${1:-${DUO_FOLD_WORK:-${TMPDIR:-/tmp}/duo-fold}}" log="${DUO_FOLD_LOG:-/dev/stderr}"
-  mkdir -p "$work" || return 1
-  [[ -d "$work/hinge/.git" ]] || git clone "$DUO_FOLD_HINGE_REPO" "$work/hinge" >>"$log" 2>&1 || return 1
-  git -C "$work/hinge" checkout "$DUO_FOLD_HINGE_SHA" >>"$log" 2>&1 || return 1
-  HINGE="$work/hinge/skills/hinge/scripts/hinge"
-  [[ -x "$HINGE" ]] || return 1
+  local work="${1:-${DUO_FOLD_WORK:-${TMPDIR:-/tmp}/duo-fold}}" log="${DUO_FOLD_LOG:-/dev/stderr}" dir
+  mkdir -p "$work" && work="$(cd "$work" >/dev/null && pwd)" || return 1
+  for dir in "$work/hinge" "$work"/hinge.*; do
+    if _duo_fold_whole "$dir"; then
+      HINGE="$dir/skills/hinge/scripts/hinge"
+      return 0
+    fi
+  done
+  dir="$(mktemp -d "$work/hinge.XXXXXX")" || return 1
+  git clone "$DUO_FOLD_HINGE_REPO" "$dir" >>"$log" 2>&1 &&
+    git --git-dir="$dir/.git" --work-tree="$dir" checkout "$DUO_FOLD_HINGE_SHA" >>"$log" 2>&1 &&
+    _duo_fold_whole "$dir" || { rm -rf "$dir"; return 1; }
+  HINGE="$dir/skills/hinge/scripts/hinge"
 }
 
 # _duo_fold_move <udid> <close|half|open>: the hinge move, its output to DUO_FOLD_LOG or stderr.
