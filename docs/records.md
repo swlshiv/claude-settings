@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit a361f7a0ca397c496edb8a0c20e7e5ad88d071eb
+Built from commit f83dd42e8ff0c4d9309a83fd83c3b62793c208d2
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -368,7 +368,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `search-claim-matches-search` | A reply line that starts `Sheet check: <words searched> -> <lines found or none>` claims a search ran. | [`docs/decisions/search-claim-matches-search.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/search-claim-matches-search.md) |
 | `section-number-clash-ready` | Question: how does a branch learn that another branch took the same guard test section number? | [`docs/decisions/section-number-clash-ready.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/section-number-clash-ready.md) |
 | `sendmessage-session-id-refused` | Rule `sendmessage-session-id` in `hooks/guard.py` refuses a `SendMessage` call whose `to` is a string that starts `session_`. | [`docs/decisions/sendmessage-session-id-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/sendmessage-session-id-refused.md) |
-| `session-board-mod-limits` | The session-board mod (`mods/session-board`, commands `/board` and `/safe-stop`) gives one view of all sessions and a safe stopping point, with no typing of "status?" into each one. | [`docs/decisions/session-board-mod-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-board-mod-limits.md) |
+| `session-board-mod-limits` | The session-board mod (`mods/session-board`, commands `/board`, `/brake`, `/safe-stop` and `/intercom`) gives one view of all sessions and a safe stopping point, with no typing of "status?" into each one. | [`docs/decisions/session-board-mod-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-board-mod-limits.md) |
 | `session-record-gone-folder` | A session record whose folder is gone stands in no tree, for a removal that the dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026). | [`docs/decisions/session-record-gone-folder.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-record-gone-folder.md) |
 | `session-self-line` | `hooks/session_start.sh` prints one line that starts `your own session:` in every session, local and cloud, in a git tree or not. | [`docs/decisions/session-self-line.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-self-line.md) |
 | `session-sweep-armed-on-liveness` | The `SessionEnd` hook in `settings.json` runs `janitor/session_end_sweep.py`. | [`docs/decisions/session-sweep-armed-on-liveness.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/session-sweep-armed-on-liveness.md) |
