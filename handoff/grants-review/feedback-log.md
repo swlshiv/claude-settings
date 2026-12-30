@@ -124,7 +124,9 @@ You are taking over triage and the waiting-page writer role for swlshiv/claude-s
 5. Start the mail watcher, then read the unanswered mail to repo/swlshiv-claude-settings and repo/swlshiv-claude-settings/triage.
 6. Tell me the new page link, what waits on me, and anything that differs from the handoff. Start no new building work until I say so.
 ```
+- fb-1450-1 [note] -> noted
 ### 2026-12-30 14:50 CST (UTC-06:00)
 ```
 override usage-brake 15m
 ```
+- fb-1450-2 [note] -> noted

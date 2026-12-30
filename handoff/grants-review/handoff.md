@@ -4,7 +4,7 @@ Final handoff of cloud session session_017No8scLxuhdPuf1ohSEEPn, 14:54 CST Dec 3
 
 ## Waiting on the owner in this session
 - His ask, 14:48 CST Dec 30: "please commit your handoff and any other unsaved work and provide me the prompt that will be able to resume you from somewhere else". Prompt given in chat. This file, the feedback log and the sweep plan go to branch archive/grants-review-handoff.
-- He typed `override usage-brake 15m` at 14:50 CST Dec 30 (good until 15:05 CST). The timed form works. `override compaction-audit 30m` was asked for and is no longer needed: the audit ran.
+- He typed "override usage-brake 15m" at 14:50 CST Dec 30 (good until 15:05 CST). The timed form works. "override compaction-audit 30m" was asked for and is no longer needed: the audit ran.
 - 14:50 CST Dec 30, a message that starts "You are taking over triage and the waiting-page writer role" was typed here and its turn was interrupted; he then typed the override. It is the triage start prompt in handoffs/port-2026-12-30/README.md (branch roadmap). Not acted on. He was asked whether it was meant for the new triage session.
 - Safe stop (last sent 14:49 CST Dec 30 by the session-board plugin in his place): no new work until he says go.
 - Usage: 96% of the weekly limit at 14:48 CST Dec 30 on the old account; reset 09:00 CST Jan 3, 2027.
@@ -27,7 +27,7 @@ Final handoff of cloud session session_017No8scLxuhdPuf1ohSEEPn, 14:54 CST Dec 3
 
 ## Where things stand
 - Checkout: branch claude/exciting-faraday-grnoi9, head 82402c3cd2, pushed, tree clean, no local branch with unpushed commits (checked 14:52 CST Dec 30). The two side checkouts have no unsaved files.
-- #6073 (open draft, no conflicts at 14:52 CST Dec 30), the one-time yes rule, head 82402c3cd2, base main a7cc0c4b88. All green at 06:48 CST Dec 28. Reviews: round 1 FAIL at c0fa3bd2dc, fix check PASS at 00650470e6, round 2 started at the PR's head and was cut off. No review record posted.
+- swlshiv/claude-settings#6073 (open draft, no conflicts at 14:52 CST Dec 30), the one-time yes rule, head 82402c3cd2, base main a7cc0c4b88. All green at 06:48 CST Dec 28. Reviews: round 1 FAIL at c0fa3bd2dc, fix check PASS at 00650470e6, round 2 started at the PR's head and was cut off. No review record posted.
   - Live trial twice: 6 of 7 refused, 19 of 19 allowed; the seventh, R03, was mislabelled and is now an allow case. test_feedback_inbox.py was never run whole locally.
 - The grants list: commit 16fcaed3b8, handoff/grants-review/used-up-grants.md. Five grants stay: Opus for the child clean-up (two lines), guard-split-by-family.md:14, shared-savings-mandate.md:13 and 25, docs/plans/switch-this-repo-page.md:13. Seven of the 43 trims in auto-mode-owner-acts.md were not made, since each quote is the only source of a live allow entry; he was told they stay.
 - He was told that no override moves the model limit in his live settings.json, and that during an audit hold one single-use override does not pass a git location command (a timed one does).
