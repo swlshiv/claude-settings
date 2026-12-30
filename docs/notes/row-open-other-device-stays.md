@@ -1,0 +1,1 @@
+- row-open-other-device-stays: On the waiting page, a New replies row the owner opened stays when he presses it on another device, until that page reloads. Unchecked: from a fix lane's review nit, not run here. Kept rows are held per visit (skills/waiting-page/page.html, line 4173). Seen: 2026-12-30 x1
