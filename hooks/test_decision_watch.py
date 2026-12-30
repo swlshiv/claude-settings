@@ -846,7 +846,7 @@ def case_invoke_model_argv():
         _invoke_model_argv_body()
 
 
-def _pointer_with_decision_watch_row(model, effort, key="decision watch (`hooks/decision_watch.py`)"):
+def _pointer_with_decision_watch_row(model, effort):
     """A rules pointer's folder whose model record holds the row `key` (the decision watch row unless a case names another) at `model`
     and `effort`, written by the caller."""
     root = tempfile.mkdtemp(dir=_test_temp.run_folder())
@@ -1921,8 +1921,8 @@ def case_e1_model_output_is_read_as_utf8():
 
 
 # --------------------------------------------------------------------------- the verdict parse
-# parse_verdict(text, shape) is the one home of the verdict parse. invoke_model calls it, and
-# so does the --model-text entry. The shape is the caller's accepted answer, as before.
+# parse_verdict(text, shape) is the one home of the verdict parse, and invoke_model calls it.
+# The shape is the caller's accepted answer.
 
 ALLOW_JSON = '{"verdict": "ALLOW"}'
 
@@ -2047,18 +2047,6 @@ def case_invoke_model_custom_shape_end_to_end():
     check("invoke_model custom shape: the default key is an error", refused[0] is None and bool(refused[1]), refused)
 
 
-# --------------------------------------------------------------------------- the two-phase run
-# A split-mode caller runs this file twice on the same Stop JSON: --emit-prompt, then --model-text or
-# --model-error. These cases call main() in this process. A `claude` spawn is counted and
-# answered with ALLOW, never run; git and every other spawn are real. Each case has its own
-# scratch config, so the "already judged" cache never carries from one case to the next.
-
-BAD_ARGV = [
-    ["--emit-prompt", "x"], ["--model-text"], ["--model-error"], ["--model-text", "a", "b"],
-    ["--emit-prompt", "--model-text", "x"], ["--model-error", "a", "b"], ["--foo"],
-]
-
-
 def run_case(case):
     """A missing seam is one FAIL line for its case, not a crash that hides the other cases."""
     try:
@@ -2117,292 +2105,7 @@ def _system_message(text):
     return got.get("systemMessage", "") if isinstance(got, dict) else ""
 
 
-def _run_script(hook, argv, cfg):
-    """Run decision_watch.py the way a split-mode caller spawns it: python -I, the Stop JSON on stdin, and a
-    PATH that holds git and no claude. A default-path model call fails fast there and never runs."""
-    git = shutil.which("git")
-    env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, PATH=os.path.dirname(git) if git else "")
-    return subprocess.run(
-        [sys.executable, "-I", MODULE_PATH] + list(argv),
-        input=json.dumps(hook), capture_output=True, text=True, timeout=60, env=env,
-    )
-
-
-def case_argv_bad_combinations_fall_back_to_invoke_model():
-    # Any argv that is not one well-formed flag falls back to the default model call, invoke_model.
-    pick = dw._model_call_from_argv
-    check("argv: no flags is invoke_model", pick([]) is dw.invoke_model)
-    for argv in BAD_ARGV:
-        check("argv %r falls back to invoke_model" % (argv,), pick(argv) is dw.invoke_model)
-
-
-def case_bad_flag_runs_the_default_model_call():
-    # A malformed flag run is the default path: one claude call, in-process.
-    for i, argv in enumerate((["--model-text"], ["--foo"])):
-        name = "argv_fallback_%d" % i
-        with scratch_config(name):
-            _, spawns = _main_in_process(_judged_hook(name), argv)
-        check("argv %r: the default path calls claude once" % (argv,), spawns == 1, spawns)
-
-
-def case_emit_prompt_prints_needs_model_and_calls_no_model():
-    # --emit-prompt on a due model call prints {needs_model, prompt, model, key} and
-    # spawns no model. It writes no cache, so a second run still asks.
-    name = "emit_needs"
-    # The mod row's model is read from a record this case writes, at a model that is neither the fallback (haiku) nor the live
-    # row's (haiku), so a reader that printed the fallback fails the model check.
-    import guard_agent_spawn
-    row_model = "sonnet"
-    pointer = _pointer_with_decision_watch_row(row_model, "high", key="decision watch mod")
-    with scratch_config(name), mock.patch.object(guard_agent_spawn, "pointer_checkout", lambda: pointer):
-        hook = _judged_hook(name)
-        out1, spawns1 = _main_in_process(hook, ["--emit-prompt"])
-        out2, _ = _main_in_process(hook, ["--emit-prompt"])
-        captured = []
-
-        def spy(prompt):
-            captured.append(prompt)
-            return None, "spy: not a verdict"
-
-        dw.run(hook, model_call=spy)
-    got = _json_or_none(out1)
-    check("emit-prompt: no model subprocess", spawns1 == 0, spawns1)
-    check("emit-prompt: prints exactly needs_model, prompt, model, key",
-          isinstance(got, dict) and set(got) == {"needs_model", "prompt", "model", "key"}, out1[:200])
-    check("emit-prompt: needs_model is true", isinstance(got, dict) and got.get("needs_model") is True, out1[:200])
-    check("emit-prompt: model is the mod row's model from the record this case wrote",
-          isinstance(got, dict) and got.get("model") == row_model, out1[:200])
-    check("emit-prompt: prompt names the protected file",
-          isinstance(got, dict) and "CLAUDE.md" in str(got.get("prompt")), out1[:200])
-    check("emit-prompt: the prompt is the one run() would send",
-          isinstance(got, dict) and bool(captured) and got.get("prompt") == captured[0], out1[:200])
-    again = _json_or_none(out2)
-    check("emit-prompt: a second run still asks for the model (phase 1 writes no cache)",
-          isinstance(again, dict) and again.get("needs_model") is True, out2[:200])
-
-
-def case_emit_prompt_is_silent_when_nothing_is_due():
-    # A clean turn prints nothing, and never a needs_model.
-    name = "emit_clean"
-    with scratch_config(name):
-        repo = make_repo(name)
-        write(os.path.join(repo, "src", "app.py"), "print('hello')\n")
-        commit_all(repo)
-        write(os.path.join(repo, "src", "app.py"), "print('hello world')\n")
-        path = write_transcript(repo, [human_record("say hello world instead", T0),
-                                       assistant_record(text="Updated src/app.py.")])
-        out, spawns = _main_in_process({"transcript_path": path, "cwd": repo, "session_id": "sess-" + name},
-                                       ["--emit-prompt"])
-    check("emit-prompt quiet: nothing printed", out == "", out[:200])
-    check("emit-prompt quiet: no model subprocess", spawns == 0, spawns)
-
-
-def case_emit_prompt_missing_transcript_never_asks_for_a_model():
-    # A missing transcript is UNKNOWN, and the cheap path never asks for a model.
-    name = "emit_missing"
-    with scratch_config(name):
-        hook = {"transcript_path": os.path.join(ROOT, "no-such-transcript.jsonl"), "cwd": ROOT,
-                "session_id": "sess-" + name}
-        out, spawns = _main_in_process(hook, ["--emit-prompt"])
-    check("emit-prompt missing transcript: no needs_model", "needs_model" not in out, out[:200])
-    check("emit-prompt missing transcript: reads as UNKNOWN",
-          _system_message(out).startswith(dw.UNKNOWN_PREFIX), out[:200])
-    check("emit-prompt missing transcript: no model subprocess", spawns == 0, spawns)
-
-
-def case_model_text_flag_prints_flag_and_calls_no_model():
-    # --model-text with a FLAG prints the FLAG message and spawns no model.
-    name = "text_flag"
-    with scratch_config(name):
-        out, spawns = _main_in_process(_judged_hook(name),
-                                       ["--model-text", '{"verdict": "FLAG", "why": "reversed silently"}'])
-    msg = _system_message(out)
-    check("model-text FLAG: no model subprocess", spawns == 0, spawns)
-    check("model-text FLAG: prints the FLAG message", msg.startswith(dw.FLAG_PREFIX) and "reversed silently" in msg,
-          out[:200])
-
-
-def case_model_text_allow_is_silent_and_cached():
-    # --model-text with an ALLOW prints nothing, spawns no model, and caches the
-    # verdict: the next --emit-prompt on this session is silent too.
-    name = "text_allow"
-    with scratch_config(name):
-        hook = _judged_hook(name)
-        out, spawns = _main_in_process(hook, ["--model-text", ALLOW_JSON])
-        again, spawns2 = _main_in_process(hook, ["--emit-prompt"])
-    check("model-text ALLOW: prints nothing", out == "", out[:200])
-    check("model-text ALLOW: no model subprocess", spawns == 0, spawns)
-    check("model-text ALLOW: the verdict is cached, so the next Stop asks nothing",
-          again == "" and spawns2 == 0, (again[:200], spawns2))
-
-
-def case_model_text_without_a_verdict_is_unknown_never_a_pass():
-    # A reply with no verdict reads as UNKNOWN, never as silence.
-    for name, reply in [("text_unknown_prose", "The change looks fine to me."),
-                        ("text_unknown_shape", '{"ok": true}')]:
-        with scratch_config(name):
-            out, spawns = _main_in_process(_judged_hook(name), ["--model-text", reply])
-        check("model-text %s: reads as UNKNOWN" % name, _system_message(out).startswith(dw.UNKNOWN_PREFIX), out[:200])
-        check("model-text %s: no model subprocess" % name, spawns == 0, spawns)
-
-
-def case_model_error_is_unknown_cut_to_200_and_not_cached():
-    # --model-error reads as UNKNOWN, keeps the first 200 characters of the error,
-    # and is not cached: a later reply still judges.
-    name = "model_error"
-    with scratch_config(name):
-        hook = _judged_hook(name)
-        out, spawns = _main_in_process(hook, ["--model-error", "Z" * 300])
-        later, _ = _main_in_process(hook, ["--model-text", '{"verdict": "FLAG", "why": "later"}'])
-    msg = _system_message(out)
-    check("model-error: reads as UNKNOWN", msg.startswith(dw.UNKNOWN_PREFIX), out[:200])
-    check("model-error: no model subprocess", spawns == 0, spawns)
-    check("model-error: message holds the first 200 characters", ("Z" * 200) in msg and ("Z" * 201) not in msg,
-          len(msg))
-    check("model-error: not cached, so a later reply still judges",
-          _system_message(later).startswith(dw.FLAG_PREFIX), later[:200])
-
-
-def case_emit_prompt_runs_with_dash_I_as_the_mod_spawns_it():
-    # A split-mode caller spawns `python -I decision_watch.py --emit-prompt`. The file must
-    # import under -I and print needs_model.
-    name = "emit_dash_i"
-    with scratch_config(name) as cfg:
-        result = _run_script(_judged_hook(name), ["--emit-prompt"], cfg)
-    got = _json_or_none(result.stdout.strip())
-    check("-I emit-prompt: exit 0", result.returncode == 0, result.returncode)
-    check("-I emit-prompt: prints needs_model",
-          isinstance(got, dict) and got.get("needs_model") is True,
-          (result.stdout[:200], result.stderr[-200:]))
-
-
-def case_phase_one_prints_a_key_for_the_evidence_it_judged():
-    # SAFETY HOLE 1: phase 1 prints a non-empty
-    # "key" with the needs_model JSON, so phase 2 can be given back the evidence it judged.
-    name = "key_printed"
-    with scratch_config(name):
-        out, spawns = _main_in_process(_judged_hook(name), ["--emit-prompt"])
-    got = _json_or_none(out)
-    key = got.get("key") if isinstance(got, dict) else None
-    check("key: phase 1 prints needs_model with a non-empty key",
-          isinstance(key, str) and key != "", out[:200])
-    check("key: phase 1 calls no model", spawns == 0, spawns)
-
-
-def case_phase_two_with_a_moved_key_reads_unknown_never_allow():
-    # The evidence moves between the two phases: the protected file is edited after
-    # phase 1 printed its key. Phase 2 gets that key back, so it reads UNKNOWN and never a silent
-    # ALLOW on evidence that is no longer the evidence judged.
-    name = "key_moved"
-    with scratch_config(name):
-        hook = _judged_hook(name)
-        first, _ = _main_in_process(hook, ["--emit-prompt"])
-        key = (_json_or_none(first) or {}).get("key") or "missing"
-        write(os.path.join(hook["cwd"], "CLAUDE.md"), "# Rules\n\nAlways Z.\n")
-        out, spawns = _main_in_process(hook, ["--model-text", ALLOW_JSON, "--key", key])
-    check("key moved: never a silent ALLOW", out != "", out[:200])
-    check("key moved: reads as UNKNOWN", _system_message(out).startswith(dw.UNKNOWN_PREFIX), out[:200])
-    check("key moved: no model subprocess", spawns == 0, spawns)
-
-
-def case_phase_two_with_the_same_key_stays_silent_on_allow():
-    # Guard. An unchanged turn keeps its ALLOW silent: a rule that makes every keyed reply loud
-    # would teach the reader to skip the watch.
-    name = "key_same"
-    with scratch_config(name):
-        hook = _judged_hook(name)
-        first, _ = _main_in_process(hook, ["--emit-prompt"])
-        key = (_json_or_none(first) or {}).get("key") or "missing"
-        out, spawns = _main_in_process(hook, ["--model-text", ALLOW_JSON, "--key", key])
-    check("key same: ALLOW stays silent", out == "", out[:200])
-    check("key same: no model subprocess", spawns == 0, spawns)
-
-
-def case_default_path_still_calls_claude_without_a_flag():
-    # With no flag the watch calls the model itself. With no claude on PATH
-    # that call fails, and the answer is UNKNOWN, never needs_model.
-    name = "default_subproc"
-    with scratch_config(name) as cfg:
-        result = _run_script(_judged_hook(name), [], cfg)
-    got = _json_or_none(result.stdout.strip()) or {}
-    check("default path: no needs_model without a flag", "needs_model" not in got, result.stdout[:200])
-    check("default path: a missing model reads as UNKNOWN",
-          _system_message(result.stdout).startswith(dw.UNKNOWN_PREFIX),
-          (result.stdout[:200], result.stderr[-200:]))
-
-
-# --------------------------------------------------------------------------- a verdict lost
-# A reply handed in with --model-text or --model-error that the run never uses (the verdict is
-# already recorded for this turn) must not read as silence. Silence after a reply is an ALLOW.
-
-def case_model_text_after_a_cached_verdict_says_verdict_lost():
-    # --model-text ALLOW records the verdict. A second reply on the same turn returns before the
-    # model step. Printing nothing would read as a pass. It must read UNKNOWN.
-    name = "text_lost"
-    with scratch_config(name):
-        hook = _judged_hook(name)
-        first, _ = _main_in_process(hook, ["--model-text", ALLOW_JSON])
-        out, spawns = _main_in_process(hook, ["--model-text", '{"verdict": "FLAG", "why": "late"}'])
-    msg = _system_message(out)
-    check("verdict lost: the first ALLOW prints nothing", first == "", first[:200])
-    check("verdict lost: the second reply reads as UNKNOWN, verdict lost",
-          msg.startswith(dw.UNKNOWN_PREFIX) and "verdict lost" in msg, out[:200])
-    check("verdict lost: no model subprocess", spawns == 0, spawns)
-
-
-def case_model_error_after_a_cached_verdict_is_not_silent():
-    # The same early exit with --model-error must read UNKNOWN, not print nothing.
-    name = "error_lost"
-    with scratch_config(name):
-        hook = _judged_hook(name)
-        _main_in_process(hook, ["--model-text", ALLOW_JSON])
-        out, spawns = _main_in_process(hook, ["--model-error", "boom"])
-    check("model-error after a cached verdict: not silent, reads as UNKNOWN",
-          _system_message(out).startswith(dw.UNKNOWN_PREFIX), out[:200])
-    check("model-error after a cached verdict: no model subprocess", spawns == 0, spawns)
-
-
-def case_split_output_carries_the_config_notice_apart_from_the_verdict():
-    # Under a split flag (--emit-prompt), the script prints `verdict` (the judgment's
-    # text alone) and `notices` (one string per kind of notice), besides the joined systemMessage.
-    # A settings edit with no protected change is one notice and no verdict: `verdict` stays empty
-    # and does not carry the notice text.
-    name = "split_config_notice"
-    repo = make_repo(name)
-    write(os.path.join(repo, "src", "app.py"), "print('hello')\n")
-    commit_all(repo)
-    target = os.path.join(repo, ".claude", "settings.local.json")
-    edit = {"type": "tool_use", "name": "Edit", "input": {"file_path": target}}
-    records = [
-        human_record("tune the project settings", T0),
-        assistant_record(tool_use=edit),
-        assistant_record(text="done"),
-    ]
-    hook = {"transcript_path": write_transcript(repo, records), "cwd": repo, "session_id": "sess-" + name}
-    with scratch_config(name) as cfg:
-        result = _run_script(hook, ["--emit-prompt"], cfg)
-    got = _json_or_none(result.stdout.strip())
-    got = got if isinstance(got, dict) else {}
-    notices = got.get("notices")
-    first = notices[0] if isinstance(notices, list) and notices and isinstance(notices[0], str) else ""
-    check("split notices: exit 0", result.returncode == 0, result.returncode)
-    check("split notices: one notice for the config edit",
-          isinstance(notices, list) and len(notices) == 1, result.stdout[:300])
-    check("split notices: the notice names the config file",
-          "Config files changed this turn" in first and "settings.local.json" in first, first[:200])
-    check("split notices: systemMessage still carries the joined text",
-          "Config files changed" in str(got.get("systemMessage", "")), result.stdout[:300])
-    check("split verdict: a separate field, empty when there is no judgment",
-          got.get("verdict") == "", result.stdout[:300])
-    check("split verdict: the notice text is not in the verdict",
-          "Config files changed" not in str(got.get("verdict", "")), result.stdout[:300])
-
-
-# --------------------------------------------------------------------------- dw-unread-dir (c)
-# Under the split-mode env, python gets CLAUDE_CONFIG_DIR = the caller's state folder and no DW_REAL_CONFIG_DIR. The unread
-# reader then falls back to the state folder, where guard.log is not, so the real folder's unread subject is lost.
-# The fallback must print a line that names DW_REAL_CONFIG_DIR, on stdout or stderr, not stay silent.
-# Guessed contract point: only the name DW_REAL_CONFIG_DIR is pinned, not the wording.
+# --------------------------------------------------------------------------- unread subjects
 def _unread_line(when, text, sess, extra=None):
     """One subject-unread guard.log line in the shape the guard writes: five tab fields, then the session. `extra`
     adds a seventh field, for a case that proves the reader cut the fields past the subject."""
@@ -2418,11 +2121,11 @@ ZONE_PROBE = ("import sys\n"
               "print(moment.astimezone().isoformat(timespec='seconds'))\n")
 
 
-def _unread_fallback_case(name, stamp, subject, label, early=None, turn=None, tz=None, local_turn=None):
-    """The unread-subject notice from the real config folder, with DW_REAL_CONFIG_DIR unset and set. `stamp` is
+def _unread_script_case(name, stamp, subject, label, early=None, turn=None, tz=None, local_turn=None):
+    """The unread-subject notice of one Stop run of the script, from the guard.log of its config folder. `stamp` is
     the guard.log time of the one line, in the form under test. `early`, when given, is (stamp, subject) of one
-    more line from before the turn: it must stay out of the notices. `turn`, when given, is the pinned human
-    stamp (ISO, Z); None puts the turn one minute before now. `tz`, when given, is a POSIX TZ string for both child
+    more line from before the turn: it must stay out of the notice. `turn`, when given, is the pinned human
+    stamp (ISO, Z); None puts the turn one minute before now. `tz`, when given, is a POSIX TZ string for the child
     runs, and `local_turn` is the wall time `turn` must read as in that zone. The child is checked to run in that
     zone first, so a zone that never took cannot pass the notice checks by accident."""
     repo = make_repo(name)
@@ -2435,16 +2138,16 @@ def _unread_fallback_case(name, stamp, subject, label, early=None, turn=None, tz
         assistant_record(text="done"),
     ]
     hook = {"transcript_path": write_transcript(repo, records), "cwd": repo, "session_id": "sess-" + name}
-    # The real config folder holds one unread-subject line from this turn. The caller's state folder holds none.
+    # The config folder holds one unread-subject line from this turn.
     real = os.path.join(ROOT, name + "-real")
     os.makedirs(real, exist_ok=True)
     logged = [stamp] + ([early[0]] if early else [])
     texts = [subject] + ([early[1]] if early else [])
     write(os.path.join(real, "guard.log"), "".join(
         _unread_line(when, text, "sess-" + name) + "\n" for when, text in zip(logged, texts)))
-    state = os.path.join(ROOT, name + "-state", "decision-watch-shadow")
-    os.makedirs(state, exist_ok=True)
-    env = dict(os.environ, CLAUDE_CONFIG_DIR=state)
+    # The PATH holds git and no claude, so no run here can start a model.
+    git = shutil.which("git")
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=real, PATH=os.path.dirname(git) if git else "")
     for key in list(env):
         if key.upper() == "DW_REAL_CONFIG_DIR":
             del env[key]
@@ -2454,47 +2157,17 @@ def _unread_fallback_case(name, stamp, subject, label, early=None, turn=None, tz
                                timeout=60, env=env)
         check(label + ": scope: the child runs in the forced zone",
               probe.stdout.strip() == local_turn, (probe.stdout + probe.stderr)[:300])
-    def emit(run_env):
-        return subprocess.run(
-            [sys.executable, "-I", MODULE_PATH, "--emit-prompt"],
-            input=json.dumps(hook), capture_output=True, text=True, timeout=60, env=run_env,
-        )
-
-    result = emit(env)
-    seen = result.stdout + result.stderr
+    result = subprocess.run(
+        [sys.executable, "-I", MODULE_PATH],
+        input=json.dumps(hook), capture_output=True, text=True, timeout=60, env=env,
+    )
+    notice = _system_message(result.stdout.strip())
     check(label + ": exit 0", result.returncode == 0, result.stderr[:300])
-    check(label + ": a line names DW_REAL_CONFIG_DIR, so the fallback is not silent",
-          "DW_REAL_CONFIG_DIR" in seen, seen[:300])
-    # Control: with the real folder named, the same fixture shows the subject. So a red above is
-    # the fallback, not a fixture that never produces the notice.
-    control = emit(dict(env, DW_REAL_CONFIG_DIR=real))
-    got = _json_or_none(control.stdout.strip())
-    notices = got.get("notices") if isinstance(got, dict) else None
-    shown = isinstance(notices, list) and any(subject in n for n in notices if isinstance(n, str))
-    check(label + ": the in-turn line shows with DW_REAL_CONFIG_DIR set",
-          shown, (control.stdout + control.stderr)[:300])
+    check(label + ": the in-turn line shows", subject in notice, (result.stdout + result.stderr)[:300])
     if early:
         # Dropping the offset would move this line to the wrong side of the bound. It must stay out.
-        leaked = isinstance(notices, list) and any(early[1] in n for n in notices if isinstance(n, str))
         check(label + ": a line from before the turn stays out",
-              isinstance(notices, list) and not leaked, (control.stdout + control.stderr)[:300])
-
-
-def case_unread_fallback_is_named_when_dw_real_config_dir_is_unset():
-    # The offset-less shape of a line, which the reader must still parse.
-    _unread_fallback_case("unread_fallback", datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-                          "UNREAD-SUBJECT-BETA-4", "unread fallback")
-
-
-def case_unread_offset_line_is_collected_when_dw_real_config_dir_is_unset():
-    # The shape guard_core.record() writes now: the time with its UTC offset. +05:00 is a literal, not this
-    # machine's zone, so a reader that drops the offset reads the wrong instant on any clock.
-    stamp = datetime.now(timezone(timedelta(hours=5))).isoformat(timespec="seconds")
-    # The same instant shape, two hours before the turn, written as +05:00 wall time. Read with its offset it is
-    # out of the turn. With the offset dropped its wall digits fall after the turn's bound, so it would be in.
-    early = (datetime.now(timezone.utc) - timedelta(hours=2)).astimezone(timezone(timedelta(hours=5))).isoformat(timespec="seconds")
-    _unread_fallback_case("unread_offset", stamp, "UNREAD-SUBJECT-GAMMA-5", "unread offset",
-                          early=(early, "UNREAD-SUBJECT-EARLY-6"))
+              subject in notice and early[1] not in notice, (result.stdout + result.stderr)[:300])
 
 
 # --------------------------------------------------------------------------- dw-unread-dst (d)
@@ -2528,15 +2201,16 @@ def _zone_unavailable(name):
 def _fallback_zone_run(name, turn, tz, lines):
     """`dw.collect_unread(turn)` in this process, with TZ forced and the reader's import made to fail, so
     decision_watch takes its fallback parser. Returns (the turn's wall time in the zone, the texts collected).
-    TZ, the import and DW_REAL_CONFIG_DIR are put back in finally."""
+    TZ, the import and the config variables are put back in finally."""
     folder = os.path.join(ROOT, name + "-real")
     os.makedirs(folder, exist_ok=True)
     write(os.path.join(folder, "guard.log"), "".join(line + "\n" for line in lines))
-    saved = {key: os.environ.get(key) for key in ("TZ", "DW_REAL_CONFIG_DIR")}
+    saved = {key: os.environ.get(key) for key in ("TZ", "CLAUDE_CONFIG_DIR", "DW_REAL_CONFIG_DIR")}
     saved_reader = sys.modules.get("guard_log_report", _MISSING)
     try:
         os.environ["TZ"] = tz
-        os.environ["DW_REAL_CONFIG_DIR"] = folder
+        os.environ["CLAUDE_CONFIG_DIR"] = folder
+        os.environ.pop("DW_REAL_CONFIG_DIR", None)
         sys.modules["guard_log_report"] = None  # the import now raises, so the fallback parser runs
         time.tzset()
         zone = datetime.fromisoformat(turn.replace("Z", "+00:00")).astimezone().isoformat(timespec="seconds")
@@ -2571,7 +2245,7 @@ def case_unread_dst_forward_line_is_collected_under_cst():
     # 01:30 CST is 07:30Z, after the 06:45Z turn start. Read as naive local it is 01:30, below the bound 01:44:59.
     if _zone_unavailable("unread DST forward, CST"):
         return
-    _unread_fallback_case("unread_dst_fwd_cst", DST_LINE_FWD, FWD_SUBJ, "unread DST forward, CST",
+    _unread_script_case("unread_dst_fwd_cst", DST_LINE_FWD, FWD_SUBJ, "unread DST forward, CST",
                           turn=DST_TURN_FWD, tz=DST_CST, local_turn=LOCAL_FWD_CST)
 
 
@@ -2580,7 +2254,7 @@ def case_unread_dst_reverse_line_stays_out_under_cst():
     # The anchor after the turn shows first, so a reader that drops every line cannot pass the stays-out check.
     if _zone_unavailable("unread DST reverse, CST"):
         return
-    _unread_fallback_case("unread_dst_rev_cst", DST_LINE_ANCHOR, ANCHOR_SUBJ, "unread DST reverse, CST",
+    _unread_script_case("unread_dst_rev_cst", DST_LINE_ANCHOR, ANCHOR_SUBJ, "unread DST reverse, CST",
                           early=(DST_LINE_EARLY, EARLY_SUBJ), turn=DST_TURN_REV, tz=DST_CST, local_turn=LOCAL_REV_CST)
 
 
@@ -2588,7 +2262,7 @@ def case_unread_dst_forward_line_is_collected_under_utc():
     # Control: the same stamps under UTC. Both instants compare in one zone, so the forward line is collected.
     if _zone_unavailable("unread DST forward, UTC control"):
         return
-    _unread_fallback_case("unread_dst_fwd_utc", DST_LINE_FWD, FWD_SUBJ, "unread DST forward, UTC control",
+    _unread_script_case("unread_dst_fwd_utc", DST_LINE_FWD, FWD_SUBJ, "unread DST forward, UTC control",
                           turn=DST_TURN_FWD, tz="UTC", local_turn=LOCAL_FWD_UTC)
 
 
@@ -2596,7 +2270,7 @@ def case_unread_dst_reverse_line_stays_out_under_utc():
     # Control: the same stamps under UTC. The early line is before the turn, so it stays out.
     if _zone_unavailable("unread DST reverse, UTC control"):
         return
-    _unread_fallback_case("unread_dst_rev_utc", DST_LINE_ANCHOR, ANCHOR_SUBJ, "unread DST reverse, UTC control",
+    _unread_script_case("unread_dst_rev_utc", DST_LINE_ANCHOR, ANCHOR_SUBJ, "unread DST reverse, UTC control",
                           early=(DST_LINE_EARLY, EARLY_SUBJ), turn=DST_TURN_REV, tz="UTC", local_turn=LOCAL_REV_UTC)
 
 
@@ -2646,7 +2320,7 @@ def case_unread_zone_less_line_reads_as_local_under_cst():
     # 18:00Z turn start, so it is in the turn. Read as UTC it would be 12:30Z, before the turn start.
     if _zone_unavailable("unread zone-less, CST"):
         return
-    _unread_fallback_case("unread_zoneless_cst", "2026-11-01T12:30:00", "UNREAD-SUBJECT-ZONELESS-CST",
+    _unread_script_case("unread_zoneless_cst", "2026-11-01T12:30:00", "UNREAD-SUBJECT-ZONELESS-CST",
                           "unread zone-less, CST", turn="2026-11-01T18:00:00Z", tz=DST_CST,
                           local_turn="2026-11-01T12:00:00-06:00")
 
@@ -2972,25 +2646,6 @@ def main():
         case_parse_verdict_is_the_one_home,
         case_parse_verdict_no_json_error_is_the_constant,
         case_invoke_model_custom_shape_end_to_end,
-        case_argv_bad_combinations_fall_back_to_invoke_model,
-        case_bad_flag_runs_the_default_model_call,
-        case_emit_prompt_prints_needs_model_and_calls_no_model,
-        case_emit_prompt_is_silent_when_nothing_is_due,
-        case_emit_prompt_missing_transcript_never_asks_for_a_model,
-        case_model_text_flag_prints_flag_and_calls_no_model,
-        case_model_text_allow_is_silent_and_cached,
-        case_model_text_without_a_verdict_is_unknown_never_a_pass,
-        case_model_error_is_unknown_cut_to_200_and_not_cached,
-        case_emit_prompt_runs_with_dash_I_as_the_mod_spawns_it,
-        case_default_path_still_calls_claude_without_a_flag,
-        case_model_text_after_a_cached_verdict_says_verdict_lost,
-        case_model_error_after_a_cached_verdict_is_not_silent,
-        case_phase_one_prints_a_key_for_the_evidence_it_judged,
-        case_phase_two_with_a_moved_key_reads_unknown_never_allow,
-        case_phase_two_with_the_same_key_stays_silent_on_allow,
-        case_split_output_carries_the_config_notice_apart_from_the_verdict,
-        case_unread_fallback_is_named_when_dw_real_config_dir_is_unset,
-        case_unread_offset_line_is_collected_when_dw_real_config_dir_is_unset,
         case_unread_dst_forward_line_is_collected_under_cst,
         case_unread_dst_reverse_line_stays_out_under_cst,
         case_unread_dst_forward_line_is_collected_under_utc,
