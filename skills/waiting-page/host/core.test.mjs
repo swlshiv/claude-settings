@@ -70,6 +70,11 @@
    - GET /threads[?before=] and GET /chat are the chat view (CHAT_KEY_HASHES). The fake answers the history query
      (aliases `tip` and `page`, variable `from`), the recursive tree REST read and the blob query (aliases b0..bN of
      `object(oid:"<sha>")`), from `state.chat`.
+   - GET /live?addr=[&list=pulls|landed|leases&after=<cursor>] takes the key and address as the other read routes do. It
+     sends one GraphQL query with the read App's token, with the aliased fields pulls, landed, leases (refs under
+     refs/heads/lease/) and stepsTree (roadmap:roadmap/data/steps), for the address's repo, and passes GitHub's body on
+     unread, as GET /status does. `after` without `list`, another list name or a cursor that is no base64 text is 400 with
+     no GitHub call. A GitHub answer that is not 200 is 502. The fake answers the query from `state.live`.
    - POST /chat/send takes only CHAT_SEND_KEY_HASHES and JSON {to, id, body, kind?, re?}. It reads
      done/<to>/<id>.md on branch mail before its PUT, and its sender is chat/<label>.
 
@@ -278,7 +283,8 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
      missing one of which answers 404. `org` is what GET /repos reads: pages of GraphQL nodes, and `fail`. */
   /* The repos the token sees are STORE_REPO and `repos`, matched without case as GitHub does. `repoFails` is "throw" or
      the status GET /repos/{owner}/{repo} answers. `repoLocation` makes that read a 301 to the URL it holds. `moved` maps a repo's old "owner/name" to its new one. */
-  const state = { repoFails: false, repoLocation: null, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, statusPulls: 0, statusHeaders: {}, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
+  // GET /live's read: `live` is GitHub's GraphQL answer, a body nothing has read (`livePulls` counts the asks); `liveFails` is "throw" or a status.
+  const state = { live: '{ "data" :{"repository":{}}}\n', liveFails: false, livePulls: 0, liveHeaders: {}, repoFails: false, repoLocation: null, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, statusPulls: 0, statusHeaders: {}, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
   // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
   const cdn = new Map();
   const answer = (response) => {
@@ -301,6 +307,17 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
     if (method === "POST" && u === GRAPHQL) {
       // One macrotask, so a store read started beside this one takes its copy first.
       await new Promise(setImmediate);
+      if (/refs\/heads\/lease\//.test(init.body)) {
+        if (state.liveFails === "throw") throw new TypeError("fetch failed");
+        if (state.liveFails) return json({ message: "refused" }, state.liveFails);
+        return new Response(new ReadableStream({
+          pull(body) {
+            state.livePulls++;
+            body.enqueue(Buffer.from(state.live));
+            body.close();
+          },
+        }, { highWaterMark: 0 }), { status: 200, headers: state.liveHeaders });
+      }
       if (/\borganization\b/.test(JSON.parse(init.body).query)) return orgGraphQL(state.org, JSON.parse(init.body));
       if (state.chat) return chatGraphQL(state.chat, JSON.parse(init.body));
       if (state.mailStatus !== 200) return json({ message: "API rate limit exceeded" }, state.mailStatus);
@@ -1358,7 +1375,7 @@ function designWorld(view = designView()) {
 }
 
 /* The key, address and header rules hold for every GET read route; the ETag rules only for /state. */
-for (const route of [...READ_ROUTES, "/mail", "/design"]) {
+for (const route of [...READ_ROUTES, "/mail", "/design", "/live"]) {
   const cacheControl = route === "/design" ? "private, no-cache" : "no-store";
   for (const [label, key] of [
     ["no key", null],
@@ -1956,6 +1973,85 @@ test("GET /status of a repo with no status file answers 200 none yet, not a fail
   assert.equal(res.headers.get("content-type"), "application/json", "GET /status, no status file: content-type");
   assert.deepEqual(await res.json(), { none: true }, "GET /status, no status file: body");
   assert.equal(repoReads(w).length, 1, "GET /status, no status file: repo reads");
+});
+
+/* ---------- GET /live: one GraphQL query for the open and merged pulls and the step leases ---------- */
+
+const liveReq = (query = "", addr = ADDR) => req({ key: KEY, body: null, method: "GET", path: `/live?addr=${encodeURIComponent(addr)}${query}` });
+const sentQuery = (w) => JSON.parse(graphQL(w)[0].body);
+
+test("GET /live sends one query with the read App's token for the address's repo, and passes GitHub's answer on unread", async () => {
+  const w = withReadApp(world());
+  const res = await run(w, liveReq());
+  assert.equal(res.status, 200, "GET /live: status");
+  assert.equal(w.state.livePulls, 0, "GET /live: the Worker read GitHub's body before it replied");
+  assert.equal(await res.text(), w.state.live, "GET /live: the body is not GitHub's bytes");
+  assert.equal(graphQL(w).length, 1, "GET /live: GraphQL calls");
+  assert.equal(upstream(w).length, 1, "GET /live: calls beside the token request");
+  assert.equal(w.installOf(graphQL(w)[0]), w.readInstall, "GET /live: not the read App's token");
+  const { query, variables } = sentQuery(w);
+  for (const alias of ["pulls", "landed", "leases", "stepsTree"]) assert.match(query, new RegExp(`\\b${alias}\\s*:`), `GET /live: the query has no ${alias} field`);
+  assert.match(query, /roadmap:roadmap\/data\/steps/, "GET /live: the query does not name the step files' tree");
+  const sent = query + JSON.stringify(variables ?? {});
+  assert.ok(sent.includes("page-test") && sent.includes("swlshiv"), "GET /live: the query does not name the address's repo: " + sent);
+});
+
+test("GET /live of another repo of the org names that repo, not the listed one", async () => {
+  const w = world();
+  const res = await run(w, liveReq("", "repo/swlshiv-widgets"));
+  assert.equal(res.status, 200, "GET /live, org address: status");
+  const { query, variables } = sentQuery(w);
+  const sent = query + JSON.stringify(variables ?? {});
+  assert.ok(sent.includes("widgets"), "GET /live: the query does not name widgets: " + sent);
+  assert.ok(!sent.includes("page-test"), "GET /live: the query names another address's repo");
+});
+
+test("GET /live keeps GitHub's content-encoding and bytes, as GET /status does", async () => {
+  const w = world();
+  const packed = gzipSync('{"data":{}}');
+  w.state.live = packed;
+  w.state.liveHeaders = { "content-encoding": "gzip", "x-ratelimit-remaining": "4999" };
+  const res = await run(w, liveReq());
+  assert.equal(res.status, 200, "GET /live, packed: status");
+  assert.equal(res.headers.get("content-encoding"), "gzip", "GET /live: GitHub's content-encoding is lost");
+  assert.equal(res.headers.get("x-ratelimit-remaining"), null, "GET /live: a GitHub header reached the page");
+  assert.deepEqual(Buffer.from(await res.arrayBuffer()), packed, "GET /live, packed: the bytes changed");
+});
+
+for (const list of ["pulls", "leases"]) {
+  test(`GET /live sends the cursor of list=${list} to GitHub`, async () => {
+    const w = world();
+    const res = await run(w, liveReq(`&list=${list}&after=${encodeURIComponent("Y3Vyc29yOjEwMA==")}`));
+    assert.equal(res.status, 200, `GET /live, list=${list}: status`);
+    assert.equal(graphQL(w).length, 1, "GraphQL calls");
+    const { query, variables } = sentQuery(w);
+    assert.ok((query + JSON.stringify(variables ?? {})).includes("Y3Vyc29yOjEwMA=="), `GET /live, list=${list}: the cursor is not sent`);
+  });
+}
+
+for (const [label, query] of [
+  ["an unknown list", "&list=mail&after=Y3Vyc29y"],
+  ["a cursor holding a quote", `&list=pulls&after=${encodeURIComponent('a"){x}')}`],
+  ["a cursor holding a space", "&list=pulls&after=a%20b"],
+  ["a cursor with no list", "&after=Y3Vyc29y"],
+]) {
+  test(`GET /live with ${label} gets 400 and makes no GitHub call`, async () => {
+    const w = world();
+    const res = await run(w, liveReq(query));
+    assert.equal(res.status, 400, `GET /live, ${label}: status`);
+    assert.equal(subrequests(w), 0, `GET /live, ${label}: subrequest count`);
+  });
+}
+
+test("GET /live answers 502 with no token in the text when GitHub's answer is not 200", async () => {
+  for (const how of ["throw", 403, 500]) {
+    const w = world();
+    w.state.liveFails = how;
+    const res = await run(w, liveReq());
+    const text = await res.text();
+    assert.equal(res.status, 502, `GET /live, ${how}: status`);
+    assert.ok(!text.includes("ghs_test_"), `GET /live, ${how}: the reply echoes the App token`);
+  }
 });
 
 /* ---------- POST /undo: delete an open mail the page wrote ---------- */
