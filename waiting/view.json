@@ -1022,6 +1022,55 @@
       "title": "Should a session that falls behind main also bring main in by itself?",
       "why": "You asked for it once, and a plan shows the risk before anything moves."
     },
+    "build-waits-for-load": {
+      "added": "2026-12-30T16:40:38-06:00",
+      "context": "Goal: your Mac stays usable while sessions build.\nProblem (rule): builds have a brake that reads a 5-minute average, so builds that start close together all get in before the load shows; should a new build wait until the last one's load shows?\nBased on (notes): the Mac session reported a 5-minute load of 188.77 on 15 CPUs at 15:57 CST, 12.6 per CPU against the Full line of 8, after builds started at 15:41, 15:42 and 15:45 (mail af7ad86f12d9).\nBased on (read): `hooks/compile_queue.py` slot_count allows a quarter of the CPUs and never fewer than 3, so 3 builds at once there.\nDeparts from: docs/decisions/machine-load-brake.md, a build starts at once when a slot is free and the average is under the line \u2014 a build also waits for the newest build's load to show.\nWaiting on: nothing stopped; you.",
+      "home": "step brake-waits-for-load-to-show",
+      "kind": "decision",
+      "n": 1463,
+      "options": [
+        {
+          "gain": "A burst of builds no longer swamps the Mac.",
+          "how": "A new build also waits until the newest build's load shows in the average.",
+          "id": "wait",
+          "key": "a",
+          "label": "Yes",
+          "lose": "The second and third build of a burst start some minutes later.",
+          "source": "unmeasured: checked the queue code; no staggered run exists"
+        },
+        {
+          "gain": "Builds start as soon as a slot is free.",
+          "how": "A build starts as soon as a slot is free and the average is under the line.",
+          "id": "keep",
+          "key": "b",
+          "label": "No",
+          "lose": "A burst can again push the Mac past its Full line.",
+          "source": "(measured 2026-12-30, 188.77 load on 15 CPUs, reported by the Mac session)"
+        }
+      ],
+      "rank": 30,
+      "rankAt": "2026-12-30T16:40:38-06:00",
+      "rankWhy": "Your Mac can be swamped again at any burst.",
+      "recommended": "a",
+      "ref": "the Mac session's question of 16:39 CST today",
+      "repo": "swlshiv/claude-settings",
+      "short": "Build waits for load?",
+      "shown": [
+        {
+          "id": "wait",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "keep",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should a new build wait until the last build's load shows?",
+      "why": "A burst pushed your Mac well past its Full line today."
+    },
     "compaction-stale-facts": {
       "added": "2026-12-30T15:24:08-06:00",
       "alone": true,
@@ -1909,33 +1958,6 @@
       "title": "Should q_max rename its old record files whose names are too long?",
       "why": "Your ruling is that a repo changes to fit the shared rule, and only this option does that and lets q_max pass."
     },
-    "reload-chrome-extensions": {
-      "added": "2026-12-30T16:16:11-06:00",
-      "context": "Why yours: a session's browser tools cannot open a chrome:// page (measured 2026-12-30, the asking Mac session tried and could not).\nBoth extensions still ran November worker code at 15:41 CST today.\nWhen you say it is done, the asking session checks all 13 extensions.",
-      "home": "step extensions-reload-check",
-      "kind": "task",
-      "links": [
-        {
-          "label": "Extensions page",
-          "url": "chrome://extensions"
-        }
-      ],
-      "minutes": 2,
-      "n": 1461,
-      "rank": 60,
-      "rankAt": "2026-12-30T16:16:11-06:00",
-      "rankWhy": "Two extensions run old code until you do this.",
-      "ref": "the Mac session's request of Dec 27, asked again today",
-      "repo": "swlshiv/claude-settings",
-      "short": "Reload two extensions",
-      "status": "open",
-      "steps": [
-        "In Chrome on your Mac, open chrome://extensions.",
-        "Turn Dame Dayo Toggle off and on.",
-        "Press the reload arrow on Dame Dayo Toggle and on Interception."
-      ],
-      "title": "Reload two Chrome extensions"
-    },
     "rotate-gh-token": {
       "added": "2026-12-28T01:19:00Z",
       "command": {
@@ -2070,7 +2092,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T22:31:56Z",
+    "lastSend": "2026-12-30T22:38:00Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
