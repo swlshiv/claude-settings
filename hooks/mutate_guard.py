@@ -4382,12 +4382,10 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_holder.py holds the one-driver rule. Its mutants meet that family's section.
     "hooks/guard_holder.py": ["one-driver"],
 }
-# Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
-# source. The other three assert on guard.py's own text. A mutant is one edit of that text, so nothing says they are red
-# on the clean copy; bringing them back is a follow-up that has not measured them.
+# Suites a row's module never runs, each for its cost per mutant (step mutation-tests-for-cost): merge/test_merge.py times
+# out at 180 s on the clean source, and lint/test_layout.py takes 184 to 202 s on a free machine and killed none of 6 measured mutants.
 GUARD_MODULE_DROPPED_SUITES = {
-    "hooks/guard.py": ["merge/test_merge.py", "hooks/test_wrappers.py", "lint/test_layout.py",
-                       "lint/test_report_guard_stamped.py"],
+    "hooks/guard.py": ["merge/test_merge.py", "lint/test_layout.py"],
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
