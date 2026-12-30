@@ -329,21 +329,28 @@ FIXTURELESS_CHECKS.add(playwright_remedy_case)
 
 def powershell_backslash_case():
     """Under PowerShell a backslash is a path separator, so tokenizing keeps it. Under Bash it is
-    an escape, so it goes. The same text reads two ways, and the tool decides which."""
+    an escape, so it goes, save in a drive path on a Windows host, where it stays. Both hosts are
+    judged on every OS: os.name stands in for the host."""
     guard = _load_guard_module()
     text = "cd C:\\repo; git commit -F C:\\tmp\\msg.txt"
+    kept = ["cd", "C:\\repo;", "git", "commit", "-F", "C:\\tmp\\msg.txt"]
+    eaten = ["cd", "C:repo;", "git", "commit", "-F", "C:tmpmsg.txt"]
+    real_name = os.name
     try:
-        guard.POWERSHELL_CALL[0] = True
-        ps = guard.segment_tokens(text)
-        guard.POWERSHELL_CALL[0] = False
-        sh_tokens = guard.segment_tokens(text)
+        for host, bash_want in (("posix", eaten), ("nt", kept)):
+            os.name = host
+            guard.POWERSHELL_CALL[0] = True
+            ps = guard.segment_tokens(text)
+            guard.POWERSHELL_CALL[0] = False
+            sh_tokens = guard.segment_tokens(text)
+            if ps != kept:
+                return False, "PowerShell tokens lost a backslash on a %s host: %r" % (host, ps)
+            if sh_tokens != bash_want:
+                return False, "Bash tokens on a %s host read %r, want %r" % (host, sh_tokens, bash_want)
     finally:
+        os.name = real_name
         guard.POWERSHELL_CALL[0] = False
-    if ps != ["cd", "C:\\repo;", "git", "commit", "-F", "C:\\tmp\\msg.txt"]:
-        return False, "PowerShell tokens lost a backslash: %r" % (ps,)
-    if sh_tokens != ["cd", "C:repo;", "git", "commit", "-F", "C:tmpmsg.txt"]:
-        return False, "Bash tokens changed: %r" % (sh_tokens,)
-    return True, "PowerShell keeps backslashes, Bash eats them as an escape"
+    return True, "PowerShell keeps backslashes, Bash eats them save in a drive path on Windows"
 
 
 def wsl_script_tag_keeps_backslash_case():
