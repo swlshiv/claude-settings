@@ -4,8 +4,9 @@
 # It is meant to run under /bin/bash (3.2) and under bash on PATH.
 # DUO_FOLD=PATH picks the tool; the default is bin/duo-fold in this repo. A red run points it at a stub.
 # The tool runs under this suite's own shell ("$BASH"), so /bin/bash 3.2 runs the tool under 3.2.
-# No real hinge, simctl, xcrun or git is touched. uname prints $STUB_ARCH for -m. git logs its calls, and a clone makes
-# the tree a fetch needs. The hinge stub logs its calls, prints $STUB_MOVE_OUT on a move and $STUB_ANGLE on get.
+# No real hinge, simctl or xcrun is touched. uname prints $STUB_ARCH for -m. The git stub logs its calls, and a clone
+# makes the tree a fetch needs. The work folder cases at the end use real git against a local fixture repo, with no
+# network. The hinge stub logs its calls, prints $STUB_MOVE_OUT on a move and $STUB_ANGLE on get.
 # Temp files live in one run folder from lint/_test_temp.py (decision test-temp-standard). Its sweep is proved once, in
 # lint/test_check_agent_models.py.
 # The tool's contract, as these cases hold it:
@@ -18,6 +19,9 @@
 #  - A Mac that is not arm64 is refused before hinge is fetched or run.
 #  - With HINGE unset, the tool clones hinge at DUO_FOLD_HINGE_SHA into DUO_FOLD_WORK, checks that sha out, and uses
 #    that tool. A failed clone or checkout is refused before any hinge call.
+#  - A work folder that lacks any file of the pin is not trusted: the next fold gets a whole one, with no word from
+#    anyone. A whole one is used again with no clone. A second fold during another's clone passes, and so does the first.
+#  - A folder beside the work folder is left as it is.
 #  - DUO_FOLD_LOG takes hinge's output. Unset, hinge's output goes to stderr.
 #  - Sourced, the tool defines duo_fold, duo_fold_fetch_hinge and the DUO_FOLD_* constants, and runs nothing.
 # The one deliberate change from the pinned script: the usage line names `duo-fold`, the shared command's name.
@@ -28,6 +32,8 @@ DUO_FOLD=${DUO_FOLD:-$root/bin/duo-fold}
 UDID=7F6A2C1E-3B4D-4E5F-8A9B-0C1D2E3F4A5B
 # Inherited settings never reach a case. Each case sets what it needs, and these names start unset.
 unset HINGE DUO_FOLD_LOG DUO_FOLD_WORK DUO_FOLD_HINGE_REPO DUO_FOLD_HINGE_SHA
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR GIT_CEILING_DIRECTORIES
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 base_path=$PATH
 # The caller's HOME. A case's fake HOME sits inside the folders cleanup deletes, and the rm shim refuses a delete of a
 # parent of HOME, so cleanup puts this HOME back first.
@@ -132,18 +138,15 @@ read_pin() {
 }
 sha_ok() { [ "${#1}" -eq 40 ] || return 1; case $1 in *[!0-9a-f]*) return 1 ;; esac; return 0; }
 repo_ok() { case $1 in https://github.com/*/hinge) return 0 ;; esac; return 1; }
-# git_count_is_two: the tool ran git twice, the clone and then the checkout, and no more.
-git_count_is_two() { [ "$(wc -l < "$cdir/git.log" | tr -d ' ')" -eq 2 ]; }
-# first_git_is_clone: the first git call clones the pinned repo into the fetch folder.
+# clone_count_is N: git was asked to clone N times.
+clone_count_is() { [ "$(grep -Ec '(^| )clone ' "$cdir/git.log")" -eq "$1" ]; }
+# first_git_is_clone: the first git call clones the pinned repo into a folder under the fetch folder.
 first_git_is_clone() {
-  case $(sed -n 1p "$cdir/git.log") in clone\ *"$pin_repo"*"$DUO_FOLD_WORK/hinge"*) return 0 ;; esac
+  case $(sed -n 1p "$cdir/git.log") in clone\ *"$pin_repo"*"$DUO_FOLD_WORK/"*) return 0 ;; esac
   return 1
 }
-# second_git_is_checkout: the second git call checks out the pinned sha.
-second_git_is_checkout() {
-  case $(sed -n 2p "$cdir/git.log") in *checkout*"$pin_sha"*) return 0 ;; esac
-  return 1
-}
+# pin_checked_out: a git call checks out the pinned sha.
+pin_checked_out() { grep -Eq -- "(^| )checkout .*$pin_sha" "$cdir/git.log"; }
 
 # move_for POSTURE: the hinge move that sets it.
 move_for() { case $1 in folded) echo close ;; *) echo "$1" ;; esac; }
@@ -311,9 +314,9 @@ unset HINGE
 export STUB_ANGLE=0.0
 run_tool "$UDID" folded
 need "exit is $rc, not 0" test "$rc" -eq 0
-need "git was not called twice, clone then checkout" git_count_is_two
+need "git was not asked to clone exactly once" clone_count_is 1
 need "the first git call is not the clone of the pinned repo into DUO_FOLD_WORK" first_git_is_clone
-need "the second git call is not the checkout of the pinned sha" second_git_is_checkout
+need "the pinned sha is not checked out" pin_checked_out
 need "hinge calls are not close then get on the fetched hinge" calls_are "-d $UDID close" "-d $UDID get"
 end_case "with HINGE unset the pinned hinge is fetched, checked out and used"
 
@@ -337,7 +340,7 @@ run_tool "$UDID" folded
 need "exit is $rc, not 1" test "$rc" -eq 1
 need "the refusal line does not start duo-fold:" first_refusal
 need "the clone was not the first git call" first_git_is_clone
-need "the checkout was not the second git call" second_git_is_checkout
+need "the pinned sha was not checked out" pin_checked_out
 need "hinge was called after a failed checkout" no_hinge_call
 end_case "a failed checkout is refused with exit 1 and no hinge call"
 
@@ -371,6 +374,157 @@ need "hinge move output did not reach stderr" err_has moved-marker
 need "hinge get output did not reach stderr" err_has get-marker
 need "hinge output reached stdout" test ! -s "$out"
 end_case "with DUO_FOLD_LOG unset, hinge's output goes to stderr"
+
+# ---- the work folder: real git against a local fixture repo ----
+# macOS clears old files from TMPDIR and keeps the folders, so a clone can lose any part of itself.
+real_git=$(PATH=$base_path command -v git) || exit 1
+tool_path=skills/hinge/scripts/hinge
+helper_path=skills/hinge/scripts/hinge_helper.m
+# The git of these cases logs its call and runs the real git. With HOLD_DIR set, the first clone stops half made, its
+# .git written, index.lock held and no file checked out: it writes a line to the fifo held, waits for a line on the
+# fifo release, then finishes.
+mkdir -p "$stubs/realgit" || exit 1
+cp "$stubs/uname" "$stubs/realgit/uname" || exit 1
+cat > "$stubs/realgit/git" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_GIT_LOG"
+case " $* " in *" clone "*) ;; *) exec "$REAL_GIT" "$@" ;; esac
+if [ -z "${HOLD_DIR:-}" ] || ! mkdir "$HOLD_DIR/first" 2>/dev/null; then exec "$REAL_GIT" "$@"; fi
+args=()
+for a in "$@"; do
+  args[${#args[@]}]=$a
+  if [ "$a" = clone ]; then args[${#args[@]}]=--no-checkout; fi
+  dest=$a
+done
+"$REAL_GIT" "${args[@]}" || exit 1
+: > "$dest/.git/index.lock"
+exec 7<> "$HOLD_DIR/held" 8<> "$HOLD_DIR/release"
+echo held >&7
+read -r -t 60 -u 8 _
+rm -f "$dest/.git/index.lock"
+exec "$REAL_GIT" --git-dir="$dest/.git" --work-tree="$dest" checkout -f HEAD -- .
+SH
+chmod +x "$stubs/realgit/git" "$stubs/realgit/uname" || exit 1
+
+# origin_git ARGS...: real git in the case's fixture repo.
+origin_git() { "$real_git" -C "$cdir/origin" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
+# origin_commit TEXT: commits the fixture repo with TEXT as the helper, and prints the sha.
+origin_commit() {
+  printf '%s\n' "$1" > "$cdir/origin/$helper_path" && origin_git add -A >&2 && origin_git commit -m "$1" >&2 &&
+    origin_git rev-parse HEAD
+}
+# setup_origin: setup, then real git in place of the stub, and a fixture hinge repo. fx_sha is its pin. The branch tip
+# is one commit past the pin, so a clone that is never checked out to the pin holds the wrong helper.
+setup_origin() {
+  setup; tool_present
+  PATH="$stubs/realgit:$base_path"; export PATH
+  export REAL_GIT="$real_git" STUB_ANGLE=0.0
+  unset HINGE HOLD_DIR
+  mkdir -p "$cdir/origin/skills/hinge/scripts" || exit 1
+  cp "$stubs/hinge-stub" "$cdir/origin/$tool_path" || exit 1
+  "$real_git" -C "$cdir/origin" init >/dev/null 2>&1 || exit 1
+  fx_sha=$(origin_commit pinned-helper 2>/dev/null) || exit 1
+  origin_commit tip-helper >/dev/null 2>&1 || exit 1
+}
+# fold_fixture TAG: duo_fold in a shell of its own, with the pin pointed at the fixture. TAG.rc holds its exit code,
+# TAG.err its stderr, and the last line of TAG.out the HINGE it used.
+fold_fixture() {
+  "$BASH" -c 'source "$1" || exit 99; DUO_FOLD_HINGE_REPO=$2 DUO_FOLD_HINGE_SHA=$3; duo_fold "$4" folded; rc=$?
+printf "%s\n" "${HINGE:-}"; exit "$rc"' bash "$DUO_FOLD" "$cdir/origin" "$fx_sha" "$UDID" \
+    < /dev/null > "$cdir/$1.out" 2> "$cdir/$1.err"
+  echo $? > "$cdir/$1.rc"
+}
+folded_ok() { [ "$(cat "$cdir/$1.rc")" = 0 ]; }
+used_hinge() { sed -n '$p' "$cdir/$1.out"; }
+# clone_of TAG: the root of the clone whose hinge that fold used.
+clone_of() { local h; h=$(used_hinge "$1"); printf '%s\n' "${h%"/$tool_path"}"; }
+# whole TAG: that clone is under the work folder, and its hinge and helper are the pin's own.
+whole() {
+  local dir f
+  dir=$(clone_of "$1")
+  case $dir in "$DUO_FOLD_WORK"/*) ;; *) return 1 ;; esac
+  [ -x "$dir/$tool_path" ] || return 1
+  for f in "$tool_path" "$helper_path"; do
+    origin_git show "$fx_sha:$f" | cmp -s - "$dir/$f" || return 1
+  done
+}
+# first_fold: a fold on an empty work folder, which must pass. broken is the clone it made, for a case to damage.
+first_fold() {
+  fold_fixture first
+  need "the first fold on an empty work folder did not pass" folded_ok first
+  need "the first fold did not leave the pin whole under the work folder" whole first
+  broken=$(clone_of first)
+  : > "$cdir/hinge.log"
+}
+# The breaks act only on a clone under the case's work folder.
+in_work() { case $broken in "$DUO_FOLD_WORK"/*) return 0 ;; esac; return 1; }
+# next_fold_is_whole NAME: the next fold passes on a whole pin, and a folder beside the work folder is left as it is.
+next_fold_is_whole() {
+  mkdir -p "$cdir/bystander/.git" && echo keep > "$cdir/bystander/file" || exit 1
+  fold_fixture next
+  need "the next fold did not pass: $(sed -n '/^duo-fold:/p' "$cdir/next.err")" folded_ok next
+  need "hinge calls are not close then get" calls_are "-d $UDID close" "-d $UDID get"
+  need "the hinge used is not the whole pin under the work folder" whole next
+  need "a folder beside the work folder was changed" test -f "$cdir/bystander/file"
+  end_case "$1"
+}
+
+setup_origin; first_fold
+in_work && find "$broken" -type f -exec rm -f {} +
+next_fold_is_whole "a work folder that lost every file and kept its folders is built again"
+
+setup_origin; first_fold
+in_work && rm -f "$broken/$helper_path"
+next_fold_is_whole "a work folder that lost only the helper gets it back"
+
+setup_origin; first_fold
+in_work && rm -f "$broken/$tool_path"
+next_fold_is_whole "a work folder that lost only the hinge script gets it back"
+
+setup_origin
+mkdir -p "$DUO_FOLD_WORK/hinge/skills" && echo part > "$DUO_FOLD_WORK/hinge/skills/part" || exit 1
+next_fold_is_whole "a half-made folder with no .git does not block the fold"
+
+setup_origin; first_fold
+in_work && : > "$broken/.git/index.lock"
+next_fold_is_whole "a stale index.lock does not block the fold"
+
+setup_origin; first_fold
+fx_sha=$(origin_commit moved-helper 2>/dev/null) || exit 1
+next_fold_is_whole "a pin that moves to a commit the clone lacks is fetched"
+
+# The second fold starts while the first one's clone is held half made. The release comes when the second ends, or after
+# a cap for a tool that makes the second wait for the first. Both must pass either way.
+setup_origin
+export HOLD_DIR="$cdir/hold"
+mkdir -p "$HOLD_DIR" && mkfifo "$HOLD_DIR/held" "$HOLD_DIR/release" "$HOLD_DIR/second" || exit 1
+exec 7<> "$HOLD_DIR/held" 8<> "$HOLD_DIR/release" 9<> "$HOLD_DIR/second"
+fold_fixture a &
+a_pid=$!
+need "the first fold's clone never started" read -r -t 60 -u 7 _
+{ fold_fixture b; echo done >&9; } &
+b_pid=$!
+read -r -t 10 -u 9 _
+echo go >&8
+wait "$a_pid" "$b_pid"
+exec 7>&- 8>&- 9>&-
+need "the second fold did not pass: $(sed -n '/^duo-fold:/p' "$cdir/b.err")" folded_ok b
+need "the first fold did not pass: $(sed -n '/^duo-fold:/p' "$cdir/a.err")" folded_ok a
+need "the second fold's hinge is not the whole pin" whole b
+need "the first fold's hinge is not the whole pin" whole a
+unset HOLD_DIR
+end_case "a second fold during the first one's clone passes, and so does the first"
+
+# An installed hinge is not the pin: decision duo-fold-tool, ruling 2.
+setup_origin; first_fold
+mkdir -p "$HOME/.local/bin" && cp "$stubs/hinge-stub" "$HOME/.local/bin/hinge" || exit 1
+PATH="$PATH:$HOME/.local/bin"
+: > "$cdir/git.log"
+fold_fixture next
+need "the second fold did not pass" folded_ok next
+need "a whole work folder was cloned again" clone_count_is 0
+need "the second fold did not use the same hinge as the first" test "$(used_hinge next)" = "$(used_hinge first)"
+end_case "a whole work folder is used again with no clone, and an installed hinge is not used"
 
 echo "duo-fold suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 if [ "$fail_n" -eq 0 ]; then exit 0; fi
