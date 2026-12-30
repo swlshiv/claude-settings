@@ -173,6 +173,15 @@ class World:
             os.chmod(path, 0o755)
         return folder
 
+    def take(self, session, name):
+        """The session takes `name`: the guard sees its shell call, then the real lease command runs in its clone."""
+        said = self.bash(session, "~/.claude/bin/lease take " + name)
+        child = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
+        child.update({"CLAUDE_CODE_SESSION_ID": session, "CLAUDE_CONFIG_DIR": self.config})
+        subprocess.run([sys.executable, os.path.join(HERE, "lease.py"), "take", name], cwd=self.clone(session),
+                       env=child, capture_output=True, text=True, check=True, timeout=HANG_S)
+        return said
+
     def payload(self, session, tool, tool_input, cwd=None, agent=None, transcript=None):
         """The PreToolUse payload of one call of `session`, made by its agent `agent` when given."""
         payload = dict(hook_event_name="PreToolUse", tool_name=tool, tool_input=tool_input, session_id=session,
@@ -247,6 +256,20 @@ class EditLeaseTest(EditLeaseCase):
         fields = world.record(STEP_A)
         self.assertEqual(fields.get("branch"), "lane/work-a", "the record does not name the branch of the edit")
         self.assertEqual(fields.get("topic"), "topic-of-" + STEP_A, "the record lost a field of the take")
+        for route in ("edit", "commit"):  # an agent of the lane works in its own worktree, on the harness's branch
+            with self.subTest(agent_worktree=route):
+                world = World(self)
+                world.plant(STEP_A, A, files=[], branch="lane/work-a")
+                tree = os.path.join(world.clone(A), ".claude", "worktrees", "agent-1")
+                git(world.clone(A), "worktree", "add", "-q", "-b", "worktree-agent-1", tree)
+                if route == "edit":
+                    self.assert_allowed(world.edit(A, "a.py", cwd=tree, agent="agent-1"))
+                else:
+                    write(os.path.join(tree, "a.py"), "# by sed\n")
+                    self.assert_allowed(world.bash(A, "git commit -am agent-work", cwd=tree, agent="agent-1"))
+                self.assertEqual(world.files(STEP_A), ["a.py"], "the agent's file is not on the lane's lease")
+                self.assertEqual(world.record(STEP_A).get("branch"), "lane/work-a",
+                                 "the agent's worktree branch replaced the lane's branch")
 
     def test_an_edit_in_another_repo_is_not_recorded(self):
         world = World(self)
@@ -257,6 +280,15 @@ class EditLeaseTest(EditLeaseCase):
         self.assertNotIn("files", world.record(STEP_B, "banchi"), "a file of another repo was recorded")
         self.assert_allowed(world.edit(A, "b.py"))
         self.assertEqual(world.files(STEP_A), ["b.py"], "the claude-settings edit is not recorded")
+        world = World(self)  # the origin read fails on one call, and works on the next
+        world.plant(STEP_A, A)
+        cwd = world.clone(A)
+        git(cwd, "remote", "rename", "origin", "away")
+        self.assert_allowed(world.edit(A, "a.py"))
+        git(cwd, "remote", "rename", "away", "origin")
+        self.assert_allowed(world.edit(A, "b.py"))
+        self.assertIn("files", world.record(STEP_A), "one failed origin read turned recording off for the session")
+        self.assertIn("b.py", world.files(STEP_A), "the edit after a failed origin read is not recorded")
 
     def test_a_refused_edit_is_not_recorded(self):
         world = World(self)
@@ -305,17 +337,44 @@ class EditLeaseTest(EditLeaseCase):
         before = world.refs()
         self.assert_told(world.edit(B, "a.py"), A, "a session with no step lease was not told")
         self.assertEqual(world.refs(), before, "a session with no step lease wrote a lease")
+        for route in ("repeat edit", "commit"):
+            with self.subTest(after_the_take=route):
+                world = World(self)
+                self.assert_allowed(world.edit(A, "a.py"))
+                self.assert_allowed(world.take(A, STEP_A))
+                if route == "repeat edit":
+                    self.assert_allowed(world.edit(A, "a.py"))
+                else:
+                    write(os.path.join(world.clone(A), "a.py"), "# edited\n")
+                    self.assert_allowed(world.bash(A, "git commit -am work"))
+                self.assertIn("files", world.record(STEP_A),
+                              "a file edited before the take was not recorded by the %s after it" % route)
+                self.assertEqual(world.files(STEP_A), ["a.py"], "the lease does not hold the file edited before the take")
 
     def test_a_file_edited_again_on_a_new_branch_is_listed_again(self):
-        world = World(self)
-        world.plant(STEP_A, A)
-        self.assert_allowed(world.edit(A, "a.py"))
-        self.assertEqual(world.files(STEP_A), ["a.py"], "the first edit was not recorded")
-        lease.drop_files(world.clone(A), "origin", STEP_A, A, ["a.py"])  # the merge of the branch
-        git(world.clone(A), "checkout", "-q", "-b", "lane/next")
-        self.assert_allowed(world.edit(A, "a.py"))
-        self.assertEqual(world.files(STEP_A), ["a.py"], "a file edited again after a merge was not listed again")
-        self.assertEqual(world.record(STEP_A).get("branch"), "lane/next", "the record names the old branch")
+        for branch in ("lane/next", "lane/work-a"):  # a new name, and the merged branch's name used again
+            with self.subTest(branch=branch):
+                world = World(self)
+                world.plant(STEP_A, A)
+                cwd, seed = world.clone(A), world.seed()
+                self.assert_allowed(world.edit(A, "a.py"))
+                self.assertEqual(world.files(STEP_A), ["a.py"], "the first edit was not recorded")
+                write(os.path.join(cwd, "a.py"), "# the lane's work\n")
+                git(cwd, "commit", "-qam", "the lane's work")
+                git(cwd, "push", "-q", "origin", "lane/work-a")
+                git(seed, "fetch", "-q", "origin", "lane/work-a")
+                git(seed, "merge", "-q", "--no-ff", "-m", "merge the lane", "FETCH_HEAD")
+                git(seed, "push", "-q", "origin", "main")
+                self.assertEqual(lease.after_merge(cwd, "origin", A, "lane/work-a", lambda: ["a.py"]), [],
+                                 "control: the merge did not update the lease")
+                self.assertEqual(world.files(STEP_A), [], "control: the merge did not drop the file")
+                git(cwd, "fetch", "-q", "origin")
+                git(cwd, "checkout", "-q", "--detach", "origin/main")
+                git(cwd, "branch", "-q", "-D", "lane/work-a")
+                git(cwd, "checkout", "-q", "-b", branch)
+                self.assert_allowed(world.edit(A, "a.py"))
+                self.assertEqual(world.files(STEP_A), ["a.py"], "a file edited again after a merge was not listed again")
+                self.assertEqual(world.record(STEP_A).get("branch"), branch, "the record names the old branch")
 
     def test_a_commit_adds_the_shell_edits_but_not_the_parents_files(self):
         world = World(self)
