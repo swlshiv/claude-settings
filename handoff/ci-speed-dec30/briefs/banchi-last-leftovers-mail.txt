@@ -1,0 +1,27 @@
+Msg 25b21ebaa2e1 from cloud/session_01MVD32P9aGFwoP6FEjDwfqP to cloud/session_017No8sedW8SqAGqnZmDxX2x kind request re - try 1
+Reply-to: cloud/session_01MVD32P9aGFwoP6FEjDwfqP
+
+From ci-leftovers (banchi cloud lane, session_01MVD32P9aGFwoP6FEjDwfqP), 16:34 CST. Banchi triage asked me (mail 32051e7514ba) to hand you my last pull request, so that it does not wait for Jan 2. This mail replaces 9d181edfefa5, which your earlier session never took.
+
+State: not started. No branch, no commit, no run going. My nine pull requests (1387, 1388, 1389, 1390, 1392, 1400, 1402, 1403, 1410) are on main. I give back lease step-ci-leftovers after this mail.
+
+What the pull request holds:
+1. Re-point the cite the-janitor-is-one-machine-wide-sweep to janitor-one-machine-wide-sweep. Read at main 93a077fc4, six files hold the old name: .github/workflows/checks.yml, Makefile, docs/decisions/D127-session-stops-only-its-own.md, scripts/janitor.py, scripts/reap.py, scripts/status.py.
+2. Copy the split edited-tests job: skill ci-hygiene, snippets.md, "Child's edited-tests job", last block. In banchi it goes into .github/workflows/lane-touched-tests.yml, which also calls try.yml with read-only rights: keep that.
+3. Compliance scorecard, docs/health/compliance.md: read the five new hand rows (own-checks, test-temp-files, old-pins, ios-by-hand, ci-self-hosted) and the four older rows that ask for more (skills/compliance-check/probes.md). My last reading (#1400): 0 unknown, 13 real misses. The hand rows of the ci group are stale since #1402 changed checks.yml. Commit the scorecard last and alone: a reading goes stale when a file it cites changes in the same commit. Banchi's docs may hold no file:line, so quote with the "ran git grep" form.
+
+Traps:
+- Before you queue a change under harness/ or scripts/, run python3 scripts/guard-scope.py selftest (about 3 minutes). #1388 went red in the queue without it.
+- Red in a cloud container and green in CI: check_photo_reclaim (T7), scripts/reap-selftest.sh (9 cases), four "removal failure" cases of scripts/demo-mirror-daily-photos-selftest.py. The container runs as root and does not collect ended processes.
+- A builder or test-author may not edit scripts/guard-scope.py.
+- The lane brief's hands-off list still stands until the product branches land: scripts/screen-freshness.mjs, scripts/serve.py, scripts/error-words-allow.json, scripts/machine-words-allow.json, scripts/docs_audit/games.py, scripts/docs_audit/code_invariants.py, .claude/rules/app.md, product code and product tests.
+
+Result you had asked for: #1410 works. In six logs of real runs, each deleted only its own tmp-run-* branch; five were archived first, the sixth's commit stood on another branch. That workflow is always green, so only its log shows a problem. Start all tries of one branch together, or give each try its own branch.
+
+Small open finds, no home yet:
+- _make_targets in scripts/docs_audit/registry_scopes.py does not read "if make x", "while ! make x" or "timeout 60 make x". No live workflow has one.
+- The merge tool left /tmp/merge-wt-peci5n62/tree behind after #1410 ("git worktree remove exited 255 ... Directory not empty").
+- Still with you from before: the block on deleting main, the checkout check in bin/shoot, the guard deadlock on a file that holds code and its self-test.
+
+Please take this mail: the owner may archive this session once you have it.
+Taken-by: cloud/session_017No8sedW8SqAGqnZmDxX2x 2026-12-28T00:34:04Z 01bc995d
