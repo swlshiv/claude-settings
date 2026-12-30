@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""PreToolUse judge for an Edit or Write of prose, against speak-rewrite-superseded-in-place and
-rulings-declare-kind. One command hook replaces the two `type: prompt` hooks on Edit and Write. An
+"""PreToolUse judge for an Edit or Write of prose, against speak-rewrite-superseded-in-place,
+rulings-declare-kind and the one-time yes rule (decision questions-go-to-owner: a one-time yes never goes in a
+decision record). One command hook replaces the two `type: prompt` hooks on Edit and Write. An
 `if` path glob can filter a prompt hook, but a prompt hook takes no effort and cannot read the
 override file.
 
@@ -31,7 +32,9 @@ def invoke_model(*args, **kwargs):
 
 RULE = "prose-judge"
 RULE_CITE = ("(decision rulings-declare-kind, each ruling in a decision record declares its kind) "
-             "(rule speak-rewrite-superseded-in-place, superseded text is rewritten in place)")
+             "(rule speak-rewrite-superseded-in-place, superseded text is rewritten in place) "
+             "(decision questions-go-to-owner, a one-time yes never goes in a decision record: it goes in "
+             "roadmap/rulings/ with its step, or `once:<act>` in the feedback log)")
 # The call waits the command-hook-timeout row's time left: the row less one full hang stop less the time since main() started
 # (limits.judge_seconds_left), so its judge-call line is written before the app's cut (ruling 92). The judge fails open on a
 # timeout or an unreadable limits file, as it does on the app's kill. The row is read when the call runs, so a path the judge
@@ -51,18 +54,31 @@ COMMON = (
     "Rule: speak-rewrite-superseded-in-place (superseded text is rewritten in place; no story, no old quote, "
     "and no superseded ruling kept beside the new one). "
 )
+ONE_TIME = (
+    "Rule: questions-go-to-owner (a one-time yes, the owner's yes to one act that ends, such as one merge, edit, session or run, "
+    "never goes in a decision record. Refuse only new text that adds one; its homes are an entry in "
+    "roadmap/rulings/ that names its step, or `once:<act>` in the session's feedback log, and the reason names "
+    "both. Allow: a standing grant (what any session may do, again and again), also one for all the sessions of "
+    "one named job, though it ends with that job; a rule or choice about how things work, with his quote and date; "
+    "his ask or yes to build a named guard, check or feature, in that thing's own record, and the whole line "
+    "that records it; a quote that a live settings.json entry or limits.json row rests on; a line that old_string "
+    "already held, kept or moved; the trim of a used-up yes. You see only the change, so when unsure, allow). "
+)
 TAIL = (
     "Block only on a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
 RULES = {
-    "Edit": COMMON + (
+    "Edit": COMMON + ONE_TIME + (
         "Rule: rulings-declare-kind (refuse only an edit whose new text deletes a `Plan:` or `Home:` line, or "
         "adds a second ruling section to a record; the fix is to move that ruling to its own record. "
         "A record has one `Kind:` line, and the lint counts it, so never refuse an edit for a `Kind:` "
         "line; you see only the changed text). "
     ) + TAIL,
-    "Write": COMMON + (
+    "Write": COMMON + ONE_TIME + (
+        "A Write shows no old text, so when the record may already have held the line, allow: a long record that "
+        "describes built work, with the line inside its older text, may have held it. A short record that is little "
+        "more than that yes did not. "
         "Rule: rulings-declare-kind (refuse a decision record that has no `Kind: build` with "
         "`Plan: <path>#<slug> (<platform>)` lines, or `Kind: process` with a `Home:` line). "
     ) + TAIL,

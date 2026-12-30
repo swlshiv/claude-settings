@@ -7648,8 +7648,21 @@ def case_one_shot_grant_reason_offers_the_once_home():
     reason = next((s for s in out if "has no home" in s), "")
     check("one-shot control, approved, merge PR 12: the reason offers the -> once: home",
           "-> once:" in reason, reason)
+    check("one-shot grant: the reason names roadmap/rulings/ for a yes that other sessions need",
+          "roadmap/rulings/" in reason, reason)
+    check("one-shot grant: the reason says a roadmap/rulings/ entry names its step", "step" in reason, reason)
+    check("one-shot grant: the reason lists the -> once: home before the [ruling] home",
+          -1 < reason.find("-> once:") < reason.find("[ruling]"), reason)
     check("one-shot control, approved, merge PR 12: no standing word bars the once: home",
           bool(reason) and "bars" not in reason and "standing" not in reason.lower(), reason)
+    repo = shared_repo("once-ruling", lambda: make_repo("once-ruling", tracked=("decisions/a-ruling.md",
+                                                                                "roadmap/rulings/x.json")))
+    for home in ("roadmap/rulings/x.json", "none"):
+        line = "- fb-0958-1 [ruling] -> %s" % home
+        out = mod.problems(mod.parse(render_block(ONE_SHOT_TEXT, items=(line,))), "", mod.Homes(repo))
+        reason = next((s for s in out if "is not a tracked ruling home" in s), "")
+        check("one-shot yes as [ruling] -> %s: the refusal says it is a [note] -> once: item" % home,
+              "[note]" in reason and "-> once:" in reason, out)
 
 
 def case_standing_grant_without_a_once_item_keeps_today_reason():
