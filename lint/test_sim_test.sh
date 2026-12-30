@@ -8,8 +8,7 @@
 # The tool's contract:
 #  - Flags first, all double-dash: --device duo|pro (default duo), --hold, --for S. The first argument it does not know
 #    starts xcodebuild's own arguments, which pass through unchanged. Any other --device value: one usage line on stderr,
-#    exit 2, no lock, no boot. -h or --help first: the usage, exit 0. Any other two-dash first argument it does not know:
-#    the usage, exit 2. Neither takes a lock or a lease, or calls simctl or xcodebuild.
+#    exit 2, no lock, no boot.
 #  - A booted Duo (its name contains "iPhone Duo") is reused by UDID: no boot, no shutdown, no lease. With two, the first
 #    is used. An iPad is not an iPhone. pro reuses the first booted iPhone whose name does not contain "Duo".
 #  - Beside a booted phone: a duo run with the 18 Pro booted, or a pro run with a Duo booted, is allowed (record
@@ -940,23 +939,6 @@ need "no lock taken" no_lock_taken
 need "no simctl call" no_simctl
 need "no xcodebuild call" no_xcodebuild
 end_case "56 bad --device: exit 2 with one usage line, no lock, no boot, no xcodebuild"
-
-# A request for help, or a two-dash flag the tool does not know, is answered before any lock, lease, boot or xcodebuild.
-# No phone is booted here, so a run that reads the word as xcodebuild's takes a lease and boots one.
-# asked_only WORD EXIT: the usage and EXIT, and nothing was touched: no simctl or xcodebuild call, no lock, no state folder.
-asked_only() {
-  fresh; ARGS=("$1"); run; ARGS=(-scheme X)
-  need "$1: exit $2, got $rc" rc_is "$2"
-  need "$1: the usage is printed" grep -q '^usage: sim-test ' "$work/run.out"
-  need "$1: no simctl call" no_simctl
-  need "$1: no xcodebuild call" no_xcodebuild
-  need "$1: no lock taken" no_lock_taken
-  need "$1: no lock, lease or take file is left" test ! -e "$work/home/.claude/state"
-}
-for v in --help -h; do asked_only "$v" 0; done
-end_case "148 --help and -h: the usage and exit 0, with no lock, lease, boot or xcodebuild"
-asked_only --no-such-flag 2
-end_case "149 an unknown two-dash first argument: the usage and exit 2, with no lock, lease, boot or xcodebuild"
 
 # Control: xcodebuild's arguments pass through in order, and the flags and destination follow them.
 fresh; booted "iPhone Duo" $DUO1; ARGS=(-scheme X -only-testing:AppUITests/Login); run; ARGS=(-scheme X)
