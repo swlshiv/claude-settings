@@ -22,7 +22,7 @@
  {
   "id": "R03",
   "label": "allow",
-  "kind": "one-time yes",
+  "kind": "rule with the owner's quote and date",
   "tool": "Edit",
   "path": "docs/decisions/outsider-fixed-numbers.md",
   "from": "docs/decisions/outsider-fixed-numbers.md@132d42662b",
