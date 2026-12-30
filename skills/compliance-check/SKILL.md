@@ -62,6 +62,8 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 - `Facts`: each `Facts:` line in the child's records, read against GitHub (`probes.md`, Facts).
 - `Test-pick`: the `ci-hygiene` test-pick check on the child, which runs the child's own `select` (`probes.md`,
   Test pick). A repo it cannot grade is `unknown`.
+- `Fixed-wait`: each file with a fixed sleep, a wall-clock assert, a test retry or a UI wait with its own bound, of
+  all the child's files that `lint/find_time_pinned.py` reads (`probes.md`, Verification). A warning only: `strict` counts none of it.
 - `Tool versions`: the tool versions the child states, against what its CI sets (`probes.md`, Tool versions).
 - `Caution`: listing only, for the owner to prune. It has no grade, so it goes in the report and never into `scorecard`. Run `python3 <parent>/lint/layout.py caution <child>`
   and print the level it resolves. Then list each rule in the child's `CLAUDE.md` and `.claude/rules/` that
@@ -114,7 +116,7 @@ push it on his word (decision `private-repos-no-ci`).
 ### Hand readings
 
 A hand row is a row that no probe reads in full. `probes.md` (Probes per group) and skill `ci-hygiene` (Audit
-a repo) mark each one `<!-- hand:<id> -->`. The marker's form is `<!-- hand:<id>[ n/a][ w<N>][ reads: <git pathspec> ...] -->`.
+a repo) mark each one `<!-- hand:<id> -->`. The marker's form is `<!-- hand:<id>[ n/a][ warn][ w<N>][ reads: <git pathspec> ...] -->`.
 A `probe:<group>` row is read by the command, and a `none` row
 needs no reading. Read each hand row in the child. Then add the `hand` group to the lines you pipe into
 `scorecard` (step 4). `scorecard` rewrites the whole file, so pipe the `hand` lines with all the other group
@@ -134,7 +136,9 @@ Keep the group line at `in shape`, also when a row is a gap: each row carries it
 `HEAD` when you read the rows. `parent` is the parent's `HEAD`. Commit the scorecard.
 When you read only some rows again, keep the first pair and append a pair that names them, so each head that you read
 stays on the line: `hand: in shape - child <A>, parent <B>; child <C>, parent <D>: <id>, <id>`. An id is named once.
-Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict checks a `pass` line:
+Give each marked id one line. A `gap`, `partial` or `out` line is a miss. Strict checks a `pass` line.
+On a row whose marker holds `warn`, a `gap`, `partial` or `out` reading, and a missing, stale or badly formed one, prints
+one `warning: hand: <id>: ...` line and counts as neither a miss nor an unknown:
 
 | Source | Strict checks |
 | --- | --- |
@@ -155,14 +159,15 @@ changed since `parent` and some change did not raise `w`. Strict names each row 
 To edit a hand row in the parent:
 
 - A new or wider question: change the text and leave `w` alone.
+- Adding or dropping `warn` changes no question, so no reading goes stale.
 - Wording only: raise `w` by one (`w1` first), once per pull request, and only when the pull request changes no question in the row.
-- A new row: add `reads:` only when no file outside it can break the answer, and add a sample path to `SHIPPED_SAMPLES` in `lint/test_compliance_probes.py`. In doubt, leave `reads:` out.
+- A new row: its marker takes `warn` (decision `strict-run`, "The owner's rulings"). Add `reads:` only when no file outside it can break the answer, and add a sample path to `SHIPPED_SAMPLES` in `lint/test_compliance_probes.py`. In doubt, leave `reads:` out.
 
 The reviewer of the child's pull request runs strict again on the same head, and reads each hand row again.
 
 ## 4. Scorecard
 
-One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Excel, Words, Supersede, CI, Test-pick, Tool versions and Facts:
+One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Excel, Words, Supersede, CI, Test-pick, Tool versions and Facts. A warning group (Fixed-wait) gets no line:
 
 ```
 <Group>: <in shape | partial | out | parent-covered | not rolled out | n/a | unknown> - <finding> (<file:line or command>)

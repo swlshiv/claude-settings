@@ -78,5 +78,7 @@ A test in `hooks/test_mutate_ci.py` proves that each mode writes only its `--log
 
 claude-settings first. Each child repo adopts the action in its own lane. q_max and banchi have profiles and per-file selectors already. Each needs the action pin, a checkout with `fetch-depth: 0`, and a `.github/known-defects.json`. degen, mailaudit, home, ios-adblock and joyous also need a profile and a selector.
 
+ofci (ssemwal-cdc/ofci_capitalization) is an approved child with a profile (owner, 14:19 CST, Dec 28, 2026, page item `replay-profile-ofci`, option a: "oh yes it can be an approved child sure"). Its line is in `docs/children.txt` and its profile is `ofci` in `REPLAY_PROFILES`. Its suites run alone as `python -I tests/test_*.py`, minutes long each, so a runner gives them a suite timeout of 400 s or more. The one profile also serves `skills/ci-hygiene/pick_check.py`, which reads it for the test-pick check.
+
 Kind: process
 Home: hooks/mutate_shared.py

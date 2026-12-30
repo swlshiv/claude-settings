@@ -160,10 +160,10 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   or scope word (merge, push, delete, deploy, release, publish, always, standing, "from now on", and
   all, any or every right before repo, repos, PR, PRs, branch or branches), fenced text left out, needs one of four
   homes: a `ruling` item whose home passes, an open `page` item with its send, a `note` item `-> not-a-grant`, or an
-  open `note` item `-> once:<act>` for a one-shot approval. A closed `page` item is none of them:
+  open `note` item `-> once:<act>` for a one-shot approval (one that other sessions need also has a `roadmap/rulings/` entry, decision `questions-go-to-owner`). A closed `page` item is none of them:
   `grant_problem` in `hooks/feedback_guard.py` reads only open items. A once: home is barred when the message holds a standing
   word (the guard's STANDING list, such as "whenever", "going forward", "each time", "until withdrawn", "any open").
-  A grant's ruling home may also be `settings.json` or `.claude/CLAUDE.md` at the repo root, if some
+  A standing grant's ruling home may also be `settings.json` or `.claude/CLAUDE.md` at the repo root, if some
   branch tracks it. A plain ruling there still blocks. A lone short message counts. Risk kind: named
   incident. F47 (an all-repos grant left in chat) and F31 (a grant homed to the handoff), in the
   owner-feedback audit (claude-settings draft PR #1008, `docs/plans/owner-feedback-audit.md`). Landed
@@ -246,9 +246,10 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
 - **Page filing.** In a repo with a waiting page, an open `page` item whose send is proved also needs its
   number filed. The guard reads the waiting copy, the `items/` folder of the waiting export on
   `origin/<record branch>`, as of the last fetch. It fetches nothing. A read-back also proves the filing:
-  an ArtifactData get, list or query of the waiting page's `items` collection, after the owner's message.
-  Its result must return a document with `n` equal to the number. A read with `out_dir` does not count,
-  because its result lists files. It blocks when neither holds the number. The remedy has two routes. Ask
+  an ArtifactData get, list or query of the waiting page's `items` collection, or a claude-artifacts `db_get`,
+  `db_list` or `db_query` of it, after the owner's message.
+  Its result must return a document with `n` equal to the number. A read with `out_dir` or `as_file` does
+  not count, because its result lists files. It blocks when neither holds the number. The remedy has two routes. Ask
   the page writer to export the waiting copy into its folder on the record branch and push it, then fetch
   that branch. Or read the item back from the page. A send the check stood down on skips this check. A copy that
   cannot be read blocks nothing; a systemMessage starts "Feedback guard: page filing not checked", and

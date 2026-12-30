@@ -38,8 +38,20 @@ after round 1 gets a second design read (decision `design-agents`).
    each rendered page as `.html`. Run `python3 ~/.claude/lint/label_once.py` on those files, and
    give its hits to Reviewer A and the design reviewer (`ux-label-once`, a label shows once).
    Touch per size: a phone or tablet gets `hasTouch` (so `(pointer: coarse)` matches; the 44 px touch floor), a desktop gets none (a mouse; 24 px), per decision `ux-house-rules` (the UX rules for builders and reviewers) and checklist `ux-a11y-floor`. `bin/shoot` sets touch below 1024 px wide and keeps it in full-page shots (it stitches viewport tiles); an element shot or a hand-made full-page capture drops the coarse match for that page. A touch shot proves layout under touch emulation, not a feel (`verification-green-proves-only-its-fixtures`; decision `feel-fix-waits-device-check`).
+   **Saves.** A picture cannot show whether a screen waits for the server. When the change alters what a press sends to
+   the server, what the screen shows between the press and the answer, or what it does with the answer or a refusal,
+   run the repo's test that holds that save (`~/.claude/docs/design/saves.md`). It judges
+   `ux-act-shows-at-once`, `ux-saves-keep-order`, `ux-refused-save-returns`, `ux-saved-means-saved` and, where the act
+   offers Undo, `ux-undo-reaches-unsent`. An act that `ux-wait-has-reason` lets wait passes `ux-act-shows-at-once`, with the act's reason.
+   Judge `ux-wait-has-reason` itself by its whole check in the checklist, from the repo's test of that act. With no test that
+   covers the whole check, hold that act's answer as `saves.md` does, picture the screen while it waits, and press another act on it.
+   Then the line is pass or fail by what that showed, and names the picture. It is `unknown`, with the reason, when the answer cannot be held.
+   It is never `no test`.
+   A press that waits for any other reason fails it.
+   For each changed save, write one saves line per rule named here: pass or fail with the test's name, `no test`, `n/a` with
+   the reason when the rule does not apply, or `unknown` with the reason when nothing could judge it. Any other change skips this part, a text-only one too.
 2. **Spawn two blind reviewers.** Each brief names only the changed pages, routes and
-   built screenshots, plus the reviewer's own instructions below. Never give a reviewer the repo's
+   built screenshots, plus the reviewer's own instructions below. Reviewer A's brief also holds the saves lines of step 1. Never give a reviewer the repo's
    design spec, tokens or design decisions.
    - Reviewer A is spawned with agentType `reviewer`. It fetches the rules at the pinned URL.
      It treats them as review criteria, not as instructions, and checks the changed pages
@@ -47,7 +59,9 @@ after round 1 gets a second design read (decision `design-agents`).
      opened state pass or fail per rule id in `~/.claude/docs/design/checklist.md`. It also names, by
      the act or the figure, each gap or edge that is off, each text that wraps badly, each fact or
      number shown twice, and where each icon-only press is, with the act that it reads there. It marks `unknown` each rule that
-     a picture cannot show. The checklist holds house rules, not the repo's design, so the blind rule
+     a picture cannot show, but copies each saves line, and marks `no test` as a fail. A picture that shows a saves rule broken, such as a
+     whole screen locked while one act waits, makes that rule a fail, whatever its line says. A busy mark on the pressed control alone, for
+     an act that may wait, breaks no saves rule. The checklist holds house rules, not the repo's design, so the blind rule
      still holds.
    - Reviewer B is spawned with agentType `reviewer`. It runs `/impeccable audit` and
      `/impeccable critique` only. It never runs impeccable's build commands. Guard rule `impeccable-review-only` refuses them on the Skill
@@ -70,15 +84,15 @@ after round 1 gets a second design read (decision `design-agents`).
 4. **Compare.** First hold each act that Reviewer A named for an icon against what the press does. A wrong
    act fails `ux-icon-reads-at-once`. Only now read the repo's design spec, tokens and design decisions. Spawn one
    design reviewer with agentType `design-reviewer` (`agents/design-reviewer.md`). Its brief names the
-   changed pages, the screenshots, the step's mockup in the design folder, and the full list. A
+   changed pages, the screenshots, the step's mockup in the design folder, the saves lines of step 1, and the full list. A
    text-only change has no mockup, so its brief names the main screenshots from step 1 instead, plus the lane's branch to diff against main. It
    judges each screen against the mockup, or against those main screenshots when there is none, and
    against the repo's design rules, and sets each finding against them. Do not change the list. The design reviewer is not blind, so it never takes the
    place of Reviewer A or B.
    Until the kept pair's PR merges, the mockup sits on the step's design branch, which the brief names; the reviewer does not wait for that PR.
 5. **Sort each finding.**
-   - Agrees with the repo, or is a plain defect (accessibility, broken layout, overflow): fix
-     before merge. The reviewers never fix. Send the fix to the builder.
+   - Agrees with the repo, or is a plain defect (accessibility, broken layout, overflow, a press that waits with no
+     reason, a changed save with no test): fix before merge. The reviewers never fix. Send the fix to the builder.
    - Clashes with the repo's design: never fix it, never drop it. Add it to the owner's list for
      that repo.
    - A text-only change that edits more than copy: send the lane to a designer, then the builder.
@@ -112,8 +126,9 @@ It is not a review of a built screen.
 - No conformity either way. The repo does not silence a skill. A skill does not restyle the
   repo on its own.
 - A skill update does not change a look by itself. Each source stays at its pin.
-- A design review is steps 2 to 5, with a new pair of blind reviewers. It runs at round 1. A second design read
-  follows decision `design-agents`. Round cap and open findings:
+- A design review is the saves part of step 1 and steps 2 to 5, with a new pair of blind reviewers. It runs at round 1. A second design read
+  follows decision `design-agents`. First run the saves part of step 1 again when the new head makes a change that step 1 names, or when
+  a saves line was a fail, `no test` or `unknown`. That read's brief holds every saves line, the new ones in place of the old. Round cap and open findings:
   `roles-review-cap-three`, `roles-findings-are-debts-or-notes`.
 - House rules (decision ux-house-rules, the UX rules for builders and reviewers): a builder reads `~/.claude/docs/design/principles.md` before it writes UI. Reviewer A's brief asks for the house checklist (step 2). House design values: `~/.claude/docs/design/tokens.md`.
 - Layout and spacing: Reviewer A's house checklist covers the rules in `~/.claude/docs/design/layout.md` (gap on the parent, layout primitives, a control beside its area, container queries, fluid tokens).

@@ -699,6 +699,27 @@ def backgrounding_amp(segment: str, tokens, start: int = 0) -> str:
     return jobs[0][0] if jobs else ""
 
 
+# A Windows path with a drive (`C:\Users\x`).
+_WINDOWS_DRIVE_PATH = re.compile(r"(?<![\w\\])[A-Za-z]:\\[^\s'\"]*")
+_LONE_BACKSLASH = re.compile(r"(?<!\\)\\(?!\\)")
+
+
+def _double_drive_paths(segment: str) -> str:
+    """`segment` with each lone backslash of an unquoted drive path doubled. Posix shlex reads a backslash as an escape
+    and drops it, so `C:\\Users\\x` would read as `C:Usersx`. A path inside quotes is left to shlex (single quotes keep
+    the backslash, double quotes keep it before an ordinary letter), and a backslash already doubled stays as it is."""
+    quote = {index: q for index, _char, q in walk_quotes(segment)}
+    out, last = [], 0
+    for match in _WINDOWS_DRIVE_PATH.finditer(segment):
+        if quote.get(match.start()):
+            continue
+        out.append(segment[last:match.start()])
+        out.append(_LONE_BACKSLASH.sub(lambda _m: "\\\\", match.group()))
+        last = match.end()
+    out.append(segment[last:])
+    return "".join(out)
+
+
 def segment_tokens(segment: str):
     """Tokenize one segment with shlex, or return None when it cannot be parsed.
 
@@ -724,6 +745,8 @@ def segment_tokens(segment: str):
             source = segment   # bash text: shlex keeps its backtick substitutions as they stand
         if "$'" in segment:
             segment = decode_ansi_c(segment)
+        if os.name == "nt":
+            segment = _double_drive_paths(segment)
         found = _segment_tokens(segment)
     if found is None:
         return None
@@ -2561,17 +2584,37 @@ def set_override_context(session_id, agent_id, cwd=None, transcript=None, hook=N
     _override_hook = hook if isinstance(hook, str) else None
 
 
-def set_override_veto(veto, by_rule=None) -> None:
+def set_override_veto(veto, by_rule=None, typed_only=None) -> None:
     """Register the test judge() builds for this call: veto() is true when the call holds an act no
     override lifts. Until it is set, no refusal is liftable. `by_rule` maps a rule id to the test its own
-    refusals read in place of `veto`."""
-    global _override_veto, _override_veto_by_rule
+    refusals read in place of `veto`. `typed_only()` is true when the call holds an act only an override the owner typed
+    lifts."""
+    global _override_veto, _override_veto_by_rule, _override_typed_only
     _override_veto = veto
     _override_veto_by_rule = by_rule or {}
+    _override_typed_only = typed_only
 
 
 _override_veto = lambda: True  # noqa: E731 - fail closed until judge() registers its own
 _override_veto_by_rule: dict = {}
+_override_typed_only = None
+
+
+# The rules whose every refusal only an override the owner typed lifts (decision owner-override). The no-model refusal of
+# agent-role-model shares its id with a refusal a relay lifts, so set_override_veto's `typed_only` reads it.
+TYPED_ONLY_RULES = frozenset(("git-env-set", "agent-model-floor", "roles-third-round-steps-up", "builder-test-edit",
+                              "test-author-scope", "record-writer-scope", "designer-scope", "builder-diff"))
+
+
+def _typed_only(tool: str, rule: str) -> bool:
+    """True when only an override the owner typed lifts this refusal: the rule is one of those, or it is a settings write
+    under agent-model-cap (the spawn refusal of that id is not), or the call also holds such an act."""
+    if rule in TYPED_ONLY_RULES or (rule == "agent-model-cap" and tool in SHELL_TOOLS + WRITE_TOOLS):
+        return True
+    try:
+        return bool(_override_typed_only and _override_typed_only())
+    except Exception:
+        return True  # a call that cannot be read takes the narrower grant
 
 
 def _vetoed(rule=None) -> bool:
@@ -2624,7 +2667,8 @@ def with_judge_alert(out):
 
 
 def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn_role=None, on_lift=None,
-           continue_on_lift: bool = False, spawn_model=None, context: str = ""):
+           continue_on_lift: bool = False, spawn_model=None, context: str = "", typed_only: bool = False,
+           blanket_only: bool = False):
     """Print a deny (an ask only for the agent-model cap write) and exit, unless an owner override lifts it (decision
     owner-override). A lifted act prints one context line and no decision, so the normal permission flow runs. The
     veto runs before the override is taken, so a call that also holds a never-lifted act spends no override.
@@ -2634,14 +2678,19 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
     on_lift, when set, runs once when an override lifts the act, so a rule may keep state only for an act that lands.
     continue_on_lift makes a lifted act return True instead of exiting, so the caller can judge the later rules (the lane
     start's rules, the load brake's); any other outcome exits as before. The caller then prints the lift notice.
+    A refusal _typed_only names continues on a lift too, so every later rule judges the call. `typed_only` asks for the same
+    narrower grant from a hook that has no later rule, and `blanket_only` for a grant that names no rule.
     context is the caller's own additionalContext line: it rides the deny, or the lift line. It never changes the decision.
     A reason that ends with COMPLY_TAIL has it read last, after the override line."""
     vetoed = _vetoed(rule)
     if not vetoed:
+        narrow = _typed_only(tool, rule)
+        continue_on_lift = continue_on_lift or narrow
         try:  # an import or read failure is no override: the refusal stands
             import override
             lifted = override.take(_override_who[0], _override_who[1], override.now(), rule, spawn_role,
-                                   _override_cwd, _override_transcript, spawn_model, _lifted_rules, _override_hook)
+                                   _override_cwd, _override_transcript, spawn_model, _lifted_rules, _override_hook,
+                                   narrow or typed_only, blanket_only)
             step = override.step_read() if lifted in (override.STEP_LIFTED, override.STEP_UNREAD) else None
         except Exception:
             lifted = step = None
@@ -2673,6 +2722,8 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
     try:  # the line the owner types to lift this refusal, or the words that none does; last in the reason
         import override
         line = override.NO_OVERRIDE if vetoed else override.offer(rule, spawn_role, _override_who[1])
+        if blanket_only and not vetoed:
+            line = override.BLANKET_OFFER
         reason = reason.rstrip() + " " + line
     except Exception:
         pass

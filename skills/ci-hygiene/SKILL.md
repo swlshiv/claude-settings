@@ -275,7 +275,7 @@ lint is owed.
     A step that only keeps a measurement, a trace or a log for later takes `continue-on-error: true`. A step whose
     file a later job needs does not take it, and whoever reads such a file treats a missing one as missing, never as zero.
     A step that runs only on a red job does not need it.
-16. **Guard every split.** A split-job guard pins each suite's CI step `if:`, `shell:` and
+16. **Guard every split.** Write a shard of a job that a tool reads by its exact check name (the merge tool's `checks`, `push-skip`'s suite jobs) as its own job, never as a matrix (`snippets.md`, section 21). A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
     that each case runs in exactly one shard, and that the shard total equals the number of jobs. A
@@ -303,7 +303,7 @@ lint is owed.
     slow-platform jobs, the events each runs on, and the daily skip.
 18. **Profile before you refactor test setup.** Compare setup time to test-body time. If the saving is
     under 20%, stop.
-19. **Run one scope job first.** Make it a cheap Linux job named `scope`. Every other job needs it.
+19. **Run one scope job first.** Make it a cheap Linux job named `scope`. Give every job a `name:` that says what it does (`snippets.md`, section 24). Every other job needs it.
     A scope skip sits on the CI step that runs the suite or lint. A job that runs only on a daily or
     dispatch run carries its event guard in a job-level `if:`, because a step-level skip
     still starts a runner and bills its setup minutes (step 13), macOS most. A job that a PR can start on a Mac, or
@@ -359,6 +359,7 @@ lint is owed.
     | `checked-by: <path> <check>` | a shared check reads this config, and `select` printed no test for it | Nothing |
     | `gone: <count>` | changed paths that HEAD does not hold, with no `no-rule` or `shared` line | Nothing |
     | `also: <path> n/m wide` or `narrow`, `also: <path> no rule`, `also: <path> gone` | the answer for each `--also <path>`, judged as `shared` is, whether or not a change holds the path. A strict run passes the files of a `test-pick: shared` exception row (decision `strict-run`) | A `narrow` or `gone` file leaves the row. A `no rule` file needs a line in the picker's map |
+    | `every-code-file: <n> asked; not asked: <t> tests, <o> other paths` | with `--every-code-file`, each code file HEAD holds was judged, whether or not a change holds it. Not asked: tests, data, SQL, templates, Dockerfile, Makefile, a language that the code standard does not list and no profile `code` pattern matches, the design folder | Nothing. A strict run adds `--every-code-file` |
     | `every-test: <path>` | the profile's lockfile, or the `package.json` beside a `package-lock.json`, picks every test | Nothing |
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |

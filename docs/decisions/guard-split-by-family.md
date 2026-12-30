@@ -16,7 +16,7 @@
 - **A check enforces the family rule.** Owner, 2026-12-21 23:38 CST, chat: a check, not habit, enforces that each guard rule goes in its family's module. Owner, 2026-12-22 15:15 CST (roadmap ruling `own-wrong-family-rule-fails`): a written list names each rule's family, and a check fails a rule placed against it.
 
 - **The ask widens past guards.** Owner, 2026-12-22 15:15 CST, chat: "it probs needs to be an overarching concept more than just guards maybe even think from first principles and work ur way down into shared helpers /plans. a workflow is permitted if that helps speed"
-- **The refuter checks where a plan puts new shared code.** Owner, 2026-12-23 13:29 CST: "approved", to the option "Yes (my pick)" for the question "should the agent that already challenges each plan check it too?" ("it" is where a plan says new shared code will go). It approved one line in `agents/refuter.md`.
+- **The refuter checks where a plan puts new shared code.** Owner, 2026-12-23 13:29 CST, on the question "should the agent that already challenges each plan check it too?": "Yes (my pick)". ("it" is where a plan says new shared code will go.) The line is in `agents/refuter.md`.
 
 ## What it means
 

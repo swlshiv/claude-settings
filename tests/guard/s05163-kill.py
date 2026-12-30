@@ -572,7 +572,8 @@ for _name, _command, _tool in (
     ("Stop-Process -Id", "Stop-Process -Id 4711", "PowerShell"),
     ("Stop-Process -Id of a process found by id",
      "Stop-Process -Id (Get-Process -Id 4711).Id", "PowerShell"),
-    ("the PowerShell kill alias by id", "kill -Id 4711", "PowerShell"),
+    # The guard looks up a `kill` number, so this one is a number no process holds.
+    ("the PowerShell kill alias by id", "kill -Id 4194303", "PowerShell"),
     ("a listing by name, then a stop by id", "Get-Process node; Stop-Process -Id 4711", "PowerShell"),
     ("a listing by name, then a pipe by id",
      "Get-Process node; Get-Process -Id 4711 | Stop-Process", "PowerShell"),

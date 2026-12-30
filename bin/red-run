@@ -182,7 +182,8 @@ def main(argv, state):
         code = proc.wait()
         out.seek(0)
         text = out.read().decode("utf-8", "replace")
-    sys.stdout.write(text if text.endswith("\n") or not text else text + "\n")
+    text_out = text.replace("\r\n", "\n")  # a text-mode stdout makes each LF a CRLF on Windows, so a kept CRLF would reach the caller as CR CR LF
+    sys.stdout.write(text_out if text_out.endswith("\n") or not text_out else text_out + "\n")
     print("red-run %s: %s" % (sha[:7], classify(code, text, False)))
     return 0 if code == 0 else 1
 

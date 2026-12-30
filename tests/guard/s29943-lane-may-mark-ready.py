@@ -110,7 +110,7 @@ LANE_IN_ROLE_ONLY = MERGE_SHIM + " --role lane --step " + ARCHIVE_SLUG
 # {name: (the repo the pull request sits in, its head branch)}
 LANE_IN_PRS = {"own": ("swlshiv/banchi", ARCHIVE_SLUG), "other-head": ("swlshiv/banchi", "other-step"),
                "qmax": ("compassdc/q_max", ARCHIVE_SLUG), "unlisted": ("swlshiv/not-listed", ARCHIVE_SLUG),
-               "other-owner": ("someone/banchi", ARCHIVE_SLUG)}
+               "other-owner": ("someone/banchi", ARCHIVE_SLUG), "lane-head": ("swlshiv/banchi", "lane/" + ARCHIVE_SLUG)}
 # The rows whose pull request is in banchi on the step's branch, with one side of it outside banchi.
 LANE_IN_SIDES = {"fork-head": {"head": "someone/banchi"}, "foreign-base": {"base": "someone/banchi"},
                  "no-head-repo": {"head": None}}
@@ -202,8 +202,15 @@ for _in_word, _in_command in (("confirm", LANE_IN_CONFIRM), ("ready mark", LANE_
                      "`" + STEP_REMEDY + ARCHIVE_SLUG + "`", "in its own call"))
 lane_in("the remedy that refusal prints is allowed from that checkout", STEP_REMEDY + ARCHIVE_SLUG, "allow", "banchi-form",
         config=LANE_IN_OTHER_STEP)
-lane_in("a confirm with no step on record is refused and says so", LANE_IN_CONFIRM, "deny", "banchi-form", config=LT_EMPTY,
-        carries="no lane step is on record", lacks=STEP_ON_RECORD)
+# With no step on record, the step is the slug of the checkout's `lane/<slug>` branch (owner, 00:26 CST Dec 28), so a lane
+# whose brief leaves the record command out still merges.
+lane_in("a confirm with no step on record passes by the checkout's lane branch", LANE_IN_CONFIRM, "allow", "banchi-form",
+        pr="lane-head", config=LT_EMPTY)
+lane_in("a confirm with no step on record of a pull request on another head is refused", LANE_IN_CONFIRM, "deny", "banchi-form",
+        config=LT_EMPTY)
+sh("merge-role-proof: a claude-settings lane with no step on record confirms from its lane branch",
+   MERGE_SHIM + " 12 --confirm --head " + LANE_READY_SHA, "allow", silent=True, cwd=LANE_BR_FORM, env=LANE_READY_ENV,
+   transcript=role_path("lane-untagged"), env_path=lane_ready_path(LANE_READY_FORM), config=LT_EMPTY)
 lane_in("a confirm from a checkout on no lane branch is refused, says so and prints no step remedy", LANE_IN_CONFIRM, "deny",
         "banchi-main", carries="on no `lane/<slug>` branch", lacks=STEP_REMEDY)
 lane_in("a confirm in a repo the list does not name gets no step remedy, which the role rule would refuse", LANE_IN_CONFIRM,
@@ -314,7 +321,7 @@ sh("merge-role-proof: a standing session holding its coordinator lease in claude
    SL_READY, "allow", silent=True, cwd=SL_STAND_CS, env=LANE_READY_ENV, transcript=SL_TX,
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 sh("merge-role-proof: a lane/<step> in claude-settings with only the old batch lease marks a PR ready is refused",
-   SL_READY, "deny", rule="merge-confirm-repo", cwd=SL_BATCH_LANE_CS, env=LANE_READY_ENV, transcript=SL_TX,
+   SL_READY, "deny", rule=ROLE_RULE, cwd=SL_BATCH_LANE_CS, env=LANE_READY_ENV, transcript=SL_TX,
    env_path=lane_ready_path(LANE_READY_OWN), config=LT_EMPTY)
 
 # A checkout the call only points at (a cd, or -C) is judged by the session's own proofs, the role file's step or a step

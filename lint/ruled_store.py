@@ -16,14 +16,15 @@ check_entry validates the whole scope. in_scope(entry, repo) reads only the visi
 
 An entry is open until its ruling is on main. It closes when `status` is "closed", when the text of
 `lands_in.contains` is found, whitespace-normalised, in the blob of `lands_in.path` on origin/main, or when every step it
-names (`step`, or each of `steps`) is done on origin's record branch (open_entries). Triage writes
+names (`step`, or each of `steps`) has ended, done or dropped, on origin's record branch (open_entries). Triage writes
 the entries, and the restart plan cites them. The decision record is ruled-store-one-home.
 
 ENTRIES_LIFT_GUARDS is the one switch. True (decision ruled-store-one-home) lets an entry govern the guard rules it
 names in its `supersedes` (kind "guard-rule"). ruling_for_guard(rule id, entries) returns the newest entry that governs
-that rule, or None. An entry governs only when its status is "open", check_entry flags nothing in it, and it is not
-unchecked. guard_ruling_line(entry) words the note a guard prints when it lets the ruled act through. False makes
-every entry text only. A guard rule id is the first token of the ref, with a trailing ":" cut, in kebab-case
+that rule, or None. An entry governs only when its status is "open", check_entry flags nothing in it, it is not
+unchecked, and its steps have not all ended (the lookups read that from the step `statuses` a caller passes).
+guard_ruling_line(entry) words the note a guard prints when it lets the ruled act through. False makes every entry
+text only. A guard rule id is the first token of the ref, with a trailing ":" cut, in kebab-case
 (guard_rule_id); a ref with no such token names no rule.
 
 An entry whose store file was added or changed in a commit on origin's record branch made at or after CUTOFF_AT must name what it
@@ -78,6 +79,7 @@ ENTRIES_LIFT_GUARDS = True  # an open entry governs the guard rules it names
 MAIN_REF = "origin/main"
 STORE_DIR = "roadmap/rulings/"
 DATA_DIR = "roadmap/data/"  # the roadmap's data folders (steps, topics, meta) on origin's record branch
+ENDED_STEP = ("done", "dropped")  # the step statuses that close an entry; "folded" does not
 STEP_DIR = DATA_DIR + "steps/"  # one JSON file per roadmap step on origin's record branch; its `status` is "done" once landed
 STEP_SLUG = re.compile(r"^[\w.-]+$")
 STEP_FOLDER_ENV = "ROADMAP_STEPS_FOLDER"  # names a checkout's copy of the step folder, for a reader that starts no git
@@ -476,17 +478,17 @@ def _not_landed(entries, repo_dir, main_ref=MAIN_REF):
 
 
 def open_entries(entries, repo_dir, main_ref=MAIN_REF):
-    """The entries main has not taken in: not closed, not landed (_not_landed), and not every step it names done on
-    origin's record branch (an entry that names no step, or one step not done, stays)."""
+    """The entries main has not taken in: not closed, not landed (_not_landed), and not every step it names ended on
+    origin's record branch (an entry that names no step, or one step not ended, stays)."""
     return _drop_done(_not_landed(entries, repo_dir, main_ref), repo_dir)
 
 
 def _drop_done(kept, repo_dir):
-    """`kept` without each entry that names a step and has every step it names done on origin's record branch."""
+    """`kept` without each entry whose steps have all ended (_ended) on origin's record branch."""
     stepped = [(e, steps_of(e)) for e in kept]
     statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs}) if any(
         slugs for _e, slugs in stepped) else {}
-    return [e for e, slugs in stepped if not (slugs and all(step_done(statuses, slug) for slug in slugs))]
+    return [e for e, _slugs in stepped if not _ended(e, statuses)]
 
 
 def _supersedes(entry):
@@ -514,31 +516,33 @@ def guard_rule_id(ref):
     return token if RULE_ID.match(token) else ""
 
 
-def _governs(entry):
-    """True when an entry may govern a guard: status "open", nothing in it that check_entry flags, and not unchecked."""
-    return entry.get("status") == "open" and not check_entry(entry) and not is_unchecked(entry)
+def _governs(entry, statuses=None):
+    """True when an entry may govern a guard: status "open", nothing in it that check_entry flags, not unchecked, and
+    not ended in `statuses`, the answer of step_statuses."""
+    return (entry.get("status") == "open" and not check_entry(entry) and not is_unchecked(entry)
+            and not _ended(entry, statuses or {}))
 
 
 def _guard_ids(entry):
     return [guard_rule_id(i.get("ref")) for i in _supersedes(entry) if i.get("kind") == "guard-rule"]
 
 
-def lifted_guards(entries):
+def lifted_guards(entries, statuses=None):
     """The guard rule ids that the governing entries name (see _governs). [] while ENTRIES_LIFT_GUARDS is False."""
     if not ENTRIES_LIFT_GUARDS:
         return []
     lifted = []
     for entry in entries:
-        if _governs(entry):
+        if _governs(entry, statuses):
             lifted += [rid for rid in _guard_ids(entry) if rid and rid not in lifted]
     return lifted
 
 
-def ruling_for_guard(guard_rule, entries):
+def ruling_for_guard(guard_rule, entries, statuses=None):
     """The newest entry that governs `guard_rule` (a rule id), or None. None while ENTRIES_LIFT_GUARDS is False."""
     if not ENTRIES_LIFT_GUARDS:
         return None
-    named = [e for e in entries if guard_rule and _governs(e) and guard_rule in _guard_ids(e)]
+    named = [e for e in entries if guard_rule and _governs(e, statuses) and guard_rule in _guard_ids(e)]
     return max(named, key=entry_instant) if named else None
 
 
@@ -703,9 +707,11 @@ def steps_of(entry):
     return [s for s in raw if isinstance(s, str) and STEP_SLUG.match(s)]
 
 
-def step_done(statuses, slug):
-    """True when roadmap step `slug` is done in `statuses`, the answer of step_statuses."""
-    return statuses.get(slug) == "done"
+def _ended(entry, statuses):
+    """True when `entry` names a step and every step it names has ended (ENDED_STEP) in `statuses`, the answer of
+    step_statuses. The one ended test."""
+    slugs = steps_of(entry)
+    return bool(slugs) and all(statuses.get(slug) in ENDED_STEP for slug in slugs)
 
 
 def step_path(slug):
@@ -1010,6 +1016,27 @@ def _step_git(repo_dir, args, text=None):
     return None, NOT_STARTED if isinstance(why[0], OSError) else "unreadable: " + type(why[0]).__name__
 
 
+def why_unread(repo_dir):
+    """Why the step read of `repo_dir` that answered "absent" could not read the record branch, or None when that branch
+    is not there or holds no steps folder: git says the same of a ref that is there and cannot be read. One or two git
+    starts more, so only a check that must not pass on an unread branch asks; a hook does not."""
+    refs, why = record_refs(repo_dir)
+    if why:
+        return why
+    ref = refs[0]
+    done, why = _step_git(repo_dir, ["for-each-ref", "--format=%(objectname)", ref])
+    if why:
+        return why
+    if done.returncode != 0 or done.stderr.strip():  # a ref to a lost object, or a ref file git skips as broken
+        return "unreadable: git cannot read " + ref
+    if not done.stdout.strip():
+        return None
+    done, why = _step_git(repo_dir, ["ls-tree", "--full-tree", ref, "--", STEP_DIR.rstrip("/")])
+    if why:
+        return why
+    return None if done.returncode == 0 and not done.stdout.strip() else "unreadable: git gave no tree of " + ref
+
+
 def _read_step_bytes(repo_dir):
     """({file name: raw bytes}, state) for each `*.json` file in STEP_DIR on origin's record branch: the one reader
     below step_records and step_texts. state is as step_records gives it; the dict is empty unless it is "ok"."""
@@ -1022,7 +1049,8 @@ def _read_step_bytes(repo_dir):
         if why:
             return {}, why
         if done.returncode != 0:
-            # A .git entry that is no repository holds no roadmap, and neither does a missing ref or folder.
+            # A .git entry that is no repository holds no roadmap, and neither does a missing ref or folder. git says the
+            # same of a ref that is there and cannot be read: why_unread tells the two apart.
             if any(words in done.stderr for words in NO_STEPS_STDERR):
                 return {}, "absent"
             return {}, "unreadable: git gave no tree"
@@ -1177,16 +1205,6 @@ def _check_state(repo_dir):
     for (_kind, name), ids in shared.items():
         if len(ids) > 1:
             problems.append("entries %s both supersede %s" % (_joined(ids), name))
-    # An entry whose steps are all done is no longer in open_entries, so this reads each entry that is not closed and not
-    # landed on main (main closes a landed one, so it is quiet here).
-    stepped = [(e, steps_of(e)) for e in unlanded]
-    statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs})
-
-    for entry, slugs in stepped:
-        if slugs and all(step_done(statuses, slug) for slug in slugs):
-            noun = "step %s is" % slugs[0] if len(slugs) == 1 else "steps %s are" % _joined(slugs)
-            problems.append("%s done but entry %s is still open (its status field reads open)"
-                            % (noun, entry.get("id", "?")))
     return problems, state, cause
 
 
@@ -1194,8 +1212,8 @@ def check_store(repo_dir):
     """One problem line per defect in the store: a file that is not a JSON object; each check_entry problem (prefixed by
     the entry's id); a guard-rule ref that names no rule id; on an entry whose file was added or changed in a commit made
     at or after CUTOFF_AT, a "ruling" ref whose first token is empty, is not a string, names no entry in the store, or
-    names an entry whose `at` is not strictly earlier; two or more open entries that supersede one ref of one kind; an open entry whose `step` (or, with a
-    `steps` list, every listed step) is done on origin's record branch. A step file that is missing or unreadable is not done.
+    names an entry whose `at` is not strictly earlier; two or more open entries that supersede one ref of one kind. An entry
+    whose steps have all ended is no problem, and is left out of that pair check.
     [] when the store is clean or absent, and also when it is unreadable: a caller that must tell the two apart uses
     _check_state, as _check does."""
     with _outside_hook():

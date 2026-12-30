@@ -18,7 +18,7 @@ shards, simulators on a GitHub Mac, screenshots for a session with no Mac, and s
 | Account IDs (team, phone, API key) | Once, in `~/.config/ios-ship/account.json` on the Mac. Never as `DEVELOPMENT_TEAM` in a project file, Makefile or workflow: `ios-ship` passes the team itself. A repo's `tools/ios-ship.json` may override a value (decision ios-ship-is-one-shared-tool, one shared ship tool), and the probe grades that `partial`. | `account ids` |
 | Phone install and TestFlight | `make phone` first. `make testflight` when `make phone` fails. Both call `ios-ship` directly, with no script of the repo's own, and `ios-ship` queues its own compile (decision ios-mac-install-first, how a build reaches the phone). | `ship path` |
 | Same commands everywhere | `make phone`, `make testflight` and `make native-check` in every repo, and each does the same job. Run the last as `compile-queue run -- make native-check`. | `make targets` |
-| Where app logic lives | A Swift package in the repo (`<App>Kit`). Its tests run in seconds with no simulator. A tiny app may skip it. | `kit package` |
+| Where app logic lives | A Swift package in the repo (`<App>Kit`). Its tests run in seconds with no simulator. A tiny app may skip it, unless it saves to a server. | `kit package` |
 | Project file | A short `project.yml`, made into the `.xcodeproj` by XcodeGen. Never commit the `.xcodeproj`. | `project file` |
 | Swift language mode | 6.0 in the project, and `swift-tools-version` 6 or later in each package, with no language mode 5. | `swift 6` |
 | Lowest iOS | iOS 26, unless a phone that must run the app is older. Write the reason in the repo either way. | by hand |
@@ -161,6 +161,17 @@ clean. It checks only that a part is there: the system font first, a safe-area i
 folded first. It does not judge the look. The design reviewer gives each screen a verdict, `native` or
 `web-like` (skill `design-review`).
 
+## Saves and speed
+
+A screen of an app never waits for the server: a press shows its result at once, and the save goes out behind it. The rules are
+`~/.claude/docs/design/principles.md`, section "Saves and speed". They name the five kinds of act that may wait. Before you write or
+change a press that saves, read them and `~/.claude/docs/design/saves.md`. That page names the Swift code to read first.
+
+Test it in the Kit, with no simulator. Hold the answer in the test's own `URLProtocol` stub, and make the three checks of
+`saves.md`: the next press does not wait and nothing says "saved" yet, a refused save comes back with its reason while the others
+go on in press order, and, where the act offers it, Undo works while the save is out. An app with no Kit that saves to a server
+gets a Kit for this: a UI test runs outside the app, so its stub cannot hold the app's answer. The hand row `save-tests` of skill `compliance-check` grades it.
+
 ## Test shapes
 
 Pick the shape by what the test proves. Extends decision `test-practices` (P1: assert the outcome the person meets; P5: no fixed sleep, no clock). Where each kind runs follows the "Fast checks" and "Slow tests" rows above and decision `swift-tests-at-milestones`.
@@ -174,7 +185,10 @@ Pick the shape by what the test proves. Extends decision `test-practices` (P1: a
 - Never test a rule through the UI, and never launch the app to see a layout. Each costs a simulator for what a faster shape proves.
 - A render test names every size the app ships in. A size left out is untested.
 - Every UI tap goes through one helper in the UI test target. The helper taps at the centre of the drawn shape's frame, never at a guessed offset. On the Duo, the helper anchors on the window, as in "Folding the iPhone Duo simulator".
-- A UI test waits on state: `waitForExistence`, or a predicate on an element's value. It never sleeps and never reads a clock (P5).
+- A UI test waits on state: `waitForExistence`, `waitForNonExistence`, or a predicate on an element's value. It never sleeps and never reads a clock (P5).
+- Each wait takes the one bound, `UIWait.hang`, and no number of its own: `waitForExistence(timeout: UIWait.hang)`. The bound ends a hang only, and a wait returns as soon as what it waits for is there. It is nine tenths of the hang stop, so the test names what is missing before the stop ends the run. The assert around a wait has a message that names it: without one the error line says only that the assert failed. A wait that no XCTest call makes uses `UIWait.until { ... }`. An absence check first waits for an event, then looks once.
+- Its home is `templates/native/__APP__UITests/UIWait.swift.tmpl` of this skill. Each app commits an equal copy as `UIWait.swift` in its UI test folder. The `ios` probe of skill `compliance-check` warns when a copy differs in more than its line ends.
+- Each UI test class sets `continueAfterFailure = false`, so one failed wait does not pay the bound twice.
 - A bug a press or gesture lets through gets a smoke case on its screen. A bug a rule lets through gets a Kit test.
 - A compact or minimal Dynamic Island view gets a render test at its widest value, the longest text it can
   show. Frame each compact view at 52.33 pt wide, and the minimal view at 36.67 pt, its narrowest width. The

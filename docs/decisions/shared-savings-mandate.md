@@ -6,9 +6,6 @@ Record's own summary, not the owner's words: one shared home for each job and ca
 
 ## The ruling
 
-1. The owner approved recording this mandate. Relayed owner ruling: owner chat, Nov 25 19:32 CST, "approved". It answered R2, the record option of owner question 48 (asked Nov 25 19:22 CST).
-2. The owner approved the record and a short pointer to it. Relayed owner ruling: owner chat, Nov 28 20:08 CST, pick 11a on the owner's waiting page, "approved": "The record, plus that short pointer". Relayed by the Sim Manager session. The pointer is one sentence in root `CLAUDE.md`, under rule `building-one-home-per-capability`.
-3. The owner typed "yes" in the Roles lane session at Nov 28 20:11 CST. It confirmed pick 11a for the pointer in this change. Relayed by the coordinator, which checked it in that session.
 4. The owner confirmed the summary this outline comes from. Relayed owner ruling: Nov 28 17:22 CST, via the Sim Manager session.
 5. Parts 1-2 of step R29 are granted (outline item 9). Owner, Dec 5 18:16 and 18:17 CST, in The owner's words. The grant covers both parts. Our reading, not the owner's words: the refuter asks "does this job already exist, here or in another repo?", and a builder's "none" searches other repos too.
 
