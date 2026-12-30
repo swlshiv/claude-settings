@@ -17,7 +17,8 @@ One Worker, one address and one device key serve every repo in the `swlshiv` org
 - **Cost of the mark read.** One `git show` of the mark on the fetched record branch, per root per process, stopped only on a hang. No fetch; only the hang stop's temp files are written. An unread mark gives no hosted address, and today's answer stays. Each `swlshiv` repo with the default record branch pays it at session start and at turn start only when a behind or freshness-unknown line is about to print, in a merge that changes `page.html`, and in the guard and Stop checks that read the page's address.
 - **Setup, in `store_write.py`.** No new script. A missing record branch starts from an empty tip; a failed fetch stays an error. The first write also sets `meta/page`. Triage start and the store writer's first item both run it. No timer.
   - Already set up: no-op.
-  - Live artifact page: refuses unless its export is passed.
+  - Live artifact page: always refuses, and names the roll-out way (step 10: the freeze, then the last export, which sets the mark).
+  - Setup alone: `store_write.py --branch roadmap --setup`. Triage start runs it. A first write also sets up, and passes 40 zeros as `--tip` when there is no branch.
   - Custom `record-branch`, or an old origin (`shivinate7/<repo>` checkout): refuses and names the fix. `/repos` reads only `roadmap`.
   - Gives up: setup makes no `scaffold.py` skeleton (project-ops still does). No first `status.json`; the Worker reads a missing file as "none yet".
 - **Apps.** The mailbox App writes mail only. The shared read App reads views, status and mockups, public and private. No view copies in the mailbox repo: they lag, and each write adds a push.
