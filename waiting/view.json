@@ -1,5 +1,33 @@
 {
   "answers": {
+    "behind-main-bring-in": {
+      "at": "2026-12-30T22:52:45.190Z",
+      "choice": "a",
+      "followup": true,
+      "item": "behind-main-bring-in",
+      "label": "A: Plan it, then show you",
+      "n": 1455,
+      "note": "i feel like this was already discussed? was it? and is i tjust not fully done or what ",
+      "optionId": "plan-bring-main-in"
+    },
+    "compaction-stale-facts": {
+      "at": "2026-12-30T22:52:45.190Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "compaction-stale-facts",
+      "label": "comment",
+      "n": 1453,
+      "note": "definitely not C, are a and b my only two options and are they even mutually exclusive? "
+    },
+    "draft-runs-reached-tests": {
+      "at": "2026-12-30T22:52:45.190Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "draft-runs-reached-tests",
+      "label": "comment",
+      "n": 1456,
+      "note": "I like A but explain why the rule should be \"4 minutes\"?"
+    },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
       "choice": "none",
@@ -10,13 +38,32 @@
       "note": "Send two refuters on this idea"
     },
     "home-ci-reads-adblock": {
-      "at": "2026-12-30T22:47:24.053Z",
+      "at": "2026-12-30T22:52:45.190Z",
+      "choice": "a",
+      "item": "home-ci-reads-adblock",
+      "label": "A: Turn on the Actions access setting",
+      "n": 1447,
+      "note": "",
+      "optionId": "actions-access-setting"
+    },
+    "mail-waiter-listens-longer": {
+      "at": "2026-12-30T22:52:45.190Z",
       "choice": "none",
       "commentOnly": true,
-      "item": "home-ci-reads-adblock",
+      "item": "mail-waiter-listens-longer",
       "label": "comment",
-      "n": 1447,
-      "note": "explain what is part of the home repo's purview vs ios-adblock's repo like ideally hte code's just one spot wth the rest being pointers right"
+      "n": 1441,
+      "note": "I thought since then te mail add on now does load in cloud sessions, does it not? or do I need to change the setup script ? "
+    },
+    "mods-leftovers-build": {
+      "at": "2026-12-30T22:52:45.190Z",
+      "choice": "a",
+      "followup": true,
+      "item": "mods-leftovers-build",
+      "label": "A: Yes",
+      "n": 1458,
+      "note": "if these are just housekeeping / plumbing gaps then yes it didn't need to ask me ",
+      "optionId": "build-mods-leftovers"
     },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
@@ -850,57 +897,6 @@
     }
   },
   "items": {
-    "archive-idle-test-session": {
-      "added": "2026-12-30T15:24:08-06:00",
-      "alone": true,
-      "context": "Goal: clear the throwaway test session now that its result is recorded.\nProblem (rule): the lane reports that its archive tool runs only after your explicit yes.\nBased on (notes): the test result is merged on main.\nBased on (notes): the lane says the session committed nothing and only changed a local settings file in its own worktree.\nDeparts from: main has the result but the idle session is still listed \u2014 archiving removes it and its worktree.\nWaiting on: nothing stopped; you pick, then the lane archives it or not.",
-      "home": "step archive-merged-lanes-unasked",
-      "kind": "decision",
-      "n": 1454,
-      "options": [
-        {
-          "gain": "The session and its worktree are gone from your list.",
-          "how": "The lane archives the session.",
-          "id": "archive-test-yes",
-          "key": "a",
-          "label": "Yes, archive it",
-          "lose": "Its local settings file goes with the worktree.",
-          "source": "unmeasured: checked the lane's mail; the session's worktree was not read"
-        },
-        {
-          "gain": "You can still open the session and look at it.",
-          "how": "Nothing changes.",
-          "id": "archive-test-no",
-          "key": "b",
-          "label": "No, keep it",
-          "lose": "One idle session stays in your list.",
-          "source": "unmeasured: checked the lane's mail; the session list was not read"
-        }
-      ],
-      "port": false,
-      "rank": 50,
-      "rankAt": "2026-12-30T15:24:08-06:00",
-      "rankWhy": "Nothing is stopped; it only clears one test session.",
-      "recommended": "a",
-      "ref": "local_73a5db91-831a-40b4-8e7b-e9d38b8c14c6 (the idle-compaction test session); PR 6098 (the test's result, merged)",
-      "repo": "swlshiv/claude-settings",
-      "short": "Archive test session?",
-      "shown": [
-        {
-          "id": "archive-test-yes",
-          "key": "a",
-          "label": "Yes, archive it"
-        },
-        {
-          "id": "archive-test-no",
-          "key": "b",
-          "label": "No, keep it"
-        }
-      ],
-      "status": "open",
-      "title": "Archive the throwaway session used for the idle summary test?",
-      "why": "Its result is saved and the archive can be undone."
-    },
     "ask-thumbnail-opens": {
       "added": "2026-12-30T16:51:28-06:00",
       "alone": true,
@@ -1051,55 +1047,6 @@
       "status": "open",
       "title": "Should a reply that names a cause it never checked be blocked?",
       "why": "You ruled the checker notes and does not refuse."
-    },
-    "build-waits-for-load": {
-      "added": "2026-12-30T16:40:38-06:00",
-      "context": "Goal: your Mac stays usable while sessions build.\nProblem (rule): builds have a brake that reads a 5-minute average, so builds that start close together all get in before the load shows; should a new build wait until the last one's load shows?\nBased on (notes): the Mac session reported a 5-minute load of 188.77 on 15 CPUs at 15:57 CST, 12.6 per CPU against the Full line of 8, after builds started at 15:41, 15:42 and 15:45 (mail af7ad86f12d9).\nBased on (read): `hooks/compile_queue.py` slot_count allows a quarter of the CPUs and never fewer than 3, so 3 builds at once there.\nDeparts from: docs/decisions/machine-load-brake.md, a build starts at once when a slot is free and the average is under the line \u2014 a build also waits for the newest build's load to show.\nWaiting on: nothing stopped; you.",
-      "home": "step brake-waits-for-load-to-show",
-      "kind": "decision",
-      "n": 1463,
-      "options": [
-        {
-          "gain": "A burst of builds no longer swamps the Mac.",
-          "how": "A new build also waits until the newest build's load shows in the average.",
-          "id": "wait",
-          "key": "a",
-          "label": "Yes",
-          "lose": "The second and third build of a burst start some minutes later.",
-          "source": "unmeasured: checked the queue code; no staggered run exists"
-        },
-        {
-          "gain": "Builds start as soon as a slot is free.",
-          "how": "A build starts as soon as a slot is free and the average is under the line.",
-          "id": "keep",
-          "key": "b",
-          "label": "No",
-          "lose": "A burst can again push the Mac past its Full line.",
-          "source": "(measured 2026-12-30, 188.77 load on 15 CPUs, reported by the Mac session)"
-        }
-      ],
-      "rank": 30,
-      "rankAt": "2026-12-30T16:40:38-06:00",
-      "rankWhy": "Your Mac can be swamped again at any burst.",
-      "recommended": "a",
-      "ref": "the Mac session's question of 16:39 CST today",
-      "repo": "swlshiv/claude-settings",
-      "short": "Build waits for load?",
-      "shown": [
-        {
-          "id": "wait",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "keep",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should a new build wait until the last build's load shows?",
-      "why": "A burst pushed your Mac well past its Full line today."
     },
     "compaction-stale-facts": {
       "added": "2026-12-30T15:24:08-06:00",
@@ -1313,57 +1260,6 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
-    "frozen-path-other-commands": {
-      "added": "2026-12-28T07:35:00Z",
-      "alone": true,
-      "context": "Goal: nothing changes your live settings unless you asked for it\nProblem (risk): after changing into the live copy some commands can still change or delete live files, so should the guard refuse them, which needs your word because your earlier no rested on a wrong measure?\nBased on (notes): the asking session reports that on Dec 28 several command forms passed the whole guard on a test copy, while the common redirect, edit and delete forms were refused\nDeparts from: main lets those commands through after changing into the live copy \u2014 it refuses them until you type the override\nWaiting on: nothing stopped; a build session starts on your yes",
-      "home": "step frozen-path-after-cd",
-      "kind": "decision",
-      "n": 1446,
-      "options": [
-        {
-          "gain": "No session changes live files unasked, and your emergency changes stay possible.",
-          "how": "The guard also refuses the other commands that change live files after changing into the live copy, and your typed override opens them.",
-          "id": "refuse-others",
-          "key": "a",
-          "label": "Yes, refuse them",
-          "lose": "An emergency change needs one typed line.",
-          "source": "unmeasured: checked hooks/guard.py never_lifted; the lift is not built yet"
-        },
-        {
-          "gain": "Nothing changes, and those commands work with no typed line.",
-          "how": "The guard stays as it is.",
-          "id": "keep-allowed",
-          "key": "b",
-          "label": "No, keep as it is",
-          "lose": "A session can change or delete live files with no pull request.",
-          "source": "the asking session's test of Dec 28 on a copy, where several command forms passed the whole guard"
-        }
-      ],
-      "port": false,
-      "rank": 11,
-      "rankAt": "2026-12-28T07:35:00Z",
-      "rankWhy": "Your earlier No rested on a wrong measure, and live files can be changed.",
-      "recommended": "a",
-      "ref": "step frozen-path-after-cd, the live settings guard",
-      "repo": "swlshiv/claude-settings",
-      "short": "Guard other commands?",
-      "shown": [
-        {
-          "id": "refuse-others",
-          "key": "a",
-          "label": "Yes, refuse them"
-        },
-        {
-          "id": "keep-allowed",
-          "key": "b",
-          "label": "No, keep as it is"
-        }
-      ],
-      "status": "open",
-      "title": "Should the guard refuse the other commands that can still change your live files?",
-      "why": "Live files should change only when you asked for it."
-    },
     "home-ci-reads-adblock": {
       "added": "2026-12-30T15:24:08-06:00",
       "alone": true,
@@ -1372,10 +1268,10 @@
       "home": "step c-ci-reactivate-private-repo-ci",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-30T22:47:24.053Z",
-        "choice": "none",
+        "at": "2026-12-30T22:52:45.190Z",
+        "choice": "a",
         "commentOnly": true,
-        "note": "explain what is part of the home repo's purview vs ios-adblock's repo like ideally hte code's just one spot wth the rest being pointers right"
+        "note": ""
       },
       "n": 1447,
       "options": [
@@ -1414,8 +1310,8 @@
       "rankWhy": "A home CI job waits on this pick.",
       "recommended": "a",
       "ref": "row ci-coverage (the check that every test runs in CI); swlshiv/ios-adblock (the ad blocker repo)",
-      "replied": "2026-12-30T22:51:28Z",
-      "reply": "Yes, the code lives in one spot. ios-adblock owns it: the lists, the converter build, the publish script and the iPhone app. home owns running it: the add-on that runs nightly on your box. home copies no ad-list code; it pulls ios-adblock when it builds and each night. Only one public host key line is repeated. The one gap is that home's CI cannot read the private ios-adblock, so it never builds the image. That is all this card asks. Note on option a: it shares actions, not plain code, so it is untested here. Your box already reads ios-adblock with a read-only key, which is the kind option b adds.",
+      "replied": "2026-12-30T17:07:00-06:00",
+      "reply": "Your pick is a. The switch is yours: open https://github.com/swlshiv/ios-adblock/settings/actions and choose 'Accessible from repositories owned by the user'. I told the child-repo lane to check it before it builds.",
       "repo": "swlshiv/home",
       "short": "Home CI reads adblock",
       "shown": [
@@ -1554,108 +1450,6 @@
       "title": "Turn on automatic summarizing of a long session that sits idle?",
       "why": "The docs say the handoff hooks run on an idle compaction, and keeping it off makes every large idle session pay full price to resume."
     },
-    "intercom-passes-send-guards": {
-      "added": "2026-12-30T15:45:56-06:00",
-      "alone": true,
-      "context": "Goal: your send guards cover what sessions are told.\nProblem (rule): the brief asked that intercom pass the SendMessage guards, and it calls no SendMessage, so should it stay outside them?\nBased on (notes): decision intercom says route A calls no SendMessage, so those guards never read it, and leaves the point open.\nDeparts from: main leaves the point open \u2014 it records that intercom stays outside the send guards.\nWaiting on: nothing stopped; you pick, then the mods lane records it or plans guards.",
-      "home": "step intercom-pane-direction",
-      "kind": "decision",
-      "n": 1460,
-      "options": [
-        {
-          "gain": "Intercom stays as built, with no new process.",
-          "how": "The decision record says so, and nothing is built.",
-          "id": "stay-outside-guards",
-          "key": "a",
-          "label": "Yes, leave it outside",
-          "lose": "The send guards never see an intercom message.",
-          "source": "docs/decisions/intercom.md:112"
-        },
-        {
-          "gain": "One set of checks for every message.",
-          "how": "The lane plans guard checks on intercom delivery.",
-          "id": "add-guard-checks",
-          "key": "b",
-          "label": "No, add guard checks",
-          "lose": "New guard work, and how to run it from a mod is unproven.",
-          "source": "unmeasured: checked docs/decisions/intercom.md; it names no way"
-        }
-      ],
-      "port": false,
-      "rank": 49,
-      "rankAt": "2026-12-30T15:45:56-06:00",
-      "rankWhy": "Nothing is stopped; it settles an open point.",
-      "recommended": "a",
-      "ref": "step intercom-pane-direction (mods work)",
-      "repo": "swlshiv/claude-settings",
-      "short": "Intercom and guards?",
-      "shown": [
-        {
-          "id": "stay-outside-guards",
-          "key": "a",
-          "label": "Yes, leave it outside"
-        },
-        {
-          "id": "add-guard-checks",
-          "key": "b",
-          "label": "No, add guard checks"
-        }
-      ],
-      "status": "open",
-      "title": "Should intercom messages stay outside the SendMessage guards?",
-      "why": "You type intercom messages yourself, so the guards for agent messages add little."
-    },
-    "intercom-resumed-skips": {
-      "added": "2026-12-30T15:45:56-06:00",
-      "alone": true,
-      "context": "Goal: an intercom message reaches the sessions you mean.\nProblem (goal): should a conversation resumed before the due time be left out, which only you can say?\nBased on (notes): the record says an unfiltered message also reaches a conversation resumed in a process that loaded at or before the due time.\nDeparts from: main delivers to a resumed conversation \u2014 it would be skipped.\nWaiting on: nothing stopped; you pick, then the mods lane changes it or not.",
-      "home": "step intercom-pane-direction",
-      "kind": "decision",
-      "n": 1459,
-      "options": [
-        {
-          "gain": "Only sessions open at the due time get it.",
-          "how": "The load-time fallback skips a resumed conversation, with a test that goes red first.",
-          "id": "skip-resumed",
-          "key": "a",
-          "label": "Yes",
-          "lose": "A session you resumed and still want must be told by hand.",
-          "source": "docs/debts/intercom-resume-gets-message.md"
-        },
-        {
-          "gain": "Nothing to build.",
-          "how": "Nothing changes.",
-          "id": "keep-resumed",
-          "key": "b",
-          "label": "No",
-          "lose": "An old conversation you resume can get a message you meant for others.",
-          "source": "docs/debts/intercom-resume-gets-message.md"
-        }
-      ],
-      "port": false,
-      "rank": 47,
-      "rankAt": "2026-12-30T15:45:56-06:00",
-      "rankWhy": "Nothing is stopped; only you can say who should get it.",
-      "recommended": "a",
-      "ref": "step intercom-pane-direction (mods work)",
-      "repo": "swlshiv/claude-settings",
-      "short": "Resumed gets intercom?",
-      "shown": [
-        {
-          "id": "skip-resumed",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "keep-resumed",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should a resumed conversation skip an unfiltered intercom message?",
-      "why": "Messages should go to the sessions open when they are due."
-    },
     "mail-waiter-listens-longer": {
       "added": "2026-12-28T06:28:00Z",
       "alone": true,
@@ -1771,6 +1565,12 @@
       "context": "Goal: finish the mods work that is left.\nProblem (goal): should the mods lane build the three leftovers, which it builds only if you ask?\nBased on (notes): the lane reports that the plain-diff filter does not catch terraform.tfstate, .kube/config, wp-config.php or AuthKey_*.p8 by name.\nDeparts from: main shows those files in the diff pane, leaves decision-watch leftovers and has one wrong code comment \u2014 the lane fixes all three.\nWaiting on: nothing stopped; you pick, then the mods lane builds or drops it.",
       "home": "step cloud-mod-bands-missing",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T22:52:45.190Z",
+        "choice": "a",
+        "followup": true,
+        "note": "if these are just housekeeping / plumbing gaps then yes it didn't need to ask me "
+      },
       "n": 1458,
       "options": [
         {
@@ -1798,6 +1598,8 @@
       "rankWhy": "Nothing is stopped; the lane waits for your word.",
       "recommended": "a",
       "ref": "step cloud-mod-bands-missing (mods work)",
+      "replied": "2026-12-30T17:07:00-06:00",
+      "reply": "Sent to the mods lane as your go for all three, with your note: housekeeping and plumbing gaps do not need to ask you.",
       "repo": "swlshiv/claude-settings",
       "short": "Build mods leftovers?",
       "shown": [
@@ -1920,6 +1722,12 @@
       "context": "Goal: q_max CI follows the shared CI form, so that CI can be switched on.\nProblem (rule): Nine q_max CI jobs run only for batch branches, which your 2026-10-12 spend ruling set and the shared form does not allow.\nBased on (notes): On Dec 28 you said CI stays off in q_max until it passes the CI hygiene check.\nBased on (ruling): On Dec 23 you kept the paid live model check on batches only, and no option here changes that.\nBased on (notes): A q_max audit on Dec 28 reported the nine jobs, and the file was not reread here.\nDeparts from: q_max runs those jobs only for batches \u2014 they would also run for a single ready pull request.\nWaiting on: Switching q_max CI on; you pick, then a q_max lane makes the change.",
       "home": "step qmax-ci-batch-heads",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T22:46:03.229Z",
+        "choice": "b",
+        "followup": true,
+        "note": "have whichever sessions that are working on q_max first birng in main  of q_max since it may have shifted since they were lasst used to it i think this question was already answred/ruled on q_max ie no batches naymore etc "
+      },
       "n": 1450,
       "options": [
         {
@@ -1956,6 +1764,8 @@
       "rankWhy": "q_max CI cannot go back on until this is settled.",
       "recommended": "a",
       "ref": "D-762 (q_max ruling: only a batch runs CI); .github/workflows/checks.yml (q_max CI file)",
+      "replied": "2026-12-30T17:03:00-06:00",
+      "reply": "Your pick is b. q_max main had already dropped the batch limit (commit ff90afbe6), so there is nothing to change there. I sent your note to the q_max session: bring main in first. It took the message at 16:48 CST.",
       "repo": "compassdc/q_max",
       "short": "q_max CI batch-only",
       "shown": [
@@ -1986,6 +1796,12 @@
       "context": "Goal: q_max passes the strict compliance run, which it needs before CI goes back on.\nProblem (rule): 324 old q_max decision record names are over the 32 character limit.\nBased on (read): The pull request check refuses only new long names, but the strict run counts the old ones too.\nBased on (notes): The count of 324 comes from a q_max probe run on Dec 28.\nDeparts from: q_max keeps its old long record names - they would be renamed to fit the limit.\nWaiting on: A passing strict run for q_max; you pick, then a q_max lane acts.",
       "home": "step compliance-probes-rerun-child",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T22:46:03.229Z",
+        "choice": "a",
+        "followup": true,
+        "note": "same as no 1450 "
+      },
       "n": 1451,
       "options": [
         {
@@ -2023,6 +1839,8 @@
       "rankWhy": "q_max CI cannot go back on until this is settled.",
       "recommended": "a",
       "ref": "324 q_max decision records with names over 32 characters; the slugs check (the record name length check)",
+      "replied": "2026-12-30T17:03:00-06:00",
+      "reply": "Your pick is a. I sent it to the q_max session with your note: bring main in first, then rename the 324 long names and open a pull request. CI stays off. It took the message at 16:51 CST.",
       "repo": "compassdc/q_max",
       "short": "q_max long record names",
       "shown": [
@@ -2180,7 +1998,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T22:49:17.788Z",
+    "lastSend": "2026-12-30T22:52:45.190Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -2197,14 +2015,27 @@
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
     },
+    "home-ci-reads-adblock": {
+      "read": "2026-12-30T23:07:00Z"
+    },
     "mail-waiter-listens-longer": {
       "read": "2026-12-28T06:54:39Z"
+    },
+    "mods-leftovers-build": {
+      "filed": "2026-12-30T23:07:00Z",
+      "read": "2026-12-30T23:07:00Z"
     },
     "powershell-own-gh-login": {
       "read": "2026-12-28T06:28:07Z"
     },
     "put-checks-key-on-windows-and-cloud": {
       "read": "2026-12-26T20:57:00Z"
+    },
+    "qmax-batch-only-ci": {
+      "read": "2026-12-30T22:48:00Z"
+    },
+    "qmax-long-record-names": {
+      "read": "2026-12-30T22:48:00Z"
     },
     "rotate-gh-token": {
       "read": "2026-12-28T02:55:09Z"

@@ -5,6 +5,12 @@
   "context": "Goal: q_max passes the strict compliance run, which it needs before CI goes back on.\nProblem (rule): 324 old q_max decision record names are over the 32 character limit.\nBased on (read): The pull request check refuses only new long names, but the strict run counts the old ones too.\nBased on (notes): The count of 324 comes from a q_max probe run on Dec 28.\nDeparts from: q_max keeps its old long record names - they would be renamed to fit the limit.\nWaiting on: A passing strict run for q_max; you pick, then a q_max lane acts.",
   "home": "step compliance-probes-rerun-child",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T22:46:03.229Z",
+    "choice": "a",
+    "followup": true,
+    "note": "same as no 1450 "
+  },
   "n": 1451,
   "options": [
     {
@@ -42,6 +48,8 @@
   "rankWhy": "q_max CI cannot go back on until this is settled.",
   "recommended": "a",
   "ref": "324 q_max decision records with names over 32 characters; the slugs check (the record name length check)",
+  "replied": "2026-12-30T17:03:00-06:00",
+  "reply": "Your pick is a. I sent it to the q_max session with your note: bring main in first, then rename the 324 long names and open a pull request. CI stays off. It took the message at 16:51 CST.",
   "repo": "compassdc/q_max",
   "short": "q_max long record names",
   "shown": [

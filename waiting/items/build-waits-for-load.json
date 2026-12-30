@@ -1,8 +1,14 @@
 {
   "added": "2026-12-30T16:40:38-06:00",
+  "closed": "2026-12-30T23:07:00Z",
   "context": "Goal: your Mac stays usable while sessions build.\nProblem (rule): builds have a brake that reads a 5-minute average, so builds that start close together all get in before the load shows; should a new build wait until the last one's load shows?\nBased on (notes): the Mac session reported a 5-minute load of 188.77 on 15 CPUs at 15:57 CST, 12.6 per CPU against the Full line of 8, after builds started at 15:41, 15:42 and 15:45 (mail af7ad86f12d9).\nBased on (read): `hooks/compile_queue.py` slot_count allows a quarter of the CPUs and never fewer than 3, so 3 builds at once there.\nDeparts from: docs/decisions/machine-load-brake.md, a build starts at once when a slot is free and the average is under the line \u2014 a build also waits for the newest build's load to show.\nWaiting on: nothing stopped; you.",
   "home": "step brake-waits-for-load-to-show",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T22:52:45.190Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1463,
   "options": [
     {
@@ -43,7 +49,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a new build wait until the last build's load shows?",
   "why": "A burst pushed your Mac well past its Full line today."
 }

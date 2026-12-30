@@ -6,10 +6,10 @@
   "home": "step c-ci-reactivate-private-repo-ci",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-30T22:47:24.053Z",
-    "choice": "none",
+    "at": "2026-12-30T22:52:45.190Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "explain what is part of the home repo's purview vs ios-adblock's repo like ideally hte code's just one spot wth the rest being pointers right"
+    "note": ""
   },
   "n": 1447,
   "options": [
@@ -48,8 +48,8 @@
   "rankWhy": "A home CI job waits on this pick.",
   "recommended": "a",
   "ref": "row ci-coverage (the check that every test runs in CI); swlshiv/ios-adblock (the ad blocker repo)",
-  "replied": "2026-12-30T22:51:28Z",
-  "reply": "Yes, the code lives in one spot. ios-adblock owns it: the lists, the converter build, the publish script and the iPhone app. home owns running it: the add-on that runs nightly on your box. home copies no ad-list code; it pulls ios-adblock when it builds and each night. Only one public host key line is repeated. The one gap is that home's CI cannot read the private ios-adblock, so it never builds the image. That is all this card asks. Note on option a: it shares actions, not plain code, so it is untested here. Your box already reads ios-adblock with a read-only key, which is the kind option b adds.",
+  "replied": "2026-12-30T17:07:00-06:00",
+  "reply": "Your pick is a. The switch is yours: open https://github.com/swlshiv/ios-adblock/settings/actions and choose 'Accessible from repositories owned by the user'. I told the child-repo lane to check it before it builds.",
   "repo": "swlshiv/home",
   "short": "Home CI reads adblock",
   "shown": [

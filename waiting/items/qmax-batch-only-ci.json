@@ -5,6 +5,12 @@
   "context": "Goal: q_max CI follows the shared CI form, so that CI can be switched on.\nProblem (rule): Nine q_max CI jobs run only for batch branches, which your 2026-10-12 spend ruling set and the shared form does not allow.\nBased on (notes): On Dec 28 you said CI stays off in q_max until it passes the CI hygiene check.\nBased on (ruling): On Dec 23 you kept the paid live model check on batches only, and no option here changes that.\nBased on (notes): A q_max audit on Dec 28 reported the nine jobs, and the file was not reread here.\nDeparts from: q_max runs those jobs only for batches \u2014 they would also run for a single ready pull request.\nWaiting on: Switching q_max CI on; you pick, then a q_max lane makes the change.",
   "home": "step qmax-ci-batch-heads",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T22:46:03.229Z",
+    "choice": "b",
+    "followup": true,
+    "note": "have whichever sessions that are working on q_max first birng in main  of q_max since it may have shifted since they were lasst used to it i think this question was already answred/ruled on q_max ie no batches naymore etc "
+  },
   "n": 1450,
   "options": [
     {
@@ -41,6 +47,8 @@
   "rankWhy": "q_max CI cannot go back on until this is settled.",
   "recommended": "a",
   "ref": "D-762 (q_max ruling: only a batch runs CI); .github/workflows/checks.yml (q_max CI file)",
+  "replied": "2026-12-30T17:03:00-06:00",
+  "reply": "Your pick is b. q_max main had already dropped the batch limit (commit ff90afbe6), so there is nothing to change there. I sent your note to the q_max session: bring main in first. It took the message at 16:48 CST.",
   "repo": "compassdc/q_max",
   "short": "q_max CI batch-only",
   "shown": [

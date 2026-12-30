@@ -1,9 +1,15 @@
 {
   "added": "2026-12-30T15:45:56-06:00",
   "alone": true,
+  "closed": "2026-12-30T23:07:00Z",
   "context": "Goal: an intercom message reaches the sessions you mean.\nProblem (goal): should a conversation resumed before the due time be left out, which only you can say?\nBased on (notes): the record says an unfiltered message also reaches a conversation resumed in a process that loaded at or before the due time.\nDeparts from: main delivers to a resumed conversation \u2014 it would be skipped.\nWaiting on: nothing stopped; you pick, then the mods lane changes it or not.",
   "home": "step intercom-pane-direction",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T22:52:45.190Z",
+    "choice": "b",
+    "note": ""
+  },
   "n": 1459,
   "options": [
     {
@@ -45,7 +51,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a resumed conversation skip an unfiltered intercom message?",
   "why": "Messages should go to the sessions open when they are due."
 }

@@ -1,9 +1,15 @@
 {
   "added": "2026-12-30T15:45:56-06:00",
   "alone": true,
+  "closed": "2026-12-30T23:07:00Z",
   "context": "Goal: your send guards cover what sessions are told.\nProblem (rule): the brief asked that intercom pass the SendMessage guards, and it calls no SendMessage, so should it stay outside them?\nBased on (notes): decision intercom says route A calls no SendMessage, so those guards never read it, and leaves the point open.\nDeparts from: main leaves the point open \u2014 it records that intercom stays outside the send guards.\nWaiting on: nothing stopped; you pick, then the mods lane records it or plans guards.",
   "home": "step intercom-pane-direction",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T22:52:45.190Z",
+    "choice": "a",
+    "note": ""
+  },
   "n": 1460,
   "options": [
     {
@@ -45,7 +51,7 @@
       "label": "No, add guard checks"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should intercom messages stay outside the SendMessage guards?",
   "why": "You type intercom messages yourself, so the guards for agent messages add little."
 }
