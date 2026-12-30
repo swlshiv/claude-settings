@@ -13,7 +13,8 @@ Setup: a checkout of a HOSTED_OWNER repo whose `roadmap` branch holds no page ma
 its first write. The same commit sets `hosted: true` and `identity` in meta/page and, when origin has no `roadmap`
 branch, starts it. A caller that read no record branch gives 40 zeros as --tip. --setup on a set up repo commits nothing.
 Setup refuses a repo whose extras file names a live artifact page or another record branch, and an origin of the old
-account (setup_refusal).
+account (setup_refusal). That there is no artifact page is proven by the extras file of the default branch, fetched now,
+and by the checkout's own; a read of the first that fails refuses as unknown.
 
 Run it in a checkout whose `origin` holds the branch and the `lease/triage` lease. The file holds {"writes": [...]} in the
 ArtifactData batch shape (`op` set, update, str_replace or delete; `collection`; `doc_id`; `data` or `file_path`, or
@@ -67,7 +68,7 @@ read at the pushed commit. `unknown:` says what was not judged, `note:` that the
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A write or a capture to the record branch adds one fetch and one `git show` of the page mark, and --status adds one
 cat-file. A record branch that does not fetch adds one ls-remote. Setup adds the reads of the extras file, the git config
-and the icon. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
+and the icon, and one ls-remote, one fetch of the default branch, one ls-tree and at most one cat-file. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
 most. A capture adds one git log over the branch for the mail id; one whose answer, ask or withdraw the store already says
 pushes an empty commit. An uncapture, run only by a take of a mail that is not there, is one fetch and one git log, and,
 when a capture is found, a second git log, the doc reads, one git process per open mail and one push. No timer, no process left running, no file left behind.
@@ -174,6 +175,26 @@ def switched(top, branch):
         raise Refused("live-branch", "unknown: the page mark %s" % err)
 
 
+def default_branch_links(top):
+    """The waiting page links the extras file of origin's default branch names now; [] only when git answers that the
+    branch holds no such file. The branch is asked of origin by name and fetched, so a single-branch clone reads it too.
+    Every read that fails raises Refused `unknown`."""
+    code, out, said = run_git(top, ["ls-remote", "--symref", "origin", "HEAD"])
+    name = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", out, re.MULTILINE) if code == 0 else None
+    if not name:
+        raise Refused("unknown", "origin's default branch could not be read: %s"
+                      % (mail.reason(said) if code else "origin names none"))
+    tracking = fetch_branch(top, name.group(1))
+    path = layout.layout()["extras"]
+    if not must(top, "unknown", ["ls-tree", "--name-only", tracking, "--", path]).strip():
+        return []
+    text = must(top, "unknown", ["cat-file", "blob", "%s:%s" % (tracking, path)])
+    try:
+        return layout.page_links_in(top, text, "%s:%s" % (tracking, path))
+    except layout.LayoutError as err:
+        raise Refused("unknown", str(err))
+
+
 def setup_refusal(top):
     """Why setup may not make the page of the repo at `top`, which has no page mark; None for a repo of an account the
     hosted page does not serve, which keeps the record branch refusal."""
@@ -186,14 +207,19 @@ def setup_refusal(top):
         return None
     try:
         record = layout.record_branch(top)
-        page = layout.waiting_page(top, hosted=False)
+        own = layout.waiting_page(top, hosted=False) if layout.has_extras(top) else "unknown"
     except layout.LayoutError as err:
         return "unknown: the extras file cannot be read: %s" % err
     if record != layout.DEFAULT_RECORD_BRANCH:
         return ("the extras key %s names %s, and the hosted page reads only %s. Remove the key, or, in a fork, make its "
                 "own page (skill waiting-page, \"Make a repo's page\")"
                 % (layout.RECORD_BRANCH, record, layout.DEFAULT_RECORD_BRANCH))
-    if page != "unknown":
+    try:
+        links = default_branch_links(top)
+    except Refused as refused:
+        return "unknown: the default branch's extras file cannot be read: %s" % refused.detail
+    page = own if own != "unknown" else links[0]["url"] if links else None
+    if page:
         return ("this repo has a live artifact page, %s. Its roll-out moves it: freeze the old Send, then take the last "
                 "export, which sets the page mark (docs/plans/one-step-page-setup.md, step 10)" % page)
     return None
@@ -542,7 +568,7 @@ def batch_commit(top, branch, read_tip, writes, tip, lines, docs_of, status=None
     """The commit of a session's `writes` and `status` file on `tip`, refused when a doc it touches changed since
     `read_tip`; None when there is no write and the status did not change. `lines` is filled with the write lines of that
     commit, and `docs_of` takes {commit: the store after its writes}. `identity` is not None when the write makes the
-    page; `read_tip` is None for --setup, which reads no doc."""
+    page, and holds what the page takes where meta/page has none; `read_tip` is None for --setup, which reads no doc."""
     paths = sorted({doc_path(write) for write in writes})
     unread = read_tip is None or no_tip(read_tip) and tip is None
     if not unread and (tip is None or run_git(top, ["merge-base", "--is-ancestor", read_tip, tip])[0] != 0):
@@ -556,10 +582,15 @@ def batch_commit(top, branch, read_tip, writes, tip, lines, docs_of, status=None
     mark = None
     if identity is not None and not has_page_mark(docs):
         page = docs["meta"].get("page") or {}
-        data = dict(page, hosted=True)
-        if identity:
-            data["identity"] = identity
-        mark = {"op": "set", "collection": "meta", "doc_id": "page", "data": data}
+        held_identity = page.get("identity")
+        added = {"hosted": True}
+        if identity or held_identity:
+            added["identity"] = dict(identity, **(held_identity or {}))
+        mark = {"op": "set", "collection": "meta", "doc_id": "page", "data": dict(page, **added)}
+        # a first `set` of meta/page keeps the mark and identity it leaves out
+        writes = [dict(write, data=dict(added, **write["data"]))
+                  if (write["op"], write["collection"], write["doc_id"]) == ("set", "meta", "page") else write
+                  for write in writes]
     if not writes and status is None and mark is None:
         return None
     held = dict(docs[question_form.WAITING_ITEMS])
@@ -1035,11 +1066,6 @@ def main(argv):
             judge(write, top)
         check_lease(top)
         identity = page_identity(top) if setting else None
-        if setting:  # a first `set` of meta/page keeps the mark and identity it leaves out
-            seed = dict({"hosted": True}, **({"identity": identity} if identity else {}))
-            writes = [dict(write, data=dict(seed, **write["data"]))
-                      if (write["op"], write["collection"], write["doc_id"]) == ("set", "meta", "page") else write
-                      for write in writes]
         lines = []  # of the last commit built, which is the one pushed: a tip never comes back
         built = {}  # {tip: the batch's commit on it}, so the check before the review and the push build it once
         docs_of = {}

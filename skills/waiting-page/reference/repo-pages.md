@@ -10,13 +10,16 @@ Triage runs this when `python3 ~/.claude/lint/layout.py waiting-page <repo root>
 The repo has no page. The coordinator-and-triage setup is the grant: the first triage does this, with no
 separate grant. It never marks the repo rolled out.
 
-A `swlshiv` repo runs one command in its checkout, as the holder of `lease/triage`:
+A `swlshiv` repo runs one command in its checkout, as the holder of `lease/triage`. Take the lease with
+`~/.claude/bin/lease take triage`, then run
 `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --setup`. Its page is the hosted
 one, with no artifact, deploy or key. The repo's first `store_write.py` write does the same, with 40 zeros
 as `--tip` when origin has no `roadmap` branch. Either starts a missing branch, and sets `hosted: true` and
-`identity` in `meta/page`. It refuses a live artifact page, a `record-branch` other than `roadmap` and a
+`identity` in `meta/page`. It refuses a live artifact page, named by the extras file of the default branch or of the
+checkout, a default branch it cannot read, a `record-branch` other than `roadmap` and a
 `shivinate7` origin, and each refusal names the fix (`skills/waiting-page/store_write.py` `setup_refusal`;
-`skills/waiting-page/test_store_write.py::SetupNoBranch`).
+`skills/waiting-page/test_store_write.py::SetupNoBranch`). End with
+`python3 ~/.claude/lint/layout.py waiting-page <repo root>`, which prints the page's address.
 
 Only a repo outside the `swlshiv` account, or a fork (a worktree whose work never reaches main), makes an
 artifact page by the steps below. A fork makes its own page and writes its own `waiting-page`
