@@ -957,7 +957,7 @@ asked_only() {
 for v in --help -h; do asked_only 0 "$v"; asked_only 0 --device pro "$v"; done
 end_case "148 --help and -h: the usage and exit 0, with no lock, lease, boot or xcodebuild"
 asked_only 2 --no-such-flag
-asked_only 2 --device pro --no-such-flag
+asked_only 2 --hold --no-such-flag
 end_case "149 an unknown two-dash word before xcodebuild's own: the usage and exit 2, with no lock, lease, boot or xcodebuild"
 
 # Control: xcodebuild's arguments pass through in order, and the flags and destination follow them.
