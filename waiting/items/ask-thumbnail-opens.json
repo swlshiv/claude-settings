@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-30T16:51:28-06:00",
+  "alone": true,
+  "context": "Goal: you can check what you attach before you send it.\nProblem (goal): the small preview does nothing when you press it, and nobody asked you, so should a press open it large?\nBased on (notes): the Ask box attach work left this out as a design choice (mail d12f93a950e1).\nDeparts from: main, a press on an unsent thumbnail does nothing \u2014 it would open the picture large.\nWaiting on: nothing stopped; you.",
+  "home": "step ask-files-loose-flaws",
+  "kind": "decision",
+  "n": 1464,
+  "options": [
+    {
+      "gain": "You can see it clearly before sending.",
+      "how": "A press on the preview shows the picture large.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "One more screen state to build and check.",
+      "source": "unmeasured: checked the step note; it names the question and gives no cost"
+    },
+    {
+      "gain": "Nothing to build.",
+      "how": "The preview stays small.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "You send without a close look.",
+      "source": "unmeasured: checked the step note; it gives no cost"
+    }
+  ],
+  "rank": 80,
+  "rankAt": "2026-12-30T16:51:28-06:00",
+  "rankWhy": "Nothing waits on it.",
+  "recommended": "b",
+  "ref": "the Ask box attach work (PR 6068)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Open thumbnail large?",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should a picture you attach open large before you send it?",
+  "why": "The design left it out and you have not asked for it."
+}

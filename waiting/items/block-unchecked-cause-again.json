@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-30T16:51:28-06:00",
+  "alone": true,
+  "context": "Goal: a reply to you does not state a never-checked cause as fact.\nProblem (rule): card 1405 asked about four limits and this question rode along without its own answer, so should a reply that names an unchecked cause be blocked?\nBased on (notes): the local log read counted about 11 replies in 100 with words like because.\nDeparts from: main, no reply is blocked for naming an unchecked cause \u2014 it would be.\nWaiting on: nothing stopped; you.",
+  "home": "step report-claim-from-unchecked-premise",
+  "kind": "decision",
+  "n": 1466,
+  "options": [
+    {
+      "gain": "Fewer guesses reach you as fact.",
+      "how": "The reply checker refuses a reply that names a cause it did not check.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "Some true replies get blocked by mistake.",
+      "source": "unmeasured: checked card 1405's thread; no false-block rate exists"
+    },
+    {
+      "gain": "No reply is held up by a false match.",
+      "how": "The checker keeps noting and never blocks for this.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "Some unchecked causes still reach you as fact.",
+      "source": "(measured 2026-12-28, about 11 in 100 replies use such words)"
+    }
+  ],
+  "rank": 75,
+  "rankAt": "2026-12-30T16:51:28-06:00",
+  "rankWhy": "Nothing waits on it.",
+  "recommended": "b",
+  "ref": "card 1349, merged into card 1405",
+  "repo": "swlshiv/claude-settings",
+  "short": "Block unchecked causes?",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should a reply that names a cause it never checked be blocked?",
+  "why": "You ruled the checker notes and does not refuse."
+}

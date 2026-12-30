@@ -1,0 +1,9 @@
+{
+  "at": "2026-12-30T22:47:24.053Z",
+  "choice": "none",
+  "commentOnly": true,
+  "item": "home-ci-reads-adblock",
+  "label": "comment",
+  "n": 1447,
+  "note": "explain what is part of the home repo's purview vs ios-adblock's repo like ideally hte code's just one spot wth the rest being pointers right"
+}

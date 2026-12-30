@@ -5,6 +5,12 @@
   "context": "Goal: The home repo's CI can build the ad-list image, which needs code from the ad blocker repo.\nProblem (goal): The home CI job for that image is not built, because no way to read the other private repo has been picked.\nBased on (notes): The old cloud lane recommended the access setting on Dec 28, and nothing here rechecked it.\nBased on (assumed): That setting shares actions and workflows between your private repos, so the home job may need the ad blocker repo to offer one.\nDeparts from: main records no way for the home repo to read the ad blocker repo - this picks one.\nWaiting on: The home image job; you pick, then a home lane builds it, and CI itself stays off until you say yes.",
   "home": "step c-ci-reactivate-private-repo-ci",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T22:47:24.053Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "explain what is part of the home repo's purview vs ios-adblock's repo like ideally hte code's just one spot wth the rest being pointers right"
+  },
   "n": 1447,
   "options": [
     {
@@ -42,6 +48,8 @@
   "rankWhy": "A home CI job waits on this pick.",
   "recommended": "a",
   "ref": "row ci-coverage (the check that every test runs in CI); swlshiv/ios-adblock (the ad blocker repo)",
+  "replied": "2026-12-30T22:51:28Z",
+  "reply": "Yes, the code lives in one spot. ios-adblock owns it: the lists, the converter build, the publish script and the iPhone app. home owns running it: the add-on that runs nightly on your box. home copies no ad-list code; it pulls ios-adblock when it builds and each night. Only one public host key line is repeated. The one gap is that home's CI cannot read the private ios-adblock, so it never builds the image. That is all this card asks. Note on option a: it shares actions, not plain code, so it is untested here. Your box already reads ios-adblock with a read-only key, which is the kind option b adds.",
   "repo": "swlshiv/home",
   "short": "Home CI reads adblock",
   "shown": [

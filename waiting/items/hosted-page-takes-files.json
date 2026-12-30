@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-30T16:51:28-06:00",
+  "alone": true,
+  "context": "Goal: attaching a file works wherever your page lives.\nProblem (goal): only the artifact page takes files, so should the hosted page take them too?\nBased on (read): `skills/waiting-page/SKILL.md` on main says the hosted page takes no file.\nDeparts from: main, the hosted page takes no file \u2014 it would take files like this page.\nWaiting on: nothing stopped; you.",
+  "home": "step page-moves-off-artifacts",
+  "kind": "decision",
+  "n": 1465,
+  "options": [
+    {
+      "gain": "The move off artifacts loses no feature.",
+      "how": "A lane adds file upload to the hosted page and its server code.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "A server change and a deploy under your grant.",
+      "source": "unmeasured: checked the lane's handoff; no build or cost figure exists"
+    },
+    {
+      "gain": "No server work.",
+      "how": "The hosted page stays text only.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "After the move you can no longer attach a file.",
+      "source": "skills/waiting-page/SKILL.md:258"
+    }
+  ],
+  "rank": 50,
+  "rankAt": "2026-12-30T16:51:28-06:00",
+  "rankWhy": "It bears on the page move.",
+  "recommended": "a",
+  "ref": "the Ask box attach work (PR 6068)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Files on hosted page?",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should the hosted page take attached files too?",
+  "why": "Your page is moving there, and you asked for attachments."
+}

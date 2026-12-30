@@ -1,25 +1,5 @@
 {
   "answers": {
-    "audit-at-medium-effort": {
-      "at": "2026-12-28T06:25:26.678Z",
-      "choice": "b",
-      "followup": true,
-      "item": "audit-at-medium-effort",
-      "label": "B: No",
-      "messages": [
-        {
-          "at": "2026-12-28T06:25:26.678Z",
-          "text": "would it be better if it were a workflow?"
-        },
-        {
-          "at": "2026-12-28T06:31:54.460Z",
-          "text": "Ya i'd allow more ideation on this, along with some ingenuinity about just when the preparation for it starts inthe first place"
-        }
-      ],
-      "n": 1439,
-      "note": "would it be better if it were a workflow?",
-      "optionId": "keep-high"
-    },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
       "choice": "none",
@@ -29,11 +9,40 @@
       "n": 1388,
       "note": "Send two refuters on this idea"
     },
+    "home-ci-reads-adblock": {
+      "at": "2026-12-30T22:47:24.053Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "home-ci-reads-adblock",
+      "label": "comment",
+      "n": 1447,
+      "note": "explain what is part of the home repo's purview vs ios-adblock's repo like ideally hte code's just one spot wth the rest being pointers right"
+    },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
       "item": "put-checks-key-on-windows-and-cloud",
       "n": 1389,
       "note": "\"In the same settings, open Environment variables, add HOOK_API_KEY=your key, and press Save changes.\" does it go in env varibales or in network secrets?"
+    },
+    "qmax-batch-only-ci": {
+      "at": "2026-12-30T22:46:03.229Z",
+      "choice": "b",
+      "followup": true,
+      "item": "qmax-batch-only-ci",
+      "label": "B: Drop the limit now and rewrite D-762",
+      "n": 1450,
+      "note": "have whichever sessions that are working on q_max first birng in main  of q_max since it may have shifted since they were lasst used to it i think this question was already answred/ruled on q_max ie no batches naymore etc ",
+      "optionId": "drop-clause-now"
+    },
+    "qmax-long-record-names": {
+      "at": "2026-12-30T22:46:03.229Z",
+      "choice": "a",
+      "followup": true,
+      "item": "qmax-long-record-names",
+      "label": "A: Rename them all and fix the cites",
+      "n": 1451,
+      "note": "same as no 1450 ",
+      "optionId": "rename-all-old-records"
     },
     "start-pr-reason-tagging": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -720,7 +729,7 @@
     "ask-my6p1k6ym3": {
       "answered": "2026-12-28T05:35:00Z",
       "at": "2026-12-28T03:04:29.818Z",
-      "dismissed": "2026-12-28T06:26:33.802Z",
+      "dismissed": "2026-12-30T22:46:02.447Z",
       "filed": "2026-12-28T05:35:00Z",
       "home": "answered here; nothing to file",
       "id": "ask-my6p1k6ym3",
@@ -892,84 +901,55 @@
       "title": "Archive the throwaway session used for the idle summary test?",
       "why": "Its result is saved and the archive can be undone."
     },
-    "audit-at-medium-effort": {
-      "added": "2026-12-28T05:35:00Z",
+    "ask-thumbnail-opens": {
+      "added": "2026-12-30T16:51:28-06:00",
       "alone": true,
-      "context": "Goal: a faster handoff check\nProblem (rule): medium effort cut the check's model time by about a quarter but missed a few more facts, and your model table says high, so may I change that row?\nBased on (notes): the test session measured 126 s of model time at medium against 168 s for the real check at high\nBased on (read): the decision agent-model-cap sets high effort for agents that audit\nDeparts from: main runs every audit at high effort \u2014 every audit runs at medium\nWaiting on: nothing stopped; a session changes the table on your yes\nThe figures are that session's own measure; I did not rerun them.",
-      "earlier": [
-        {
-          "replied": "2026-12-28T06:28:07Z",
-          "reply": "Not clearly. A workflow would split the check across several agents at once. It might finish sooner, but it would likely use more of your usage, and the stop check today accepts only the one audit agent. Nobody has measured it. Your No stands: it stays at high. I asked the session that ran the speed test whether it tried a workflow."
-        },
-        {
-          "replied": "2026-12-28T06:33:04Z",
-          "reply": "Passed to the session that ran the speed test, with both points: more ideas, and starting the preparation before the context reset. It builds nothing without your yes. I will bring its ideas here."
-        }
-      ],
-      "home": "step handoff-audit-prepared-list",
+      "context": "Goal: you can check what you attach before you send it.\nProblem (goal): the small preview does nothing when you press it, and nobody asked you, so should a press open it large?\nBased on (notes): the Ask box attach work left this out as a design choice (mail d12f93a950e1).\nDeparts from: main, a press on an unsent thumbnail does nothing \u2014 it would open the picture large.\nWaiting on: nothing stopped; you.",
+      "home": "step ask-files-loose-flaws",
       "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-28T06:25:26.678Z",
-        "choice": "b",
-        "followup": true,
-        "messages": [
-          {
-            "at": "2026-12-28T06:25:26.678Z",
-            "text": "would it be better if it were a workflow?"
-          },
-          {
-            "at": "2026-12-28T06:31:54.460Z",
-            "text": "Ya i'd allow more ideation on this, along with some ingenuinity about just when the preparation for it starts inthe first place"
-          }
-        ],
-        "note": "would it be better if it were a workflow?"
-      },
-      "n": 1439,
+      "n": 1464,
       "options": [
         {
-          "gain": "Each context reset holds the session about 40 seconds less.",
-          "how": "The model table's row for audit agents changes from high to medium.",
-          "id": "medium",
+          "gain": "You can see it clearly before sending.",
+          "how": "A press on the preview shows the picture large.",
+          "id": "yes",
           "key": "a",
           "label": "Yes",
-          "lose": "A check may miss one or two small items that high effort finds.",
-          "source": "(measured 2026-12-27, medium named 47 to 49 of 50 facts, high 49 or 50)"
+          "lose": "One more screen state to build and check.",
+          "source": "unmeasured: checked the step note; it names the question and gives no cost"
         },
         {
-          "gain": "The check keeps finding nearly everything.",
-          "how": "The check stays at high effort.",
-          "id": "keep-high",
+          "gain": "Nothing to build.",
+          "how": "The preview stays small.",
+          "id": "no",
           "key": "b",
           "label": "No",
-          "lose": "The check stays at about three minutes.",
-          "source": "(measured 2026-12-27, median 191 s over 11 audits)"
+          "lose": "You send without a close look.",
+          "source": "unmeasured: checked the step note; it gives no cost"
         }
       ],
-      "port": false,
-      "rank": 24,
-      "rankAt": "2026-12-28T05:35:00Z",
-      "rankWhy": "It follows the test you asked to hear about.",
-      "recommended": "a",
-      "ref": "step handoff-audit-prepared-list, the faster handoff check",
-      "replied": "2026-12-28T06:46:00Z",
-      "reply": "The speed test tried no workflow and no split of the audit. You allowed its test of an earlier audit in its chat, and four test runs are going. Nothing is built.",
+      "rank": 80,
+      "rankAt": "2026-12-30T16:51:28-06:00",
+      "rankWhy": "Nothing waits on it.",
+      "recommended": "b",
+      "ref": "the Ask box attach work (PR 6068)",
       "repo": "swlshiv/claude-settings",
-      "short": "Faster audit for real?",
+      "short": "Open thumbnail large?",
       "shown": [
         {
-          "id": "medium",
+          "id": "yes",
           "key": "a",
           "label": "Yes"
         },
         {
-          "id": "keep-high",
+          "id": "no",
           "key": "b",
           "label": "No"
         }
       ],
       "status": "open",
-      "title": "Run the real handoff check at medium effort from now on?",
-      "why": "It saves about a quarter of the check's model time."
+      "title": "Should a picture you attach open large before you send it?",
+      "why": "The design left it out and you have not asked for it."
     },
     "behind-main-bring-in": {
       "added": "2026-12-30T15:24:08-06:00",
@@ -1021,6 +1001,56 @@
       "status": "open",
       "title": "Should a session that falls behind main also bring main in by itself?",
       "why": "You asked for it once, and a plan shows the risk before anything moves."
+    },
+    "block-unchecked-cause-again": {
+      "added": "2026-12-30T16:51:28-06:00",
+      "alone": true,
+      "context": "Goal: a reply to you does not state a never-checked cause as fact.\nProblem (rule): card 1405 asked about four limits and this question rode along without its own answer, so should a reply that names an unchecked cause be blocked?\nBased on (notes): the local log read counted about 11 replies in 100 with words like because.\nDeparts from: main, no reply is blocked for naming an unchecked cause \u2014 it would be.\nWaiting on: nothing stopped; you.",
+      "home": "step report-claim-from-unchecked-premise",
+      "kind": "decision",
+      "n": 1466,
+      "options": [
+        {
+          "gain": "Fewer guesses reach you as fact.",
+          "how": "The reply checker refuses a reply that names a cause it did not check.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "Some true replies get blocked by mistake.",
+          "source": "unmeasured: checked card 1405's thread; no false-block rate exists"
+        },
+        {
+          "gain": "No reply is held up by a false match.",
+          "how": "The checker keeps noting and never blocks for this.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "Some unchecked causes still reach you as fact.",
+          "source": "(measured 2026-12-28, about 11 in 100 replies use such words)"
+        }
+      ],
+      "rank": 75,
+      "rankAt": "2026-12-30T16:51:28-06:00",
+      "rankWhy": "Nothing waits on it.",
+      "recommended": "b",
+      "ref": "card 1349, merged into card 1405",
+      "repo": "swlshiv/claude-settings",
+      "short": "Block unchecked causes?",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should a reply that names a cause it never checked be blocked?",
+      "why": "You ruled the checker notes and does not refuse."
     },
     "build-waits-for-load": {
       "added": "2026-12-30T16:40:38-06:00",
@@ -1341,6 +1371,12 @@
       "context": "Goal: The home repo's CI can build the ad-list image, which needs code from the ad blocker repo.\nProblem (goal): The home CI job for that image is not built, because no way to read the other private repo has been picked.\nBased on (notes): The old cloud lane recommended the access setting on Dec 28, and nothing here rechecked it.\nBased on (assumed): That setting shares actions and workflows between your private repos, so the home job may need the ad blocker repo to offer one.\nDeparts from: main records no way for the home repo to read the ad blocker repo - this picks one.\nWaiting on: The home image job; you pick, then a home lane builds it, and CI itself stays off until you say yes.",
       "home": "step c-ci-reactivate-private-repo-ci",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T22:47:24.053Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "explain what is part of the home repo's purview vs ios-adblock's repo like ideally hte code's just one spot wth the rest being pointers right"
+      },
       "n": 1447,
       "options": [
         {
@@ -1378,6 +1414,8 @@
       "rankWhy": "A home CI job waits on this pick.",
       "recommended": "a",
       "ref": "row ci-coverage (the check that every test runs in CI); swlshiv/ios-adblock (the ad blocker repo)",
+      "replied": "2026-12-30T22:51:28Z",
+      "reply": "Yes, the code lives in one spot. ios-adblock owns it: the lists, the converter build, the publish script and the iPhone app. home owns running it: the add-on that runs nightly on your box. home copies no ad-list code; it pulls ios-adblock when it builds and each night. Only one public host key line is repeated. The one gap is that home's CI cannot read the private ios-adblock, so it never builds the image. That is all this card asks. Note on option a: it shares actions, not plain code, so it is untested here. Your box already reads ios-adblock with a read-only key, which is the kind option b adds.",
       "repo": "swlshiv/home",
       "short": "Home CI reads adblock",
       "shown": [
@@ -1400,6 +1438,56 @@
       "status": "open",
       "title": "How may the home repo's CI read the ad blocker repo?",
       "why": "It needs no secret and takes one setting, though the lane that builds it must first show that the home job can read what it needs."
+    },
+    "hosted-page-takes-files": {
+      "added": "2026-12-30T16:51:28-06:00",
+      "alone": true,
+      "context": "Goal: attaching a file works wherever your page lives.\nProblem (goal): only the artifact page takes files, so should the hosted page take them too?\nBased on (read): `skills/waiting-page/SKILL.md` on main says the hosted page takes no file.\nDeparts from: main, the hosted page takes no file \u2014 it would take files like this page.\nWaiting on: nothing stopped; you.",
+      "home": "step page-moves-off-artifacts",
+      "kind": "decision",
+      "n": 1465,
+      "options": [
+        {
+          "gain": "The move off artifacts loses no feature.",
+          "how": "A lane adds file upload to the hosted page and its server code.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A server change and a deploy under your grant.",
+          "source": "unmeasured: checked the lane's handoff; no build or cost figure exists"
+        },
+        {
+          "gain": "No server work.",
+          "how": "The hosted page stays text only.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "After the move you can no longer attach a file.",
+          "source": "skills/waiting-page/SKILL.md:258"
+        }
+      ],
+      "rank": 50,
+      "rankAt": "2026-12-30T16:51:28-06:00",
+      "rankWhy": "It bears on the page move.",
+      "recommended": "a",
+      "ref": "the Ask box attach work (PR 6068)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Files on hosted page?",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the hosted page take attached files too?",
+      "why": "Your page is moving there, and you asked for attachments."
     },
     "idle-compaction-on": {
       "added": "2026-12-30T15:24:08-06:00",
@@ -2092,7 +2180,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T22:38:00Z",
+    "lastSend": "2026-12-30T22:49:17.788Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -2106,10 +2194,6 @@
     }
   },
   "receipts": {
-    "audit-at-medium-effort": {
-      "filed": "2026-12-28T06:44:56Z",
-      "read": "2026-12-28T06:44:56Z"
-    },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
     },
