@@ -720,25 +720,25 @@ def extract_path(session_id):
 
 
 def window_path(session_id, n):
-    """Page `n`, from 1, of the session's readable transcript window (handoff_extract.window_pages)."""
+    """Window file `n`, from 1, of the session's readable transcript window (handoff_extract.window_pages)."""
     return os.path.join(config_dir(), "state", "handoff", "%s.%d.window" % (session_id, n))
 
 
 def _window_files(session_id):
-    """{n: path} of the page files the session has on disk."""
-    rx = re.compile(r"%s\.(\d+)\.window" % re.escape(session_id))
+    """[(n, path)] of the window files the session has on disk, a temp file a stopped run left included."""
+    rx = re.compile(r"%s\.(\d+)\.window(?:\.tmp)?" % re.escape(session_id))
     folder = os.path.dirname(window_path(session_id, 1))
     try:
         names = os.listdir(folder)
     except OSError:
-        return {}
-    return {int(m.group(1)): os.path.join(folder, m.group(0)) for m in map(rx.fullmatch, names) if m}
+        return []
+    return [(int(m.group(1)), os.path.join(folder, m.group(0))) for m in map(rx.fullmatch, names) if m]
 
 
 def _write_window(session_id, transcript):
-    """The paths of the pages of the transcript from the previous compaction boundary on, [] when they cannot be made
-    or written: the brief then asks for the transcript itself. Each page is swapped into place, and only then does an
-    older run's surplus go, so a page a brief names is never absent."""
+    """The paths of the window files of the transcript from the previous compaction boundary on, [] when they cannot be
+    made or written: the brief then asks for the transcript itself. Each file is swapped into place, and only then does
+    an older run's surplus go, so a file a brief names is never absent."""
     try:
         import file_lock  # lazy: only a write reaches here
         import handoff_extract
@@ -756,12 +756,12 @@ def _write_window(session_id, transcript):
             finally:
                 if os.path.lexists(tmp):
                     _remove(tmp)
-        for n, path in _window_files(session_id).items():
+        for n, path in _window_files(session_id):
             if n > len(paths):
                 _remove(path)
         return paths
     except Exception as e:
-        sys.stderr.write("swlshiv_precompaction: could not write the pages of the transcript: %s\n" % e)
+        sys.stderr.write("swlshiv_precompaction: could not write the window files of the transcript: %s\n" % e)
         return []
 
 
@@ -1098,8 +1098,8 @@ def run_session_end(payload):
     extract = _read_state(session_id).get("extract")
     if isinstance(extract, str):
         _remove(extract)
-    for page in _window_files(session_id).values():
-        _remove(page)
+    for _n, window in _window_files(session_id):
+        _remove(window)
     drop_plan_reads(session_id)
     os.makedirs(pointer_dir(), exist_ok=True)
     path = os.path.join(pointer_dir(), "%s.json" % session_id)
@@ -1161,7 +1161,7 @@ def _boundary_lines(transcript):
 
 def audit_brief(session_id, transcript, pages=()):
     """The audit agent's brief (prompt step 3), with the transcript path, the compaction boundaries, the handoff path,
-    the extract of the owner's words and the feedback log filled in, and the pages of the transcript window when `pages`
+    the extract of the owner's words and the feedback log filled in, and the window files of the transcript when `pages`
     names them (_write_window). Its first line carries the audit marker, and the transcript path is on a line of its own:
     reread_check.audit_spawn lets a spawn clear the audit only when its brief names the session's transcript path,
     and reread_check's Stop judgment reads the MISSING, STALE and DONE lists this brief asks for."""
@@ -1190,10 +1190,10 @@ def audit_brief(session_id, transcript, pages=()):
     extract = stored.get("extract")
     import local_time
     inbox = local_time.inbox_paths(session_id)
-    named = ["Pages: %s" % " to ".join([pages[0], pages[-1]] if len(pages) > 1 else pages)] if pages else []
-    rest = ("The Pages hold the transcript from the Boundary on, one entry a line, `L<transcript line>` first; a "
+    named = ["Window files: %s" % " to ".join([pages[0], pages[-1]] if len(pages) > 1 else pages)] if pages else []
+    rest = ("The window files hold the transcript from the Boundary on, one entry a line, `L<transcript line>` first; a "
             "shortened entry and a left-out result say so; in the first turn, read the Handoff, the Feedback log and "
-            "every page whole, with parallel Read calls and `allow_large: true`, and the Extract, in pieces when it is "
+            "every window file whole, with parallel Read calls and `allow_large: true`, and the Extract, in pieces when it is "
             "long; write no script to read the transcript; open an entry that is shortened or left out with "
             "`sed -n '<line>p'` on the Transcript whenever it may matter."
             ) if pages else "Read the transcript from the Boundary on for what else happened."
@@ -1293,7 +1293,7 @@ def pointers():
 def sweep(cwd):
     """Drop records no session can use: a malformed pointer, a pointer for this dir whose
     session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .plans, .planread, .words or .window record
-    older than STALE_AGE (a paused .audit excepted). Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
+    or a .window.tmp file older than STALE_AGE (a paused .audit excepted). Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
     for path, (sid, pcwd) in pointers().items():
         if sid is None or (same_dir(pcwd, cwd) and not os.path.isfile(handoff_path(sid))):
             _remove(path)
@@ -1303,7 +1303,7 @@ def sweep(cwd):
         base, ext = os.path.splitext(name)
         path = os.path.join(sdir, name)
         flat = ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint", ".plans") and "." not in base
-        if (flat or ext in (".planread", ".words", ".window")) and os.path.isfile(path):
+        if (flat or ext in (".planread", ".words", ".window") or name.endswith(".window.tmp")) and os.path.isfile(path):
             try:
                 old = now - os.path.getmtime(path) > STALE_AGE
             except OSError:
