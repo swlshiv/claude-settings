@@ -10,10 +10,12 @@ written per compaction, as long as the owner's messages, and one more pass for e
 that holds a quoted span. No timer, no process, no log.
 
 window_pages gives the audit a readable copy of the transcript from the previous compaction on: one entry a line, each
-with its transcript line. No count or time limit changes a run: an entry is shortened or left out only where the page
-marks it and its line number opens it. Cost: one pass over the transcript per audit brief, a JSON parse of each line;
-the brief writes one file per page and replaces them at the next run. No timer, no process, no log.
+with its transcript line. No count or time limit changes a run: an entry is shortened or left out only where a mark
+says so and its line number opens it, and the last window file counts by kind what has no line of its own. Cost: one
+pass over the transcript per audit brief, a JSON parse of each line; the brief writes the window files and replaces them
+at the next run. No timer, no process, no log.
 """
+import collections
 import json
 import re
 import sys
@@ -23,7 +25,7 @@ INTERRUPTED = "[Request interrupted"
 INHERITED = re.compile(r"copy of the handoff of session ([A-Za-z0-9_-]+)")
 # The user record's key as the transcript writes it: JSON may put white space around the colon.
 _USER_TYPE = re.compile(rb'"type"\s*:\s*"user"')
-PAGE_CHARS = 70_000   # time-pinned-ok: only splits what the audit reads; a longer entry stands alone, never cut
+PAGE_CHARS = 70_000   # time-pinned-ok: only splits what the audit reads into window files; a longer entry stands alone
 # The longest text each kind of entry shows. A send of the session is a CALL cut at the SAYS length, and so is the RES
 # of a read of the page's data.
 ENTRY_CHARS = {"USER": 4000, "PEER": 2500, "NOTICE": 2500, "SAYS": 1500, "CALL": 260, "ERR": 200, "RES": 200,
@@ -31,10 +33,12 @@ ENTRY_CHARS = {"USER": 4000, "PEER": 2500, "NOTICE": 2500, "SAYS": 1500, "CALL":
 # The calls whose result shows: it names something that landed, was sent or was installed.
 _KEPT_CALL = re.compile(r"\bgit (push|commit|merge)|gh (pr|api)|merge |mail |lease|SendMessage|install")
 _JOB_TOOLS = ("Agent", "Task", "Workflow", "CronCreate", "CronDelete", "ScheduleWakeup", "TaskStop")
-# The app's fixed text around a peer's message.
-_BOILERPLATE = re.compile(r"<artifact-content-authored-by-others/>"
-                          r"|The session that sent this message has handled Artifact.*?</cross-session-message>"
-                          r"|This came from another Claude session.*", re.S)
+# The app's text after a peer's message: it is cut only there, so a text that only quotes these words keeps them.
+_PEER_END = "</cross-session-message>"
+_PEER_TRAILER = "This came from another Claude session"
+# What a local command printed, and the app's note ahead of it: neither is typed.
+_COMMAND_OUTPUT = ("<local-command-caveat>", "<local-command-stdout>", "<local-command-stderr>")
+_APP_NOTICES = "[Cross-session "
 _PEER_MARKS = ("<cross-session-message", "Another Claude session")
 _QUOTED = re.compile("[\"\u201c](?=\\S)([^\"\u201c\u201d\n]*?[^\\s\"\u201c\u201d])[\"\u201d]")
 
@@ -157,33 +161,59 @@ def _when(stamp):
     return "--" if full == "?" else full[8:16]
 
 
-def _entry(n, rec, kind, text, limit=None, left_out=0):
-    """One page line, or None when there is nothing to show."""
+def _images(count):
+    return "%d image%s" % (count, "" if count == 1 else "s")
+
+
+def _image_count(content):
+    return sum(isinstance(b, dict) and b.get("type") == "image" for b in content) if isinstance(content, list) else 0
+
+
+def _entry(n, rec, kind, text, limit=None, left_out=0, images=0):
+    """One entry line, or None when there is nothing to show."""
     text = _squash(text)
     limit = limit or ENTRY_CHARS[kind]
     marks = " [cut, %d more characters]" % (len(text) - limit) if len(text) > limit else ""
     if left_out > 0:
         marks += " [app text left out, %d characters]" % left_out
+    if images:
+        marks += " [%s left out]" % _images(images)
     if not (text or marks):
         return None
     return "L%d %s %s: %s%s" % (n, _when(rec.get("timestamp")), kind, text[:limit], marks)
 
 
-def _message_entry(n, rec, text):
-    """The entry of a message that reached the session: a user record's text, or a queued prompt."""
+def _without_trailer(text):
+    body, end, tail = text.rpartition(_PEER_END)
+    return body + end if end and tail.lstrip().startswith(_PEER_TRAILER) else text
+
+
+def _message_entry(n, rec, text, images=0):
+    """The entry of a message that reached the session: a user record's text, or a queued prompt. It is USER only for
+    what the owner typed; every doubt goes to another kind."""
     import override   # the one test of what is the owner's own words
     lib = override._transcript_module()
     attachment = rec.get("attachment") if isinstance(rec.get("attachment"), dict) else {}
+    message = rec.get("message") if isinstance(rec.get("message"), dict) else {}
+    content = message.get("content")
+    beside_result = isinstance(content, list) and any(
+        isinstance(b, dict) and b.get("type") == "tool_result" for b in content)
     origin = rec.get("origin") or attachment.get("origin")
     origin = origin.get("kind", "human") if isinstance(origin, dict) else "human"
     head = text.lstrip()
-    owned = override._owner_text(rec) if origin == "human" and not rec.get("isCompactSummary") else None
+    queued_meta = bool(attachment) and bool(rec.get("isMeta") or attachment.get("isMeta"))
+    not_typed = queued_meta or head.startswith(_COMMAND_OUTPUT + (_APP_NOTICES,))
+    owned = None
+    if origin == "human" and not (not_typed or rec.get("isCompactSummary")):
+        owned = override._owner_text(rec)
     if owned is not None and owned.lstrip().startswith(_PEER_MARKS + (lib.STOP_FEEDBACK_PREFIX, INTERRUPTED)):
         owned = None
     if rec.get("isCompactSummary"):
         kind = "SUMMARY"
     elif lib.is_peer(rec):
         kind = "PEER"
+    elif not_typed:
+        kind = "PEER" if head.startswith(_PEER_MARKS) else "NOTICE"
     elif owned is not None:
         kind = "USER"
     elif origin == "task-notification" or "<task-notification>" in text:
@@ -192,13 +222,14 @@ def _message_entry(n, rec, text):
         kind = "PEER"
     elif rec.get("isMeta") or head.startswith(lib.STOP_FEEDBACK_PREFIX) or "hook feedback" in head[:80]:
         kind = "HOOK"
-    elif (head.startswith(("<", INTERRUPTED)) and not head.startswith(override.COMMAND_RECORDS + ("<!--",))) or (
-            origin != "human" or rec.get("turnOrigin") not in (None, "human")):
+    elif (beside_result or origin != "human" or rec.get("turnOrigin") not in (None, "human")
+          or rec.get("promptSource") == "system"
+          or head.startswith(("<", INTERRUPTED)) and not head.startswith(override.COMMAND_RECORDS + ("<!--",))):
         kind = "NOTICE"
     else:
         kind = "USER"
-    shown = owned if kind == "USER" and owned is not None else _BOILERPLATE.sub("", text)
-    return _entry(n, rec, kind, shown, left_out=len(_squash(text)) - len(_squash(shown)))
+    shown = owned if kind == "USER" and owned is not None else _without_trailer(text)
+    return _entry(n, rec, kind, shown, left_out=len(_squash(text)) - len(_squash(shown)), images=images)
 
 
 def _call(lib, name, inp):
@@ -241,6 +272,7 @@ def _undelivered(queued, delivered, lib):
 
 
 def _paged(entries):
+    """The entries joined into window files of at most PAGE_CHARS, none split."""
     pages, page = [], ""
     for entry in entries:
         line = entry + "\n"
@@ -252,15 +284,19 @@ def _paged(entries):
 
 
 def window_pages(transcript, start):
-    """The transcript from line `start` (1-based) to its end, as a list of pages of one-line entries
-    `L<line> <DD HH:MM Central> <KIND>: <text>`. A result that does not show is marked on a line of its own. Raises
-    OSError when the transcript cannot be read."""
+    """The transcript from line `start` (1-based) to its end, as a list of window files' texts, one entry a line:
+    `L<line> <DD HH:MM Central> <KIND>: <text>`. A result or image that does not show is marked. Every other record or
+    block with no line of its own is counted by kind on the last line, `NOT SHOWN: <kind> <count>, ...`. Raises OSError
+    when the transcript cannot be read."""
     import override
     lib = override._transcript_module()
     entries, calls, queued, delivered = [], {}, [], []
+    unshown = collections.Counter()
 
-    def add(n, entry):
-        if entry is not None:
+    def add(n, entry, kind):
+        if entry is None:
+            unshown[kind] += 1
+        else:
             entries.append((n, entry))
 
     with open(transcript, "rb") as f:
@@ -270,53 +306,101 @@ def window_pages(transcript, start):
             try:
                 rec = json.loads(raw)
             except ValueError:
-                continue
-            if not isinstance(rec, dict) or rec.get("isSidechain") or rec.get("type") == lib.BLOB_TYPE:
+                rec = None
+            if not isinstance(rec, dict):
+                unshown["unreadable"] += 1
                 continue
             kind = rec.get("type")
+            if rec.get("isSidechain") or kind == lib.BLOB_TYPE:
+                unshown["record/%s" % ("sidechain" if rec.get("isSidechain") else kind)] += 1
+                continue
+            message = rec.get("message") if isinstance(rec.get("message"), dict) else {}
+            content = message.get("content")
             if kind == "queue-operation":
                 text = rec.get("content")
                 if not (isinstance(text, str) and text.strip()):
+                    unshown["record/queue-operation"] += 1
                     continue
                 removed = rec.get("operation") == "remove"
                 waiting = next((q for q in queued if removed and q[2] == text and q[3] and not q[4]), None)
                 if waiting:
                     waiting[4] = True
+                    unshown["record/queue-operation"] += 1
                 else:
                     queued.append([n, rec, text, not removed, removed])
             elif kind == "attachment":
+                attachment = rec.get("attachment") if isinstance(rec.get("attachment"), dict) else {}
+                name, entry = attachment.get("type"), None
                 text = lib.queued_prompt(rec)
                 if text is not None:
                     delivered.append((n, text.strip()))
-                    add(n, _message_entry(n, rec, text))
-            elif kind in ("user", "assistant") and isinstance(rec.get("message"), dict):
-                content = rec["message"].get("content")
+                    entry = _message_entry(n, rec, text, _image_count(attachment.get("prompt")))
+                elif name == "hook_blocking_error":
+                    error = attachment.get("blockingError")
+                    error = error.get("blockingError") if isinstance(error, dict) else error
+                    entry = _entry(n, rec, "HOOK", error) if isinstance(error, str) else None
+                add(n, entry, "attachment/%s" % name)
+            elif kind in ("user", "assistant") and content:
                 blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
-                blocks = [b for b in blocks if isinstance(b, dict)] if isinstance(blocks, list) else []
+                blocks = blocks if isinstance(blocks, list) else []
+                texts = images = 0
+                results = False
                 for b in blocks:
-                    if kind == "assistant" and b.get("type") == "text":
-                        add(n, _entry(n, rec, "SAYS", b.get("text") or ""))
-                    elif kind == "assistant" and b.get("type") == "tool_use" and b.get("id") not in calls:
+                    b = b if isinstance(b, dict) else {}
+                    block = b.get("type")
+                    label = "block/%s" % block
+                    if kind == "assistant" and block == "text":
+                        add(n, _entry(n, rec, "SAYS", b.get("text") or ""), label)
+                    elif kind == "assistant" and block in ("tool_use", "server_tool_use") and b.get("id") not in calls:
                         inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                         text, limit, result = _call(lib, b.get("name") or "", inp)
                         calls[b.get("id")] = (n, result)
-                        add(n, _entry(n, rec, "CALL", text, limit))
-                    elif b.get("type") == "tool_result":
+                        add(n, _entry(n, rec, "CALL", text, limit), label)
+                    elif kind == "assistant" and str(block).endswith("_tool_result"):
+                        body = b.get("content")
+                        size = len(body if isinstance(body, str) else json.dumps(body, ensure_ascii=False))
+                        add(n, "L%d RES: [left out, %d characters, %s]" % (n, size, block), label)
+                    elif block == "tool_result":
+                        results = True
                         at, limit = calls.get(b.get("tool_use_id"), (None, None))
-                        text = _result_text(b)
+                        text, held = _result_text(b), _image_count(b.get("content"))
                         if b.get("is_error"):
-                            add(n, _entry(n, rec, "ERR", text if text.strip() else "[empty result]"))
+                            shown = text if text.strip() else "[empty result]"
+                            add(n, _entry(n, rec, "ERR", shown, images=held), label)
                         elif limit and text.strip():
-                            add(n, _entry(n, rec, "RES", text, limit))
+                            add(n, _entry(n, rec, "RES", text, limit, images=held), label)
                         else:
                             call = "the call at L%d" % at if at else "a call before L%d" % start
-                            add(n, "L%d RES: [left out, %d characters, of %s]" % (n, len(text), call))
-                text = lib._block_text(content) if kind == "user" else None
-                if text and text.strip():
-                    delivered.append((n, text.strip()))
-                    add(n, _message_entry(n, rec, text))
-    for n, rec, text in _undelivered(queued, delivered, lib):
+                            size = "%d characters" % len(text) + (" and %s" % _images(held) if held else "")
+                            add(n, "L%d RES: [left out, %s, of %s]" % (n, size, call), label)
+                    elif kind == "user" and block == "text":
+                        texts += 1
+                    elif kind == "user" and block == "image":
+                        images += 1
+                    else:
+                        unshown[label] += 1
+                if kind == "user" and (texts or images):
+                    text = lib._block_text(content) or ""
+                    entry = None
+                    # An image beside a tool result and no text is no message.
+                    if text.strip() or images and not results:
+                        delivered.append((n, text.strip()))
+                        entry = _message_entry(n, rec, text, images)
+                    if entry is None:
+                        unshown["block/text"] += texts
+                        unshown["block/image"] += images
+                    else:
+                        entries.append((n, entry))
+            else:
+                unshown["record/%s" % kind] += 1
+    missing = _undelivered(queued, delivered, lib)
+    unshown["record/queue-operation"] += len(queued) - len(missing)
+    for n, rec, text in missing:
         prompt = {"type": "attachment", "timestamp": rec.get("timestamp"),
                   "attachment": {"type": "queued_command", "prompt": text}}
-        add(n, _message_entry(n, prompt, text))
-    return _paged([entry for _n, entry in sorted(entries, key=lambda e: e[0])])
+        add(n, _message_entry(n, prompt, text), "record/queue-operation")
+    lines = [entry for _n, entry in sorted(entries, key=lambda e: e[0])]
+    counts = ["%s %d" % (name, count) for name, count in sorted(unshown.items()) if count]
+    if counts:
+        lines.append("NOT SHOWN: " + ", ".join(counts))
+    return _paged(lines)
