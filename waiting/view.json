@@ -1,24 +1,5 @@
 {
   "answers": {
-    "agents-pass-audit-hold": {
-      "at": "2026-12-30T23:20:17.936Z",
-      "choice": "a",
-      "followup": true,
-      "item": "agents-pass-audit-hold",
-      "label": "A: Yes",
-      "n": 1468,
-      "note": "\"Based on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\" I feel like my answer of A will be barely any help and this item i've quoted is the larger blocker to address.",
-      "optionId": "yes"
-    },
-    "ask-thumbnail-opens": {
-      "at": "2026-12-30T23:21:45.644Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "ask-thumbnail-opens",
-      "label": "comment",
-      "n": 1464,
-      "note": "?"
-    },
     "draft-runs-reached-tests": {
       "at": "2026-12-30T23:20:17.936Z",
       "choice": "none",
@@ -36,15 +17,6 @@
       "label": "comment",
       "n": 1388,
       "note": "Send two refuters on this idea"
-    },
-    "mail-waiter-listens-longer": {
-      "at": "2026-12-30T23:20:17.936Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "mail-waiter-listens-longer",
-      "label": "comment",
-      "n": 1441,
-      "note": "get me an update \"; the mail lane decides that change.\""
     },
     "merged-pr-closes-its-step": {
       "at": "2026-12-30T23:20:17.936Z",
@@ -877,122 +849,6 @@
     }
   },
   "items": {
-    "agents-pass-audit-hold": {
-      "added": "2026-12-30T17:15:00-06:00",
-      "alone": true,
-      "context": "Goal: the session hands reads to agents instead of doing them one by one.\nProblem (rule): the after-summary hold refuses every agent except the audit, and changing what it lets through needs your word, so should read-only agents pass it?\nBased on (notes): the investigating session found the hold made triage wait for about 8 minutes before it could start your workflow (mail 6789de1d52dd).\nBased on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\nDeparts from: main refuses every agent but the audit during the hold \u2014 read-only agents would also run.\nWaiting on: nothing stopped; you pick, then a session builds it.",
-      "home": "step compaction-audit-before-reply",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T23:20:17.936Z",
-        "choice": "a",
-        "followup": true,
-        "note": "\"Based on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\" I feel like my answer of A will be barely any help and this item i've quoted is the larger blocker to address."
-      },
-      "n": 1468,
-      "options": [
-        {
-          "gain": "Checks can start while the audit runs.",
-          "how": "Read-only agents, and workflows made only of them, pass the hold.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "More agents spend your usage during the hold.",
-          "source": "unmeasured: checked mail 6789de1d52dd; it gives no usage figure"
-        },
-        {
-          "gain": "Nothing runs before the handoff is checked.",
-          "how": "The hold stays as it is.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "Work you ask for during the hold waits.",
-          "source": "unmeasured: checked mail 6789de1d52dd; it gives the audit's median as 3.7 minutes"
-        }
-      ],
-      "rank": 31,
-      "rankAt": "2026-12-30T17:15:00-06:00",
-      "rankWhy": "You asked what can be improved in how the session works.",
-      "recommended": "a",
-      "ref": "decision precompact-handoff item 21 (the after-summary hold)",
-      "replied": "2026-12-30T17:22:00-06:00",
-      "reply": "Your yes is being built. You are right that the habit is the larger blocker: agents are probing what would change it, and a new card follows.",
-      "repo": "swlshiv/claude-settings",
-      "short": "agents during audit",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should read-only agents be allowed to run during the after-summary audit?",
-      "why": "It removes the wait that stopped your workflow."
-    },
-    "ask-thumbnail-opens": {
-      "added": "2026-12-30T16:51:28-06:00",
-      "alone": true,
-      "context": "Goal: you can check what you attach before you send it.\nProblem (goal): the small preview does nothing when you press it, and nobody asked you, so should a press open it large?\nBased on (notes): the Ask box attach work left this out as a design choice (mail d12f93a950e1).\nDeparts from: main, a press on an unsent thumbnail does nothing \u2014 it would open the picture large.\nWaiting on: nothing stopped; you.",
-      "home": "step ask-files-loose-flaws",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T23:21:45.644Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "?"
-      },
-      "n": 1464,
-      "options": [
-        {
-          "gain": "You can see it clearly before sending.",
-          "how": "A press on the preview shows the picture large.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "One more screen state to build and check.",
-          "source": "unmeasured: checked the step note; it names the question and gives no cost"
-        },
-        {
-          "gain": "Nothing to build.",
-          "how": "The preview stays small.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "You send without a close look.",
-          "source": "unmeasured: checked the step note; it gives no cost"
-        }
-      ],
-      "rank": 80,
-      "rankAt": "2026-12-30T16:51:28-06:00",
-      "rankWhy": "Nothing waits on it.",
-      "recommended": "b",
-      "ref": "the Ask box attach work (PR 6068)",
-      "replied": "2026-12-30T17:22:00-06:00",
-      "reply": "Plainer: when you attach a picture in the Ask box, you see a tiny preview before you send. Pressing that preview does nothing today. Should a press show the picture large, so you can check it is the right one?",
-      "repo": "swlshiv/claude-settings",
-      "short": "Open thumbnail large?",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should a picture you attach open large before you send it?",
-      "why": "The design left it out and you have not asked for it."
-    },
     "draft-runs-reached-tests": {
       "added": "2026-12-30T15:28:32-06:00",
       "alone": true,
@@ -1148,56 +1004,6 @@
       "title": "Skip the note: may the page writer just look at the newest daily run each time it wakes?",
       "why": "It is smaller and also catches a run that never started."
     },
-    "hosted-page-takes-files": {
-      "added": "2026-12-30T16:51:28-06:00",
-      "alone": true,
-      "context": "Goal: attaching a file works wherever your page lives.\nProblem (goal): only the artifact page takes files, so should the hosted page take them too?\nBased on (read): `skills/waiting-page/SKILL.md` on main says the hosted page takes no file.\nDeparts from: main, the hosted page takes no file \u2014 it would take files like this page.\nWaiting on: nothing stopped; you.",
-      "home": "step page-moves-off-artifacts",
-      "kind": "decision",
-      "n": 1465,
-      "options": [
-        {
-          "gain": "The move off artifacts loses no feature.",
-          "how": "A lane adds file upload to the hosted page and its server code.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "A server change and a deploy under your grant.",
-          "source": "unmeasured: checked the lane's handoff; no build or cost figure exists"
-        },
-        {
-          "gain": "No server work.",
-          "how": "The hosted page stays text only.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "After the move you can no longer attach a file.",
-          "source": "skills/waiting-page/SKILL.md:258"
-        }
-      ],
-      "rank": 50,
-      "rankAt": "2026-12-30T16:51:28-06:00",
-      "rankWhy": "It bears on the page move.",
-      "recommended": "a",
-      "ref": "the Ask box attach work (PR 6068)",
-      "repo": "swlshiv/claude-settings",
-      "short": "Files on hosted page?",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should the hosted page take attached files too?",
-      "why": "Your page is moving there, and you asked for attachments."
-    },
     "idle-compaction-on": {
       "added": "2026-12-30T15:24:08-06:00",
       "alone": true,
@@ -1262,115 +1068,6 @@
       "status": "open",
       "title": "Turn on automatic summarizing of a long session that sits idle?",
       "why": "The docs say the handoff hooks run on an idle compaction, and keeping it off makes every large idle session pay full price to resume."
-    },
-    "mail-waiter-listens-longer": {
-      "added": "2026-12-28T06:28:00Z",
-      "alone": true,
-      "context": "Goal: your answer reaches a session that waits, hours later\nProblem (goal): a waiting session stops listening after two timeouts of about 2 hours, so should it go on longer at a small cost in usage?\nBased on (read): the session messaging record says to start the waiter again at most once after a timeout\nDeparts from: main stops after two timeouts \u2014 a session keeps listening for up to a day\nWaiting on: nothing stopped; a build session starts on your yes",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-28T06:32:15.997Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "What's the current intervals and can you explain why they're set first i need more detail "
-          },
-          "replied": "2026-12-28T06:33:04Z",
-          "reply": "Today: it checks the mailbox every 30 seconds. One wait runs up to 6600 seconds by default (this session uses 7000), under the 2 hour limit on a background command. After a timeout it starts once more; after a fault it never does. Why: every time the wait ends, the session wakes and uses your usage, so the limits stop an idle session waking forever. The 30 seconds came from timing one mailbox check at about 0.3 to 0.4 seconds. I found no written reason for the limit of one restart."
-        },
-        {
-          "answer": {
-            "at": "2026-12-28T06:42:52.060Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "I strongly disagree with setting a limitaiton to the restarts. Get me some ideas on this please. also Why is it 2 hours btw?"
-          },
-          "replied": "2026-12-28T06:44:56Z",
-          "reply": "Ideas are options C and D. I would test D first, since it ends the limit and the empty wakes, and use C if the test fails. Why 2 hours: the app stops any background command after 2 hours at most, so the waiter ends itself a little before that. A longer single wait is not possible; only starting it again is."
-        }
-      ],
-      "home": "step mail-waiter-listens-longer",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T23:20:17.936Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "get me an update \"; the mail lane decides that change.\""
-      },
-      "n": 1441,
-      "options": [
-        {
-          "gain": "Your answer wakes the session even hours later.",
-          "how": "A waiting session starts the waiter again after each 2 hour timeout, for up to a day.",
-          "id": "listen-longer",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Each timeout wakes the session once, which uses a little of your usage.",
-          "source": "unmeasured: checked docs/decisions/session-messages.md; it gives no cost for one such wake"
-        },
-        {
-          "gain": "An idle session costs nothing after about 4 hours.",
-          "how": "A session keeps stopping after two timeouts.",
-          "id": "keep-stop",
-          "key": "b",
-          "label": "No",
-          "lose": "You must type in its chat to wake it.",
-          "source": "docs/decisions/session-messages.md, the limits on the waiter"
-        },
-        {
-          "gain": "No time limit, and a session with nothing to ask you costs nothing.",
-          "how": "A session keeps starting the waiter again for as long as it has a question of its own open on this page, and stops once you answer.",
-          "id": "while-question-open",
-          "key": "c",
-          "label": "No limit while its question is open",
-          "lose": "A question you leave for days wakes that session every 2 hours.",
-          "source": "unmeasured: checked docs/decisions/session-messages.md; it gives no cost for one such wake"
-        },
-        {
-          "gain": "No limit, no timeouts and no empty wakes.",
-          "how": "Cloud sessions use the same mail add-on your Mac uses, which checks while the session is idle and wakes it only for mail, after a test that it can wake a cloud session.",
-          "id": "no-timer-add-on",
-          "key": "d",
-          "label": "No timer at all",
-          "lose": "It may not work in the cloud, and the test comes before any change.",
-          "source": "docs/decisions/session-messages.md, the doorbell section: the cloud wake of the add-on is unmeasured"
-        }
-      ],
-      "port": false,
-      "rank": 18,
-      "rankAt": "2026-12-28T06:28:00Z",
-      "rankWhy": "You asked about it twice tonight.",
-      "recommended": "d",
-      "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-      "replied": "2026-12-30T17:24:00-06:00",
-      "reply": "The mail lane decided: yes, a cloud session with the add-on will stop running the old waiter. First it runs one more test at 18:22 CST, a wake after a long idle. If that wakes, it builds the change; if not, the waiter stays. Nothing is needed from you.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Listen longer?",
-      "shown": [
-        {
-          "id": "listen-longer",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "keep-stop",
-          "key": "b",
-          "label": "No"
-        },
-        {
-          "id": "while-question-open",
-          "key": "c",
-          "label": "No limit while its question is open"
-        },
-        {
-          "id": "no-timer-add-on",
-          "key": "d",
-          "label": "No timer at all"
-        }
-      ],
-      "status": "open",
-      "title": "How should a session waiting on you keep listening?",
-      "why": "It removes the limit and the empty wakes, if the cloud test passes."
     },
     "merged-pr-closes-its-step": {
       "added": "2026-12-30T17:10:00-06:00",
@@ -1592,7 +1289,7 @@
     "sessions-save-state-to-git": {
       "added": "2026-12-30T17:17:00-06:00",
       "alone": true,
-      "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run on each change of state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): the lane puts the design in part 3 of plan docs/plans/status-tab-live.md on its branch.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save this one state file.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.",
+      "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run when a session changes state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): a probe and a refuter found the first design needs a step on every tool call and a new process for each save.\nBased on (notes): the second probe found the app's session list already holds live states, but only for one account.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save its own state.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.",
       "home": "step page-moves-off-artifacts",
       "kind": "decision",
       "lastAnswer": {
@@ -1605,12 +1302,12 @@
       "options": [
         {
           "gain": "The tab shows which sessions work, wait on you, stopped or failed, on every account.",
-          "how": "Each session saves its state to the mailbox repo when the state changes.",
+          "how": "Each session saves its state to the mailbox repo when the state changes, as first planned.",
           "id": "yes",
           "key": "a",
           "label": "Yes",
-          "lose": "About two more small background saves per turn go to the mailbox repo.",
-          "source": "unmeasured: checked mail 3f73dcdd97c6; the writer is not built, and its test will count the saves"
+          "lose": "It adds a step on every tool call and a new process per save, which your tracking rule bars.",
+          "source": "CLAUDE.md:12, the tracking rule; plan status-tab-live on the lane branch, read by the probe"
         },
         {
           "gain": "No new tracking and no exception to your rule.",
@@ -1620,15 +1317,24 @@
           "label": "No",
           "lose": "The tab says 'Sessions not read' and shows only sessions that hold a step or an open pull request.",
           "source": "unmeasured: checked mail 3f73dcdd97c6; it cites the plan's part 1, not read here"
+        },
+        {
+          "gain": "Live states on every account, with no step on each tool call and no two sessions writing the same spot.",
+          "how": "Each session saves one small git pointer of its own when a turn starts or ends, and an old waiting row expires.",
+          "id": "one-pointer-each",
+          "key": "c",
+          "label": "Yes, one small save per session",
+          "lose": "Old pointers pile up and a session on your computer has to clear them.",
+          "source": "unmeasured: checked the probe's count from the mail code; this writer is not built"
         }
       ],
       "rank": 29,
       "rankAt": "2026-12-30T17:17:00-06:00",
       "rankWhy": "A lane's work waits on it, and you want the Status tab built out.",
-      "recommended": "a",
+      "recommended": "c",
       "ref": "rule outcomes-mechanize-rules (tracking runs only when you ask for it); plan status-tab-live (the live Status tab)",
-      "replied": "2026-12-30T17:22:00-06:00",
-      "reply": "Noted: you lean yes. Agents are probing and refuting the design first. Nothing gets built until I bring you what they find.",
+      "replied": "2026-12-30T17:38:00-06:00",
+      "reply": "Probed. I would not take a as written: it breaks your tracking rule in more places than the card said. I added c, which keeps your goal with far less of it.",
       "repo": "swlshiv/claude-settings",
       "short": "session state to git",
       "shown": [
@@ -1641,11 +1347,16 @@
           "id": "no",
           "key": "b",
           "label": "No"
+        },
+        {
+          "id": "one-pointer-each",
+          "key": "c",
+          "label": "Yes, one small save per session"
         }
       ],
       "status": "open",
       "title": "May every session save its state to git each time that state changes?",
-      "why": "The live tab is what the page switch now waits for."
+      "why": "It keeps your goal with the least tracking of the two ways to say yes."
     },
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
@@ -1725,7 +1436,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T23:22:20.645Z",
+    "lastSend": "2026-12-30T23:38:55.316Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -1739,20 +1450,11 @@
     }
   },
   "receipts": {
-    "agents-pass-audit-hold": {
-      "read": "2026-12-30T23:23:00Z"
-    },
-    "ask-thumbnail-opens": {
-      "read": "2026-12-30T23:23:00Z"
-    },
     "draft-runs-reached-tests": {
       "read": "2026-12-30T23:15:00Z"
     },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
-    },
-    "mail-waiter-listens-longer": {
-      "read": "2026-12-30T23:15:00Z"
     },
     "powershell-own-gh-login": {
       "read": "2026-12-28T06:28:07Z"

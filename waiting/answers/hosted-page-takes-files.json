@@ -1,0 +1,11 @@
+{
+  "act": "close",
+  "at": "2026-12-30T23:38:55.316Z",
+  "choice": "a",
+  "followup": true,
+  "item": "hosted-page-takes-files",
+  "label": "A: Yes",
+  "n": 1465,
+  "note": "yes thats the whole part of the \"designs\" tab of a repos page no?",
+  "optionId": "yes"
+}

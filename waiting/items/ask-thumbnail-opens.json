@@ -1,14 +1,27 @@
 {
   "added": "2026-12-30T16:51:28-06:00",
   "alone": true,
+  "closed": "2026-12-30T23:37:30Z",
   "context": "Goal: you can check what you attach before you send it.\nProblem (goal): the small preview does nothing when you press it, and nobody asked you, so should a press open it large?\nBased on (notes): the Ask box attach work left this out as a design choice (mail d12f93a950e1).\nDeparts from: main, a press on an unsent thumbnail does nothing \u2014 it would open the picture large.\nWaiting on: nothing stopped; you.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-30T23:21:45.644Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "?"
+      },
+      "replied": "2026-12-30T17:22:00-06:00",
+      "reply": "Plainer: when you attach a picture in the Ask box, you see a tiny preview before you send. Pressing that preview does nothing today. Should a press show the picture large, so you can check it is the right one?"
+    }
+  ],
   "home": "step ask-files-loose-flaws",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-30T23:21:45.644Z",
-    "choice": "none",
+    "at": "2026-12-30T23:33:27.505Z",
+    "choice": "b",
     "commentOnly": true,
-    "note": "?"
+    "note": ""
   },
   "n": 1464,
   "options": [
@@ -36,8 +49,6 @@
   "rankWhy": "Nothing waits on it.",
   "recommended": "b",
   "ref": "the Ask box attach work (PR 6068)",
-  "replied": "2026-12-30T17:22:00-06:00",
-  "reply": "Plainer: when you attach a picture in the Ask box, you see a tiny preview before you send. Pressing that preview does nothing today. Should a press show the picture large, so you can check it is the right one?",
   "repo": "swlshiv/claude-settings",
   "short": "Open thumbnail large?",
   "shown": [
@@ -52,7 +63,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a picture you attach open large before you send it?",
   "why": "The design left it out and you have not asked for it."
 }

@@ -1,6 +1,7 @@
 {
   "added": "2026-12-28T06:28:00Z",
   "alone": true,
+  "closed": "2026-12-30T23:37:30Z",
   "context": "Goal: your answer reaches a session that waits, hours later\nProblem (goal): a waiting session stops listening after two timeouts of about 2 hours, so should it go on longer at a small cost in usage?\nBased on (read): the session messaging record says to start the waiter again at most once after a timeout\nDeparts from: main stops after two timeouts \u2014 a session keeps listening for up to a day\nWaiting on: nothing stopped; a build session starts on your yes",
   "earlier": [
     {
@@ -103,7 +104,7 @@
       "label": "No timer at all"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should a session waiting on you keep listening?",
   "why": "It removes the limit and the empty wakes, if the cloud test passes."
 }

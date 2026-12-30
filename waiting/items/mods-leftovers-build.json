@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T15:45:56-06:00",
   "alone": true,
+  "closed": "2026-12-30T23:37:30Z",
   "context": "Goal: finish the mods work that is left.\nProblem (goal): should the mods lane build the three leftovers, which it builds only if you ask?\nBased on (notes): the lane reports that the plain-diff filter does not catch terraform.tfstate, .kube/config, wp-config.php or AuthKey_*.p8 by name.\nDeparts from: main shows those files in the diff pane, leaves decision-watch leftovers and has one wrong code comment \u2014 the lane fixes all three.\nWaiting on: nothing stopped; you pick, then the mods lane builds or drops it.",
   "home": "step cloud-mod-bands-missing",
   "kind": "decision",
@@ -53,7 +54,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the mods lane build the three unbuilt mods leftovers?",
   "why": "It closes a known way for secret files to show in the pane."
 }

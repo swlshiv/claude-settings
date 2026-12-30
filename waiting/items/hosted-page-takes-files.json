@@ -4,6 +4,12 @@
   "context": "Goal: attaching a file works wherever your page lives.\nProblem (goal): only the artifact page takes files, so should the hosted page take them too?\nBased on (read): `skills/waiting-page/SKILL.md` on main says the hosted page takes no file.\nDeparts from: main, the hosted page takes no file \u2014 it would take files like this page.\nWaiting on: nothing stopped; you.",
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T23:31:45.743Z",
+    "choice": "a",
+    "followup": true,
+    "note": "yes thats the whole part of the \"designs\" tab of a repos page no?"
+  },
   "n": 1465,
   "options": [
     {
@@ -30,6 +36,8 @@
   "rankWhy": "It bears on the page move.",
   "recommended": "a",
   "ref": "the Ask box attach work (PR 6068)",
+  "replied": "2026-12-30T17:37:30-06:00",
+  "reply": "No. The Designs tab shows mockups that sessions draw, and the hosted page already serves those. This card is about files you attach in the Ask box, which the hosted page cannot take yet. Your yes is recorded; say so if that changes it.",
   "repo": "swlshiv/claude-settings",
   "short": "Files on hosted page?",
   "shown": [

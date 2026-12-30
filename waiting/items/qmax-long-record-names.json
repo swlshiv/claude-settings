@@ -2,6 +2,7 @@
   "added": "2026-12-30T15:24:08-06:00",
   "alone": true,
   "checked_with": "local_383fd065-4193-45f5-a479-86038c20391b",
+  "closed": "2026-12-30T23:37:30Z",
   "context": "Goal: q_max passes the strict compliance run, which it needs before CI goes back on.\nProblem (rule): 324 old q_max decision record names are over the 32 character limit.\nBased on (read): The pull request check refuses only new long names, but the strict run counts the old ones too.\nBased on (notes): The count of 324 comes from a q_max probe run on Dec 28.\nDeparts from: q_max keeps its old long record names - they would be renamed to fit the limit.\nWaiting on: A passing strict run for q_max; you pick, then a q_max lane acts.",
   "home": "step compliance-probes-rerun-child",
   "kind": "decision",
@@ -69,7 +70,7 @@
       "label": "Leave them and accept the failure for now"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should q_max rename its old record files whose names are too long?",
   "why": "Your ruling is that a repo changes to fit the shared rule, and only this option does that and lets q_max pass."
 }

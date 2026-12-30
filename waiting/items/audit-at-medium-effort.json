@@ -1,6 +1,7 @@
 {
   "added": "2026-12-28T05:35:00Z",
   "alone": true,
+  "closed": "2026-12-30T23:37:30Z",
   "context": "Goal: a faster handoff check\nProblem (rule): medium effort cut the check's model time by about a quarter but missed a few more facts, and your model table says high, so may I change that row?\nBased on (notes): the test session measured 126 s of model time at medium against 168 s for the real check at high\nBased on (read): the decision agent-model-cap sets high effort for agents that audit\nDeparts from: main runs every audit at high effort \u2014 every audit runs at medium\nWaiting on: nothing stopped; a session changes the table on your yes\nThe figures are that session's own measure; I did not rerun them.",
   "earlier": [
     {
@@ -73,7 +74,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Run the real handoff check at medium effort from now on?",
   "why": "It saves about a quarter of the check's model time."
 }

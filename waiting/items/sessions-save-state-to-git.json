@@ -1,7 +1,7 @@
 {
   "added": "2026-12-30T17:17:00-06:00",
   "alone": true,
-  "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run on each change of state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): the lane puts the design in part 3 of plan docs/plans/status-tab-live.md on its branch.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save this one state file.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.",
+  "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run when a session changes state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): a probe and a refuter found the first design needs a step on every tool call and a new process for each save.\nBased on (notes): the second probe found the app's session list already holds live states, but only for one account.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save its own state.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.",
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
   "lastAnswer": {
@@ -14,12 +14,12 @@
   "options": [
     {
       "gain": "The tab shows which sessions work, wait on you, stopped or failed, on every account.",
-      "how": "Each session saves its state to the mailbox repo when the state changes.",
+      "how": "Each session saves its state to the mailbox repo when the state changes, as first planned.",
       "id": "yes",
       "key": "a",
       "label": "Yes",
-      "lose": "About two more small background saves per turn go to the mailbox repo.",
-      "source": "unmeasured: checked mail 3f73dcdd97c6; the writer is not built, and its test will count the saves"
+      "lose": "It adds a step on every tool call and a new process per save, which your tracking rule bars.",
+      "source": "CLAUDE.md:12, the tracking rule; plan status-tab-live on the lane branch, read by the probe"
     },
     {
       "gain": "No new tracking and no exception to your rule.",
@@ -29,15 +29,24 @@
       "label": "No",
       "lose": "The tab says 'Sessions not read' and shows only sessions that hold a step or an open pull request.",
       "source": "unmeasured: checked mail 3f73dcdd97c6; it cites the plan's part 1, not read here"
+    },
+    {
+      "gain": "Live states on every account, with no step on each tool call and no two sessions writing the same spot.",
+      "how": "Each session saves one small git pointer of its own when a turn starts or ends, and an old waiting row expires.",
+      "id": "one-pointer-each",
+      "key": "c",
+      "label": "Yes, one small save per session",
+      "lose": "Old pointers pile up and a session on your computer has to clear them.",
+      "source": "unmeasured: checked the probe's count from the mail code; this writer is not built"
     }
   ],
   "rank": 29,
   "rankAt": "2026-12-30T17:17:00-06:00",
   "rankWhy": "A lane's work waits on it, and you want the Status tab built out.",
-  "recommended": "a",
+  "recommended": "c",
   "ref": "rule outcomes-mechanize-rules (tracking runs only when you ask for it); plan status-tab-live (the live Status tab)",
-  "replied": "2026-12-30T17:22:00-06:00",
-  "reply": "Noted: you lean yes. Agents are probing and refuting the design first. Nothing gets built until I bring you what they find.",
+  "replied": "2026-12-30T17:38:00-06:00",
+  "reply": "Probed. I would not take a as written: it breaks your tracking rule in more places than the card said. I added c, which keeps your goal with far less of it.",
   "repo": "swlshiv/claude-settings",
   "short": "session state to git",
   "shown": [
@@ -50,9 +59,14 @@
       "id": "no",
       "key": "b",
       "label": "No"
+    },
+    {
+      "id": "one-pointer-each",
+      "key": "c",
+      "label": "Yes, one small save per session"
     }
   ],
   "status": "open",
   "title": "May every session save its state to git each time that state changes?",
-  "why": "The live tab is what the page switch now waits for."
+  "why": "It keeps your goal with the least tracking of the two ways to say yes."
 }
