@@ -6,8 +6,6 @@ owner, 2026-12-15 11:12 CST: install.sh is the one installer on every platform: 
 
 owner, 2026-12-15 12:10 CST: the speed-up lands first. install.sh swaps its per-file program starts for shell built-ins before any other step in Migration.
 
-owner, 2026-12-18 10:53 CST: "this", on option b: "Delete now. Gain: dead code gone today. Lose: PR 4847 needs a conflict fix, and its edits to that body are dropped."
-
 ## Why
 
 - The old reason is fixed. install.sh landed the POSIX rm shim on Windows. It now skips `bin/rm` on Windows (step 2b), as the old install.ps1 did (rm-path-wrapper, the rm shim decision). On Windows, the destructive-delete guard holds the line.

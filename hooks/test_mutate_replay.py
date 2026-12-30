@@ -1564,7 +1564,7 @@ class BanchiPickOnlyTests(unittest.TestCase):
                          "the pick_only scripts part does not name exactly the self-tests")
 
 
-# The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous, degen and
+# The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous, degen, ofci and
 # tile_windows. A row is
 # (key, part, sample product file, sample suite, pins). `part` is None for a repository with one profile; home and
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
@@ -1630,6 +1630,13 @@ CHILD_ROWS = [
                     ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
                      "requirements-all.txt"]],
         "lockfile": "requirements-all.txt", "link": None}),
+    ("ofci", None, "supply_demand.py", "tests/test_supply_demand.py", {
+        "classify": "fail_line", "argv": ["python", "-c", mutate_guard.OFCI_SUITE_RUNNER, "{suite}"],
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+        "install": ["python", "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"],
+        "lockfile": "requirements.txt", "link": None,
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+        "select": ["python3", "{settings}/lint/shared_picker.py", "--profile", "ofci", "{path}"]}),
     ("tile_windows", None, "setup-page.ps1", "test/setup-page.ps1", {
         "classify": "fail_line",
         # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
@@ -1789,7 +1796,8 @@ class ChildProfileTests(unittest.TestCase):
 
     def test_the_q_max_and_degen_selects_take_many_paths(self):
         degen = ["python3", "scripts/tests-for.py"]
-        rows = [("q_max", mutate_guard.REPLAY_PROFILES["q_max"], ["node", "harness/tests-for.mjs"])]
+        # q_max's picker answers each path apart only under --each
+        rows = [("q_max", mutate_guard.REPLAY_PROFILES["q_max"], ["node", "harness/tests-for.mjs", "--each"])]
         rows += [("degen " + name, part, degen) for name, part in mutate_guard.REPLAY_PROFILES["degen"]["parts"].items()]
         for label, row, command in rows:
             with self.subTest(profile=label):

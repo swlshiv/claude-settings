@@ -397,6 +397,12 @@
         "ref": "Map check"
       }
     },
+    "tokens-read-code-from-main": {
+      "mechanism": {
+        "kind": "unmechanized",
+        "reason": "No check sees which tree a read came from: a named SHA does not prove the files were read at it. Three aids only tell: CODE_READ_LINE in hooks/agent_brief.py on read-only agent briefs, hooks/clean_forward.py moving a clean checkout to origin/main, and the session-start behind line."
+      }
+    },
     "building-never-guess-answer": {
       "mechanism": {
         "kind": "judgment",
@@ -1216,6 +1222,13 @@
         ],
         "open": [
           "child-excel-scope"
+        ]
+      }
+    },
+    "hidden-starts": {
+      "child": {
+        "rows": [
+          "excel: hidden-starts"
         ]
       }
     },

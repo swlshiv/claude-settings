@@ -2,7 +2,7 @@
 
 ## The rule
 
-Source: owner, 22:48 CST, Nov 24, 2026, typed in the consultant's chat, on the guard test suite: "a blind opus agent to review, a refuter, and then land all the fixes that improve it in every aspect, speed, actual quality of checks, utiliziation of items, etc." The per-file rule below is one of those fixes.
+Source: owner, 22:48 CST, Nov 24, 2026, typed in the consultant's chat: a blind review, a refuter, then all the fixes for the guard test suite. The per-file rule below is one of those fixes.
 
 - Only files the guard suite truly reads turn on `guard`, not whole folders. `truly_read_paths()` in `lint/test_guard_inputs.py` is that set: the import walk, `TRACED_READS`, `GUARD_READ_FILES` and `agents_folder_reads()`. It holds 207 files at b755fe1134.
 - Agents: every top-level `agents/*.md` turns on `guard` and `checks_guard`, with no list entry. `role_agent_keys` in `hooks/guard_agent_spawn.py` lists that folder. An edit to a nested `.md` file under `agents/` turns on neither: an empty arm in `.github/scripts/ci-scope.sh` takes it before the `agents/*.md` arm.

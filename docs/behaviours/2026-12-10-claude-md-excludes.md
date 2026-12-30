@@ -1,34 +1,43 @@
-# claudeMdExcludes: docs read, not tested
+# claudeMdExcludes also stops an @import of the excluded file
 
 ## Claim
 
-`claudeMdExcludes` matches CLAUDE.md paths by pattern, but whether it also stops an `@import` of
-an excluded file, and how it matches Windows paths, is untested.
+A CLAUDE.md that `claudeMdExcludes` matches is not loaded, whether Claude Code finds it by walking up
+the folders or through an `@import` from another CLAUDE.md.
 
 ## Claude Code version
 
-None. No run was made. The docs were read on 2026-12-10.
+2.1.352 (`claude --version`, 2026-12-28).
 
 ## How measured
 
-Docs read on 2026-12-10 at code.claude.com/docs/en/settings-reference and
-code.claude.com/docs/en/memory.md. No command was run.
+Measured on 2026-12-28 with `claude -p --model haiku`, under the owner's yes to probe this (owner,
+2026-12-28 13:04 CST). The loaded files were read from the run's own transcript, the `instructions`
+attachment, and the request sent to the model. No model answer was used.
+
+1. A folder `projB` with `CLAUDE.md` (marker line A), and `projB/sub/CLAUDE.md` (marker line B
+   plus `@../CLAUDE.md`).
+2. `projB/sub/.claude/settings.json`: `{"claudeMdExcludes":["**/projB/CLAUDE.md"]}`. The project
+   settings are read from the folder the run starts in, so the file goes there, not in `projB`.
+3. Run from `projB/sub`.
 
 ## Result
 
-- docs say: `claudeMdExcludes` takes glob patterns or absolute paths, matched against absolute
-  file paths.
-- docs say: it works at the user, project, local and managed layers.
-- docs say: it cannot exclude a managed CLAUDE.md file.
-- docs silent: whether it stops an `@import` of an excluded file.
-- docs silent: the Windows path form it accepts.
+- measured: the `instructions` attachment lists only `projB/sub/CLAUDE.md`. The request sent to
+  the model holds marker B once and marker A zero times. So the import of the excluded file did
+  not load it.
+- measured: a pattern with forward slashes and `**` matched a Windows path
+  (`C:\Users\...\projB\CLAUDE.md`).
+- measured: a `claudeMdExcludes` in a parent folder's `.claude/settings.json` was not read when the
+  run started in a child folder that is not a git repo.
+- docs say: it takes glob patterns or absolute paths, at the user, project, local and managed
+  layers, and cannot exclude a managed CLAUDE.md.
 
 ## Unknown
 
-- Whether an `@import` of an excluded file still loads. Untested.
-- Which Windows path forms match: drive letters, forward slashes, backslashes. Untested.
-- Any measured behaviour at all. No run has been made.
+- Backslash patterns and drive-letter absolute paths. Untested.
+- Whether the parent-folder settings are read when the folders are one git repo. Untested.
 
 ## Home
 
-None yet.
+Entry `2026-12-10-claude-md-double-load` (the double load in claude-settings checkouts).

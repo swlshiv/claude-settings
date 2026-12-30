@@ -109,8 +109,8 @@ class Repo:
         """`stage=False` leaves the change out of the index."""
         full = os.path.join(self.root, *rel.split("/"))
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        with open(full, "w", encoding="utf-8") as handle:
-            handle.write(text)
+        with open(full, "wb") as handle:
+            handle.write(text if isinstance(text, bytes) else text.replace("\n", os.linesep).encode("utf-8"))
         if stage:
             subprocess.run(["git", "-C", self.root, "add", "-f", rel], check=True)
         return self
@@ -10476,6 +10476,7 @@ class StrictSteps:
         probes = load_probes()
         if pick_check:
             real = (*real, "test-pick")
+        if "test-pick" in real:
             probes.pick_line_kinds()  # loads the real module before `parent` moves HERE
         calls = {}
         answers = {name.replace("_", "-"): answer for name, answer in stubs.items()}
@@ -12331,13 +12332,16 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             repo.git("add", EXCEPTIONS)
         return repo.commit("parent")
 
-    def degen(self, *rows, change=None, raw=None, files=(), **texts):
-        """(child, parent): a child whose origin names swlshiv/degen, every hand row of the parent read."""
+    def degen(self, *rows, change=None, raw=None, files=(), recent=(None, 0), **texts):
+        """(child, parent): a child whose origin names swlshiv/degen, every hand row of the parent read. `recent`:
+        (path, n), n commits of that one path after the first commit."""
         parent, repo = self.parent(*rows, raw=raw, **texts), Repo(self, origin=True)
         repo.write("src/a.py")
         for rel, text in files:
             repo.write(rel, text)
         repo.commit("base")
+        for number in range(recent[1]):
+            repo.write(recent[0], "# %d\n" % number).commit()
         read_by_hand(repo, parent=parent.root, change=change)
         repo.git("push", "-q", "origin", "main")
         repo.git("remote", "set-url", "origin", "https://github.com/swlshiv/degen.git")
@@ -12596,6 +12600,119 @@ class StrictExceptions(StrictSteps, unittest.TestCase):
             with self.subTest(case=case):
                 repo, parent = self.degen(row)
                 self.still_missed(self.judge(repo, parent, ci=("ci: out\n" + QUEUE_GAP, 1)), "queue-ready: gap")
+
+
+class ChildTestMap(StrictSteps, unittest.TestCase):
+    """`strict` reads the child's test map on each code file, not only on the files of the newest 20 changes. The child
+    is StrictExceptions.degen's: its origin picks the degen profile, so the real pick_check.py runs the child's own fake
+    scripts/tests-for.py as `select`. Each old file is in the first commit, with 20 later commits of one narrow file."""
+
+    TESTS = ["tests/test_%s.py" % letter for letter in "abcde"]
+    NARROW = "server/one.py"
+    parent = StrictExceptions.parent
+
+    def mapped(self, files, picks=(), *rows):
+        """(child, parent). `files`: {path: text or bytes} of the first commit. `picks`: {path: its tests, or the exit
+        code of its select}; a path with no entry has no test."""
+        narrow = self.TESTS[:1]
+        answers = dict({"src/a.py": narrow, "scripts/tests-for.py": narrow, self.NARROW: narrow}, **dict(picks))
+        held = dict.fromkeys(self.TESTS, "x\n")
+        held.update({"scripts/tests-for.py": TestPick.SELECT % answers, self.NARROW: "x\n"})
+        held.update(files)
+        repo, parent = StrictExceptions.degen(self, *rows, files=held.items(), recent=(self.NARROW, 20))
+        repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        return repo, parent
+
+    def judge(self, repo, parent):
+        return self.strict(repo, real=("test-pick",), parent=parent.root)[:2]
+
+    def named(self, result, code, *words):
+        """Exit `code`, one line that holds each of `words`, and no pass."""
+        got, lines = result
+        self.assertEqual(got, code, "want exit %d: %r" % (code, lines))
+        self.assertTrue(any(all(word in line for word in words) for line in lines[:-1]),
+                        "no line names %r: %r" % (words, lines))
+        self.assertFalse(lines[-1].startswith(self.PASS), lines)
+
+    def passed(self, result):
+        """Exit 0, the pass line, and no `test-pick` item line."""
+        code, lines = result
+        self.assertEqual(code, 0, "want exit 0: %r" % (lines,))
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+        self.assertEqual([line for line in lines if line.startswith("test-pick: ")], [], lines)
+
+    def no_rule(self, path):
+        repo, parent = self.mapped({path: "x\n"})
+        self.named(self.judge(repo, parent), 1, "test-pick: no-rule: gap - %s; total: 1 " % path)
+
+    def test_an_old_helper_that_picks_most_tests_is_a_miss(self):
+        repo, parent = self.mapped({"tests/helper.py": "x\n"}, {"tests/helper.py": self.TESTS[:4]})
+        code, out = repo.run("test-pick")  # the plain read sees only recent changes, and stays so
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("tests/helper.py", out)
+        self.assertNotIn("every-code-file", out)
+        self.named(self.judge(repo, parent), 1, "test-pick: shared: partial - tests/helper.py 4/5; total: 1 ")
+
+    def test_an_old_code_file_with_no_test_is_a_miss(self):
+        self.no_rule("server/bare.py")
+
+    def test_an_old_file_that_lists_a_gone_test_is_a_miss(self):
+        repo, parent = self.mapped({"server/old.py": "x\n"}, {"server/old.py": [self.TESTS[0], "tests/test_gone.py"]})
+        self.named(self.judge(repo, parent), 1, "test-pick: missing-test: gap - server/old.py: tests/test_gone.py")
+
+    def test_an_old_file_whose_select_fails_is_unknown(self):
+        repo, parent = self.mapped({"server/bad.py": "x\n"}, {"server/bad.py": 37})
+        self.named(self.judge(repo, parent), 2, "test-pick: unknown", "server/bad.py exited 37")
+
+    def test_an_old_path_with_a_space_is_asked(self):
+        self.no_rule("server/my old.py")
+
+    def test_an_old_script_with_no_suffix_is_read_by_its_first_line(self):
+        repo, parent = self.mapped({"tools/deploy-thing": "#!/usr/bin/env python3\n"})
+        self.assertNotEqual(os.path.realpath(os.getcwd()), os.path.realpath(repo.root), "the case runs from the child")
+        self.named(self.judge(repo, parent), 1, "test-pick: no-rule: gap - tools/deploy-thing; total: 1 ")
+
+    def test_an_old_file_of_a_language_the_scans_leave_out_is_asked(self):
+        repo, parent = self.mapped({"tools/old.zsh": "x\n", "web/old.jsx": "<p>Don't</p>\n"})
+        self.named(self.judge(repo, parent), 1, "test-pick: no-rule: gap - tools/old.zsh, web/old.jsx; total: 2 ")
+
+    def test_an_old_file_that_only_the_profile_calls_code_is_asked(self):
+        self.no_rule("app/old.css")
+
+    def test_an_old_script_under_docs_is_asked(self):
+        self.no_rule("docs/plans/setup.sh")
+
+    def test_a_long_list_is_cut_and_names_the_command_that_prints_all(self):
+        wide = ["server/w%d.py" % number for number in range(4)]
+        repo, parent = self.mapped(dict.fromkeys(wide, "x\n"), dict.fromkeys(wide, self.TESTS[:4]))
+        result = self.judge(repo, parent)
+        self.named(result, 1, "test-pick: shared: partial - server/w0.py 4/5, server/w1.py 4/5, server/w2.py 4/5; "
+                   "showing 3 of 4 ")
+        command = ("every hit: python3 ~/.claude/skills/ci-hygiene/pick_check.py --root %s --every-code-file"
+                   % repo.root)
+        self.assertIn(command, "\n".join(result[1]), result[1])
+
+    def test_a_pass_says_how_many_files_were_asked(self):
+        repo, parent = self.mapped({"server/old.py": "x\n"}, {"server/old.py": self.TESTS[:1]})
+        result = self.judge(repo, parent)
+        self.passed(result)  # a narrow old file is no miss
+        # asked: src/a.py, scripts/tests-for.py, server/one.py, server/old.py
+        self.assertIn("every-code-file: 4 asked; not asked: 5 tests, ", "\n".join(result[1]), result[1])
+
+    def test_an_old_wide_file_on_the_exception_row_passes(self):
+        row = exception("test-pick: shared", "partial", paths=["server/wide.py"])
+        repo, parent = self.mapped({"server/wide.py": "x\n"}, {"server/wide.py": self.TESTS[:4]}, row)
+        code, lines = self.judge(repo, parent)
+        self.assertEqual(code, 0, "want exit 0: %r" % (lines,))
+        self.assertTrue(lines[-1].startswith(self.PASS), lines)
+
+    def test_old_files_that_are_not_asked_make_no_miss(self):
+        flow = "on: pull_request\njobs:\n  z:\n    steps:\n      - uses: zizmorcore/zizmor-action@v1\n"
+        repo, parent = self.mapped({".github/workflows/x.yml": flow, "app/icon.png": b"\x89PNG\r\n\x1a\n\0",
+                                    "server/old.sql": "select 1;\n", "server/old.j2": "x\n",
+                                    "docs/design/sketch.py": "x\n", "tools/empty": "",
+                                    "data/old.dat": b"\xff\xfe\0x", "Makefile": "all:\n"})
+        self.passed(self.judge(repo, parent))
 
 
 class InstalledCopy(unittest.TestCase):

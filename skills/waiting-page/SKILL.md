@@ -255,8 +255,8 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   written), then one Send writes every stacked ask and the typed box. The page writes `id` (the key,
   `ask-<base36 ms><2 chars>`), `text` (4000 characters or fewer, line breaks kept) and `at` (ISO time) once, at Send. A reply
   also gets `re`, the id of the answered ask it follows, written once at Send. An ask about an item also gets `about`, the item
-  number (the sheet's About row), written once at Send, and the page draws one line for it on that item's card until it is read. No session writes `re` or `about`. The page writes one more
-  field later, `dismissed` (ISO time), on a thread's root ask only, with `update`: when the owner opens an answered ask, in the sheet or in its row in "New replies", or presses "That answers it" on any ask (owner, 14:34 CST Dec 26, 2026: "I need a "that answers it" type setup here ... all I can do here is just fold"). Mark unread writes
+  number (the sheet's About row), written once at Send, and the page draws one line for it on that item's card until it is read. An ask with images or files also gets `files`, a list of `{id, name, type, size}`, written once at Send; with no words, its `text` is "Attached: <names>". The wake comment names each file id. Before a session replies to such an ask, it reads each file with `mcp__claude-artifacts__read_asset`. A reply, and the hosted page, take no file. No session writes `re`, `about` or `files`. The page writes one more
+  field later, `dismissed` (ISO time), on a thread's root ask only, with `update`: when the owner opens an answered ask, in the sheet or in its row in "New replies", or presses "That answers it" (owner, 14:34 CST Dec 26, 2026: "I need a "that answers it" type setup here ... all I can do here is just fold"). Mark unread writes
   `dismissed: null` (the runtime has no field delete). It never deletes or replaces the owner's `text` or a `reply`. No session writes
   `dismissed`. A session answering a dismissed record uses `update`, which keeps it (see "Route an ask"). A card in the Ask area's Read group never folds: it shows the whole question and its answer with no press (owner, 18:52 CST Dec 27, 2026: "These shouldn't be folded/collapsed"). Drawing it writes nothing, so it stays until "That answers it". A reply goes through the same
   Send, Undo and wake comment as an ask. Its comment reads "Replied on the waiting page. Writer: <writer>. Ask <id> re <re id>,
@@ -273,7 +273,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   The Ask area lists every unread thread under one heading each: "New reply", "Waiting", "Read". An answered ask whose `home` a session wrote,
   with no record in its thread waiting, is routed: the page shows it as one line, its `home` and the first sentence of its `reply`, until the owner opens it.
   A routed ask answered before the page's `READ_FROM` time counts as read, and the strip reads any ask with no `dismissed` field answered before it as read.
-  "That answers it" is on every ask on the list, with or without a reply. It writes the time now, or, while a record in the thread waits,
+  "That answers it" is only on an ask whose thread holds a reply (owner, 21:06 CST Dec 27, 2026: "I get "that answers it" option for questoins i've never heard back from you yet on"). It writes the time now, or, while a record in the thread waits,
   the thread's newest `at` or `answered`. It leaves a "Marked read" line with Mark unread until the next load, and the line stays while a reply typed on it is not sent.
   A thread is closed when root `dismissed` is at or after every `answered`, and, while a record waits, only when `dismissed` equals that newest time.
   So a mark made by opening a reply closes no waiting thread. A later `answered`, a later reply of the owner, or a reply on the record whose `at` equals `dismissed` brings the thread back.
