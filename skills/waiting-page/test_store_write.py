@@ -24,6 +24,10 @@ The contract the cases hold.
     it once. A judge that fails refuses a question as the hook does, with the judge alert; an `Unvetted:` line lets it
     through.
 
+Setup (docs/plans/one-step-page-setup.md): in a repo of the swlshiv account with no waiting page, the first write starts a
+missing record branch from an empty tip and sets the page mark and identity. A caller that read no record branch gives
+--tip 0000000000000000000000000000000000000000.
+
 Each case runs with a stub `claude` on PATH and a config folder of its own: no case calls a real model.
 
 Capture: `bin/mail take --addr <repo/ address> <id> --store-branch <branch>`, run in the same checkout.
@@ -69,6 +73,7 @@ import layout  # noqa: E402  the one home of the record branch's name
 import mail  # noqa: E402  the one home of a checkout's repo slug
 import page_check  # noqa: E402  the one home of the picture check and its hung code
 import question_form  # noqa: E402  the one home of a page block's read
+import repo_colour  # noqa: E402  the one home of a repo's page colour
 import ruled_store  # noqa: E402  the one home of the step folder's path
 import stale_pages  # noqa: E402  the one home of the judge of what to pass on
 import store_proof_test as SP  # noqa: E402  the printed lines' contract (hooks/store_proof_test.py)
@@ -136,10 +141,12 @@ class StoreCase(unittest.TestCase):
     """A bare remote with a store branch and a live record branch, a checkout on main, and the triage lease held by ME."""
 
     holder = ME  # None: nobody holds the lease
+    owner = "acme"  # the account the origin url names
+    record = "store"  # the record branch: a copy of the store branch, None for no branch, or {path: text} on its own root
 
     def setUp(self):
         self.base = os.path.join(RUN_FOLDER, self.id().rsplit(".", 1)[-1])
-        self.bare = os.path.join(self.base, "acme", "widgets.git")  # its origin url names PAGE_ADDR's repo
+        self.bare = os.path.join(self.base, self.owner, "widgets.git")  # with acme, its origin url names PAGE_ADDR's repo
         self.clone = os.path.join(self.base, "clone")
         self.seeder = os.path.join(self.base, "seeder")
         os.makedirs(self.base)
@@ -166,7 +173,16 @@ class StoreCase(unittest.TestCase):
         for path, text in self.beside().items():
             self.put(self.seeder, path, text)
         self.commit(self.seeder, "seed")
-        self.git(self.seeder, "push", "-q", "origin", STORE, "%s:%s" % (STORE, LIVE))
+        self.git(self.seeder, "push", "-q", "origin", STORE,
+                 *(["%s:%s" % (STORE, LIVE)] if self.record == "store" else []))
+        if isinstance(self.record, dict):
+            self.git(self.seeder, "checkout", "-q", "--orphan", "record-seed")
+            self.git(self.seeder, "rm", "-qrf", ".")
+            for path, text in self.record.items():
+                self.put(self.seeder, path, text)
+            self.commit(self.seeder, "record seed")
+            self.git(self.seeder, "push", "-q", "origin", "HEAD:refs/heads/" + LIVE)
+            self.git(self.seeder, "checkout", "-q", STORE)
         self.git(self.base, "clone", "-q", self.bare.replace(os.sep, "/"), self.clone)  # repo_slug splits on / only
         if self.holder:
             done = subprocess.run([sys.executable, LEASE, "take", "triage", "--holder", self.holder, "--repo-dir", self.clone],
@@ -643,6 +659,133 @@ class Refusals(StoreCase):
             with self.subTest(tip=tip[:8]):
                 self.assertRefused(self.store(asked + [write("set", "items/item-0003", item(3))], tip=tip), "tip")
         self.assertGrantKept()
+
+
+NO_TIP = "0" * 40  # git's id for no commit: the --tip of a caller that read no record branch
+UNMARKED = {"KEEP": "outside waiting\n", "roadmap/steps/s-one.md": "a step\n"}  # a record branch with no waiting/
+ARTIFACT = "https://claude.ai/artifact/MVCD3K3cQUZFi4g5VBAbYS"
+
+
+class SetupCase(StoreCase):
+    """A repo of the swlshiv account: its first store write makes its hosted page (docs/plans/one-step-page-setup.md,
+    "Setup")."""
+
+    owner = "swlshiv"
+
+    def heads(self):
+        """{ref: sha} of each branch of origin, so a branch that was made shows."""
+        return self.git(self.bare, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+
+    def first_write(self, branch=LIVE, tip=None, env=None):
+        return self.store([write("set", "items/item-0003", item(3))], branch=branch,
+                          tip=tip or (NO_TIP if self.record is None else self.tip(LIVE)), env=env)
+
+    def extras(self, **keys):
+        self.put(self.clone, os.path.relpath(layout._extras(self.clone), self.clone).replace(os.sep, "/"),
+                 json.dumps(dict({"kinds": {}}, **keys)))
+
+    def assertSetUp(self, done):
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 0, "the first write of a repo with no page was refused: " + said)
+        page = self.doc("meta/page", ref=LIVE) or {}
+        self.assertIs(page.get("hosted"), True, "the first write did not set the page mark")
+        self.assertEqual((page.get("identity") or {}).get("brand"), repo_colour.identity(self.clone)[0]["brand"],
+                         "the page mark does not hold the repo's identity")
+        self.assertEqual(self.doc("items/item-0003", ref=LIVE), item(3), "the write did not reach the record branch")
+
+    def assertSetupRefused(self, done, before, code=None):
+        said = done.stdout + done.stderr
+        self.assertIn("refused: " + (code or ""), said, "no refusal with this code")
+        self.assertNotEqual(done.returncode, 0, "a refusal exits 0")
+        self.assertEqual(self.heads(), before, "a refused write made or moved a branch of origin")
+        return said
+
+    def assertArtifactPageRefused(self):
+        """A repo whose claude.ai page is live, with no export passed, in both forms the extras hold its link."""
+        entry = {"id": "queue", "role": "waiting-page", "export": "waiting",
+                 "links": [{"account": "outlook", "url": ARTIFACT}]}
+        for name, keys in (("the registry entry", {"artifacts": [entry]}), ("the old key", {"waiting-page": ARTIFACT})):
+            with self.subTest(name):
+                self.extras(**keys)
+                self.assertEqual(layout.waiting_page(self.clone, hosted=False), ARTIFACT, "setup: the page was not read")
+                before = self.heads()
+                self.assertSetupRefused(self.first_write(), before)
+
+
+class SetupNoBranch(SetupCase):
+    record = None
+
+    def test_the_first_write_starts_the_record_branch_with_the_mark_and_the_item(self):
+        self.assertSetUp(self.first_write())
+        self.assertEqual(self.git(self.bare, "ls-tree", "--name-only", LIVE), "waiting",
+                         "the new record branch holds more than the store")
+        shared = subprocess.run(["git", "merge-base", "main", LIVE], cwd=self.bare, env=self.env, capture_output=True)
+        self.assertEqual(shared.returncode, 1, "the new record branch does not start from an empty tip")
+
+    def test_a_renamed_record_branch_is_refused_and_the_refusal_names_the_key(self):
+        self.extras(**{layout.RECORD_BRANCH: "fork-roadmap"})
+        self.assertEqual(layout.record_branch(self.clone), "fork-roadmap", "setup: the extras key was not read")
+        for branch in ("fork-roadmap", LIVE):
+            with self.subTest(branch=branch):
+                before = self.heads()
+                said = self.assertSetupRefused(self.first_write(branch=branch), before)
+                self.assertIn(layout.RECORD_BRANCH, said, "the refusal does not name the fix, the record-branch key")
+
+    def test_a_live_artifact_page_with_no_record_branch_is_refused(self):
+        self.assertArtifactPageRefused()
+
+
+class SetupUnmarkedBranch(SetupCase):
+    record = UNMARKED
+
+    def test_the_first_write_marks_a_branch_with_no_store_and_keeps_its_files(self):
+        was = self.tip(LIVE)
+        self.assertSetUp(self.first_write())
+        for path, text in UNMARKED.items():
+            self.assertEqual(self.git(self.bare, "show", "%s:%s" % (LIVE, path)) + "\n", text, "setup lost %s" % path)
+        self.git(self.bare, "merge-base", "--is-ancestor", was, LIVE)
+
+    @unittest.skipUnless(os.name == "posix", "the git shim is a script on PATH")
+    def test_a_failed_fetch_is_unknown_and_never_a_missing_branch(self):
+        self.git(self.clone, "update-ref", "-d", "refs/remotes/origin/" + LIVE)  # nothing local says it exists
+        before = self.heads()
+        for name, tip in (("the tip it read", self.tip(LIVE)), ("no tip", NO_TIP)):
+            with self.subTest(name):
+                done = self.first_write(tip=tip, env=self.failing_git(("fetch", "ls-remote"), LIVE))
+                self.assertIn("unknown", self.assertSetupRefused(done, before), "a failed fetch is not reported as unknown")
+
+
+class SetupDone(SetupCase):
+    def test_a_repo_already_set_up_keeps_its_page_mark(self):
+        for number, hosted in ((3, True), (4, False)):  # false is the way back, which setup never flips
+            with self.subTest(hosted=hosted):
+                at = self.mark(hosted)
+                page = self.doc("meta/page", ref=LIVE)
+                done = self.store([write("set", "items/item-%04d" % number, item(number))], branch=LIVE, tip=at)
+                self.assertEqual(done.returncode, 0, "refused: " + done.stdout + done.stderr)
+                self.assertEqual(self.doc("meta/page", ref=LIVE), page, "a write to a set up repo changed meta/page")
+
+    def test_a_live_artifact_page_with_an_unmarked_store_is_refused(self):
+        self.assertArtifactPageRefused()
+
+
+class SetupLeaseElsewhere(SetupCase):
+    record = None
+    holder = OTHER
+
+    def test_setup_under_another_sessions_lease_is_refused_and_makes_no_branch(self):
+        before = self.heads()
+        self.assertSetupRefused(self.first_write(), before, "lease")
+
+
+class SetupOldOrigin(SetupCase):
+    owner = "shivinate7"
+    record = UNMARKED
+
+    def test_an_old_origin_is_refused_and_the_refusal_names_the_new_owner(self):
+        before = self.heads()
+        said = self.assertSetupRefused(self.first_write(), before)
+        self.assertIn("swlshiv", said, "the refusal does not name the fix, an origin of the swlshiv account")
 
 
 class NoLease(StoreCase):
