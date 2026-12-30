@@ -1,0 +1,1 @@
+- plain-diff-env-innocent-name: a .env body under an innocent name passes plain-diff, and MASTER_KEY=, SIGNING_KEY=, PRIVATE_KEY= and ACCESS_KEY= values also pass (mods/plain-diff hooks/lib.mjs looksSecret; decision plain-diff-mod-limits). Seen: 2026-12-30 x1

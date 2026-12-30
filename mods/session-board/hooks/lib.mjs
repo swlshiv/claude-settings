@@ -86,13 +86,17 @@ export function parseStatus(text) {
   return { branch: branch === '(detached)' ? 'detached' : branch, dirty: Math.min(dirty, 9999), unpushed: ahead === null ? null : Math.min(ahead, 9999) }
 }
 
-// Names that say they hold secrets. The same rule as isSecretPath in mods/plain-diff, copied
-// on purpose: each mod stands alone and neither imports the other.
+// Names that say they hold secrets. The base-name rules of isSecretPath in mods/plain-diff, copied
+// on purpose: each mod stands alone and neither imports the other. plain-diff's full-path rule
+// (.kube/config) is not here, as only the base name is judged.
 export function isSecretName(name) {
   const b = String(name).replace(/\\/g, '/').split('/').pop().toLowerCase()
   return (
     (/^\.env(\..*)?$/.test(b) && !/\.(example|sample|template|dist)$/.test(b)) ||
-    /\.(env|pem|key|p12|pfx|jks|keystore|ppk|asc|tfvars)$/.test(b) ||
+    /\.(env|pem|key|p12|pfx|jks|keystore|ppk|asc|tfvars|tfstate|p8)$/.test(b) ||
+    /\.tfstate\./.test(b) ||
+    b === 'wp-config.php' ||
+    b === 'kubeconfig' ||
     /^\.(envrc|npmrc|netrc|pgpass|pypirc|htpasswd|git-credentials)$/.test(b) ||
     b === '_netrc' ||
     /^id_(rsa|dsa|ecdsa|ed25519)$/.test(b) ||

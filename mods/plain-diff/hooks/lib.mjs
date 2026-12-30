@@ -82,10 +82,15 @@ export function parseDiff(text) {
 
 // Privacy: files whose names say they hold secrets. Never sent to a model, never shown.
 export function isSecretPath(path) {
-  const b = String(path).replace(/\\/g, '/').split('/').pop().toLowerCase()
+  const full = String(path).replace(/\\/g, '/').toLowerCase()
+  const b = full.split('/').pop()
   return (
+    /(^|\/)\.kube\/config$/.test(full) ||
     (/^\.env(\..*)?$/.test(b) && !/\.(example|sample|template|dist)$/.test(b)) ||
-    /\.(env|pem|key|p12|pfx|jks|keystore|ppk|asc|tfvars)$/.test(b) ||
+    /\.(env|pem|key|p12|pfx|jks|keystore|ppk|asc|tfvars|tfstate|p8)$/.test(b) ||
+    /\.tfstate\./.test(b) ||
+    b === 'wp-config.php' ||
+    b === 'kubeconfig' ||
     /^\.(envrc|npmrc|netrc|pgpass|pypirc|htpasswd|git-credentials)$/.test(b) ||
     b === '_netrc' ||
     /^id_(rsa|dsa|ecdsa|ed25519)$/.test(b) ||
@@ -97,7 +102,7 @@ export function isSecretPath(path) {
 
 // Privacy: key material under an innocent file name. One pass over the raw text, so a
 // comment opener or a quote in a string cannot hide a key.
-// ponytail: known key shapes and KEY=value lines only (API_KEY, SECRET, PASSWORD, TOKEN with a long
+// ponytail: known key shapes and KEY=value lines only (API_KEY, ENCRYPTION_KEY, SECRET, PASSWORD, TOKEN with a long
 // value). A secret in another shape is not caught. Add a rule per incident or measured miss.
 // Every rule is linear: no leading wildcard class, every repeat has a cap, and the scan runs
 // per line in chunks of 3000 characters. Do not add a rule without a cap on each repeat.
@@ -112,9 +117,9 @@ const SECRET_BODY = [
   /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{5,}/, // JWT
   /\b[a-z][a-z0-9+.-]{0,19}:\/\/[^\s/:@]{1,100}:[^\s/@]{1,100}@/, // URL with user:pass@
   /\bBearer\s{1,5}[A-Za-z0-9._~+/-]{20,}/,
-  // NAME = value, NAME: "value" or NAME, "value": NAME holds API_KEY, SECRET, PASSWORD, PASSWD or TOKEN.
+  // NAME = value, NAME: "value" or NAME, "value": NAME holds API_KEY, ENCRYPTION_KEY, SECRET, PASSWORD, PASSWD or TOKEN.
   // The value is one long word. A trailing ; , ) or a # or // comment is allowed.
-  /(?:API_?KEY|SECRET|PASSWORD|PASSWD|TOKEN)[A-Za-z0-9_]{0,40}["']?\s{0,5}[:=,]\s{0,5}["']?(?!\d+["')]?[,;]?\s*$)[A-Za-z0-9/+_=-]{8,300}["']?\)?[,;]?\s*(?:#.*|\/\/.*)?$/i,
+  /(?:API_?KEY|ENCRYPTION_KEY|SECRET|PASSWORD|PASSWD|TOKEN)[A-Za-z0-9_]{0,40}["']?\s{0,5}[:=,]\s{0,5}["']?(?!\d+["')]?[,;]?\s*$)[A-Za-z0-9/+_=-]{8,300}["']?\)?[,;]?\s*(?:#.*|\/\/.*)?$/i,
 ]
 const CHUNK = 3000
 export function looksSecret(text) {
