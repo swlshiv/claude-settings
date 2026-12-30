@@ -27,10 +27,10 @@
   "home": "step mail-waiter-listens-longer",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-28T06:52:53.343Z",
+    "at": "2026-12-30T22:52:45.190Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "ok go test D"
+    "note": "I thought since then te mail add on now does load in cloud sessions, does it not? or do I need to change the setup script ? "
   },
   "n": 1441,
   "options": [
@@ -77,8 +77,8 @@
   "rankWhy": "You asked about it twice tonight.",
   "recommended": "d",
   "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-  "replied": "2026-12-28T07:01:00Z",
-  "reply": "D could not be tested yet: the mail add-on does not load in cloud sessions, because the saved cloud setup was built before the add-on was added. A rebuild of that setup should fix it, and it needs your approval. Type rebuild it in the triage chat and an approval box appears there. Whether the add-on then wakes a cloud session is still unmeasured.",
+  "replied": "2026-12-30T17:15:00-06:00",
+  "reply": "Yes, it loads: this cloud session loaded the mail add-on at 14:55 CST today. You do not need to change the setup script or rebuild. Not tested yet: whether it can wake an idle cloud session, so cloud sessions still use the old waiter. Next is the wake test you approved on Dec 28.",
   "repo": "swlshiv/claude-settings",
   "short": "Listen longer?",
   "shown": [

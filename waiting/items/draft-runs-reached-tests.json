@@ -4,6 +4,12 @@
   "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): about half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft had found and left out, and your Dec 13 ruling keeps those tests off drafts.\nBased on (notes): the CI speed lane measured that 17 of the 36 real breaks that first showed in the merge queue from Dec 25 to Dec 30 sit in tests that the change reached and did not edit.\nBased on (notes): it measured that those 17 breaks threw away 58 queue runs of other pull requests, which covered 217 minutes of clock time.\nBased on (notes): it reports that decision draft-until-reviewed has a draft run the tests a pull request edits, and a reached test wait for the merge queue.\nDeparts from: a draft runs only the tests that the change edits, plus two named suites \u2014 it also runs the reached tests that your pick names, on Linux.\nWaiting on: the lane's build of the wider draft run; the CI speed lane acts next.\nThe merge queue runs every test under every option. Actions minutes are free in this repo. Draft lint checks take a median of 12.9 minutes, so a new job that ends sooner adds no wait. Replay: each red queue commit's own test picker, and 40 merged pull requests for the cost. In 3 of the 17, main had also changed the failing test, so a draft may have missed them. One more of the 17 was red for a second reason that option a would not show. Option a needs a time table for all suites, since today's table lists 41 files and the sample reaches 210.",
   "home": "step draft-runs-reached-tests",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T22:52:45.190Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "I like A but explain why the rule should be \"4 minutes\"?"
+  },
   "n": 1456,
   "options": [
     {
@@ -49,6 +55,8 @@
   "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
   "recommended": "a",
   "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
+  "replied": "2026-12-30T17:15:00-06:00",
+  "reply": "Nothing measured fixes 4. The CI speed lane proposed it so that the added tests mostly finish before the draft's lint check. A 3 minute line would also drop four tests that sit just under 4.",
   "repo": "swlshiv/claude-settings",
   "short": "Drafts run reached tests?",
   "shown": [

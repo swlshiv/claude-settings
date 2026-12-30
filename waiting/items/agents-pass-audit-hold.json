@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-30T17:15:00-06:00",
+  "alone": true,
+  "context": "Goal: the session hands reads to agents instead of doing them one by one.\nProblem (rule): the after-summary hold refuses every agent except the audit, and changing what it lets through needs your word, so should read-only agents pass it?\nBased on (notes): the investigating session found the hold made triage wait for about 8 minutes before it could start your workflow (mail 6789de1d52dd).\nBased on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\nDeparts from: main refuses every agent but the audit during the hold \u2014 read-only agents would also run.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+  "home": "step compaction-audit-before-reply",
+  "kind": "decision",
+  "n": 1468,
+  "options": [
+    {
+      "gain": "Checks can start while the audit runs.",
+      "how": "Read-only agents, and workflows made only of them, pass the hold.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "More agents spend your usage during the hold.",
+      "source": "unmeasured: checked mail 6789de1d52dd; it gives no usage figure"
+    },
+    {
+      "gain": "Nothing runs before the handoff is checked.",
+      "how": "The hold stays as it is.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "Work you ask for during the hold waits.",
+      "source": "unmeasured: checked mail 6789de1d52dd; it gives the audit's median as 3.7 minutes"
+    }
+  ],
+  "rank": 31,
+  "rankAt": "2026-12-30T17:15:00-06:00",
+  "rankWhy": "You asked what can be improved in how the session works.",
+  "recommended": "a",
+  "ref": "decision precompact-handoff item 21 (the after-summary hold)",
+  "repo": "swlshiv/claude-settings",
+  "short": "agents during audit",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should read-only agents be allowed to run during the after-summary audit?",
+  "why": "It removes the wait that stopped your workflow."
+}

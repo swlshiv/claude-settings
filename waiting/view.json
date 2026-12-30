@@ -888,6 +888,56 @@
     }
   },
   "items": {
+    "agents-pass-audit-hold": {
+      "added": "2026-12-30T17:15:00-06:00",
+      "alone": true,
+      "context": "Goal: the session hands reads to agents instead of doing them one by one.\nProblem (rule): the after-summary hold refuses every agent except the audit, and changing what it lets through needs your word, so should read-only agents pass it?\nBased on (notes): the investigating session found the hold made triage wait for about 8 minutes before it could start your workflow (mail 6789de1d52dd).\nBased on (notes): the same report rates the session's own habit of doing the work itself as the biggest cause, and finds no allowed hook for it.\nDeparts from: main refuses every agent but the audit during the hold \u2014 read-only agents would also run.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+      "home": "step compaction-audit-before-reply",
+      "kind": "decision",
+      "n": 1468,
+      "options": [
+        {
+          "gain": "Checks can start while the audit runs.",
+          "how": "Read-only agents, and workflows made only of them, pass the hold.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "More agents spend your usage during the hold.",
+          "source": "unmeasured: checked mail 6789de1d52dd; it gives no usage figure"
+        },
+        {
+          "gain": "Nothing runs before the handoff is checked.",
+          "how": "The hold stays as it is.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "Work you ask for during the hold waits.",
+          "source": "unmeasured: checked mail 6789de1d52dd; it gives the audit's median as 3.7 minutes"
+        }
+      ],
+      "rank": 31,
+      "rankAt": "2026-12-30T17:15:00-06:00",
+      "rankWhy": "You asked what can be improved in how the session works.",
+      "recommended": "a",
+      "ref": "decision precompact-handoff item 21 (the after-summary hold)",
+      "repo": "swlshiv/claude-settings",
+      "short": "agents during audit",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should read-only agents be allowed to run during the after-summary audit?",
+      "why": "It removes the wait that stopped your workflow."
+    },
     "ask-thumbnail-opens": {
       "added": "2026-12-30T16:51:28-06:00",
       "alone": true,
@@ -944,6 +994,12 @@
       "context": "Goal: a long-lived session does not keep working on an old copy of main.\nProblem (goal): only the warning half is built, and the other half moves a session's own work, so it needs your word.\nBased on (notes): the step records your Nov 17 words, relayed by the consultant, that those sessions should have brought in main on their own.\nBased on (ruling): on Dec 27 you picked a warning after 20 merged pull requests, which moves nothing.\nDeparts from: main only tells the session it is behind \u2014 it would also merge main in when nothing clashes and nothing is unsaved.\nWaiting on: nothing stopped; you pick, then a session plans it or closes the step.",
       "home": "step lane-brings-main-in-when-behind",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T22:52:45.190Z",
+        "choice": "a",
+        "followup": true,
+        "note": "i feel like this was already discussed? was it? and is i tjust not fully done or what "
+      },
       "n": 1455,
       "options": [
         {
@@ -971,6 +1027,8 @@
       "rankWhy": "Half of an asked-for step is unbuilt and has no session.",
       "recommended": "a",
       "ref": "step lane-brings-main-in-when-behind (sessions catching up with main); PR 6052 (the warning, merged)",
+      "replied": "2026-12-30T17:15:00-06:00",
+      "reply": "Yes. On Nov 17 you picked 'Lanes bring main in only on conflict', and on Dec 27 a warning, which is built (PR 6052). Bringing main in without a conflict is not built. This card should have said that it reopens your Nov 17 pick. Keep a only if you want to change that pick; otherwise pick b.",
       "repo": "swlshiv/claude-settings",
       "short": "Bring main in by itself?",
       "shown": [
@@ -1045,6 +1103,12 @@
       "context": "Goal: a session does not act on a carried fact whose source has since changed on main.\nProblem (rule): nothing can force the check before the first act without a hook on every tool call, which the rules ban.\nBased on (notes): only 36 of 718 file-backed facts in 499 local handoffs name a commit, so an automatic check covers few of them.\nBased on (notes): the note after a summary says to check each fact but gives no command.\nBased on (notes): the handoff instructions point to a record that other repos cannot open.\nDeparts from: main says only to check each fact \u2014 the note also gives the command that shows whether its source changed, and the broken pointer is fixed.\nWaiting on: nothing stopped; you pick, then a session builds it.",
       "home": "step handoff-checked-stamp",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T22:52:45.190Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "definitely not C, are a and b my only two options and are they even mutually exclusive? "
+      },
       "n": 1453,
       "options": [
         {
@@ -1081,6 +1145,8 @@
       "rankWhy": "Nothing is stopped; it helps every session.",
       "recommended": "a",
       "ref": "premise lines (facts carried in a session's handoff); the after-compaction note in hooks/swlshiv_precompaction.py",
+      "replied": "2026-12-30T17:15:00-06:00",
+      "reply": "No, a and b are not your only choices, and both can be built: b does not need a. Other choices are to ask for a commit on each fact from a file, or to hold work until facts are checked, which can lock a session. My pick: a, plus asking for the commit.",
       "repo": "swlshiv/claude-settings",
       "short": "Re-check old facts?",
       "shown": [
@@ -1110,6 +1176,12 @@
       "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): about half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft had found and left out, and your Dec 13 ruling keeps those tests off drafts.\nBased on (notes): the CI speed lane measured that 17 of the 36 real breaks that first showed in the merge queue from Dec 25 to Dec 30 sit in tests that the change reached and did not edit.\nBased on (notes): it measured that those 17 breaks threw away 58 queue runs of other pull requests, which covered 217 minutes of clock time.\nBased on (notes): it reports that decision draft-until-reviewed has a draft run the tests a pull request edits, and a reached test wait for the merge queue.\nDeparts from: a draft runs only the tests that the change edits, plus two named suites \u2014 it also runs the reached tests that your pick names, on Linux.\nWaiting on: the lane's build of the wider draft run; the CI speed lane acts next.\nThe merge queue runs every test under every option. Actions minutes are free in this repo. Draft lint checks take a median of 12.9 minutes, so a new job that ends sooner adds no wait. Replay: each red queue commit's own test picker, and 40 merged pull requests for the cost. In 3 of the 17, main had also changed the failing test, so a draft may have missed them. One more of the 17 was red for a second reason that option a would not show. Option a needs a time table for all suites, since today's table lists 41 files and the sample reaches 210.",
       "home": "step draft-runs-reached-tests",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T22:52:45.190Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "I like A but explain why the rule should be \"4 minutes\"?"
+      },
       "n": 1456,
       "options": [
         {
@@ -1155,6 +1227,8 @@
       "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
       "recommended": "a",
       "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
+      "replied": "2026-12-30T17:15:00-06:00",
+      "reply": "Nothing measured fixes 4. The CI speed lane proposed it so that the added tests mostly finish before the draft's lint check. A 3 minute line would also drop four tests that sit just under 4.",
       "repo": "swlshiv/claude-settings",
       "short": "Drafts run reached tests?",
       "shown": [
@@ -1395,10 +1469,10 @@
       "home": "step mail-waiter-listens-longer",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-28T06:52:53.343Z",
+        "at": "2026-12-30T22:52:45.190Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "ok go test D"
+        "note": "I thought since then te mail add on now does load in cloud sessions, does it not? or do I need to change the setup script ? "
       },
       "n": 1441,
       "options": [
@@ -1445,8 +1519,8 @@
       "rankWhy": "You asked about it twice tonight.",
       "recommended": "d",
       "ref": "step mail-waiter-listens-longer, the mail waiter keeps listening",
-      "replied": "2026-12-28T07:01:00Z",
-      "reply": "D could not be tested yet: the mail add-on does not load in cloud sessions, because the saved cloud setup was built before the add-on was added. A rebuild of that setup should fix it, and it needs your approval. Type rebuild it in the triage chat and an approval box appears there. Whether the add-on then wakes a cloud session is still unmeasured.",
+      "replied": "2026-12-30T17:15:00-06:00",
+      "reply": "Yes, it loads: this cloud session loaded the mail add-on at 14:55 CST today. You do not need to change the setup script or rebuild. Not tested yet: whether it can wake an idle cloud session, so cloud sessions still use the old waiter. Next is the wake test you approved on Dec 28.",
       "repo": "swlshiv/claude-settings",
       "short": "Listen longer?",
       "shown": [
@@ -1992,11 +2066,20 @@
     }
   },
   "receipts": {
+    "behind-main-bring-in": {
+      "read": "2026-12-30T23:15:00Z"
+    },
+    "compaction-stale-facts": {
+      "read": "2026-12-30T23:15:00Z"
+    },
+    "draft-runs-reached-tests": {
+      "read": "2026-12-30T23:15:00Z"
+    },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
     },
     "mail-waiter-listens-longer": {
-      "read": "2026-12-28T06:54:39Z"
+      "read": "2026-12-30T23:15:00Z"
     },
     "mods-leftovers-build": {
       "filed": "2026-12-30T23:07:00Z",
