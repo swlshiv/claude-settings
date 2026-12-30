@@ -1,0 +1,1 @@
+- user-cache-comment-one-caller: `hooks/test_guard.py` line 714 says only the main follower calls `user_cache_folder`. `lint/check_python_floor.py` calls it too, so a reader who trusts the comment may leave that caller out of a check. Seen: 2026-12-30 x1
