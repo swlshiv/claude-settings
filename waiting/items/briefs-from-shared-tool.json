@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T17:44:00-06:00",
   "alone": true,
+  "closed": "2026-12-30T23:56:00Z",
   "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): on Dec 7 you picked refusing hand-written briefs, but a hook can now write the missing parts into any brief as the agent starts, so should that replace the refusal?\nBased on (ruling): own-brief-pointer-a-every-subagent, your Dec 7 pick, may be stale because filling a brief was unmeasured that day.\nBased on (notes): the brief lane says a guard already writes search results into agents' briefs (mail 62283ae47e58).\nDeparts from: main has your Dec 7 refusal still unbuilt \u2014 a hook fills each brief and refuses none.\nWaiting on: the brief work; you pick here or in that session's chat.",
   "home": "step brief-pointer-from-bin-brief",
   "kind": "decision",
@@ -66,7 +67,7 @@
       "label": "Fill, then refuse what still lacks a part"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "How should agents' briefs be forced to come from the shared tool?",
   "why": "It gets every agent the shared parts without stopping any work."
 }

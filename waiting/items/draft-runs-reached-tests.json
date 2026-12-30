@@ -5,10 +5,10 @@
   "home": "step draft-runs-reached-tests",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-30T22:52:45.190Z",
+    "at": "2026-12-30T23:48:48.794Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "I like A but explain why the rule should be \"4 minutes\"?"
+    "note": "i wonder if we let some stuff run on the draft run then would we take them out correspnodningly fromt he merge run? or it needs to run again? i think we generally avoid that right "
   },
   "n": 1456,
   "options": [
@@ -64,8 +64,8 @@
   "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
   "recommended": "e",
   "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
-  "replied": "2026-12-30T17:44:00-06:00",
-  "reply": "They are not time limits. The times are a hand-kept list of measured runs; it splits test jobs and stops whole local runs of long files, and never stops a running test. Nothing measured fixes 4 minutes, so I added e, which has no minute line. No option adds a local run.",
+  "replied": "2026-12-30T17:53:00-06:00",
+  "reply": "It runs again. The queue takes nothing out because a draft passed: it tests your change on the newest main plus the changes ahead of it, so a draft pass is not the same proof. What we skip is the second run when a draft is marked ready, and the run on main after the queue. So every test added to drafts is run twice; the runner minutes are free here, and the gain is a break found before the queue.",
   "repo": "swlshiv/claude-settings",
   "short": "Drafts run reached tests?",
   "shown": [

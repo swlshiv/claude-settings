@@ -1,0 +1,64 @@
+{
+  "added": "2026-12-30T17:56:00-06:00",
+  "alone": true,
+  "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): your Dec 7 pick refuses hand-written briefs, and four refuters say that stops some work and misses most agents, so what should replace it?\nBased on (ruling): on Dec 7 you picked refusing any brief the shared tool did not make, and your words today describe one template that is filled out and then checked.\nBased on (notes): a refuter measured that 895 of 1,247 agents in three days started inside workflows, where a refusal cannot read the brief.\nDeparts from: main has your Dec 7 refusal, not built \u2014 one shared tool fills one template wherever a brief starts, and a plain code check reads it.\nWaiting on: the brief work; you pick here or in that session's chat.",
+  "home": "step brief-pointer-from-bin-brief",
+  "kind": "decision",
+  "n": 1474,
+  "options": [
+    {
+      "gain": "Every kind of start gets the built parts, and no good brief is stopped.",
+      "how": "The shared tool fills one template at every place a brief starts, and the check tells the sender what is wrong.",
+      "id": "check-tells",
+      "key": "a",
+      "label": "One template, and the check only tells",
+      "lose": "A brief with a fault still reaches its agent, and the sender hears of it at the same time.",
+      "source": "unmeasured: checked four refuter reports; no such check exists to measure"
+    },
+    {
+      "gain": "A false reference never reaches an agent that the check can read.",
+      "how": "As the first, and the check also refuses a line that names a step or ruling that does not exist.",
+      "id": "check-refuses-false",
+      "key": "b",
+      "label": "Also refuse what is provably wrong",
+      "lose": "A wrong refusal costs a rewrite, and past brief checks had false alarms.",
+      "source": "(measured 2026-12-30, 5 claimed false alarms in 64 refusals of one brief check)"
+    },
+    {
+      "gain": "No brief is written by hand where the check can read it.",
+      "how": "Every brief the shared tool did not make is refused.",
+      "id": "keep-dec-7",
+      "key": "c",
+      "label": "Keep the Dec 7 refusal",
+      "lose": "Work with no roadmap step stops until each case has a form.",
+      "source": "skills/project-ops/scripts/brief_from_step.py"
+    }
+  ],
+  "rank": 20,
+  "rankAt": "2026-12-30T17:56:00-06:00",
+  "rankWhy": "A lane waits on it now.",
+  "recommended": "a",
+  "ref": "your Dec 7 pick on hand-written briefs; card 1470 and your note on it",
+  "repo": "swlshiv/claude-settings",
+  "short": "Briefs: tell or refuse?",
+  "shown": [
+    {
+      "id": "check-tells",
+      "key": "a",
+      "label": "One template, and the check only tells"
+    },
+    {
+      "id": "check-refuses-false",
+      "key": "b",
+      "label": "Also refuse what is provably wrong"
+    },
+    {
+      "id": "keep-dec-7",
+      "key": "c",
+      "label": "Keep the Dec 7 refusal"
+    }
+  ],
+  "status": "open",
+  "title": "One template for every brief: when the check finds a fault, does it only tell, or also refuse?",
+  "why": "It keeps your template idea and stops no good work."
+}

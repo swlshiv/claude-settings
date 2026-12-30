@@ -1,14 +1,5 @@
 {
   "answers": {
-    "briefs-from-shared-tool": {
-      "at": "2026-12-30T23:45:16.860Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "briefs-from-shared-tool",
-      "label": "comment",
-      "n": 1470,
-      "note": "send some refuters on this but i imagine all briefs cna be the same templatized ofrmat that are then just filled out as expected and then checked against our rules, im sujre theres tons of toher awys to do this so let me know "
-    },
     "draft-runs-reached-tests": {
       "at": "2026-12-30T23:48:48.794Z",
       "choice": "none",
@@ -876,77 +867,69 @@
     }
   },
   "items": {
-    "briefs-from-shared-tool": {
-      "added": "2026-12-30T17:44:00-06:00",
+    "brief-check-tell-or-refuse": {
+      "added": "2026-12-30T17:56:00-06:00",
       "alone": true,
-      "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): on Dec 7 you picked refusing hand-written briefs, but a hook can now write the missing parts into any brief as the agent starts, so should that replace the refusal?\nBased on (ruling): own-brief-pointer-a-every-subagent, your Dec 7 pick, may be stale because filling a brief was unmeasured that day.\nBased on (notes): the brief lane says a guard already writes search results into agents' briefs (mail 62283ae47e58).\nDeparts from: main has your Dec 7 refusal still unbuilt \u2014 a hook fills each brief and refuses none.\nWaiting on: the brief work; you pick here or in that session's chat.",
+      "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): your Dec 7 pick refuses hand-written briefs, and four refuters say that stops some work and misses most agents, so what should replace it?\nBased on (ruling): on Dec 7 you picked refusing any brief the shared tool did not make, and your words today describe one template that is filled out and then checked.\nBased on (notes): a refuter measured that 895 of 1,247 agents in three days started inside workflows, where a refusal cannot read the brief.\nDeparts from: main has your Dec 7 refusal, not built \u2014 one shared tool fills one template wherever a brief starts, and a plain code check reads it.\nWaiting on: the brief work; you pick here or in that session's chat.",
       "home": "step brief-pointer-from-bin-brief",
       "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-30T23:45:16.860Z",
-        "choice": "none",
-        "commentOnly": true,
-        "note": "send some refuters on this but i imagine all briefs cna be the same templatized ofrmat that are then just filled out as expected and then checked against our rules, im sujre theres tons of toher awys to do this so let me know "
-      },
-      "n": 1470,
+      "n": 1474,
       "options": [
         {
-          "gain": "No agent starts without them, and nothing is refused.",
-          "how": "A hook writes the rules, rulings, checks and context into each brief as the agent starts, and names any missing part.",
-          "id": "fill-every",
+          "gain": "Every kind of start gets the built parts, and no good brief is stopped.",
+          "how": "The shared tool fills one template at every place a brief starts, and the check tells the sender what is wrong.",
+          "id": "check-tells",
           "key": "a",
-          "label": "Fill every brief",
-          "lose": "The task words are still typed by hand, which you objected to on Dec 6.",
-          "source": "unmeasured: checked mail 62283ae47e58; it cites the ruling and gives no count"
+          "label": "One template, and the check only tells",
+          "lose": "A brief with a fault still reaches its agent, and the sender hears of it at the same time.",
+          "source": "unmeasured: checked four refuter reports; no such check exists to measure"
         },
         {
-          "gain": "No brief is written by hand.",
-          "how": "A brief that the shared printer did not make is refused, as you picked on Dec 7.",
-          "id": "refuse-hand",
+          "gain": "A false reference never reaches an agent that the check can read.",
+          "how": "As the first, and the check also refuses a line that names a step or ruling that does not exist.",
+          "id": "check-refuses-false",
           "key": "b",
-          "label": "Refuse hand-written briefs",
-          "lose": "Each agent start needs one more command, and a wrong refusal stops work.",
-          "source": "unmeasured: checked mail 62283ae47e58; no build exists to measure"
+          "label": "Also refuse what is provably wrong",
+          "lose": "A wrong refusal costs a rewrite, and past brief checks had false alarms.",
+          "source": "(measured 2026-12-30, 5 claimed false alarms in 64 refusals of one brief check)"
         },
         {
-          "gain": "A brief with a missing part never reaches an agent.",
-          "how": "The hook fills first and refuses a brief that still misses a part its role needs.",
-          "id": "fill-then-refuse",
+          "gain": "No brief is written by hand where the check can read it.",
+          "how": "Every brief the shared tool did not make is refused.",
+          "id": "keep-dec-7",
           "key": "c",
-          "label": "Fill, then refuse what still lacks a part",
-          "lose": "Most builder starts would be refused at first.",
-          "source": "(measured 2026-12-30, 44 of 1,416 builder briefs carry a Push to line)"
+          "label": "Keep the Dec 7 refusal",
+          "lose": "Work with no roadmap step stops until each case has a form.",
+          "source": "skills/project-ops/scripts/brief_from_step.py"
         }
       ],
       "rank": 20,
-      "rankAt": "2026-12-30T17:44:00-06:00",
+      "rankAt": "2026-12-30T17:56:00-06:00",
       "rankWhy": "A lane waits on it now.",
       "recommended": "a",
-      "ref": "ruling own-brief-pointer-a-every-subagent (hand-written briefs); step brief-pointer-from-bin-brief",
-      "replied": "2026-12-30T17:50:00-06:00",
-      "reply": "My refuter favours a: a hook writes the shared parts and flags missing names, and refuses nothing. The brief session is running three more refuters and will send one joined answer, which I will put here.",
+      "ref": "your Dec 7 pick on hand-written briefs; card 1470 and your note on it",
       "repo": "swlshiv/claude-settings",
-      "short": "Force shared briefs?",
+      "short": "Briefs: tell or refuse?",
       "shown": [
         {
-          "id": "fill-every",
+          "id": "check-tells",
           "key": "a",
-          "label": "Fill every brief"
+          "label": "One template, and the check only tells"
         },
         {
-          "id": "refuse-hand",
+          "id": "check-refuses-false",
           "key": "b",
-          "label": "Refuse hand-written briefs"
+          "label": "Also refuse what is provably wrong"
         },
         {
-          "id": "fill-then-refuse",
+          "id": "keep-dec-7",
           "key": "c",
-          "label": "Fill, then refuse what still lacks a part"
+          "label": "Keep the Dec 7 refusal"
         }
       ],
       "status": "open",
-      "title": "How should agents' briefs be forced to come from the shared tool?",
-      "why": "It gets every agent the shared parts without stopping any work."
+      "title": "One template for every brief: when the check finds a fault, does it only tell, or also refuse?",
+      "why": "It keeps your template idea and stops no good work."
     },
     "draft-runs-reached-tests": {
       "added": "2026-12-30T15:28:32-06:00",
@@ -955,10 +938,10 @@
       "home": "step draft-runs-reached-tests",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-30T22:52:45.190Z",
+        "at": "2026-12-30T23:48:48.794Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "I like A but explain why the rule should be \"4 minutes\"?"
+        "note": "i wonder if we let some stuff run on the draft run then would we take them out correspnodningly fromt he merge run? or it needs to run again? i think we generally avoid that right "
       },
       "n": 1456,
       "options": [
@@ -1014,8 +997,8 @@
       "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
       "recommended": "e",
       "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
-      "replied": "2026-12-30T17:44:00-06:00",
-      "reply": "They are not time limits. The times are a hand-kept list of measured runs; it splits test jobs and stops whole local runs of long files, and never stops a running test. Nothing measured fixes 4 minutes, so I added e, which has no minute line. No option adds a local run.",
+      "replied": "2026-12-30T17:53:00-06:00",
+      "reply": "It runs again. The queue takes nothing out because a draft passed: it tests your change on the newest main plus the changes ahead of it, so a draft pass is not the same proof. What we skip is the second run when a draft is marked ready, and the run on main after the queue. So every test added to drafts is run twice; the runner minutes are free here, and the gain is a break found before the queue.",
       "repo": "swlshiv/claude-settings",
       "short": "Drafts run reached tests?",
       "shown": [
@@ -1271,9 +1254,15 @@
     "old-facts-after-summary": {
       "added": "2026-12-30T17:44:00-06:00",
       "alone": true,
-      "context": "Goal: a session does not act on something that was true once and is not now.\nProblem (goal): after a summary a session treats old values, such as a pull request still being a draft, as true now, and which fix is worth building?\nBased on (notes): the audits after this session's three summaries listed 20 stale lines, and by hand count none was a changed file.\nBased on (notes): a refuter found that the file check on the old card would help none of the recorded premise lines.\nDeparts from: main prints no fresh state after a summary \u2014 it would, or the session would be told to carry less.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+      "context": "Goal: a session does not act on something that was true once and is not now.\nProblem (goal): after a summary a session treats old values as true now, so which fix should be built?\nBased on (notes): a second refuter counted 31 old lines in the four checks of this session.\nBased on (notes): it found that the check can list an old line and nothing makes the session fix it.\nDeparts from: main gathers no fresh facts after a summary \u2014 it would gather them, or the notes would copy less.\nWaiting on: nothing stopped; you pick, then a session builds it.",
       "home": "step handoff-stale-guard",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T23:48:48.794Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "A thourhg C are all good ideas, can i get some more refuters and blended suggestions?"
+      },
       "n": 1471,
       "options": [
         {
@@ -1301,7 +1290,7 @@
           "key": "c",
           "label": "Write where to look, not the value",
           "lose": "It is advice, and similar advice has already been ignored.",
-          "source": "unmeasured: checked the handoff prompt, which already asks this for lists"
+          "source": "unmeasured: checked the handoff prompt; it already asks this for lists"
         },
         {
           "gain": "No work spent on a harm nobody has seen.",
@@ -1311,13 +1300,33 @@
           "label": "Build nothing yet",
           "lose": "Nothing shows whether a session ever acted on an old fact, so the harm stays unknown.",
           "source": "unmeasured: checked the refuter's report; it found no act on a stale line"
+        },
+        {
+          "gain": "It reaches pull requests, jobs, your answers and branch heads before the first write.",
+          "how": "A script prints what is true now, the check agent compares the notes with it, and the notes stop copying changing values.",
+          "id": "script-audit-text",
+          "key": "e",
+          "label": "Blend all three",
+          "lose": "About three more short processes run per summary, and a session can still keep an old line.",
+          "source": "unmeasured: checked the refuter's read of the code; no build exists to count"
+        },
+        {
+          "gain": "The smallest change, with no new process starts.",
+          "how": "The two rules that ask for copying change, and the warning that reads pull requests also says draft or ready.",
+          "id": "text-and-warning",
+          "key": "f",
+          "label": "Small blend: text and warning",
+          "lose": "Jobs and your answers still rest on advice.",
+          "source": "unmeasured: checked the refuter's read of the warning; no run was made"
         }
       ],
       "rank": 33,
       "rankAt": "2026-12-30T17:44:00-06:00",
       "rankWhy": "You asked for new ideas in place of the old card.",
-      "recommended": "a",
+      "recommended": "e",
       "ref": "step handoff-stale-guard (the handoff check after a summary)",
+      "replied": "2026-12-30T17:55:00-06:00",
+      "reply": "More refuting done. A, B and C each miss most of it alone. I added two blends: e joins all three and is my pick; f is the small one.",
       "repo": "swlshiv/claude-settings",
       "short": "Old facts after summary",
       "shown": [
@@ -1340,11 +1349,21 @@
           "id": "build-nothing",
           "key": "d",
           "label": "Build nothing yet"
+        },
+        {
+          "id": "script-audit-text",
+          "key": "e",
+          "label": "Blend all three"
+        },
+        {
+          "id": "text-and-warning",
+          "key": "f",
+          "label": "Small blend: text and warning"
         }
       ],
       "status": "open",
       "title": "After a summary, how should a session be stopped from acting on old facts?",
-      "why": "It is the one fix that does not rely on a session choosing to check."
+      "why": "Each part covers what the others miss."
     },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
@@ -1505,6 +1524,12 @@
       "context": "Goal: the session hands each item that needs facts to its own agent instead of working them one by one.\nProblem (goal): the app's agent tool says to do small checks yourself and not to spawn when unsure, so should a mod cut those lines?\nBased on (notes): an investigation found the session hands off big batches but works single comments, answers and mails itself.\nBased on (notes): the harness text also asks for parallel work, so the cut's effect is unproven.\nDeparts from: main leaves the app's text as it is \u2014 a mod would cut that paragraph.\nWaiting on: nothing stopped; you pick, then a session builds it.\nThe two fixes from your card 1468 answer are built and getting tests, whatever you pick here.",
       "home": "step items-get-own-agent",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-30T23:48:48.794Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "saying \" and not to spawn when unsure\" is wrong i feel like i never ruled on this, but yea in general i think.... we should delete this? and/or especially for a session like triage ik for sure it shouldn't see that \n\nalso, i actually always thought that triage's AGENTS can also write onto the page just like triage the session can, i kinda thought they're all one, is that a grave misunderstanding i've had this whole tiem about the issue here?"
+      },
       "n": 1472,
       "options": [
         {
@@ -1540,6 +1565,8 @@
       "rankWhy": "You named this the larger blocker.",
       "recommended": "a",
       "ref": "the app's agent tool text; your card 1468 note on the habit",
+      "replied": "2026-12-30T17:55:00-06:00",
+      "reply": "Not a grave misunderstanding. You ruled on Nov 24 that the triage session's own agents may write the page. What stops them is our own setup: every named agent type has the page tool switched off, and the change you agreed on Dec 26 to open tools to agents is an edit only you make, not made yet. Whether an unnamed workflow agent can write it is untested. On the cut: if yes, pick a and it covers triage too.",
       "repo": "swlshiv/claude-settings",
       "short": "Cut do-it-yourself line?",
       "shown": [

@@ -1,9 +1,15 @@
 {
   "added": "2026-12-30T17:44:00-06:00",
   "alone": true,
-  "context": "Goal: a session does not act on something that was true once and is not now.\nProblem (goal): after a summary a session treats old values, such as a pull request still being a draft, as true now, and which fix is worth building?\nBased on (notes): the audits after this session's three summaries listed 20 stale lines, and by hand count none was a changed file.\nBased on (notes): a refuter found that the file check on the old card would help none of the recorded premise lines.\nDeparts from: main prints no fresh state after a summary \u2014 it would, or the session would be told to carry less.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+  "context": "Goal: a session does not act on something that was true once and is not now.\nProblem (goal): after a summary a session treats old values as true now, so which fix should be built?\nBased on (notes): a second refuter counted 31 old lines in the four checks of this session.\nBased on (notes): it found that the check can list an old line and nothing makes the session fix it.\nDeparts from: main gathers no fresh facts after a summary \u2014 it would gather them, or the notes would copy less.\nWaiting on: nothing stopped; you pick, then a session builds it.",
   "home": "step handoff-stale-guard",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T23:48:48.794Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "A thourhg C are all good ideas, can i get some more refuters and blended suggestions?"
+  },
   "n": 1471,
   "options": [
     {
@@ -31,7 +37,7 @@
       "key": "c",
       "label": "Write where to look, not the value",
       "lose": "It is advice, and similar advice has already been ignored.",
-      "source": "unmeasured: checked the handoff prompt, which already asks this for lists"
+      "source": "unmeasured: checked the handoff prompt; it already asks this for lists"
     },
     {
       "gain": "No work spent on a harm nobody has seen.",
@@ -41,13 +47,33 @@
       "label": "Build nothing yet",
       "lose": "Nothing shows whether a session ever acted on an old fact, so the harm stays unknown.",
       "source": "unmeasured: checked the refuter's report; it found no act on a stale line"
+    },
+    {
+      "gain": "It reaches pull requests, jobs, your answers and branch heads before the first write.",
+      "how": "A script prints what is true now, the check agent compares the notes with it, and the notes stop copying changing values.",
+      "id": "script-audit-text",
+      "key": "e",
+      "label": "Blend all three",
+      "lose": "About three more short processes run per summary, and a session can still keep an old line.",
+      "source": "unmeasured: checked the refuter's read of the code; no build exists to count"
+    },
+    {
+      "gain": "The smallest change, with no new process starts.",
+      "how": "The two rules that ask for copying change, and the warning that reads pull requests also says draft or ready.",
+      "id": "text-and-warning",
+      "key": "f",
+      "label": "Small blend: text and warning",
+      "lose": "Jobs and your answers still rest on advice.",
+      "source": "unmeasured: checked the refuter's read of the warning; no run was made"
     }
   ],
   "rank": 33,
   "rankAt": "2026-12-30T17:44:00-06:00",
   "rankWhy": "You asked for new ideas in place of the old card.",
-  "recommended": "a",
+  "recommended": "e",
   "ref": "step handoff-stale-guard (the handoff check after a summary)",
+  "replied": "2026-12-30T17:55:00-06:00",
+  "reply": "More refuting done. A, B and C each miss most of it alone. I added two blends: e joins all three and is my pick; f is the small one.",
   "repo": "swlshiv/claude-settings",
   "short": "Old facts after summary",
   "shown": [
@@ -70,9 +96,19 @@
       "id": "build-nothing",
       "key": "d",
       "label": "Build nothing yet"
+    },
+    {
+      "id": "script-audit-text",
+      "key": "e",
+      "label": "Blend all three"
+    },
+    {
+      "id": "text-and-warning",
+      "key": "f",
+      "label": "Small blend: text and warning"
     }
   ],
   "status": "open",
   "title": "After a summary, how should a session be stopped from acting on old facts?",
-  "why": "It is the one fix that does not rely on a session choosing to check."
+  "why": "Each part covers what the others miss."
 }
