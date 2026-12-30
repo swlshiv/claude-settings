@@ -28,7 +28,9 @@ Setup (docs/plans/one-step-page-setup.md): in a repo of the swlshiv account with
 missing record branch from an empty tip and sets the page mark and identity. A caller that read no record branch gives
 --tip 0000000000000000000000000000000000000000. `--branch roadmap --setup`, with no --tip, --writes or --status, makes the
 branch and the mark alone, and on a set up repo says so and commits nothing. A repo with a live artifact page is always
-refused, and the refusal names the roll-out: the freeze and the last export.
+refused, and the refusal names the roll-out: the freeze and the last export. Proof that there is no such page is the
+extras file of the default branch, fetched now, and the checkout's own: a read of the first that fails refuses as
+unknown, and only git's answer that the file does not exist counts as none.
 
 Each case runs with a stub `claude` on PATH and a config folder of its own: no case calls a real model.
 
@@ -688,8 +690,8 @@ class SetupCase(StoreCase):
         self.put(self.clone, os.path.relpath(layout._extras(self.clone), self.clone).replace(os.sep, "/"),
                  json.dumps(dict({"kinds": {}}, **keys)))
 
-    def setup_call(self):
-        return self.store(None, branch=LIVE, setup=True)
+    def setup_call(self, env=None):
+        return self.store(None, branch=LIVE, setup=True, env=env)
 
     def assertMarked(self, done):
         said = done.stdout + done.stderr
@@ -709,6 +711,24 @@ class SetupCase(StoreCase):
         self.assertNotEqual(done.returncode, 0, "a refusal exits 0")
         self.assertEqual(self.heads(), before, "a refused write made or moved a branch of origin")
         return said
+
+    def main_extras(self, text):
+        """Origin's default branch gets the extras file `text`, pushed after the clone was made."""
+        self.git(self.seeder, "checkout", "-q", "main")
+        self.put(self.seeder, os.path.relpath(layout._extras(self.seeder), self.seeder).replace(os.sep, "/"), text)
+        self.commit(self.seeder, "extras")
+        self.git(self.seeder, "push", "-q", "origin", "main")
+        self.git(self.seeder, "checkout", "-q", STORE)
+
+    def assertBothFormsRefused(self, word, env=None):
+        """--setup and a first write are each refused with `word` in what they say, and push nothing. -> None"""
+        at = self.tip(LIVE)
+        for form, call in (("--setup", lambda: self.setup_call(env=env)),
+                           ("the first write", lambda: self.first_write(env=env))):
+            with self.subTest(form):
+                self.git(self.bare, "update-ref", "refs/heads/" + LIVE, at)  # an accepted form moved it
+                before = self.heads()
+                self.assertIn(word, self.assertSetupRefused(call(), before).lower(), "the refusal does not say why")
 
     def assertArtifactPageRefused(self):
         """A repo whose claude.ai page is live, with no export passed, in both forms the extras hold its link."""
@@ -735,6 +755,11 @@ class SetupNoBranch(SetupCase):
                          "the new record branch holds more than the store")
         shared = subprocess.run(["git", "merge-base", "main", LIVE], cwd=self.bare, env=self.env, capture_output=True)
         self.assertEqual(shared.returncode, 1, "the new record branch does not start from an empty tip")
+
+    def test_a_first_set_of_meta_page_keeps_the_mark_and_identity_setup_makes(self):
+        self.assertMarked(self.store([write("set", "meta/page", {"title": "New", "version": 1})], branch=LIVE,
+                                     tip=NO_TIP))
+        self.assertEqual(self.doc("meta/page", ref=LIVE).get("title"), "New", "the write was lost")
 
     def test_setup_alone_starts_the_record_branch_with_the_mark_and_no_item(self):
         self.assertMarked(self.setup_call())
@@ -798,6 +823,78 @@ class SetupDone(SetupCase):
 
     def test_a_live_artifact_page_with_an_unmarked_store_is_refused(self):
         self.assertArtifactPageRefused()
+
+
+ARTIFACT_EXTRAS = json.dumps({"kinds": {}, "artifacts": [
+    {"id": "queue", "role": "waiting-page", "export": "waiting", "links": [{"account": "outlook", "url": ARTIFACT}]}]})
+
+
+class SetupDefaultBranch(SetupCase):
+    """What the default branch says about an artifact page."""
+
+    record = UNMARKED
+
+    def single_branch_clone(self):
+        """self.clone becomes a clone of one lane branch, cut from main as it stands: no origin/main and no origin/HEAD."""
+        self.git(self.seeder, "push", "-q", "origin", "main:refs/heads/lane")
+        self.clone = os.path.join(self.base, "single")
+        self.git(self.base, "clone", "-q", "--single-branch", "--branch", "lane", self.bare.replace(os.sep, "/"),
+                 self.clone)
+        self.git(self.clone, "remote", "set-head", "origin", "--delete")
+        self.assertEqual(self.git(self.clone, "for-each-ref", "--format=%(refname)", "refs/remotes"),
+                         "refs/remotes/origin/lane", "setup: the clone holds more than its one branch")
+
+    def test_an_artifact_page_named_on_the_default_branch_alone_is_refused(self):
+        self.extras()  # this checkout's branch was cut before the page: its own file has no such key
+        self.main_extras(ARTIFACT_EXTRAS)
+        self.assertBothFormsRefused("freeze")
+
+    def test_a_default_branch_extras_file_that_is_not_json_is_unknown(self):
+        self.main_extras("{")
+        self.assertBothFormsRefused("unknown")
+
+    @unittest.skipUnless(os.name == "posix", "the git shim is a script on PATH")
+    def test_a_default_branch_extras_file_that_git_cannot_read_is_unknown(self):
+        self.main_extras(json.dumps({"kinds": {}}))
+        self.assertBothFormsRefused("unknown", env=self.failing_git(("show", "cat-file", "ls-tree"),
+                                                                    "layout-extras.json"))
+
+    def test_a_single_branch_clone_reads_the_default_branch_it_does_not_hold(self):
+        self.single_branch_clone()
+        self.main_extras(ARTIFACT_EXTRAS)
+        self.assertBothFormsRefused("freeze")
+
+    def test_a_single_branch_clone_of_a_repo_with_no_extras_file_is_set_up(self):
+        self.single_branch_clone()
+        self.assertMarked(self.setup_call())
+
+
+NAMED = {"name": "Widget Works", "brand": "#123456"}  # an identity the repo already holds, unlike the computed one
+
+
+class SetupNamedPage(SetupCase):
+    """A record branch whose meta/page holds an identity and no mark, and no doc."""
+
+    record = {"waiting/meta/page.json": export_page.canonical({"title": "Queue", "identity": NAMED})}
+
+    def assertKept(self, done):
+        self.assertEqual(done.returncode, 0, "refused: " + done.stdout + done.stderr)
+        page = self.doc("meta/page", ref=LIVE)
+        self.assertIs(page.get("hosted"), True, "setup did not set the page mark")
+        self.assertEqual({key: (page.get("identity") or {}).get(key) for key in NAMED}, NAMED,
+                         "the stored name and brand were replaced")
+
+    def test_setup_keeps_the_stored_identity_and_adds_what_is_missing(self):
+        at = self.tip(LIVE)
+        for form, call in (("--setup", self.setup_call), ("the first write", self.first_write)):
+            with self.subTest(form):
+                self.git(self.bare, "update-ref", "refs/heads/" + LIVE, at)
+                self.assertKept(call())
+                self.assertEqual(self.doc("meta/page", ref=LIVE).get("title"), "Queue", "setup lost a stored key")
+
+    def test_a_first_set_of_meta_page_keeps_the_stored_identity(self):
+        self.assertKept(self.store([write("set", "meta/page", {"title": "New", "version": 1})], branch=LIVE,
+                                   tip=self.tip(LIVE)))
 
 
 class SetupLeaseElsewhere(SetupCase):
@@ -1990,6 +2087,17 @@ class Checked:
             with self.subTest(name):
                 self.git(self.bare, "update-ref", "refs/heads/" + STORE, self.start)  # an accepted row moved it
                 self.assertRefused(self.store(writes), code)
+
+
+@unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
+class SetupWithMockups(Checked, SetupCase):
+    record = None
+
+    def test_a_first_write_with_no_record_branch_takes_a_pictured_item(self):
+        pictured = item(3, designs=[design(self.drawn)])
+        self.assertMarked(self.store([write("set", "items/item-0003", pictured)], branch=LIVE, tip=NO_TIP))
+        self.assertEqual(self.doc("items/item-0003", ref=LIVE), pictured, "the write did not reach the record branch")
+        self.assertEqual(len(self.node_calls()), 1, "the picture check did not run once")
 
 
 @unittest.skipUnless(os.name == "posix", "the node stub is a script on PATH")
