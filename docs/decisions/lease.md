@@ -44,13 +44,13 @@ The guard records the files a session edits and tells the next editor (`hooks/gu
 The owner grants this one read at an edit, as an exception to "no tracking on every tool call" (owner, 2026-12-28T03:04:43Z, card 1414, pick g). It covers the edited files and the step leases, and nothing else.
 
 - **Recorded:** in a claude-settings checkout, the path of an edited file, repo-relative, on a step lease the session holds, with `branch:` and `touched:`. An ignored file, a file outside a checkout and a refused edit are not recorded. A session with no step lease records nothing.
-- **Shell edits:** at a `git commit`, the files of `git diff --name-only HEAD` are added, so a stacked branch adds none of its parent's commits. A commit of a merge adds none.
+- **Shell edits:** at a `git commit`, the files of `git diff --name-only HEAD` are added, so a stacked branch adds none of its parent's commits. A commit of a merge adds none. A command which creates or changes a file and commits it in the same call does not record that change.
 - **Told:** once per other holder whose step lease lists the file: session, step, branch, file, age, and the three next acts (stack on it, hand over, go after it). A session with no step lease is told too.
 - **Agents:** a notice an agent got is owed to its parent, which gets it once, at its next edit, agent spawn, commit or push.
 - **Failed or hung read:** the call goes on, the session is told "unknown" once, and no edit tries the network again before the next commit. A hung read ends by the window of row `hook-read-silence-seconds`.
 - **Lane start:** an allowed `create_session` lane start gets the live step leases, in every repo, when the call is made from a checkout of the lane's repo, else one "unknown" line.
 
-**Cost.** The module keeps a state file and its lock file for each session, under the config folder's `state/edit-lease` folder (not pinned). A repeat edit of a file on the same branch and lease reads that file and starts no git. A first edit of a file starts at most 18 git processes, one of them a push (`test_a_first_edit_pushes_once_and_a_repeat_edit_starts_no_git`). No timer and no long-lived process.
+**Cost.** The module keeps a state file and its lock file for each session, under the config folder's `state/edit-lease` folder (not pinned). A repeat edit of a file on the same branch and lease reads that file and the clone's drop mark, and starts no git. A file is listed anew after the session takes a lease, and after a merge run in the same clone drops files. In a checkout whose origin cannot be read, each edit starts one git to ask again. A first edit of a file starts at most 18 git processes, one of them a push (`test_a_first_edit_pushes_once_and_a_repeat_edit_starts_no_git`). No timer and no long-lived process.
 
 ## A merge updates the step lease
 
@@ -76,7 +76,7 @@ A failed read or write prints one line, and the merge run goes on. On a batch in
 - A `files:` line that drops one file: 12 (6, then a push of 6).
 - Two leases that each drop a file: 19 (3, then the base `fetch` and `log` once, then 7 for each lease: one `ls-remote` and a push of 6).
 
-Each held lease with a `files:` line that the first row does not give back costs one `ls-remote`, whether or not a file drops. Each lease written costs a push of 6. No file, timer or long-lived process is added.
+Each held lease with a `files:` line that the first row does not give back costs one `ls-remote`, whether or not a file drops. Each lease written costs a push of 6. Each lease that drops its files or is given back writes one drop mark file in the clone's git folder, with no git start. No timer or long-lived process is added.
 
 ## Known gaps
 

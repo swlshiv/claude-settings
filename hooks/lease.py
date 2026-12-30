@@ -556,6 +556,23 @@ def drop_files(repo, remote, name, holder, paths):
     return _rewrite_files(repo, remote, name, holder, lambda held: [path for path in held if path not in gone])
 
 
+def drop_mark_path(repo):
+    """The file in the clone's common git folder that changes when after_merge drops files or gives a lease back, so the edit
+    record (hooks/guard_edit_lease.py) lists a file anew. None when the folder cannot be found. No process."""
+    import guard_inject  # lazy: its no-process readers of a checkout
+    claims = guard_inject._search_claims()
+    git = claims._git_dir(claims._repo_of(repo))
+    return os.path.join(git, "lease-files-dropped") if git else None
+
+
+def _mark_dropped(repo):
+    try:
+        with open(drop_mark_path(repo), "w", encoding="utf-8") as handle:
+            handle.write(str(time.time_ns()))
+    except (OSError, TypeError):
+        pass  # only the edit record's cache goes stale
+
+
 def after_merge(repo, remote, holder, branch, merged):
     """`holder`'s step leases once a pull request of `branch` merged; `merged()` gives the paths it brought (decision lease, "A merge
     updates the step lease"). The paths leave each `files:` line. A lease that code took (`by: code`) for `branch` is given back. No
@@ -568,11 +585,14 @@ def after_merge(repo, remote, holder, branch, merged):
     for name, record in mine:
         try:
             if record.fields.get("by") == "code" and record.fields.get("branch") == branch:
-                if not release(repo, remote, name, record.sha):
+                if release(repo, remote, name, record.sha):
+                    _mark_dropped(repo)
+                else:
                     failed.append((name, "it changed during this run"))
             elif "files" in record.fields:
                 paths = merged() if paths is None else paths
                 drop_files(repo, remote, name, holder, paths)
+                _mark_dropped(repo)
         except Exception as err:
             failed.append((name, " ".join(str(err).split())))
     return failed

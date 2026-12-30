@@ -966,11 +966,12 @@ def checkout_repo(root):
     return github_repo(root)
 
 
-def github_repo(root, extras=_READ_EXTRAS, hang=None):
+def github_repo(root, extras=_READ_EXTRAS, hang=None, failed=None):
     """The `owner/name` of the GitHub repo of the checkout at `root`, as written, or None. A string under the extras'
     "github" key wins; else the origin is read and parsed (`origin_slug`). The roadmap build passes the extras it
     already found; the guard passes none, so this reads the "roadmap" object of `root`'s layout extras file: one
-    file read. The origin costs one git start, and only when the extras name no repo. `hang` goes to that read (`_git`)."""
+    file read. The origin costs one git start, and only when the extras name no repo. `hang` goes to that read (`_git`).
+    `failed`, a list, gets True when that read failed, so a caller can tell it from an origin that is not GitHub's."""
     if extras is _READ_EXTRAS:
         try:
             with open(os.path.join(root, *LAYOUT_EXTRAS), encoding="utf-8") as handle:
@@ -981,6 +982,8 @@ def github_repo(root, extras=_READ_EXTRAS, hang=None):
         return extras["github"]
     done = _git(str(root), "remote", "get-url", "origin", **({"hang": hang} if hang is not None else {}))
     if done is None or done.returncode != 0:
+        if failed is not None:
+            failed.append(True)
         return None
     return origin_slug(done.stdout)
 
