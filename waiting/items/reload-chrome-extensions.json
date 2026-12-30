@@ -1,0 +1,27 @@
+{
+  "added": "2026-12-30T16:16:11-06:00",
+  "context": "Why yours: a session's browser tools cannot open a chrome:// page (measured 2026-12-30, the asking Mac session tried and could not).\nBoth extensions still ran November worker code at 15:41 CST today.\nWhen you say it is done, the asking session checks all 13 extensions.",
+  "home": "step extensions-reload-check",
+  "kind": "task",
+  "links": [
+    {
+      "label": "Extensions page",
+      "url": "chrome://extensions"
+    }
+  ],
+  "minutes": 2,
+  "n": 1461,
+  "rank": 60,
+  "rankAt": "2026-12-30T16:16:11-06:00",
+  "rankWhy": "Two extensions run old code until you do this.",
+  "ref": "the Mac session's request of Dec 27, asked again today",
+  "repo": "swlshiv/claude-settings",
+  "short": "Reload two extensions",
+  "status": "open",
+  "steps": [
+    "In Chrome on your Mac, open chrome://extensions.",
+    "Turn Dame Dayo Toggle off and on.",
+    "Press the reload arrow on Dame Dayo Toggle and on Interception."
+  ],
+  "title": "Reload two Chrome extensions"
+}
