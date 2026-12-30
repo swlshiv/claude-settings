@@ -8,9 +8,11 @@ script that logs `enter` and `exit` lines to a control folder; the files there m
 never a fixed sleep. A bounded "still running" wait is used only where the command gives no signal that it waits: load can make such
 a case pass on bad code, never fail on good code.
 """
+import datetime
 import hashlib
 import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -1210,6 +1212,102 @@ class Create(Case):
         commands = [h.get("command", "") for e in entries for h in e.get("hooks", [])]
         self.assertTrue(any("session_setup" in c and " create" in c and "--base head" in c for c in commands),
                         "no WorktreeCreate command calls session-setup create --base head: %r" % commands)
+
+
+    # ---------------------------------------------------- the per-call create log (decision worktree-reuse)
+
+    def log_dir(self):
+        return os.path.join(self.main, ".git", "session-setup")
+
+    def log_lines(self):
+        path = os.path.join(self.log_dir(), "create.log")
+        if not os.path.isfile(path):
+            return []
+        return [json.loads(line) for line in read(path).decode("utf-8").splitlines() if line.strip()]
+
+    def assert_one_line(self, name, kind, files):
+        lines = self.log_lines()
+        self.assertEqual(len(lines), 1, "create wrote %d log lines, not one: %r" % (len(lines), lines))
+        line = lines[0]
+        self.assertEqual((line.get("name"), line.get("kind"), line.get("files")), (name, kind, files), "the log line is wrong: %r" % line)
+        self.assertIsInstance(line["files"], int)
+        self.assertIsNotNone(datetime.datetime.fromisoformat(line["at"]).utcoffset(), "`at` has no UTC offset: %r" % line["at"])
+
+    def test_a_fresh_create_logs_one_fresh_line_with_the_tracked_file_count(self):
+        self.agent_repo()
+        path, _ = self.made("agent-fresh")
+        tracked = len(git(path, "ls-files").splitlines())
+        self.assertGreaterEqual(tracked, self.FILES)
+        self.assert_one_line("agent-fresh", "fresh", tracked)
+
+    def test_a_claimed_tree_logs_one_reused_line_with_the_changed_path_count(self):
+        self.agent_repo()
+        old = self.agent_tree("agent-old")
+        self.push_three_changes()
+        self.made("agent-new")
+        self.assertFalse(os.path.exists(old), "the reapable tree was not claimed")
+        self.assert_one_line("agent-new", "reused", 3)
+
+    def test_a_tree_already_there_logs_an_existing_line_with_zero_files(self):
+        self.repo([])
+        self.made("a")
+        self.made("a")
+        lines = self.log_lines()
+        self.assertEqual([(l.get("name"), l.get("kind")) for l in lines], [("a", "fresh"), ("a", "existing")],
+                         "the two calls are not logged as fresh then existing: %r" % lines)
+        self.assertEqual(lines[1]["files"], 0, "an existing tree rewrote no file")
+
+    def test_a_failed_create_adds_no_log_line(self):
+        self.repo([])
+        self.made("good")
+        rc, out, err = self.create("a b")
+        self.assertEqual((rc, out), (1, ""), "the bad name was not refused:\n" + err)
+        self.assertEqual([l.get("name") for l in self.log_lines()], ["good"], "a failed create wrote a line, or the good one wrote none")
+
+    def test_a_log_folder_that_cannot_be_written_leaves_stdout_the_path_and_create_working(self):
+        self.repo([])
+        write(self.log_dir(), "a file where the folder goes")
+        self.made("blocked")  # rc 0 and stdout is the path alone
+        os.remove(self.log_dir())
+        self.made("after")
+        self.assertEqual([l.get("name") for l in self.log_lines()], ["after"], "the log did not work once the folder was writable")
+
+    def test_one_create_adds_one_line_and_no_other_file_to_the_session_setup_folder(self):
+        self.repo([])
+        self.made("one")
+
+        def files():
+            return sorted(os.path.relpath(os.path.join(d, n), self.log_dir()) for d, _, ns in os.walk(self.log_dir()) for n in ns)
+        before, count = files(), len(self.log_lines())
+        self.assertEqual(count, 1, "the first create wrote %d lines" % count)
+        self.made("two")
+        self.assertEqual((files(), len(self.log_lines())), (before, 2), "the second create did not add exactly one line and no file")
+
+    def seed_log(self):
+        rows = [("fresh", 120), ("fresh", 30), ("reused", 3), ("reused", 5), ("existing", 0)]
+        write(os.path.join(self.log_dir(), "create.log"), "".join(
+            json.dumps({"at": "2026-12-30T03:00:00-06:00", "name": "n%d" % i, "kind": k, "files": f}) + "\n"
+            for i, (k, f) in enumerate(rows)))
+
+    def num(self, line, value):
+        return re.search(r"(?<![\d.])%s(\.0+)?(?![\d])" % value, line) is not None
+
+    def test_report_sums_the_log_by_kind(self):
+        self.repo([])
+        self.seed_log()
+        rc, out, err = self.cmd("report", "--tree", self.main)
+        self.assertEqual(rc, 0, "report failed:\n" + out + err)
+        by_kind = {k: [l for l in out.splitlines() if k in l.lower()] for k in ("fresh", "reused", "existing")}
+        for kind, want in (("fresh", (2, 150, 75)), ("reused", (2, 8, 4)), ("existing", (1,))):
+            self.assertEqual(len(by_kind[kind]), 1, "no single line for %s in:\n%s" % (kind, out))
+            for value in want:
+                self.assertTrue(self.num(by_kind[kind][0], value), "%s line lacks %s: %r" % (kind, value, by_kind[kind][0]))
+
+    def test_report_with_no_log_says_so_and_exits_zero(self):
+        self.repo([])
+        rc, out, err = self.cmd("report", "--tree", self.main)
+        self.assertEqual(rc, 0, "report failed:\n" + out + err)
+        self.assertRegex(out.lower(), r"no .*log|no .*calls", "report did not say there is no log: %r" % out)
 
 
 if __name__ == "__main__":
