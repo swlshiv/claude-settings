@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit e98c23f33e0bfea0640b4ec622b42ea0a9efb9ce
+Built from commit 31d7bb739ca9f7c4b04c776465a695d3e27ea2b3
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -534,6 +534,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `both-lints-pass-claim-unbacked` | Claude wrote "both CI lints pass" with no source: no run, no verdict line, no cite. | [`docs/debts/both-lints-pass-claim-unbacked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/both-lints-pass-claim-unbacked.md) |
 | `brake-heredoc-commit-refused` | At the save line (92%), the main session's `git commit -m "$(cat <<'EOF' ... EOF)"` is refused as a chained command. | [`docs/debts/brake-heredoc-commit-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brake-heredoc-commit-refused.md) |
 | `brake-reads-test-word-in-data` | Status: open. | [`docs/debts/brake-reads-test-word-in-data.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brake-reads-test-word-in-data.md) |
+| `brake-refuses-audit-spawn` | After a compaction, the compaction-audit guard refuses the main session's calls until the audit is spawned. | [`docs/debts/brake-refuses-audit-spawn.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brake-refuses-audit-spawn.md) |
 | `brief-names-wrong-test-file` | A brief told a test-author to put cases in `hooks/test_stall_watch.py` and to copy the shape of a helper that lives in `hooks/test_stall_watch_stop.py`. | [`docs/debts/brief-names-wrong-test-file.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brief-names-wrong-test-file.md) |
 | `brief-no-topic-wrong-steer` | Rule `lane-one-topic` (refuses a lane brief for another topic) refuses a marker brief whose `Topic:` it cannot read, such as a missing `Topic:`, a topic in backticks, or no dot after it. | [`docs/debts/brief-no-topic-wrong-steer.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brief-no-topic-wrong-steer.md) |
 | `brief-routes-mutate-file` | A brief that edits `hooks/mutate_guard.py` is not routed to a test-author. | [`docs/debts/brief-routes-mutate-file.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/brief-routes-mutate-file.md) |
@@ -915,6 +916,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `route-flag-stop-untested` | No test feeds a refusal row that carries `route_flag` through the Stop read, so that path has no test. | [`docs/debts/route-flag-stop-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/route-flag-stop-untested.md) |
 | `routed-no-done-report-silent` | A page answer routed to another session closes its item at once and keeps `lane` and `lastAnswer`. | [`docs/debts/routed-no-done-report-silent.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/routed-no-done-report-silent.md) |
 | `rule-list-drops-six-ids` | `rule_audit.emitted_rule_ids` is the one list of rule ids the guard can write to `guard.log`. | [`docs/debts/rule-list-drops-six-ids.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/rule-list-drops-six-ids.md) |
+| `ruled-dropped-step-unseen` | Since PR 6073, `lint/ruled_store.py` ends an open owner ruling when every step it names is done or dropped. | [`docs/debts/ruled-dropped-step-unseen.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ruled-dropped-step-unseen.md) |
 | `ruling-pr-kind-unchecked` | The merge tool takes the lane's Kind claim. | [`docs/debts/ruling-pr-kind-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ruling-pr-kind-unchecked.md) |
 | `ruling-words-in-identifiers` | `RULING_WORDS` (`ruling\|owner\|shiv`) has no word edge, so an underscore identifier counts as a ruling word. | [`docs/debts/ruling-words-in-identifiers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ruling-words-in-identifiers.md) |
 | `sb-command-turn-unknown` | Unknown whether a prompt the mod sends to its own session starts a turn in the app. | [`docs/debts/sb-command-turn-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sb-command-turn-unknown.md) |
