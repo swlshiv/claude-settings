@@ -1,6 +1,7 @@
 {
   "added": "2026-12-28T06:52:00Z",
   "alone": true,
+  "closed": "2026-12-30T15:43:44-06:00",
   "context": "Goal: a faster notes audit at the same effort\nProblem (goal): your yes rested on a wrong figure of about half the work saved, and the real saving is about a sixth, so do you still want it?\nBased on (notes): the speed-test session reports that in five pairs of runs the shorter audit took less model time by about a sixth, measured Dec 28\nDeparts from: main has the audit read from the previous compaction on \u2014 it reads from the last full notes write on, or from the previous compaction when there is none\nWaiting on: nothing stopped; nothing is built until you answer",
   "earlier": [
     {
@@ -11,8 +12,8 @@
   "home": "step handoff-audit-prepared-list",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-28T06:53:11.958Z",
-    "choice": "a",
+    "at": "2026-12-30T15:39:00-06:00",
+    "choice": "b",
     "followup": true,
     "messages": [
       {
@@ -24,7 +25,7 @@
         "text": "diff some tests/probes on it first please"
       }
     ],
-    "note": "it was already always like this, no?\n"
+    "note": "No is correct unless if there's any more planned way send 3 blind refuters with different perspectives"
   },
   "n": 1445,
   "options": [
@@ -53,8 +54,8 @@
   "rankWhy": "You asked for a faster audit and the test is done.",
   "recommended": "b",
   "ref": "step handoff-audit-prepared-list, a faster notes audit",
-  "replied": "2026-12-28T07:13:00Z",
-  "reply": "I had the saving wrong: it is about a sixth of the audit's work, not half. More tests are done and nothing is built. Please pick again.",
+  "replied": "2026-12-30T15:43:44-06:00",
+  "reply": "Recorded from your chat. The shorter audit is not built as planned. Three refuters now look for a better-planned way, and you get a new question if they find one.",
   "repo": "swlshiv/claude-settings",
   "short": "Faster audit?",
   "shown": [
@@ -69,7 +70,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the shorter audit still be built, now that it saves only about 22 seconds?",
   "why": "The real saving is small and the shorter audit can miss older facts."
 }

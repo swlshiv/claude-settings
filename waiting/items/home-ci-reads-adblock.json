@@ -1,0 +1,67 @@
+{
+  "added": "2026-12-30T15:24:08-06:00",
+  "alone": true,
+  "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
+  "context": "Goal: The home repo's CI can build the ad-list image, which needs code from the ad blocker repo.\nProblem (goal): The home CI job for that image is not built, because no way to read the other private repo has been picked.\nBased on (notes): The old cloud lane recommended the access setting on Dec 28, and nothing here rechecked it.\nBased on (assumed): That setting shares actions and workflows between your private repos, so the home job may need the ad blocker repo to offer one.\nDeparts from: main records no way for the home repo to read the ad blocker repo - this picks one.\nWaiting on: The home image job; you pick, then a home lane builds it, and CI itself stays off until you say yes.",
+  "home": "step c-ci-reactivate-private-repo-ci",
+  "kind": "decision",
+  "n": 1447,
+  "options": [
+    {
+      "gain": "There is no key to store or renew.",
+      "how": "You set the ad blocker repo's Actions access to 'Accessible from repositories owned by the user'.",
+      "id": "actions-access-setting",
+      "key": "a",
+      "label": "Turn on the Actions access setting",
+      "lose": "Your other private repos can also use that repo's actions, and you have to click the setting yourself.",
+      "source": "handoffs/port-2026-12-30/child-repo-pass.md:42 and :46; the reach of the setting is unmeasured: checked the lane notes only, which give no test of it"
+    },
+    {
+      "gain": "Only the home repo gets access, and it can check out the code directly.",
+      "how": "A key that can only read the ad blocker repo is kept as a secret in the home repo.",
+      "id": "read-only-deploy-key",
+      "key": "b",
+      "label": "Add a read-only deploy key",
+      "lose": "You have one more secret to create, keep and replace.",
+      "source": "unmeasured: checked handoffs/port-2026-12-30/child-repo-pass.md:43, which names the option and gives no cost"
+    },
+    {
+      "gain": "Nothing has to be set up or shared.",
+      "how": "The CI coverage check gets a dated exception for the image, with your words quoted in it.",
+      "id": "dated-exception",
+      "key": "c",
+      "label": "Give the home repo a dated exception",
+      "lose": "The ad-list image goes untested in CI.",
+      "source": "handoffs/port-2026-12-30/child-repo-pass.md:44; docs/decisions/strict-run.md, Picks (an exception row needs your dated grant)",
+      "widens": true
+    }
+  ],
+  "port": false,
+  "rank": 20,
+  "rankAt": "2026-12-30T15:24:08-06:00",
+  "rankWhy": "A home CI job waits on this pick.",
+  "recommended": "a",
+  "ref": "row ci-coverage (the check that every test runs in CI); swlshiv/ios-adblock (the ad blocker repo)",
+  "repo": "swlshiv/home",
+  "short": "Home CI reads adblock",
+  "shown": [
+    {
+      "id": "actions-access-setting",
+      "key": "a",
+      "label": "Turn on the Actions access setting"
+    },
+    {
+      "id": "read-only-deploy-key",
+      "key": "b",
+      "label": "Add a read-only deploy key"
+    },
+    {
+      "id": "dated-exception",
+      "key": "c",
+      "label": "Give the home repo a dated exception"
+    }
+  ],
+  "status": "open",
+  "title": "How may the home repo's CI read the ad blocker repo?",
+  "why": "It needs no secret and takes one setting, though the lane that builds it must first show that the home job can read what it needs."
+}

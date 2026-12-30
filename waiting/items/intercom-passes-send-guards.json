@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-30T15:45:56-06:00",
+  "alone": true,
+  "context": "Goal: your send guards cover what sessions are told.\nProblem (rule): the brief asked that intercom pass the SendMessage guards, and it calls no SendMessage, so should it stay outside them?\nBased on (notes): decision intercom says route A calls no SendMessage, so those guards never read it, and leaves the point open.\nDeparts from: main leaves the point open \u2014 it records that intercom stays outside the send guards.\nWaiting on: nothing stopped; you pick, then the mods lane records it or plans guards.",
+  "home": "step intercom-pane-direction",
+  "kind": "decision",
+  "n": 1460,
+  "options": [
+    {
+      "gain": "Intercom stays as built, with no new process.",
+      "how": "The decision record says so, and nothing is built.",
+      "id": "stay-outside-guards",
+      "key": "a",
+      "label": "Yes, leave it outside",
+      "lose": "The send guards never see an intercom message.",
+      "source": "docs/decisions/intercom.md:112"
+    },
+    {
+      "gain": "One set of checks for every message.",
+      "how": "The lane plans guard checks on intercom delivery.",
+      "id": "add-guard-checks",
+      "key": "b",
+      "label": "No, add guard checks",
+      "lose": "New guard work, and how to run it from a mod is unproven.",
+      "source": "unmeasured: checked docs/decisions/intercom.md; it names no way"
+    }
+  ],
+  "port": false,
+  "rank": 49,
+  "rankAt": "2026-12-30T15:45:56-06:00",
+  "rankWhy": "Nothing is stopped; it settles an open point.",
+  "recommended": "a",
+  "ref": "step intercom-pane-direction (mods work)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Intercom and guards?",
+  "shown": [
+    {
+      "id": "stay-outside-guards",
+      "key": "a",
+      "label": "Yes, leave it outside"
+    },
+    {
+      "id": "add-guard-checks",
+      "key": "b",
+      "label": "No, add guard checks"
+    }
+  ],
+  "status": "open",
+  "title": "Should intercom messages stay outside the SendMessage guards?",
+  "why": "You type intercom messages yourself, so the guards for agent messages add little."
+}

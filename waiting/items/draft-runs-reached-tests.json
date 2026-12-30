@@ -1,0 +1,79 @@
+{
+  "added": "2026-12-30T15:28:32-06:00",
+  "alone": true,
+  "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): about half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft had found and left out, and your Dec 13 ruling keeps those tests off drafts.\nBased on (notes): the CI speed lane measured that 17 of the 36 real breaks that first showed in the merge queue from Dec 25 to Dec 30 sit in tests that the change reached and did not edit.\nBased on (notes): it measured that those 17 breaks threw away 58 queue runs of other pull requests, which covered 217 minutes of clock time.\nBased on (notes): it reports that decision draft-until-reviewed has a draft run the tests a pull request edits, and a reached test wait for the merge queue.\nDeparts from: a draft runs only the tests that the change edits, plus two named suites \u2014 it also runs the reached tests that your pick names, on Linux.\nWaiting on: the lane's build of the wider draft run; the CI speed lane acts next.\nThe merge queue runs every test under every option. Actions minutes are free in this repo. Draft lint checks take a median of 12.9 minutes, so a new job that ends sooner adds no wait. Replay: each red queue commit's own test picker, and 40 merged pull requests for the cost. In 3 of the 17, main had also changed the failing test, so a draft may have missed them. One more of the 17 was red for a second reason that option a would not show. Option a needs a time table for all suites, since today's table lists 41 files and the sample reaches 210.",
+  "home": "step draft-runs-reached-tests",
+  "kind": "decision",
+  "n": 1456,
+  "options": [
+    {
+      "gain": "16 of the 17 breaks show on the draft, and up to 15 fewer pull requests are thrown out in a period like Dec 25 to 30.",
+      "how": "A draft also runs, on Linux in six jobs, each test that a changed code file reaches and that takes up to 4 minutes.",
+      "id": "up-to-four-minutes",
+      "key": "a",
+      "label": "Tests up to 4 minutes",
+      "lose": "A draft uses about 15 more runner minutes, and in 3 of 40 drafts it ends up to 5 minutes later than now.",
+      "source": "(measured 2026-12-30, picker replay on 40 merged pull requests, median)"
+    },
+    {
+      "gain": "Up to 27 of the 36 breaks show on the draft.",
+      "how": "As option a, and also the waiting page's browser tests and the whole guard suite when the change touches them.",
+      "id": "plus-browser-and-guard",
+      "key": "b",
+      "label": "Option a plus browser and guard tests",
+      "lose": "About one draft in five uses 20 to 56 more runner minutes, and its jobs end at 11 to 13 minutes.",
+      "source": "(measured 2026-12-30, 9 of 40 merged pull requests, step times of 40 green queue runs)"
+    },
+    {
+      "gain": "6 of the 17 breaks show on the draft for under 5 runner minutes.",
+      "how": "A draft also runs the three tests that broke the queue more than once, when the change reaches them.",
+      "id": "three-repeat-tests",
+      "key": "c",
+      "label": "Only the three repeat tests",
+      "lose": "A break in any other reached test still shows first in the merge queue.",
+      "source": "docs/debts/reached-suite-red-in-queue.md"
+    },
+    {
+      "gain": "Drafts stay as light as they are now.",
+      "how": "Reached tests wait for the merge queue.",
+      "id": "keep-as-is",
+      "key": "d",
+      "label": "Keep it as it is",
+      "lose": "About three pull requests a day still leave the queue for a break that the draft had found and skipped.",
+      "source": "(measured 2026-12-30, 17 breaks in the merge queue runs of Dec 25 to 30)"
+    }
+  ],
+  "port": false,
+  "rank": 16,
+  "rankAt": "2026-12-30T15:28:32-06:00",
+  "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
+  "recommended": "a",
+  "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Drafts run reached tests?",
+  "shown": [
+    {
+      "id": "up-to-four-minutes",
+      "key": "a",
+      "label": "Tests up to 4 minutes"
+    },
+    {
+      "id": "plus-browser-and-guard",
+      "key": "b",
+      "label": "Option a plus browser and guard tests"
+    },
+    {
+      "id": "three-repeat-tests",
+      "key": "c",
+      "label": "Only the three repeat tests"
+    },
+    {
+      "id": "keep-as-is",
+      "key": "d",
+      "label": "Keep it as it is"
+    }
+  ],
+  "status": "open",
+  "title": "Should a draft also run the tests that a change reaches but does not edit?",
+  "why": "It shows 16 of the 17 missed breaks early, and its jobs mostly end before the draft's lint checks do."
+}

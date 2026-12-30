@@ -1,0 +1,65 @@
+{
+  "added": "2026-12-30T15:24:08-06:00",
+  "alone": true,
+  "context": "Goal: a session does not act on a carried fact whose source has since changed on main.\nProblem (rule): nothing can force the check before the first act without a hook on every tool call, which the rules ban.\nBased on (notes): only 36 of 718 file-backed facts in 499 local handoffs name a commit, so an automatic check covers few of them.\nBased on (notes): the note after a summary says to check each fact but gives no command.\nBased on (notes): the handoff instructions point to a record that other repos cannot open.\nDeparts from: main says only to check each fact \u2014 the note also gives the command that shows whether its source changed, and the broken pointer is fixed.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+  "home": "step handoff-checked-stamp",
+  "kind": "decision",
+  "n": 1453,
+  "options": [
+    {
+      "gain": "Sessions in every repo see how to check, with no new process.",
+      "how": "Put the one-line change check in the after-compaction note and fix the broken pointer.",
+      "id": "stale-facts-text-fix",
+      "key": "a",
+      "label": "Add the check command to the note",
+      "lose": "It is still advice, so a session can skip it.",
+      "source": "hooks/swlshiv_precompaction.py:1637"
+    },
+    {
+      "gain": "Changed facts are marked automatically, and marking them checked again needs a read.",
+      "how": "At compaction, remove the checked date from each fact whose source changed and list those first.",
+      "id": "stale-facts-strip-stamps",
+      "key": "b",
+      "label": "Unmark facts whose source changed",
+      "lose": "It covers only about one fact in twenty.",
+      "source": "unmeasured: checked the lane's count of 36 of 718; the refuter's pattern match was not verified"
+    },
+    {
+      "gain": "No work and no new text.",
+      "how": "Build nothing.",
+      "id": "stale-facts-drop",
+      "key": "c",
+      "label": "Drop it",
+      "lose": "The broken pointer stays and sessions get no check command.",
+      "source": "hooks/precompact_handoff_prompt.md:157"
+    }
+  ],
+  "port": false,
+  "rank": 42,
+  "rankAt": "2026-12-30T15:24:08-06:00",
+  "rankWhy": "Nothing is stopped; it helps every session.",
+  "recommended": "a",
+  "ref": "premise lines (facts carried in a session's handoff); the after-compaction note in hooks/swlshiv_precompaction.py",
+  "repo": "swlshiv/claude-settings",
+  "short": "Re-check old facts?",
+  "shown": [
+    {
+      "id": "stale-facts-text-fix",
+      "key": "a",
+      "label": "Add the check command to the note"
+    },
+    {
+      "id": "stale-facts-strip-stamps",
+      "key": "b",
+      "label": "Unmark facts whose source changed"
+    },
+    {
+      "id": "stale-facts-drop",
+      "key": "c",
+      "label": "Drop it"
+    }
+  ],
+  "status": "open",
+  "title": "After a summary, how hard should we push a session to re-check old facts?",
+  "why": "It helps every session in every repo at no running cost, while automatic marking would reach only about one fact in twenty."
+}

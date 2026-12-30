@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-30T15:24:08-06:00",
+  "alone": true,
+  "context": "Goal: clear the throwaway test session now that its result is recorded.\nProblem (rule): the lane reports that its archive tool runs only after your explicit yes.\nBased on (notes): the test result is merged on main.\nBased on (notes): the lane says the session committed nothing and only changed a local settings file in its own worktree.\nDeparts from: main has the result but the idle session is still listed \u2014 archiving removes it and its worktree.\nWaiting on: nothing stopped; you pick, then the lane archives it or not.",
+  "home": "step archive-merged-lanes-unasked",
+  "kind": "decision",
+  "n": 1454,
+  "options": [
+    {
+      "gain": "The session and its worktree are gone from your list.",
+      "how": "The lane archives the session.",
+      "id": "archive-test-yes",
+      "key": "a",
+      "label": "Yes, archive it",
+      "lose": "Its local settings file goes with the worktree.",
+      "source": "unmeasured: checked the lane's mail; the session's worktree was not read"
+    },
+    {
+      "gain": "You can still open the session and look at it.",
+      "how": "Nothing changes.",
+      "id": "archive-test-no",
+      "key": "b",
+      "label": "No, keep it",
+      "lose": "One idle session stays in your list.",
+      "source": "unmeasured: checked the lane's mail; the session list was not read"
+    }
+  ],
+  "port": false,
+  "rank": 50,
+  "rankAt": "2026-12-30T15:24:08-06:00",
+  "rankWhy": "Nothing is stopped; it only clears one test session.",
+  "recommended": "a",
+  "ref": "local_73a5db91-831a-40b4-8e7b-e9d38b8c14c6 (the idle-compaction test session); PR 6098 (the test's result, merged)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Archive test session?",
+  "shown": [
+    {
+      "id": "archive-test-yes",
+      "key": "a",
+      "label": "Yes, archive it"
+    },
+    {
+      "id": "archive-test-no",
+      "key": "b",
+      "label": "No, keep it"
+    }
+  ],
+  "status": "open",
+  "title": "Archive the throwaway session used for the idle summary test?",
+  "why": "Its result is saved and the archive can be undone."
+}

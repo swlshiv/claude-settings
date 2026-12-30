@@ -1,0 +1,67 @@
+{
+  "added": "2026-12-30T15:24:08-06:00",
+  "alone": true,
+  "checked_with": "local_383fd065-4193-45f5-a479-86038c20391b",
+  "context": "Goal: q_max passes the strict compliance run, which it needs before CI goes back on.\nProblem (rule): 324 old q_max decision record names are over the 32 character limit.\nBased on (read): The pull request check refuses only new long names, but the strict run counts the old ones too.\nBased on (notes): The count of 324 comes from a q_max probe run on Dec 28.\nDeparts from: q_max keeps its old long record names - they would be renamed to fit the limit.\nWaiting on: A passing strict run for q_max; you pick, then a q_max lane acts.",
+  "home": "step compliance-probes-rerun-child",
+  "kind": "decision",
+  "n": 1451,
+  "options": [
+    {
+      "gain": "q_max passes this check the same way other repos do.",
+      "how": "A q_max lane renames every long record and updates each place that cites it.",
+      "id": "rename-all-old-records",
+      "key": "a",
+      "label": "Rename them all and fix the cites",
+      "lose": "It is a large change that can clash with open q_max work, and a missed cite would point nowhere.",
+      "source": "unmeasured: checked mail 4682b42c68a2, which gives the count only; the cites were not counted"
+    },
+    {
+      "gain": "No file is renamed.",
+      "how": "A dated exception with your words lets the old names pass, while new names still follow the limit.",
+      "id": "excuse-old-qmax-names",
+      "key": "b",
+      "label": "Excuse the old names for q_max",
+      "lose": "q_max keeps a permanent difference from the shared rule, and long names stay cut off on screen.",
+      "source": "docs/decisions/strict-run.md, The exception list; lint/check_record_slugs.py:4",
+      "widens": true
+    },
+    {
+      "gain": "No work is spent on it now.",
+      "how": "No file is renamed and no exception is written.",
+      "id": "leave-qmax-failing",
+      "key": "c",
+      "label": "Leave them and accept the failure for now",
+      "lose": "The strict run keeps failing, so q_max CI cannot go back on.",
+      "source": "lint/compliance_probes.py, probe_slugs; docs/decisions/private-repos-no-ci.md, 2026-12-22 ruling"
+    }
+  ],
+  "port": false,
+  "rank": 36,
+  "rankAt": "2026-12-30T15:24:08-06:00",
+  "rankWhy": "q_max CI cannot go back on until this is settled.",
+  "recommended": "a",
+  "ref": "324 q_max decision records with names over 32 characters; the slugs check (the record name length check)",
+  "repo": "compassdc/q_max",
+  "short": "q_max long record names",
+  "shown": [
+    {
+      "id": "rename-all-old-records",
+      "key": "a",
+      "label": "Rename them all and fix the cites"
+    },
+    {
+      "id": "excuse-old-qmax-names",
+      "key": "b",
+      "label": "Excuse the old names for q_max"
+    },
+    {
+      "id": "leave-qmax-failing",
+      "key": "c",
+      "label": "Leave them and accept the failure for now"
+    }
+  ],
+  "status": "open",
+  "title": "Should q_max rename its old record files whose names are too long?",
+  "why": "Your ruling is that a repo changes to fit the shared rule, and only this option does that and lets q_max pass."
+}

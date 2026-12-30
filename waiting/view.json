@@ -20,26 +20,6 @@
       "note": "would it be better if it were a workflow?",
       "optionId": "keep-high"
     },
-    "audit-from-last-notes-write": {
-      "at": "2026-12-28T06:53:11.958Z",
-      "choice": "a",
-      "followup": true,
-      "item": "audit-from-last-notes-write",
-      "label": "A: Yes",
-      "messages": [
-        {
-          "at": "2026-12-28T06:53:11.958Z",
-          "text": "it was already always like this, no?\n"
-        },
-        {
-          "at": "2026-12-28T06:58:34.385Z",
-          "text": "diff some tests/probes on it first please"
-        }
-      ],
-      "n": 1445,
-      "note": "it was already always like this, no?\n",
-      "optionId": "read-from-last-notes"
-    },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
       "choice": "none",
@@ -861,6 +841,57 @@
     }
   },
   "items": {
+    "archive-idle-test-session": {
+      "added": "2026-12-30T15:24:08-06:00",
+      "alone": true,
+      "context": "Goal: clear the throwaway test session now that its result is recorded.\nProblem (rule): the lane reports that its archive tool runs only after your explicit yes.\nBased on (notes): the test result is merged on main.\nBased on (notes): the lane says the session committed nothing and only changed a local settings file in its own worktree.\nDeparts from: main has the result but the idle session is still listed \u2014 archiving removes it and its worktree.\nWaiting on: nothing stopped; you pick, then the lane archives it or not.",
+      "home": "step archive-merged-lanes-unasked",
+      "kind": "decision",
+      "n": 1454,
+      "options": [
+        {
+          "gain": "The session and its worktree are gone from your list.",
+          "how": "The lane archives the session.",
+          "id": "archive-test-yes",
+          "key": "a",
+          "label": "Yes, archive it",
+          "lose": "Its local settings file goes with the worktree.",
+          "source": "unmeasured: checked the lane's mail; the session's worktree was not read"
+        },
+        {
+          "gain": "You can still open the session and look at it.",
+          "how": "Nothing changes.",
+          "id": "archive-test-no",
+          "key": "b",
+          "label": "No, keep it",
+          "lose": "One idle session stays in your list.",
+          "source": "unmeasured: checked the lane's mail; the session list was not read"
+        }
+      ],
+      "port": false,
+      "rank": 50,
+      "rankAt": "2026-12-30T15:24:08-06:00",
+      "rankWhy": "Nothing is stopped; it only clears one test session.",
+      "recommended": "a",
+      "ref": "local_73a5db91-831a-40b4-8e7b-e9d38b8c14c6 (the idle-compaction test session); PR 6098 (the test's result, merged)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Archive test session?",
+      "shown": [
+        {
+          "id": "archive-test-yes",
+          "key": "a",
+          "label": "Yes, archive it"
+        },
+        {
+          "id": "archive-test-no",
+          "key": "b",
+          "label": "No, keep it"
+        }
+      ],
+      "status": "open",
+      "title": "Archive the throwaway session used for the idle summary test?",
+      "why": "Its result is saved and the archive can be undone."
+    },
     "audit-at-medium-effort": {
       "added": "2026-12-28T05:35:00Z",
       "alone": true,
@@ -940,80 +971,200 @@
       "title": "Run the real handoff check at medium effort from now on?",
       "why": "It saves about a quarter of the check's model time."
     },
-    "audit-from-last-notes-write": {
-      "added": "2026-12-28T06:52:00Z",
+    "behind-main-bring-in": {
+      "added": "2026-12-30T15:24:08-06:00",
       "alone": true,
-      "context": "Goal: a faster notes audit at the same effort\nProblem (goal): your yes rested on a wrong figure of about half the work saved, and the real saving is about a sixth, so do you still want it?\nBased on (notes): the speed-test session reports that in five pairs of runs the shorter audit took less model time by about a sixth, measured Dec 28\nDeparts from: main has the audit read from the previous compaction on \u2014 it reads from the last full notes write on, or from the previous compaction when there is none\nWaiting on: nothing stopped; nothing is built until you answer",
-      "earlier": [
-        {
-          "replied": "2026-12-28T06:54:39Z",
-          "reply": "No, not until now. Today the audit reads the record from the previous compaction on. With your Yes it reads from the last full notes write, which is usually later. I am telling the speed-test session to build it."
-        }
-      ],
-      "home": "step handoff-audit-prepared-list",
+      "context": "Goal: a long-lived session does not keep working on an old copy of main.\nProblem (goal): only the warning half is built, and the other half moves a session's own work, so it needs your word.\nBased on (notes): the step records your Nov 17 words, relayed by the consultant, that those sessions should have brought in main on their own.\nBased on (ruling): on Dec 27 you picked a warning after 20 merged pull requests, which moves nothing.\nDeparts from: main only tells the session it is behind \u2014 it would also merge main in when nothing clashes and nothing is unsaved.\nWaiting on: nothing stopped; you pick, then a session plans it or closes the step.",
+      "home": "step lane-brings-main-in-when-behind",
       "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-28T06:53:11.958Z",
-        "choice": "a",
-        "followup": true,
-        "messages": [
-          {
-            "at": "2026-12-28T06:53:11.958Z",
-            "text": "it was already always like this, no?\n"
-          },
-          {
-            "at": "2026-12-28T06:58:34.385Z",
-            "text": "diff some tests/probes on it first please"
-          }
-        ],
-        "note": "it was already always like this, no?\n"
-      },
-      "n": 1445,
+      "n": 1455,
       "options": [
         {
-          "gain": "A little less wait after each compaction, about 22 seconds in the test.",
-          "how": "The audit still runs once after each compaction and reads all your messages, but reads the rest of the record only from the last full notes write.",
-          "id": "read-from-last-notes",
+          "gain": "Sessions would catch up without you or a reminder.",
+          "how": "A session writes a plan, has 2 or 3 refuters test it and brings it back before building.",
+          "id": "plan-bring-main-in",
           "key": "a",
-          "label": "Yes",
-          "lose": "The audit sometimes misses an older fact you did not type, such as a label a pull request needs.",
-          "source": "the speed-test session's measure of Dec 28, five pairs of runs"
+          "label": "Plan it, then show you",
+          "lose": "It costs a planning session, and a merge nobody watched can change what a session is testing.",
+          "source": "unmeasured: checked roadmap/data/steps/lane-brings-main-in-when-behind.json; it gives no cost"
         },
         {
-          "gain": "The audit keeps catching older facts, and there is no new code to look after.",
-          "how": "The audit keeps reading from the previous compaction on.",
-          "id": "read-as-now",
+          "gain": "Nothing ever moves a session's work by itself.",
+          "how": "The step is closed with the warning as its result.",
+          "id": "keep-warning-only",
           "key": "b",
-          "label": "No",
-          "lose": "The wait after each compaction stays as long as now.",
-          "source": "the speed-test session's measure of Dec 28 on its Mac"
+          "label": "Keep the warning only",
+          "lose": "A session that ignores the warning stays behind.",
+          "source": "unmeasured: checked the lane handoff; it records no ignored warning"
         }
       ],
       "port": false,
-      "rank": 17,
-      "rankAt": "2026-12-28T07:13:00Z",
-      "rankWhy": "You asked for a faster audit and the test is done.",
-      "recommended": "b",
-      "ref": "step handoff-audit-prepared-list, a faster notes audit",
-      "replied": "2026-12-28T07:13:00Z",
-      "reply": "I had the saving wrong: it is about a sixth of the audit's work, not half. More tests are done and nothing is built. Please pick again.",
+      "rank": 44,
+      "rankAt": "2026-12-30T15:24:08-06:00",
+      "rankWhy": "Half of an asked-for step is unbuilt and has no session.",
+      "recommended": "a",
+      "ref": "step lane-brings-main-in-when-behind (sessions catching up with main); PR 6052 (the warning, merged)",
       "repo": "swlshiv/claude-settings",
-      "short": "Faster audit?",
+      "short": "Bring main in by itself?",
       "shown": [
         {
-          "id": "read-from-last-notes",
+          "id": "plan-bring-main-in",
           "key": "a",
-          "label": "Yes"
+          "label": "Plan it, then show you"
         },
         {
-          "id": "read-as-now",
+          "id": "keep-warning-only",
           "key": "b",
-          "label": "No"
+          "label": "Keep the warning only"
         }
       ],
       "status": "open",
-      "title": "Should the shorter audit still be built, now that it saves only about 22 seconds?",
-      "why": "The real saving is small and the shorter audit can miss older facts."
+      "title": "Should a session that falls behind main also bring main in by itself?",
+      "why": "You asked for it once, and a plan shows the risk before anything moves."
+    },
+    "compaction-stale-facts": {
+      "added": "2026-12-30T15:24:08-06:00",
+      "alone": true,
+      "context": "Goal: a session does not act on a carried fact whose source has since changed on main.\nProblem (rule): nothing can force the check before the first act without a hook on every tool call, which the rules ban.\nBased on (notes): only 36 of 718 file-backed facts in 499 local handoffs name a commit, so an automatic check covers few of them.\nBased on (notes): the note after a summary says to check each fact but gives no command.\nBased on (notes): the handoff instructions point to a record that other repos cannot open.\nDeparts from: main says only to check each fact \u2014 the note also gives the command that shows whether its source changed, and the broken pointer is fixed.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+      "home": "step handoff-checked-stamp",
+      "kind": "decision",
+      "n": 1453,
+      "options": [
+        {
+          "gain": "Sessions in every repo see how to check, with no new process.",
+          "how": "Put the one-line change check in the after-compaction note and fix the broken pointer.",
+          "id": "stale-facts-text-fix",
+          "key": "a",
+          "label": "Add the check command to the note",
+          "lose": "It is still advice, so a session can skip it.",
+          "source": "hooks/swlshiv_precompaction.py:1637"
+        },
+        {
+          "gain": "Changed facts are marked automatically, and marking them checked again needs a read.",
+          "how": "At compaction, remove the checked date from each fact whose source changed and list those first.",
+          "id": "stale-facts-strip-stamps",
+          "key": "b",
+          "label": "Unmark facts whose source changed",
+          "lose": "It covers only about one fact in twenty.",
+          "source": "unmeasured: checked the lane's count of 36 of 718; the refuter's pattern match was not verified"
+        },
+        {
+          "gain": "No work and no new text.",
+          "how": "Build nothing.",
+          "id": "stale-facts-drop",
+          "key": "c",
+          "label": "Drop it",
+          "lose": "The broken pointer stays and sessions get no check command.",
+          "source": "hooks/precompact_handoff_prompt.md:157"
+        }
+      ],
+      "port": false,
+      "rank": 42,
+      "rankAt": "2026-12-30T15:24:08-06:00",
+      "rankWhy": "Nothing is stopped; it helps every session.",
+      "recommended": "a",
+      "ref": "premise lines (facts carried in a session's handoff); the after-compaction note in hooks/swlshiv_precompaction.py",
+      "repo": "swlshiv/claude-settings",
+      "short": "Re-check old facts?",
+      "shown": [
+        {
+          "id": "stale-facts-text-fix",
+          "key": "a",
+          "label": "Add the check command to the note"
+        },
+        {
+          "id": "stale-facts-strip-stamps",
+          "key": "b",
+          "label": "Unmark facts whose source changed"
+        },
+        {
+          "id": "stale-facts-drop",
+          "key": "c",
+          "label": "Drop it"
+        }
+      ],
+      "status": "open",
+      "title": "After a summary, how hard should we push a session to re-check old facts?",
+      "why": "It helps every session in every repo at no running cost, while automatic marking would reach only about one fact in twenty."
+    },
+    "draft-runs-reached-tests": {
+      "added": "2026-12-30T15:28:32-06:00",
+      "alone": true,
+      "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): about half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft had found and left out, and your Dec 13 ruling keeps those tests off drafts.\nBased on (notes): the CI speed lane measured that 17 of the 36 real breaks that first showed in the merge queue from Dec 25 to Dec 30 sit in tests that the change reached and did not edit.\nBased on (notes): it measured that those 17 breaks threw away 58 queue runs of other pull requests, which covered 217 minutes of clock time.\nBased on (notes): it reports that decision draft-until-reviewed has a draft run the tests a pull request edits, and a reached test wait for the merge queue.\nDeparts from: a draft runs only the tests that the change edits, plus two named suites \u2014 it also runs the reached tests that your pick names, on Linux.\nWaiting on: the lane's build of the wider draft run; the CI speed lane acts next.\nThe merge queue runs every test under every option. Actions minutes are free in this repo. Draft lint checks take a median of 12.9 minutes, so a new job that ends sooner adds no wait. Replay: each red queue commit's own test picker, and 40 merged pull requests for the cost. In 3 of the 17, main had also changed the failing test, so a draft may have missed them. One more of the 17 was red for a second reason that option a would not show. Option a needs a time table for all suites, since today's table lists 41 files and the sample reaches 210.",
+      "home": "step draft-runs-reached-tests",
+      "kind": "decision",
+      "n": 1456,
+      "options": [
+        {
+          "gain": "16 of the 17 breaks show on the draft, and up to 15 fewer pull requests are thrown out in a period like Dec 25 to 30.",
+          "how": "A draft also runs, on Linux in six jobs, each test that a changed code file reaches and that takes up to 4 minutes.",
+          "id": "up-to-four-minutes",
+          "key": "a",
+          "label": "Tests up to 4 minutes",
+          "lose": "A draft uses about 15 more runner minutes, and in 3 of 40 drafts it ends up to 5 minutes later than now.",
+          "source": "(measured 2026-12-30, picker replay on 40 merged pull requests, median)"
+        },
+        {
+          "gain": "Up to 27 of the 36 breaks show on the draft.",
+          "how": "As option a, and also the waiting page's browser tests and the whole guard suite when the change touches them.",
+          "id": "plus-browser-and-guard",
+          "key": "b",
+          "label": "Option a plus browser and guard tests",
+          "lose": "About one draft in five uses 20 to 56 more runner minutes, and its jobs end at 11 to 13 minutes.",
+          "source": "(measured 2026-12-30, 9 of 40 merged pull requests, step times of 40 green queue runs)"
+        },
+        {
+          "gain": "6 of the 17 breaks show on the draft for under 5 runner minutes.",
+          "how": "A draft also runs the three tests that broke the queue more than once, when the change reaches them.",
+          "id": "three-repeat-tests",
+          "key": "c",
+          "label": "Only the three repeat tests",
+          "lose": "A break in any other reached test still shows first in the merge queue.",
+          "source": "docs/debts/reached-suite-red-in-queue.md"
+        },
+        {
+          "gain": "Drafts stay as light as they are now.",
+          "how": "Reached tests wait for the merge queue.",
+          "id": "keep-as-is",
+          "key": "d",
+          "label": "Keep it as it is",
+          "lose": "About three pull requests a day still leave the queue for a break that the draft had found and skipped.",
+          "source": "(measured 2026-12-30, 17 breaks in the merge queue runs of Dec 25 to 30)"
+        }
+      ],
+      "port": false,
+      "rank": 16,
+      "rankAt": "2026-12-30T15:28:32-06:00",
+      "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
+      "recommended": "a",
+      "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Drafts run reached tests?",
+      "shown": [
+        {
+          "id": "up-to-four-minutes",
+          "key": "a",
+          "label": "Tests up to 4 minutes"
+        },
+        {
+          "id": "plus-browser-and-guard",
+          "key": "b",
+          "label": "Option a plus browser and guard tests"
+        },
+        {
+          "id": "three-repeat-tests",
+          "key": "c",
+          "label": "Only the three repeat tests"
+        },
+        {
+          "id": "keep-as-is",
+          "key": "d",
+          "label": "Keep it as it is"
+        }
+      ],
+      "status": "open",
+      "title": "Should a draft also run the tests that a change reaches but does not edit?",
+      "why": "It shows 16 of the 17 missed breaks early, and its jobs mostly end before the draft's lint checks do."
     },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
@@ -1134,6 +1285,240 @@
       "title": "Should the guard refuse the other commands that can still change your live files?",
       "why": "Live files should change only when you asked for it."
     },
+    "home-ci-reads-adblock": {
+      "added": "2026-12-30T15:24:08-06:00",
+      "alone": true,
+      "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
+      "context": "Goal: The home repo's CI can build the ad-list image, which needs code from the ad blocker repo.\nProblem (goal): The home CI job for that image is not built, because no way to read the other private repo has been picked.\nBased on (notes): The old cloud lane recommended the access setting on Dec 28, and nothing here rechecked it.\nBased on (assumed): That setting shares actions and workflows between your private repos, so the home job may need the ad blocker repo to offer one.\nDeparts from: main records no way for the home repo to read the ad blocker repo - this picks one.\nWaiting on: The home image job; you pick, then a home lane builds it, and CI itself stays off until you say yes.",
+      "home": "step c-ci-reactivate-private-repo-ci",
+      "kind": "decision",
+      "n": 1447,
+      "options": [
+        {
+          "gain": "There is no key to store or renew.",
+          "how": "You set the ad blocker repo's Actions access to 'Accessible from repositories owned by the user'.",
+          "id": "actions-access-setting",
+          "key": "a",
+          "label": "Turn on the Actions access setting",
+          "lose": "Your other private repos can also use that repo's actions, and you have to click the setting yourself.",
+          "source": "handoffs/port-2026-12-30/child-repo-pass.md:42 and :46; the reach of the setting is unmeasured: checked the lane notes only, which give no test of it"
+        },
+        {
+          "gain": "Only the home repo gets access, and it can check out the code directly.",
+          "how": "A key that can only read the ad blocker repo is kept as a secret in the home repo.",
+          "id": "read-only-deploy-key",
+          "key": "b",
+          "label": "Add a read-only deploy key",
+          "lose": "You have one more secret to create, keep and replace.",
+          "source": "unmeasured: checked handoffs/port-2026-12-30/child-repo-pass.md:43, which names the option and gives no cost"
+        },
+        {
+          "gain": "Nothing has to be set up or shared.",
+          "how": "The CI coverage check gets a dated exception for the image, with your words quoted in it.",
+          "id": "dated-exception",
+          "key": "c",
+          "label": "Give the home repo a dated exception",
+          "lose": "The ad-list image goes untested in CI.",
+          "source": "handoffs/port-2026-12-30/child-repo-pass.md:44; docs/decisions/strict-run.md, Picks (an exception row needs your dated grant)",
+          "widens": true
+        }
+      ],
+      "port": false,
+      "rank": 20,
+      "rankAt": "2026-12-30T15:24:08-06:00",
+      "rankWhy": "A home CI job waits on this pick.",
+      "recommended": "a",
+      "ref": "row ci-coverage (the check that every test runs in CI); swlshiv/ios-adblock (the ad blocker repo)",
+      "repo": "swlshiv/home",
+      "short": "Home CI reads adblock",
+      "shown": [
+        {
+          "id": "actions-access-setting",
+          "key": "a",
+          "label": "Turn on the Actions access setting"
+        },
+        {
+          "id": "read-only-deploy-key",
+          "key": "b",
+          "label": "Add a read-only deploy key"
+        },
+        {
+          "id": "dated-exception",
+          "key": "c",
+          "label": "Give the home repo a dated exception"
+        }
+      ],
+      "status": "open",
+      "title": "How may the home repo's CI read the ad blocker repo?",
+      "why": "It needs no secret and takes one setting, though the lane that builds it must first show that the home job can read what it needs."
+    },
+    "idle-compaction-on": {
+      "added": "2026-12-30T15:24:08-06:00",
+      "alone": true,
+      "context": "Goal: a long session that sat idle comes back summarized, with its handoff written.\nProblem (rule): your ruling turned this off, so only your word turns it on.\nBased on (ruling): you set it off on 2026-11-01 19:27 CST and took the higher token cost of resuming a long idle session.\nBased on (notes): the Claude Code docs say the handoff hooks before and after compaction run on an idle compaction, only in local sessions, after about an hour, at 200,000 tokens or more.\nBased on (notes): our 69-minute test on 2026-12-28 did not compact, most likely because the session was too small.\nDeparts from: main keeps idle summarizing off \u2014 this turns it on for local sessions.\nWaiting on: nothing stopped; you pick, then a session changes the setting or not.",
+      "home": "step idle-compaction-on",
+      "kind": "decision",
+      "n": 1452,
+      "options": [
+        {
+          "gain": "A large idle session comes back summarized, with its handoff written.",
+          "how": "A session sets idleCompaction to true and updates the decision record.",
+          "id": "idle-on",
+          "key": "a",
+          "label": "Turn it on",
+          "lose": "The automatic summary may drop detail, and no live run has shown the hooks firing.",
+          "source": "docs/behaviours/2026-12-28-idle-compaction-test.md"
+        },
+        {
+          "gain": "Your sessions are never summarized just because they sat idle.",
+          "how": "Nothing changes.",
+          "id": "idle-off",
+          "key": "b",
+          "label": "Keep it off",
+          "lose": "A large idle session re-sends its whole context at a higher token cost when you return.",
+          "source": "docs/decisions/precompact-handoff.md:11"
+        },
+        {
+          "gain": "You see whether the hooks really run before the setting is on.",
+          "how": "A session leaves a throwaway local session of over 200,000 tokens idle for an hour, then you decide.",
+          "id": "idle-retest-first",
+          "key": "c",
+          "label": "Test once with a large session first",
+          "lose": "It costs one large session and an hour of waiting, and it may miss again.",
+          "source": "unmeasured: checked the 2026-12-28 test record; its session was too small to answer"
+        }
+      ],
+      "port": false,
+      "rank": 38,
+      "rankAt": "2026-12-30T15:24:08-06:00",
+      "rankWhy": "Nothing is stopped; only your word changes your ruling.",
+      "recommended": "a",
+      "ref": "idleCompaction (the setting that summarizes a long idle session) in settings.json; decision precompact-handoff (notes and handoffs around compaction), item 3",
+      "repo": "swlshiv/claude-settings",
+      "short": "Summarize idle sessions?",
+      "shown": [
+        {
+          "id": "idle-on",
+          "key": "a",
+          "label": "Turn it on"
+        },
+        {
+          "id": "idle-off",
+          "key": "b",
+          "label": "Keep it off"
+        },
+        {
+          "id": "idle-retest-first",
+          "key": "c",
+          "label": "Test once with a large session first"
+        }
+      ],
+      "status": "open",
+      "title": "Turn on automatic summarizing of a long session that sits idle?",
+      "why": "The docs say the handoff hooks run on an idle compaction, and keeping it off makes every large idle session pay full price to resume."
+    },
+    "intercom-passes-send-guards": {
+      "added": "2026-12-30T15:45:56-06:00",
+      "alone": true,
+      "context": "Goal: your send guards cover what sessions are told.\nProblem (rule): the brief asked that intercom pass the SendMessage guards, and it calls no SendMessage, so should it stay outside them?\nBased on (notes): decision intercom says route A calls no SendMessage, so those guards never read it, and leaves the point open.\nDeparts from: main leaves the point open \u2014 it records that intercom stays outside the send guards.\nWaiting on: nothing stopped; you pick, then the mods lane records it or plans guards.",
+      "home": "step intercom-pane-direction",
+      "kind": "decision",
+      "n": 1460,
+      "options": [
+        {
+          "gain": "Intercom stays as built, with no new process.",
+          "how": "The decision record says so, and nothing is built.",
+          "id": "stay-outside-guards",
+          "key": "a",
+          "label": "Yes, leave it outside",
+          "lose": "The send guards never see an intercom message.",
+          "source": "docs/decisions/intercom.md:112"
+        },
+        {
+          "gain": "One set of checks for every message.",
+          "how": "The lane plans guard checks on intercom delivery.",
+          "id": "add-guard-checks",
+          "key": "b",
+          "label": "No, add guard checks",
+          "lose": "New guard work, and how to run it from a mod is unproven.",
+          "source": "unmeasured: checked docs/decisions/intercom.md; it names no way"
+        }
+      ],
+      "port": false,
+      "rank": 49,
+      "rankAt": "2026-12-30T15:45:56-06:00",
+      "rankWhy": "Nothing is stopped; it settles an open point.",
+      "recommended": "a",
+      "ref": "step intercom-pane-direction (mods work)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Intercom and guards?",
+      "shown": [
+        {
+          "id": "stay-outside-guards",
+          "key": "a",
+          "label": "Yes, leave it outside"
+        },
+        {
+          "id": "add-guard-checks",
+          "key": "b",
+          "label": "No, add guard checks"
+        }
+      ],
+      "status": "open",
+      "title": "Should intercom messages stay outside the SendMessage guards?",
+      "why": "You type intercom messages yourself, so the guards for agent messages add little."
+    },
+    "intercom-resumed-skips": {
+      "added": "2026-12-30T15:45:56-06:00",
+      "alone": true,
+      "context": "Goal: an intercom message reaches the sessions you mean.\nProblem (goal): should a conversation resumed before the due time be left out, which only you can say?\nBased on (notes): the record says an unfiltered message also reaches a conversation resumed in a process that loaded at or before the due time.\nDeparts from: main delivers to a resumed conversation \u2014 it would be skipped.\nWaiting on: nothing stopped; you pick, then the mods lane changes it or not.",
+      "home": "step intercom-pane-direction",
+      "kind": "decision",
+      "n": 1459,
+      "options": [
+        {
+          "gain": "Only sessions open at the due time get it.",
+          "how": "The load-time fallback skips a resumed conversation, with a test that goes red first.",
+          "id": "skip-resumed",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A session you resumed and still want must be told by hand.",
+          "source": "docs/debts/intercom-resume-gets-message.md"
+        },
+        {
+          "gain": "Nothing to build.",
+          "how": "Nothing changes.",
+          "id": "keep-resumed",
+          "key": "b",
+          "label": "No",
+          "lose": "An old conversation you resume can get a message you meant for others.",
+          "source": "docs/debts/intercom-resume-gets-message.md"
+        }
+      ],
+      "port": false,
+      "rank": 47,
+      "rankAt": "2026-12-30T15:45:56-06:00",
+      "rankWhy": "Nothing is stopped; only you can say who should get it.",
+      "recommended": "a",
+      "ref": "step intercom-pane-direction (mods work)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Resumed gets intercom?",
+      "shown": [
+        {
+          "id": "skip-resumed",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "keep-resumed",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should a resumed conversation skip an unfiltered intercom message?",
+      "why": "Messages should go to the sessions open when they are due."
+    },
     "mail-waiter-listens-longer": {
       "added": "2026-12-28T06:28:00Z",
       "alone": true,
@@ -1243,6 +1628,57 @@
       "title": "How should a session waiting on you keep listening?",
       "why": "It removes the limit and the empty wakes, if the cloud test passes."
     },
+    "mods-leftovers-build": {
+      "added": "2026-12-30T15:45:56-06:00",
+      "alone": true,
+      "context": "Goal: finish the mods work that is left.\nProblem (goal): should the mods lane build the three leftovers, which it builds only if you ask?\nBased on (notes): the lane reports that the plain-diff filter does not catch terraform.tfstate, .kube/config, wp-config.php or AuthKey_*.p8 by name.\nDeparts from: main shows those files in the diff pane, leaves decision-watch leftovers and has one wrong code comment \u2014 the lane fixes all three.\nWaiting on: nothing stopped; you pick, then the mods lane builds or drops it.",
+      "home": "step cloud-mod-bands-missing",
+      "kind": "decision",
+      "n": 1458,
+      "options": [
+        {
+          "gain": "Those files stay hidden and the leftovers go.",
+          "how": "The mods lane builds all three, each reviewed.",
+          "id": "build-mods-leftovers",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A few more pull requests and reviews run on your usage.",
+          "source": "unmeasured: checked the lane mail; it gives no cost"
+        },
+        {
+          "gain": "No more work now.",
+          "how": "Nothing is built.",
+          "id": "leave-mods-leftovers",
+          "key": "b",
+          "label": "No",
+          "lose": "Those files can still show in the pane.",
+          "source": "docs/debts/notes.md:186"
+        }
+      ],
+      "port": false,
+      "rank": 46,
+      "rankAt": "2026-12-30T15:45:56-06:00",
+      "rankWhy": "Nothing is stopped; the lane waits for your word.",
+      "recommended": "a",
+      "ref": "step cloud-mod-bands-missing (mods work)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Build mods leftovers?",
+      "shown": [
+        {
+          "id": "build-mods-leftovers",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "leave-mods-leftovers",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the mods lane build the three unbuilt mods leftovers?",
+      "why": "It closes a known way for secret files to show in the pane."
+    },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
       "alone": true,
@@ -1340,6 +1776,139 @@
       ],
       "title": "Add the checks key on the Windows PC"
     },
+    "qmax-batch-only-ci": {
+      "added": "2026-12-30T15:24:08-06:00",
+      "alone": true,
+      "checked_with": "local_383fd065-4193-45f5-a479-86038c20391b",
+      "context": "Goal: q_max CI follows the shared CI form, so that CI can be switched on.\nProblem (rule): Nine q_max CI jobs run only for batch branches, which your 2026-10-12 spend ruling set and the shared form does not allow.\nBased on (notes): On Dec 28 you said CI stays off in q_max until it passes the CI hygiene check.\nBased on (ruling): On Dec 23 you kept the paid live model check on batches only, and no option here changes that.\nBased on (notes): A q_max audit on Dec 28 reported the nine jobs, and the file was not reread here.\nDeparts from: q_max runs those jobs only for batches \u2014 they would also run for a single ready pull request.\nWaiting on: Switching q_max CI on; you pick, then a q_max lane makes the change.",
+      "home": "step qmax-ci-batch-heads",
+      "kind": "decision",
+      "n": 1450,
+      "options": [
+        {
+          "gain": "Nothing live changes until you say yes to CI.",
+          "how": "The unpushed CI-on commit removes the batch limit, except on the paid check, and D-762 stays until CI is on.",
+          "id": "drop-clause-in-ci-on-commit",
+          "key": "a",
+          "label": "Drop the limit in the commit that turns CI on",
+          "lose": "The audit keeps reporting this gap until then.",
+          "source": "unmeasured: checked mail 16d66af48928; it states this option and measures nothing"
+        },
+        {
+          "gain": "The live file and its record match the shared form at once.",
+          "how": "A q_max pull request removes the batch limit, except on the paid check, and rewrites the ruling.",
+          "id": "drop-clause-now",
+          "key": "b",
+          "label": "Drop the limit now and rewrite D-762",
+          "lose": "A ruling of yours changes while CI is still off and nothing can show the result.",
+          "source": "unmeasured: checked mail 16d66af48928; it states this option and measures nothing"
+        },
+        {
+          "gain": "CI spends the fewest minutes once it is on.",
+          "how": "q_max keeps D-762 and its CI file as they are.",
+          "id": "keep-batch-only",
+          "key": "c",
+          "label": "Keep CI on batches only",
+          "lose": "q_max fails the CI hygiene check, so by your Dec 28 answer its CI stays off.",
+          "source": "skills/ci-hygiene/SKILL.md:578"
+        }
+      ],
+      "port": false,
+      "rank": 34,
+      "rankAt": "2026-12-30T15:24:08-06:00",
+      "rankWhy": "q_max CI cannot go back on until this is settled.",
+      "recommended": "a",
+      "ref": "D-762 (q_max ruling: only a batch runs CI); .github/workflows/checks.yml (q_max CI file)",
+      "repo": "compassdc/q_max",
+      "short": "q_max CI batch-only",
+      "shown": [
+        {
+          "id": "drop-clause-in-ci-on-commit",
+          "key": "a",
+          "label": "Drop the limit in the commit that turns CI on"
+        },
+        {
+          "id": "drop-clause-now",
+          "key": "b",
+          "label": "Drop the limit now and rewrite D-762"
+        },
+        {
+          "id": "keep-batch-only",
+          "key": "c",
+          "label": "Keep CI on batches only"
+        }
+      ],
+      "status": "open",
+      "title": "Should q_max CI run on every ready pull request, not only on batches?",
+      "why": "It gets q_max to a passing check without changing a live ruling before CI is on."
+    },
+    "qmax-long-record-names": {
+      "added": "2026-12-30T15:24:08-06:00",
+      "alone": true,
+      "checked_with": "local_383fd065-4193-45f5-a479-86038c20391b",
+      "context": "Goal: q_max passes the strict compliance run, which it needs before CI goes back on.\nProblem (rule): 324 old q_max decision record names are over the 32 character limit.\nBased on (read): The pull request check refuses only new long names, but the strict run counts the old ones too.\nBased on (notes): The count of 324 comes from a q_max probe run on Dec 28.\nDeparts from: q_max keeps its old long record names - they would be renamed to fit the limit.\nWaiting on: A passing strict run for q_max; you pick, then a q_max lane acts.",
+      "home": "step compliance-probes-rerun-child",
+      "kind": "decision",
+      "n": 1451,
+      "options": [
+        {
+          "gain": "q_max passes this check the same way other repos do.",
+          "how": "A q_max lane renames every long record and updates each place that cites it.",
+          "id": "rename-all-old-records",
+          "key": "a",
+          "label": "Rename them all and fix the cites",
+          "lose": "It is a large change that can clash with open q_max work, and a missed cite would point nowhere.",
+          "source": "unmeasured: checked mail 4682b42c68a2, which gives the count only; the cites were not counted"
+        },
+        {
+          "gain": "No file is renamed.",
+          "how": "A dated exception with your words lets the old names pass, while new names still follow the limit.",
+          "id": "excuse-old-qmax-names",
+          "key": "b",
+          "label": "Excuse the old names for q_max",
+          "lose": "q_max keeps a permanent difference from the shared rule, and long names stay cut off on screen.",
+          "source": "docs/decisions/strict-run.md, The exception list; lint/check_record_slugs.py:4",
+          "widens": true
+        },
+        {
+          "gain": "No work is spent on it now.",
+          "how": "No file is renamed and no exception is written.",
+          "id": "leave-qmax-failing",
+          "key": "c",
+          "label": "Leave them and accept the failure for now",
+          "lose": "The strict run keeps failing, so q_max CI cannot go back on.",
+          "source": "lint/compliance_probes.py, probe_slugs; docs/decisions/private-repos-no-ci.md, 2026-12-22 ruling"
+        }
+      ],
+      "port": false,
+      "rank": 36,
+      "rankAt": "2026-12-30T15:24:08-06:00",
+      "rankWhy": "q_max CI cannot go back on until this is settled.",
+      "recommended": "a",
+      "ref": "324 q_max decision records with names over 32 characters; the slugs check (the record name length check)",
+      "repo": "compassdc/q_max",
+      "short": "q_max long record names",
+      "shown": [
+        {
+          "id": "rename-all-old-records",
+          "key": "a",
+          "label": "Rename them all and fix the cites"
+        },
+        {
+          "id": "excuse-old-qmax-names",
+          "key": "b",
+          "label": "Excuse the old names for q_max"
+        },
+        {
+          "id": "leave-qmax-failing",
+          "key": "c",
+          "label": "Leave them and accept the failure for now"
+        }
+      ],
+      "status": "open",
+      "title": "Should q_max rename its old record files whose names are too long?",
+      "why": "Your ruling is that a repo changes to fit the shared rule, and only this option does that and lets q_max pass."
+    },
     "rotate-gh-token": {
       "added": "2026-12-28T01:19:00Z",
       "command": {
@@ -1347,7 +1916,6 @@
         "powershell": "gh auth login -h github.com -p https -w"
       },
       "context": "Goal: nobody who can read your Mac's files or process list can act as your GitHub account shivinate7.\nThe fix that keeps a new token out of the process list is now released, so you can do this.\nThe old token stays exposed until you replace it.\nPick a quiet moment: revoking may also sign out the same tool on your other machines.\nWhy yours: revoking and signing in need your login.",
-      "dismissed": "2026-12-28T06:26:57.240Z",
       "earlier": [
         {
           "answer": {
@@ -1400,7 +1968,6 @@
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (ruling): decisions/pr-close-needs-reason (time unknown), may be stale: it quotes your Dec 26 comment on this card, and the mechanical gap it put first is now closed.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.\nThe trial run you asked for wrote nothing and had no read errors.",
-      "dismissed": "2026-12-28T06:27:02.562Z",
       "earlier": [
         {
           "answer": {
@@ -1476,9 +2043,9 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-28T06:53:11.958Z",
+    "lastSend": "2026-12-30T15:39:00-06:00",
     "page": {
-      "checked": "Rebuilt from git 2026-12-27 on a new account",
+      "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
         "brand": "#b45f06",
         "face": "sans",
@@ -1486,17 +2053,13 @@
       },
       "parked": [],
       "repo": "swlshiv/claude-settings",
-      "writer": "cs triage (cloud session session_017No8sevQdBeDWAJ3Ggdver)"
+      "writer": "cs triage (cloud session session_01CTP6d5zFrC3QdFxD4GTqRv)"
     }
   },
   "receipts": {
     "audit-at-medium-effort": {
       "filed": "2026-12-28T06:44:56Z",
       "read": "2026-12-28T06:44:56Z"
-    },
-    "audit-from-last-notes-write": {
-      "filed": "2026-12-28T06:59:11Z",
-      "read": "2026-12-28T06:59:11Z"
     },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"

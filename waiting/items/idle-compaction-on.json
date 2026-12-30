@@ -1,0 +1,65 @@
+{
+  "added": "2026-12-30T15:24:08-06:00",
+  "alone": true,
+  "context": "Goal: a long session that sat idle comes back summarized, with its handoff written.\nProblem (rule): your ruling turned this off, so only your word turns it on.\nBased on (ruling): you set it off on 2026-11-01 19:27 CST and took the higher token cost of resuming a long idle session.\nBased on (notes): the Claude Code docs say the handoff hooks before and after compaction run on an idle compaction, only in local sessions, after about an hour, at 200,000 tokens or more.\nBased on (notes): our 69-minute test on 2026-12-28 did not compact, most likely because the session was too small.\nDeparts from: main keeps idle summarizing off \u2014 this turns it on for local sessions.\nWaiting on: nothing stopped; you pick, then a session changes the setting or not.",
+  "home": "step idle-compaction-on",
+  "kind": "decision",
+  "n": 1452,
+  "options": [
+    {
+      "gain": "A large idle session comes back summarized, with its handoff written.",
+      "how": "A session sets idleCompaction to true and updates the decision record.",
+      "id": "idle-on",
+      "key": "a",
+      "label": "Turn it on",
+      "lose": "The automatic summary may drop detail, and no live run has shown the hooks firing.",
+      "source": "docs/behaviours/2026-12-28-idle-compaction-test.md"
+    },
+    {
+      "gain": "Your sessions are never summarized just because they sat idle.",
+      "how": "Nothing changes.",
+      "id": "idle-off",
+      "key": "b",
+      "label": "Keep it off",
+      "lose": "A large idle session re-sends its whole context at a higher token cost when you return.",
+      "source": "docs/decisions/precompact-handoff.md:11"
+    },
+    {
+      "gain": "You see whether the hooks really run before the setting is on.",
+      "how": "A session leaves a throwaway local session of over 200,000 tokens idle for an hour, then you decide.",
+      "id": "idle-retest-first",
+      "key": "c",
+      "label": "Test once with a large session first",
+      "lose": "It costs one large session and an hour of waiting, and it may miss again.",
+      "source": "unmeasured: checked the 2026-12-28 test record; its session was too small to answer"
+    }
+  ],
+  "port": false,
+  "rank": 38,
+  "rankAt": "2026-12-30T15:24:08-06:00",
+  "rankWhy": "Nothing is stopped; only your word changes your ruling.",
+  "recommended": "a",
+  "ref": "idleCompaction (the setting that summarizes a long idle session) in settings.json; decision precompact-handoff (notes and handoffs around compaction), item 3",
+  "repo": "swlshiv/claude-settings",
+  "short": "Summarize idle sessions?",
+  "shown": [
+    {
+      "id": "idle-on",
+      "key": "a",
+      "label": "Turn it on"
+    },
+    {
+      "id": "idle-off",
+      "key": "b",
+      "label": "Keep it off"
+    },
+    {
+      "id": "idle-retest-first",
+      "key": "c",
+      "label": "Test once with a large session first"
+    }
+  ],
+  "status": "open",
+  "title": "Turn on automatic summarizing of a long session that sits idle?",
+  "why": "The docs say the handoff hooks run on an idle compaction, and keeping it off makes every large idle session pay full price to resume."
+}
