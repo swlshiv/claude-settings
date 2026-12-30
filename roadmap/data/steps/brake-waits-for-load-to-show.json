@@ -1,0 +1,14 @@
+{
+ "id": "brake-waits-for-load-to-show",
+ "title": "A new build waits for the last build's load to show",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "Three builds 4 minutes apart took the Mac to 188.77 load on 15 CPUs on Dec 30 (Mac session's read).",
+ "source": "Mail af7ad86f12d9; page card 1463.",
+ "note": "Waits on card 1463. Decision machine-load-brake.",
+ "order": 2309,
+ "updatedAt": "2026-12-30T16:40:38-06:00"
+}
