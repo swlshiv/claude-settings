@@ -52,7 +52,7 @@ GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_D
 LOW_SPEED = {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "20"}
 USAGE = "usage: session-setup start|run|create|report [--tree PATH] [--wait] [--base head]"
 CREATE_LOG = "create.log"
-CREATE_LOG_MAX = 256 * 1024  # about 2,000 lines; then the log moves to `.old`, so it and its twin stay small
+CREATE_LOG_MAX = 256 * 1024  # bytes, about 2,000 lines; then the log moves to `.old`, so it and its twin stay small. time-pinned-ok: a size cap, not a time
 # Launchers that sit between Claude Code and this process: the host is the first ancestor that is none of them.
 LAUNCHERS = frozenset(("sh", "bash", "dash", "zsh", "env", "cmd", "powershell", "pwsh", "conhost", "git-bash"))
 HOST_CLIMB = 8  # parents read at most, so a loop in the table ends
