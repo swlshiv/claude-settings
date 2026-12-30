@@ -1,9 +1,15 @@
 {
   "added": "2026-12-30T16:30:41-06:00",
   "alone": true,
+  "closed": "2026-12-30T22:31:56Z",
   "context": "Goal: every chat of yours uses the new page.\nProblem (goal): five open Mac chats were not told, so do you want to leave them that way?\nBased on (measured): the reader `own_session.sessions_seen` finds none of the five chat ids in this session's transcript (measured 2026-12-30).\nDeparts from: main, the send guard refuses these sends \u2014 adds nothing until the fix lands.\nWaiting on: nothing stopped; you.\nThe line to paste: The claude-settings waiting page is now https://claude.ai/artifact/9MBcWz2KrcoWoiViWbumEP and the old one is deleted.\nThe five are four chats titled Chat on macbook-pro-2-local and one titled Account swap triage reorientation.",
   "home": "step roster-guard-reads-wrapped-list",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-30T22:31:56Z",
+    "choice": "a",
+    "note": "leave htem. all of these sound stale"
+  },
   "n": 1462,
   "options": [
     {
@@ -44,7 +50,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Leave the five open Mac chats untold about the new page?",
   "why": "The new link is on main, so sessions can read it there."
 }
