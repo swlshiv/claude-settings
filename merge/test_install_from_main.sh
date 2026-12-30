@@ -2853,7 +2853,116 @@ case85() {
   fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82 case83 case84 case85"
+# ---- Cases 86 to 90: a tool that waits keeps its folder across later pin moves -------------------
+# A tool resolves its real folder once, at start (bin/sim-test, bin/compile-queue), then may wait for hours. The stand-in
+# does the same: it waits for a go file, then reads ../hooks/limits.json and runs its sibling from that folder.
+
+# waiter_fixture DIR: a clone with the stand-in, its sibling and a limits file; its pin is a link at folder A ($a).
+waiter_fixture() {
+  d="$1"; h="$d/home"; mkdir -p "$h/.claude-cfg/bin"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clone" stub
+  mkdir -p "$d/clone/bin" "$d/clone/hooks"
+  cat > "$d/clone/bin/waiter.sh" <<'EOF'
+#!/bin/sh
+# $1 is the case folder.
+self=$0
+while [ -L "$self" ]; do self=$(readlink "$self"); done
+dir=$(cd "$(dirname "$self")" && pwd -P)
+printf '%s\n' "$dir" > "$1/started"
+n=0
+while [ ! -e "$1/go" ]; do n=$((n + 1)); [ "$n" -lt 3000 ] || exit 3; sleep 0.1; done
+{ cat "$dir/../hooks/limits.json"; sh "$dir/sibling.sh"; } > "$1/answer" 2>&1
+EOF
+  printf 'echo sibling-ran\n' > "$d/clone/bin/sibling.sh"
+  printf 'limits-read\n' > "$d/clone/hooks/limits.json"
+  git -C "$d/clone" add -A
+  git -C "$d/clone" commit -q -m waiter
+  pin_at_main "$d/clone"
+  move_pin_on "$d"
+  a=$(realpwd "$d/clone-live")
+}
+
+# move_pin_on DIR: main moves one commit on and the helper moves the pin to it. Adds to $why when that fails.
+move_pin_on() {
+  git -C "$1/clone" commit -q --allow-empty -m next
+  run_live "$1/clone"
+  if [ "$rc" -ne 0 ]; then why="$why; a move exited $rc: $out"
+  elif [ "$(git -C "$1/clone-live" rev-parse HEAD 2>/dev/null)" != "$(git -C "$1/clone" rev-parse main)" ]; then
+    why="$why; a move left the pin behind main: $out"
+  fi
+}
+
+# start_waiter DIR PATH: runs the stand-in by PATH, as a tool is run, and returns once it has resolved its folder.
+start_waiter() {
+  sh "$2" "$1" > "$1/waiter.out" 2>&1 &
+  wpid=$!
+  n=0
+  while [ ! -s "$1/started" ] && [ "$n" -lt 600 ]; do n=$((n + 1)); sleep 0.1; done
+  [ -s "$1/started" ] || why="$why; FIXTURE the stand-in did not start: $(cat "$1/waiter.out")"
+}
+
+end_waiter() { : > "$1/go"; wait "$wpid" 2>/dev/null; }
+
+# held_case NAME DIR PATH: the stand-in started by PATH while the pin is at A outlives two moves; then, once it has
+# ended, the next move removes A. The caller has run waiter_fixture DIR.
+held_case() {
+  start_waiter "$2" "$3"
+  [ "$(cat "$2/started" 2>/dev/null)" = "$a/bin" ] || why="$why; FIXTURE the stand-in did not start from A ($a): $(cat "$2/started" 2>/dev/null)"
+  move_pin_on "$2"
+  move_pin_on "$2"
+  [ -f "$a/hooks/limits.json" ] || why="$why; two moves removed the folder a live process started from"
+  end_waiter "$2"
+  [ "$(cat "$2/answer" 2>/dev/null)" = "$(printf 'limits-read\nsibling-ran')" ] \
+    || why="$why; the waiter could not read its limits and run its sibling after its wait: $(cat "$2/answer" 2>/dev/null)"
+  move_pin_on "$2"
+  [ ! -e "$a" ] || why="$why; the folder is still there after its process ended and the pin moved again"
+  if [ -z "$why" ]; then ok "$1"; else bad "$1" "${why#; }"; fi
+}
+
+case86() {
+  name="case86: a tool started through <clone>-live keeps its folder across two moves, and the next move after it ends removes the folder"
+  why=""; waiter_fixture "$work/case86"
+  held_case "$name" "$d" "$d/clone-live/bin/waiter.sh"
+}
+
+case87() {
+  name="case87: a tool started through the config dir's bin link keeps its folder across two moves"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here"; return; fi
+  why=""; waiter_fixture "$work/case87"
+  MSYS=winsymlinks:nativestrict ln -s "$d/clone-live/bin/waiter.sh" "$h/.claude-cfg/bin/waiter.sh" \
+    || { bad "$name" "FIXTURE could not link the stand-in into the config dir"; return; }
+  held_case "$name" "$d" "$h/.claude-cfg/bin/waiter.sh"
+}
+
+case88() {
+  name="case88: a tool started after a move does not hold the folder of the pin before that move"
+  why=""; waiter_fixture "$work/case88"
+  move_pin_on "$d"
+  start_waiter "$d" "$d/clone-live/bin/waiter.sh"
+  [ "$(cat "$d/started" 2>/dev/null)" != "$a/bin" ] || why="$why; FIXTURE the stand-in started from A"
+  move_pin_on "$d"
+  [ ! -e "$a" ] || why="$why; folder A stayed for a process that started after the pin left it"
+  end_waiter "$d"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+case89() {
+  name="case89: when ps fails, a move removes no folder, exits 0 and moves the pin"
+  why=""; waiter_fixture "$work/case89"
+  printf '#!/bin/sh\nexit 1\n' > "$SHIM/ps"; chmod +x "$SHIM/ps"
+  move_pin_on "$d"
+  move_pin_on "$d"
+  [ -f "$a/hooks/limits.json" ] || why="$why; a folder was removed though ps could not say which processes run"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+case90() {
+  name="case90: a process whose command names the sha folder itself keeps that folder across two moves"
+  why=""; waiter_fixture "$work/case90"
+  held_case "$name" "$d" "$a/bin/waiter.sh"
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82 case83 case84 case85 case86 case87 case88 case89 case90"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
