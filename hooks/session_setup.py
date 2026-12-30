@@ -3,6 +3,7 @@
 
   session-setup start  [--tree PATH]            run the foreground steps, start the rest in one detached runner; exits 0
   session-setup run    [--tree PATH] [--wait]   run every step to its end; --wait first waits for a run that works
+  session-setup report [--tree PATH]            sum the clone's create log per kind: calls, and files for fresh and reused
   session-setup create [--tree PATH] [--base head]
                                                 answer a WorktreeCreate hook: make the worktree and print its path;
                                                 --base head cuts a new branch from HEAD of the payload's checkout
@@ -17,6 +18,7 @@ On Windows a child cannot keep its parent's byte lock: a runner that is killed f
 In a `main` checkout no step runs and nothing is written.
 """
 import contextlib
+import datetime
 import hashlib
 import json
 import os
@@ -48,7 +50,9 @@ GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_D
                      "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS")
 # git's own stop for a fetch that stalls over HTTP: below this many bytes a second for this many seconds
 LOW_SPEED = {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "20"}
-USAGE = "usage: session-setup start|run|create [--tree PATH] [--wait] [--base head]"
+USAGE = "usage: session-setup start|run|create|report [--tree PATH] [--wait] [--base head]"
+CREATE_LOG = "create.log"
+CREATE_LOG_MAX = 256 * 1024  # bytes, about 2,000 lines; then the log moves to `.old`, so it and its twin stay small.  # time-pinned-ok: a size cap, not a time
 # Launchers that sit between Claude Code and this process: the host is the first ancestor that is none of them.
 LAUNCHERS = frozenset(("sh", "bash", "dash", "zsh", "env", "cmd", "powershell", "pwsh", "conhost", "git-bash"))
 HOST_CLIMB = 8  # parents read at most, so a loop in the table ends
@@ -593,7 +597,7 @@ def _git_in(main, args, what):
     return done.returncode == 0
 
 
-def claim_agent_tree(main, path, branch, base, session=None):
+def claim_agent_tree(main, path, branch, base, session=None, outcome=None):
     """Make `path` out of one finished agent tree of this clone instead of a fresh checkout, so only the files that differ
     from `base` are written. Called with the add lock held. The tree is the first one the reaper's own agent-end decision
     clears to remove with no process to stop and no host lock, and that keeps no ignored file the reaper would keep. A stale
@@ -602,7 +606,8 @@ def claim_agent_tree(main, path, branch, base, session=None):
     in SESSION: its newest SubagentStop payload (one read of the payload log, only when a locked tree is kept by the first decision) passes
     `agent_end_reap.agent_finished`, lists no running task of its own, and has this session's id; and the host is this
     session's own root (`agent_end_reap.host_is_session_root`). True when claimed; False when nothing was claimed (the caller adds a fresh tree);
-    None when a failed switch left the tree at `path` on its old branch, which must not be handed out.
+    None when a failed switch left the tree at `path` on its old branch, which must not be handed out. A claim sets
+    OUTCOME["old_head"] to the claimed tree's HEAD, for the create log.
     Cost: one worktree list, the reads of each candidate until the first claim, one move, one switch, and, when a locked
     candidate is kept by the first decision, one payload-log read and a second decision for it."""
     sweep = _sweep()
@@ -643,7 +648,10 @@ def claim_agent_tree(main, path, branch, base, session=None):
         if not _git_in(main, ["worktree", "move", old, path], "git worktree move"):
             relock(old)
             return False
+        old_head = _quiet(path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
         if _git_in(path, ["switch", "--no-track", "-c", branch, sha], "git switch"):
+            if outcome is not None:
+                outcome["old_head"] = old_head
             return True
         if _git_in(main, ["worktree", "move", path, old], "git worktree move back"):
             relock(old)
@@ -663,21 +671,24 @@ def _finished_in_session(reap, stop, path, rows, session):
     return reap.agent_finished(stop[1], path, stopped) and reap.own_task_running(stop[1]) is False
 
 
-def add_worktree(tree, path, branch, base, claim=False, session=None):
+def add_worktree(tree, path, branch, base, claim=False, session=None, outcome=None):
     """`git worktree add` for `path`, one at a time in a clone: an add can read a sibling's half-written admin files and
     die. git's output, and that of the repo's post-checkout hook, goes to stderr. With `claim`, a finished agent tree is
-    claimed for a new branch first (`claim_agent_tree`). False when the tree at `path` must not be handed out."""
+    claimed for a new branch first (`claim_agent_tree`). OUTCOME, when given, is filled for the create log: `existing` set
+    when a sibling made the tree, `old_head` when a tree was claimed. False when the tree at `path` must not be handed out."""
     main = tree.main
     lock_fd = file_lock.wait_lock(os.path.join(tree.common, ADD_LOCK))
     try:
         if os.path.isdir(path) and registered(main, path):  # a sibling with the same name made it while this one waited
+            if outcome is not None:
+                outcome["existing"] = True
             return True
         have = git_reads._git(main, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch)
         if have is not None and have.returncode == 0:
             args = [path, branch]
         else:
             if claim:
-                claimed = claim_agent_tree(main, path, branch, base, session)
+                claimed = claim_agent_tree(main, path, branch, base, session, outcome)
                 if claimed is None:
                     return False
                 if claimed:
@@ -807,6 +818,58 @@ def copy_included(main, path):
             say("%s not copied: %s" % (rel, error.strerror), sys.stderr)
 
 
+def log_create(tree, name, path, kind, old_head, base):
+    """Append one line to the clone's create log. Never fails `create` and never prints: a failed write is dropped, and a
+    failed count read logs `files: null`. At most one git read: the changed paths for a reused tree, the tracked files for a fresh one."""
+    try:
+        files = 0
+        if kind == "reused":
+            out = _quiet(path, "diff", "--name-only", old_head, base) if old_head else None
+            files = len(out.splitlines()) if out is not None else None
+        elif kind == "fresh":
+            out = _quiet(path, "ls-files")
+            files = len(out.splitlines()) if out is not None else None
+        reap = _agent_end_reap()
+        if reap is None:
+            return
+        line = json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "name": name,
+                           "kind": kind, "files": files})
+        reap.append_bounded(os.path.join(tree.common, STATE_DIR, CREATE_LOG), line, CREATE_LOG_MAX)
+    except Exception:
+        pass
+
+
+def report(tree, stream=None):
+    """Print the clone's create log summed per kind: calls, and for fresh and reused the total and mean files. Exit 0."""
+    out = stream or sys.stdout
+    counts = {}
+    try:
+        with open(os.path.join(tree.common, STATE_DIR, CREATE_LOG), encoding="utf-8") as handle:
+            for text in handle:
+                try:
+                    row = json.loads(text)
+                except ValueError:
+                    continue
+                if isinstance(row, dict) and isinstance(row.get("kind"), str):
+                    calls, files, counted = counts.get(row["kind"], (0, 0, 0))
+                    n = row.get("files")
+                    ok = isinstance(n, int) and not isinstance(n, bool)
+                    counts[row["kind"]] = (calls + 1, files + (n if ok else 0), counted + ok)
+    except OSError:
+        pass
+    if not counts:
+        say("no create log yet for this clone: no calls to report", out)
+        return 0
+    for kind in ("fresh", "reused", "existing"):
+        if kind in counts:
+            calls, files, counted = counts[kind]
+            extra = ""
+            if kind != "existing":
+                extra = ", files total %d, mean %.1f" % (files, files / counted if counted else 0)
+            say("%s: %d calls%s" % (kind, calls, extra), out)
+    return 0
+
+
 def create(payload, flag, base_head=False):
     """Answer a WorktreeCreate hook. stdout holds the path and nothing else; a failed step never fails the creation.
     A new branch is cut from origin's default branch, or from HEAD of the payload's checkout with `base_head`."""
@@ -821,6 +884,7 @@ def create(payload, flag, base_head=False):
     main = os.path.realpath(tree.main)
     path = os.path.normpath(os.path.join(main, ".claude", "worktrees", name))
     known = registered(main, path)
+    kind, outcome, base = "existing", {}, None
     if not (known and os.path.isdir(path)):
         if known:  # deleted by hand: drop git's record of it
             git_reads._git(main, "worktree", "prune")
@@ -829,12 +893,14 @@ def create(payload, flag, base_head=False):
             say("HEAD of the checkout was not read, so the branch is cut from origin's default branch", sys.stderr)
         base = base or fetched_base(main)
         if add_worktree(tree, path, WORKTREE_BRANCH_PREFIX + name, base, claim=True,
-                        session=payload.get("session_id")) is False:
+                        session=payload.get("session_id"), outcome=outcome) is False:
             return 1
         if not (os.path.isdir(path) and registered(main, path)):
             say("git did not make the worktree at %s" % path, sys.stderr)
             return 1
+        kind = "existing" if outcome.get("existing") else "reused" if "old_head" in outcome else "fresh"
     try:
+        log_create(tree, name, path, kind, outcome.get("old_head"), base)
         made = locate(path)
         lock_for_host(main, path, name)
         copy_included(main, path)
@@ -850,7 +916,7 @@ def create(payload, flag, base_head=False):
 
 def parse(argv):
     """(command, {"--tree": .., "--lock-fd": .., "--wait": bool}), or None for a bad call."""
-    if not argv or argv[0] not in ("start", "run", "create", "runner"):
+    if not argv or argv[0] not in ("start", "run", "create", "runner", "report"):
         return None
     options = {"--tree": None, "--lock-fd": None, "--wait": False, "--base": None}
     rest = list(argv[1:])
@@ -888,6 +954,12 @@ def main(argv):
         if tree and tree.kind != "main":
             runner(tree, int(options["--lock-fd"]) if options["--lock-fd"] else None)
         return 0
+    if command == "report":
+        tree = locate(flag)
+        if tree is None:
+            say("no checkout named: give --tree a folder of one")
+            return 1
+        return report(tree)
     if command == "start":
         if os.environ.get(NESTED):
             return 0

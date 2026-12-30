@@ -6,6 +6,7 @@
 - owner, 2026-12-28 12:17 CST: reusing a pool of worktrees is a good idea, and he is open to it. The design below claims one finished tree at a time. It keeps no pool.
 - owner, 2026-12-28 12:17 CST: he will hear out ideas on sparse checkouts and on fewer worktrees.
 - owner, 2026-12-29 12:39 CST, "Build it here", on whether `create` should also reuse a finished agent's tree inside the session that is still running: yes.
+- owner, 2026-12-30 03:05 CST, "yes", on whether `create` should write one log line per call (the time, fresh or reused, and the files it rewrote), so the cut in files written can be measured: yes. Defender's own scan recording needs admin rights (`New-MpPerformanceRecording`: "Access is denied", 0x80070005, measured 2026-12-30 03:04 CST), so files written stays the measure.
 
 The design below is the lane's.
 
@@ -22,6 +23,8 @@ A new agent takes over a finished agent's tree and moves it. It does not add a n
   3. runs `git switch --no-track -c worktree-<name> <base>`.
 - Any failed read, move or switch falls back to a fresh `git worktree add`.
 - `create` locks each tree it hands out as `claude agent <name> (pid N start <date>)`. N is the host claude process. Claude Code puts no lock on a tree that a hook makes, so this lock marks the tree as in use.
+- Each `create` that hands out a tree appends one JSON line to `<common git dir>/session-setup/create.log`: `at`, `name`, `kind` and `files`. `kind` is `fresh`, `reused` or `existing`. `files` is the changed-path count against the old HEAD for `reused`, the tracked-file count for `fresh`, and 0 for `existing`. A failed count read logs `files: null`. A failed write never fails `create` and prints nothing.
+- `session-setup report [--tree PATH]` reads that log. It prints the calls per kind, and the total and mean files for `fresh` and `reused`. With no log it says so and exits 0.
 - There is no parked state, no pool limit and no timer.
 
 ## Fewer worktrees
@@ -55,7 +58,7 @@ Measured 2026-12-28.
 
 ## The cost
 
-Per `create` call: one worktree list, the reap decision's reads for candidate trees up to the first claim, one move and one switch. No long-lived process.
+Per `create` call: one worktree list, the reap decision's reads for candidate trees up to the first claim, one move and one switch. The log adds one appended line per `create`, at most one extra git read, and one file of bounded size (256 KiB) plus one `.old`. No long-lived process. `Create.test_one_create_adds_one_line_and_no_other_file_to_the_session_setup_folder` in `hooks/test_session_setup.py` proves the line and file cost.
 
 Kind: build
 Plan: docs/decisions/worktree-reuse.md#the-ruling (all)
