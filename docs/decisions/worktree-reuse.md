@@ -6,6 +6,7 @@
 - owner, 2026-12-28 12:17 CST: reusing a pool of worktrees is a good idea, and he is open to it. The design below claims one finished tree at a time. It keeps no pool.
 - owner, 2026-12-28 12:17 CST: he will hear out ideas on sparse checkouts and on fewer worktrees.
 - owner, 2026-12-29 12:39 CST, "Build it here", on whether `create` should also reuse a finished agent's tree inside the session that is still running: yes.
+- owner, 2026-12-30 03:05 CST, "yes", on whether `create` should write one log line per call (the time, fresh or reused, and the files it rewrote), so the cut in files written can be measured: yes. Defender's own scan recording needs admin rights (`New-MpPerformanceRecording`: "Access is denied", 0x80070005, measured 2026-12-30 03:04 CST), so files written stays the measure.
 
 The design below is the lane's.
 
