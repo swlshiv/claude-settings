@@ -1,0 +1,1 @@
+- row-rebuild-per-row-unmeasured: The waiting page rebuilds the ask threads once for each New replies row. The cost is unmeasured. Source: a fix lane's review nit. Seen: 2026-12-30 x1

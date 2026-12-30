@@ -1,0 +1,1 @@
+- proof-piped-failure-no-case: The proof-line guard counts a failed check only when it is the whole call, with no chain and no pipe (hooks/guard_send_verdict.py, near line 613). So a failed piped run is let through. No case in hooks/test_guard.py shows a failed piped run refused. Source: a lane's review report; the no-case part was searched for, not run. Seen: 2026-12-30 x1
