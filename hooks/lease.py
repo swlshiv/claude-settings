@@ -93,7 +93,8 @@ BRAKE_HATS = STANDING_HATS + ("resource-manager",)  # the hats that the load bra
 HATS = STANDING_HATS  # the hats that name a session role: a take of one prints that role's text and brief paths
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "project-ops", "templates")  # the one home of role text and briefs
 ROLE_TEXT_FILE = "operating-model.md"
-DELEGATE_FIRST = "Delegate first: send independent reads and checks to agents, and a read-only sweep to Explore."
+DELEGATE_FIRST = ("Delegate first: send independent reads and checks to agents, and a read-only sweep to Explore. "
+                  "Independent calls go in one turn. With ultracode on, reads fan out by Workflow.")
 
 
 def reads_mail(name):
