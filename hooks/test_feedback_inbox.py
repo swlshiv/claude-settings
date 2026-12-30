@@ -5593,8 +5593,9 @@ BASH_ECHOES = (
 )
 # A paste with no words of the owner's own around it. The owner pasted it, so it is the owner's message.
 BARE_PASTE = '<pasted_content index="1">please rewrite the billing module and add tests</pasted_content>'
+# No prompt here names a model: where `claude` is installed, that asks a live judge and adds a grant line to stdout.
 TYPED_TEXT_AROUND_PASTE = (
-    ("words before the paste", 'send opus now <pasted_content index="1">reviewers please audit</pasted_content>'),
+    ("words before the paste", 'send it now <pasted_content index="1">reviewers please audit</pasted_content>'),
     ("words after the paste", '<pasted_content index="1">reviewers please audit</pasted_content>\nthen the refactor'),
     ("words on both sides", 'look at this <pasted_content index="1">reviewers please audit</pasted_content> then the refactor'),
     ("a line of words above a paste", 'the reviewers said:\n<pasted_content index="1">reviewers please audit</pasted_content>'),
