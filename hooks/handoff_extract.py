@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The owner's words for the handoff audit and the Stop quote check (decision precompact-handoff, item 16).
+"""What the handoff audit reads, and the Stop quote check's owner words (decision precompact-handoff, items 16 and 22).
 
 A script collects what a model would miss or pay many reads for: every message the owner typed in the whole session, a
 typed turn, a message that reached the session while it ran (a `queued_command` attachment), and an answer to a question
@@ -8,6 +8,11 @@ words. override._owner_text is the one test. Every message is whole: nothing is 
 Cost: one pass over the transcript at PreCompact, a JSON parse of the lines that can hold an owner message. One file
 written per compaction, as long as the owner's messages, and one more pass for each session the handoff was copied from
 that holds a quoted span. No timer, no process, no log.
+
+window_pages gives the audit a readable copy of the transcript from the previous compaction on: one entry a line, each
+with its transcript line. No count or time limit changes a run: an entry is shortened or left out only where the page
+marks it and its line number opens it. Cost: one pass over the transcript per audit brief, a JSON parse of each line;
+the brief writes one file per page and replaces them at the next run. No timer, no process, no log.
 """
 import json
 import re
@@ -18,6 +23,19 @@ INTERRUPTED = "[Request interrupted"
 INHERITED = re.compile(r"copy of the handoff of session ([A-Za-z0-9_-]+)")
 # The user record's key as the transcript writes it: JSON may put white space around the colon.
 _USER_TYPE = re.compile(rb'"type"\s*:\s*"user"')
+PAGE_CHARS = 70_000   # time-pinned-ok: only splits what the audit reads; a longer entry stands alone, never cut
+# The longest text each kind of entry shows. A send of the session is a CALL cut at the SAYS length, and so is the RES
+# of a read of the page's data.
+ENTRY_CHARS = {"USER": 4000, "PEER": 2500, "NOTICE": 2500, "SAYS": 1500, "CALL": 260, "ERR": 200, "RES": 200,
+               "HOOK": 200, "SUMMARY": 20000}
+# The calls whose result shows: it names something that landed, was sent or was installed.
+_KEPT_CALL = re.compile(r"\bgit (push|commit|merge)|gh (pr|api)|merge |mail |lease|SendMessage|install")
+_JOB_TOOLS = ("Agent", "Task", "Workflow", "CronCreate", "CronDelete", "ScheduleWakeup", "TaskStop")
+# The app's fixed text around a peer's message.
+_BOILERPLATE = re.compile(r"<artifact-content-authored-by-others/>"
+                          r"|The session that sent this message has handled Artifact.*?</cross-session-message>"
+                          r"|This came from another Claude session.*", re.S)
+_PEER_MARKS = ("<cross-session-message", "Another Claude session")
 _QUOTED = re.compile("[\"\u201c](?=\\S)([^\"\u201c\u201d\n]*?[^\\s\"\u201c\u201d])[\"\u201d]")
 
 
@@ -127,3 +145,178 @@ def extract_text(session_id, transcript, messages):
             "# Transcript: %s" % transcript,
             "# Each message: L<transcript line> <Central time> <kind>: <his words>", ""]
     return "\n".join(head + ["L%d %s %s: %s" % message for message in messages]) + "\n"
+
+
+def _squash(text):
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _when(stamp):
+    """`DD HH:MM` Central, or "--" for a record with no readable time."""
+    full = _central(stamp) if isinstance(stamp, str) else "?"
+    return "--" if full == "?" else full[8:16]
+
+
+def _entry(n, rec, kind, text, limit=None, left_out=0):
+    """One page line, or None when there is nothing to show."""
+    text = _squash(text)
+    limit = limit or ENTRY_CHARS[kind]
+    marks = " [cut, %d more characters]" % (len(text) - limit) if len(text) > limit else ""
+    if left_out > 0:
+        marks += " [app text left out, %d characters]" % left_out
+    if not (text or marks):
+        return None
+    return "L%d %s %s: %s%s" % (n, _when(rec.get("timestamp")), kind, text[:limit], marks)
+
+
+def _message_entry(n, rec, text):
+    """The entry of a message that reached the session: a user record's text, or a queued prompt."""
+    import override   # the one test of what is the owner's own words
+    lib = override._transcript_module()
+    attachment = rec.get("attachment") if isinstance(rec.get("attachment"), dict) else {}
+    origin = rec.get("origin") or attachment.get("origin")
+    origin = origin.get("kind", "human") if isinstance(origin, dict) else "human"
+    head = text.lstrip()
+    owned = override._owner_text(rec) if origin == "human" and not rec.get("isCompactSummary") else None
+    if owned is not None and owned.lstrip().startswith(_PEER_MARKS + (lib.STOP_FEEDBACK_PREFIX, INTERRUPTED)):
+        owned = None
+    if rec.get("isCompactSummary"):
+        kind = "SUMMARY"
+    elif lib.is_peer(rec):
+        kind = "PEER"
+    elif owned is not None:
+        kind = "USER"
+    elif origin == "task-notification" or "<task-notification>" in text:
+        kind = "NOTICE"
+    elif any(mark in text for mark in _PEER_MARKS):
+        kind = "PEER"
+    elif rec.get("isMeta") or head.startswith(lib.STOP_FEEDBACK_PREFIX) or "hook feedback" in head[:80]:
+        kind = "HOOK"
+    elif (head.startswith(("<", INTERRUPTED)) and not head.startswith(override.COMMAND_RECORDS + ("<!--",))) or (
+            origin != "human" or rec.get("turnOrigin") not in (None, "human")):
+        kind = "NOTICE"
+    else:
+        kind = "USER"
+    shown = owned if kind == "USER" and owned is not None else _BOILERPLATE.sub("", text)
+    return _entry(n, rec, kind, shown, left_out=len(_squash(text)) - len(_squash(shown)))
+
+
+def _call(lib, name, inp):
+    """(the text of a tool call, the limit of its CALL line, what its result shows: None to leave it out, else the
+    limit of its RES line)."""
+    shown = (inp.get("command") or inp.get("message") or inp.get("prompt") or inp.get("file_path")
+             or json.dumps(inp, ensure_ascii=False))
+    text = "%s %s | %s" % (name, inp.get("description") or inp.get("summary") or "", shown)
+    shell = name in lib._SHELL_TOOLS
+    send = name in lib.SEND_TOOLS or (shell and lib.MAIL_SEND_CMD_RE.search(str(inp.get("command") or "")))
+    limit = ENTRY_CHARS["SAYS" if send else "CALL"]
+    if name == "AskUserQuestion":   # the extract holds the answer whole
+        result = None
+    elif lib.is_page_call(name, inp) and lib.page_call_is_read(name, inp):
+        result = ENTRY_CHARS["SAYS"]
+    elif name in _JOB_TOOLS or (shell and inp.get("run_in_background")) or _KEPT_CALL.search(text):
+        result = ENTRY_CHARS["RES"]
+    else:
+        result = None
+    return text, limit, result
+
+
+def _undelivered(queued, delivered, lib):
+    """The queued messages that no record delivers: [(line, record, text)]. `queued` holds [line, record, text,
+    enqueued, removed], `delivered` holds (line, stripped text). The app writes a delivery ahead of a `remove`, so a
+    message with no `enqueue` in the window matches a record on any line."""
+    used, missing = set(), []
+    for line, rec, text, enqueued, _removed in queued:
+        words = text.strip()
+        for at, got in delivered:
+            if (enqueued and at < line) or (at, words) in used:
+                continue
+            # A short message counts only as a record's whole words: "go" is inside many others.
+            if got == words or (words in got and (len(words) >= 40 or lib.strip_app_notes(got).strip() == words)):
+                used.add((at, words))
+                break
+        else:
+            missing.append((line, rec, text))
+    return missing
+
+
+def _paged(entries):
+    pages, page = [], ""
+    for entry in entries:
+        line = entry + "\n"
+        if page and len(page) + len(line) > PAGE_CHARS:
+            pages.append(page)
+            page = ""
+        page += line
+    return pages + [page] if page else pages
+
+
+def window_pages(transcript, start):
+    """The transcript from line `start` (1-based) to its end, as a list of pages of one-line entries
+    `L<line> <DD HH:MM Central> <KIND>: <text>`. A result that does not show is marked on a line of its own. Raises
+    OSError when the transcript cannot be read."""
+    import override
+    lib = override._transcript_module()
+    entries, calls, queued, delivered = [], {}, [], []
+
+    def add(n, entry):
+        if entry is not None:
+            entries.append((n, entry))
+
+    with open(transcript, "rb") as f:
+        for n, raw in enumerate(f, 1):
+            if n < start:
+                continue
+            try:
+                rec = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict) or rec.get("isSidechain") or rec.get("type") == lib.BLOB_TYPE:
+                continue
+            kind = rec.get("type")
+            if kind == "queue-operation":
+                text = rec.get("content")
+                if not (isinstance(text, str) and text.strip()):
+                    continue
+                removed = rec.get("operation") == "remove"
+                waiting = next((q for q in queued if removed and q[2] == text and q[3] and not q[4]), None)
+                if waiting:
+                    waiting[4] = True
+                else:
+                    queued.append([n, rec, text, not removed, removed])
+            elif kind == "attachment":
+                text = lib.queued_prompt(rec)
+                if text is not None:
+                    delivered.append((n, text.strip()))
+                    add(n, _message_entry(n, rec, text))
+            elif kind in ("user", "assistant") and isinstance(rec.get("message"), dict):
+                content = rec["message"].get("content")
+                blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content
+                blocks = [b for b in blocks if isinstance(b, dict)] if isinstance(blocks, list) else []
+                for b in blocks:
+                    if kind == "assistant" and b.get("type") == "text":
+                        add(n, _entry(n, rec, "SAYS", b.get("text") or ""))
+                    elif kind == "assistant" and b.get("type") == "tool_use" and b.get("id") not in calls:
+                        inp = b.get("input") if isinstance(b.get("input"), dict) else {}
+                        text, limit, result = _call(lib, b.get("name") or "", inp)
+                        calls[b.get("id")] = (n, result)
+                        add(n, _entry(n, rec, "CALL", text, limit))
+                    elif b.get("type") == "tool_result":
+                        at, limit = calls.get(b.get("tool_use_id"), (None, None))
+                        text = _result_text(b)
+                        if b.get("is_error"):
+                            add(n, _entry(n, rec, "ERR", text if text.strip() else "[empty result]"))
+                        elif limit and text.strip():
+                            add(n, _entry(n, rec, "RES", text, limit))
+                        else:
+                            call = "the call at L%d" % at if at else "a call before L%d" % start
+                            add(n, "L%d RES: [left out, %d characters, of %s]" % (n, len(text), call))
+                text = lib._block_text(content) if kind == "user" else None
+                if text and text.strip():
+                    delivered.append((n, text.strip()))
+                    add(n, _message_entry(n, rec, text))
+    for n, rec, text in _undelivered(queued, delivered, lib):
+        prompt = {"type": "attachment", "timestamp": rec.get("timestamp"),
+                  "attachment": {"type": "queued_command", "prompt": text}}
+        add(n, _message_entry(n, prompt, text))
+    return _paged([entry for _n, entry in sorted(entries, key=lambda e: e[0])])
