@@ -8,7 +8,7 @@
  "blockedBy": [],
  "why": "The lane that built PR 6068 left flaws with no debt or note.",
  "source": "Mail d12f93a950e1; kept at handoffs/port-2026-12-30/old-lane-mails/.",
- "note": "Flaws a to h of that mail, and one unasked design question on opening a thumbnail.",
+ "note": "Flaws a to h of that mail, and one unasked design question on opening a thumbnail. Dec 30 17:33, item 1464 b: no large preview on press.",
  "order": 2305,
- "updatedAt": "2026-12-30T15:41:12-06:00"
+ "updatedAt": "2026-12-30T17:37:05-06:00"
 }
