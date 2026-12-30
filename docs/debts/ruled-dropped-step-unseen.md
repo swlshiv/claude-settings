@@ -5,4 +5,4 @@
 - **Decision.** `ruled-store-one-home` (the one store of owner rulings not yet on main, and its only reader).
 - **Checked in code.** `ENDED_STEP` is `("done", "dropped")` and `_ended` is the one ended test, at origin/main `4caf47e65a`.
 - **Likely fix.** A ruling that must outlast its step has a record, or no `step`. `ruled_store.py check` flags an open ruling whose steps have all ended, or the drop of a step names the rulings it ends.
-- **Retire.** A case in `lint/test_ruled_store.py` shows it closed: a store whose open ruling names only a dropped step makes `check` report it. No such case exists yet.
+- **Retire.** A case in `lint/test_ruled_store.py` shows it closed: when a step is dropped, an open ruling that names only that step is reported, by `check` or by the drop. The `check` route re-points `test_an_open_entry_on_an_ended_step_is_no_problem`, which pins no report for a dropped step. No such case exists yet.
