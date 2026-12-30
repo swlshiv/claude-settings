@@ -23,6 +23,8 @@ A new agent takes over a finished agent's tree and moves it. It does not add a n
   3. runs `git switch --no-track -c worktree-<name> <base>`.
 - Any failed read, move or switch falls back to a fresh `git worktree add`.
 - `create` locks each tree it hands out as `claude agent <name> (pid N start <date>)`. N is the host claude process. Claude Code puts no lock on a tree that a hook makes, so this lock marks the tree as in use.
+- Each `create` that hands out a tree appends one JSON line to `<common git dir>/session-setup/create.log`: `at`, `name`, `kind` and `files`. `kind` is `fresh`, `reused` or `existing`. `files` is the changed-path count against the old HEAD for `reused`, the tracked-file count for `fresh`, and 0 for `existing`. A failed count read logs `files: null`. A failed write never fails `create` and prints nothing.
+- `session-setup report [--tree PATH]` reads that log. It prints the calls per kind, and the total and mean files for `fresh` and `reused`. With no log it says so and exits 0.
 - There is no parked state, no pool limit and no timer.
 
 ## Fewer worktrees
@@ -56,7 +58,7 @@ Measured 2026-12-28.
 
 ## The cost
 
-Per `create` call: one worktree list, the reap decision's reads for candidate trees up to the first claim, one move and one switch. No long-lived process.
+Per `create` call: one worktree list, the reap decision's reads for candidate trees up to the first claim, one move and one switch. The log adds one appended line per `create`, at most one extra git read, and one file of bounded size (256 KiB) plus one `.old`. No long-lived process. `Create.test_one_create_adds_one_line_and_no_other_file_to_the_session_setup_folder` in `hooks/test_session_setup.py` proves the line and file cost.
 
 Kind: build
 Plan: docs/decisions/worktree-reuse.md#the-ruling (all)
