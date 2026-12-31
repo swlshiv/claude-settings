@@ -7,7 +7,8 @@
    /state and GET /status read the store (the view and status files, and the open mail). GET /status passes GitHub's body of
    the status file through unread, with its content-encoding and no ETag: the file is too large to read, hash and encode
    inside the CPU limit. GET /live?addr=[&list=&after=] sends one GraphQL query for the repo's open and merged pulls,
-   step leases and step files' tree, and passes GitHub's body through unread, as GET /status does. GET /design?addr=&item=&design=
+   step leases and step files' tree, and passes GitHub's body through unread, as GET /status does; with list=sessions it
+   reads the session state refs of MAILBOX_REPO instead. GET /design?addr=&item=&design=
    reads one mockup of one item. GET /frame is the fixed
    page that shows a mockup full size. GET /mail?addr=&id= says whether one mail is open, taken or gone. POST /undo {addr, id} deletes
    one open mail the page wrote: its first line says it is from page/<label>, for any label. GET /repos lists the org's
@@ -25,7 +26,8 @@
    org's; the first is the page's default), STORE_REPOS (comma-joined `addr=owner/repo@branch`, for a repo outside the
    org or one that keeps its files elsewhere), SEND_ONLY_ADDRS (comma-joined: the addresses POST /send and POST /undo
    may write for, each with or without the page mark; `*` alone for every marked address; unset or empty for none), MAILBOX_REPO, APP_ID, INSTALLATION_ID and APP_PRIVATE_KEY (PKCS#8 PEM): the App that reads and
-   writes mail. READ_APP_ID, READ_INSTALLATION_ID, READ_APP_PRIVATE_KEY: the read-only App for the store reads; with
+   writes mail. READ_APP_ID, READ_INSTALLATION_ID, READ_APP_PRIVATE_KEY: the read-only App for the store reads and the
+   session state read; with
    none set, those use the mail App, and GET /repos is refused. deps: fetch, now, readView(addr), the view's
    text, and readStatus(addr), a 200 Response whose body nothing has read.
 
@@ -849,8 +851,8 @@ function passOn(upstream) {
 
 /* ---------- GET /live ---------- */
 
-// The lists GET /live can read past one page. Each name is a field of LIVE_QUERY and its cursor variable.
-const LIVE_LISTS = ["pulls", "landed", "leases"];
+// The lists GET /live can read past one page. Each name is a field of its query and that field's cursor variable.
+const LIVE_LISTS = ["pulls", "landed", "leases", "sessions"];
 // base64 or base64url text, as GitHub writes a cursor.
 const CURSOR = /^[A-Za-z0-9+/_-]+={0,2}$/;
 const LIVE_QUERY = `query($owner:String!,$name:String!,$pulls:String,$landed:String,$leases:String){
@@ -872,6 +874,16 @@ const LIVE_QUERY = `query($owner:String!,$name:String!,$pulls:String,$landed:Str
   }
 }`;
 
+// Each session's state is the message of the tip commit of its ref in the mailbox repo (decision `session-state-ref`).
+const SESSIONS_QUERY = `query($owner:String!,$name:String!,$sessions:String){
+  repository(owner:$owner,name:$name){
+    sessions: refs(refPrefix:"refs/heads/state/",first:100,after:$sessions){
+      pageInfo { hasNextPage endCursor }
+      nodes { name target { ... on Commit { message } } }
+    }
+  }
+}`;
+
 /* GET /live's part after the key and address checks. */
 async function liveRoute(addr, request, env, deps) {
   const query = new URL(request.url).searchParams;
@@ -880,13 +892,14 @@ async function liveRoute(addr, request, env, deps) {
   if (after !== null && !CURSOR.test(after)) return reply({ error: "bad cursor" }, 400);
   let res;
   try {
-    const [owner, name] = storeTarget(addr, env).repo.split("/");
+    const sessions = list === "sessions";
+    const [owner, name] = (sessions ? String(env.MAILBOX_REPO) : storeTarget(addr, env).repo).split("/");
     const app = readApp(env);
     const token = await installationToken(app, deps);
     res = await deps.fetch(`${GITHUB}/graphql`, {
       method: "POST",
       headers: { ...ghHeaders(token), "content-type": "application/json" },
-      body: JSON.stringify({ query: LIVE_QUERY, variables: { owner, name, ...(after === null ? {} : { [list]: after }) } }),
+      body: JSON.stringify({ query: sessions ? SESSIONS_QUERY : LIVE_QUERY, variables: { owner, name, ...(after === null ? {} : { [list]: after }) } }),
     });
     if (res.status !== 200) {
       dropRefusedToken(app, res.status);
