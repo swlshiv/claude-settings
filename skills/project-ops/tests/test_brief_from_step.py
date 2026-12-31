@@ -512,6 +512,9 @@ class StepFields(BriefCase):
         self.assertIn(TITLE, task, "the step title is not in Task")
         self.assertIn(WHY, task, "the step's why is not in Task")
         self.assertIn(SOURCE, out, "the step's source is not in the brief")
+        # the exact body line the lane writes, with this step's id (decision stalled-steps)
+        for form in ("Step: %s done:" % SLUG, "Step: %s left" % SLUG):
+            self.assertIn(form, out, "the lane brief does not print the line form %r" % form)
 
     def test_files_and_done_check_are_markers_the_tool_does_not_invent(self):
         step = step_doc()
