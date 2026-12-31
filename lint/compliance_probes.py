@@ -8953,6 +8953,11 @@ def settings_lifts(rel, root, files):
     for entry in permissions.get("allow", []):
         if isinstance(entry, str) and EVERY_COMMAND.fullmatch(entry):
             lifts.append(("permissions.allow", False, "permissions.allow %s" % entry, "the permission check of every command"))
+    # A child setting that keeps the shared rule file or the output style from a writer (decision restated-text-follows-home).
+    if doc.get("claudeMdExcludes"):
+        lifts.append(("claudeMdExcludes", False, "claudeMdExcludes", "the loading of a CLAUDE.md file, which holds rules a writer must see"))
+    if "outputStyle" in doc:
+        lifts.append(("outputStyle", False, "outputStyle", "the shared output style"))
     if "autoMode" in doc:
         lifts.append(("autoMode", False, "autoMode", "the auto mode rules"))
     if env:

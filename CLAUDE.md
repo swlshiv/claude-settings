@@ -100,7 +100,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 
 **Output.** Rules for replies to me, and not to agents, live in the `shiv-stylisms` output style. The style also holds the rules for starting agents, lanes, reviews and merges, which an agent does not load.
 
-- Write plainly, in the spirit of ASD-STE100: one idea per sentence, short sentences, everyday words, one term per meaning, no filler.<!-- rule:output-write-in-ste -->
+- Write every text plainly, in the spirit of ASD-STE100 at about 80% intensity: one idea per sentence, short sentences, everyday words, one term per meaning, no filler, and one reading on the first read. This covers every word you write, in every repo: replies, records, code comments and strings, screen text, briefs, messages, commits and pull requests.<!-- rule:output-write-in-ste -->
 - Never paste a passing run's output into a report. Give the verdict.<!-- rule:output-never-paste-passing-output -->
 - Bring my choices as a question with options and a recommendation.<!-- rule:output-bring-decisions-as-question -->
 - My answer to a question is a ruling. Move it to its question's record, or to a deferred item. A one-time yes never goes in a record (`questions-go-to-owner`). Cite that home before the work it governs merges. Mark a process answer process-only.<!-- rule:output-answer-has-a-home -->
@@ -115,4 +115,4 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 
 # Compact instructions
 
-Keep the session's handoff path (~/.claude/handoffs/<session_id>.md), my open rulings with their homes, the Goal, and the Working premises with their sources. Step 4 of hooks/precompact_handoff_prompt.md lists the handoff's contents and its size.
+Keep the session's handoff path (~/.claude/handoffs/<session_id>.md), my open rulings with their homes, the Goal, and the Working premises with their sources. Step 4 of hooks/precompact_handoff_prompt.md lists the handoff's contents and its size. Write the summary and the handoff plainly (rule `output-write-in-ste`).

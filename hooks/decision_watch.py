@@ -956,6 +956,18 @@ def judge_row(key):
     return guard_agent_spawn.judge_model_effort(key)
 
 
+def reason_rule():
+    """The writing rule for the words a judge writes itself, or "" when its reader does not load. It binds the judge's own
+    text only: the owner rules out any grade of the text under review (decision restated-text-follows-home)."""
+    try:
+        from guard_pointer import writing_line  # noqa: E402  the one reader of a rule's live sentence
+        return ("\n\nWrite any sentence of your own answer by this rule. It governs only your own words. "
+                "Never judge the text under review by it. " + writing_line("decision_watch"))
+    except Exception as e:  # the judge call still runs
+        print("decision_watch: writing rule not read: %s" % e, file=sys.stderr)
+        return ""
+
+
 def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort=_FROM_ROW, log_as=None, row=None, whole=False):
     """Run the judgment prompt through `claude -p`, isolated. Return (verdict_dict, error).
 
@@ -977,6 +989,7 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
     or a tool name for PreToolUse.
     `whole` True cuts neither the line's matched field nor a failed call's error text (card 1405: the reply judge).
     """
+    prompt = prompt + reason_rule()
     row = row or DECISION_WATCH_ROW
     row_model, row_effort = judge_row(row)
     model = row_model if model is None else model
