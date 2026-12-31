@@ -71,7 +71,7 @@ The Status tab shows three lists: work in progress, recently landed and open ite
    A pull is `reviewLog` when it has a posted review log. Both are JSON bools, omitted when false or unknown.
    Its item rows carry `lane` when the page item has one. Its `landedPulls` rows are the pull requests
    closed in the last 14 days with the default branch as base, each with `number`, `branch`, `head` and `merged`, `title` and `mergedAt` (GitHub's `merged_at`) on a merged pull, and `replacedBy` on a pull the tool closed as replaced (the number in its newest pointer comment, `Replaced by #N`). Exit 1 with `todo step with an open PR`
-   lines still writes a valid block: splice and publish as usual, then set each named step to `doing`. Exit 1
+   lines still writes a valid block: splice and publish as usual, then add a `Step:` line for each named step to its pull's body, or close the pull. Exit 1
    with `stalled step:` lines does the same: splice, publish, then dispose each one (a step: set it `todo` or
    `done`, or write its `paused` field; an item: re-route it, close it, or resume its lane). The unknown
    lines (`stalled step: unknown (...)`, `stalled step: items unknown (...)`) exit 0 and need no disposal.

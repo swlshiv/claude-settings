@@ -56,8 +56,13 @@ active steps untouched for STALE_DAYS days and with no note (blocked and folded 
 later phase wait on purpose, so flagging them would cry wolf); and steps that
 entered the top TOP open places in the last day without a "Placed ahead of" line.
 
-The upkeep list also names each step marked doing or active that has no live lane session and no open
-pull request, so triage can set it back (step roadmap-matches-lanes). A step is live when a session in
+A step reads doing while an open pull has a `Step:` line for it (read_doing, decision stalled-steps). No step file
+stores it, and a stored doing with no such pull reads todo. The pulls are the live file's rows (`steps`); with no --live,
+--status-json reads them through open_pulls_rest. With neither read, each step keeps its stored status and the build's
+`doingWhy` says why doing is unknown.
+
+The upkeep list also names each step that reads doing and has no live lane session and no open
+pull request on its head refs, so triage can act on it (step roadmap-matches-lanes). A step is live when a session in
 the live file's "sessions" list is not archived (any other status counts) and carries both
 the tag cs-repo:<this repo's GitHub name> and the tag cs-step:<step id>, or when an open pull request's
 branch equals the step id or lane/<step id>. The step id matches exactly; the GitHub name ignores case. A session row
@@ -69,7 +74,7 @@ old or is more than FUTURE_MINUTES ahead; it has no sessions list; the repo's Gi
 or a session row or pull row has the wrong shape.
 
 The upkeep list also holds the row "status drift" (status_drift): a step whose hand status differs from the derived one
-(done on a merged proof, else doing on an open pull on lane_head_refs, else the hand status; hand active counts as doing;
+(done on a merged proof, else doing on an open pull with a `Step:` line for it, else the hand status; hand active counts as doing;
 no session tag is a source). The build prints `status drift: <id> (hand <x>, derived <y>)` per entry and the exit code is
 unchanged. The row reads `unknown (<why>)` when the read is unknown. Cost: no GitHub read; it reads the live file's pulls
 and landedPulls and one more git log of main, and repeats the landed rows' git merge-base per unmerged row head.
@@ -956,6 +961,7 @@ def live_work(path, steps, slug=None, leases=(None, None), items_from=None):  # 
     Two more optional keys on a sessions row feed the joint line (idle_lanes): `idle_since` (ISO time with a zone, when
     the lane last did anything) and `unarchived_epoch` (JSON int, the lane's commits not yet archived). `laneSessions`
     keeps each as the file has it, and idle_lanes reads their type; a missing or wrong-typed one never makes the lane joint.
+    A pulls row's optional `steps` (the ids its body's `Step:` lines name, open_pulls_rest's) is what a step's doing is read from (read_doing).
     One more optional key, `landedPulls`: [{"number": int, "branch": str, "head"?: sha, "merged"?: bool, "replacedBy"?: int}], the closed
     pull requests of the last 14 days (head ref, head sha, GitHub's merged flag, and for a pull closed as replaced the
     number of the pull that replaced it, which superseded_marks reads). The publisher (triage) fills it from
@@ -1010,7 +1016,8 @@ def live_work(path, steps, slug=None, leases=(None, None), items_from=None):  # 
                  lambda r: type(r.get("number")) is int and text(r, "title")
                  and (r.get("branch") is None or isinstance(r["branch"], str))
                  # `held` and `reviewLog` are JSON bools; text such as "true" is a wrong shape, not a guess.
-                 and all(isinstance(r.get(k), bool) for k in ("held", "reviewLog") if k in r))
+                 and all(isinstance(r.get(k), bool) for k in ("held", "reviewLog") if k in r)
+                 and ("steps" not in r or isinstance(r["steps"], list) and all(isinstance(k, str) for k in r["steps"])))
     pulls_skipped = len(skipped) - before_pulls
     add_session_titles(pulls, raw.get("sessions"))
     branches = keep("branch", raw.get("branches", []), lambda r: text(r, "name"))
@@ -1404,8 +1411,11 @@ def status_build(info, slug):
     stalled_out = only(stall, "why", "paused", "itemsWhy")
     stalled_out.update(steps=rows(stall["steps"], "id", "fix"), badPause=rows(stall["badPause"], "id", "why"),
                        items=rows(stall.get("items"), "n", "lane"))
-    return {"builtAt": info["builtAt"], "panels": rows(info["panels"], "name", "home", "read"), "landed": info["landed"],
-            "stalled": stalled_out, "live": out}
+    built = {"builtAt": info["builtAt"], "panels": rows(info["panels"], "name", "home", "read"), "landed": info["landed"],
+             "stalled": stalled_out, "live": out}
+    if info.get("doingWhy"):
+        built["doingWhy"] = info["doingWhy"]
+    return built
 
 
 def status_json(data, info, slug, steps_tree=None):
@@ -1509,6 +1519,24 @@ def main(argv=None):
     info["live"] = live_ledger(args.live, live_work(args.live, data["steps"] if data else None, slug,
                                            lambda: read_step_leases(repo, slug), args.items_from))
     marks = add_marks(marks, pull_landed_marks(repo, ref, data["steps"] if data else None, info["live"]))
+    # Every reader below takes doing from the open pulls: the live file's, else, for the status file, GitHub's list. With
+    # neither read, each step keeps its stored status and doingWhy says that doing is unknown.
+    stored, rest, named = data["steps"] if data else {}, None, None
+    if args.live:
+        why_doing = pair_why(info["live"])
+        if not why_doing:
+            named = live_doing(info["live"])
+    elif status_path is not None:
+        rest = open_pulls_rest(slug)
+        rows, why_doing = rest
+        if not why_doing:
+            named = {sid for row in rows for sid in row.get("steps") or []}
+    else:
+        why_doing = info["live"]["read"]
+    if why_doing:
+        info["doingWhy"] = why_doing
+    if data and named is not None:
+        data["steps"] = read_doing(stored, named)
     info["landed"] = marks
     info["stalled"] = (stalled(data["steps"], marks, info["live"]) if data else
                        {"why": "unknown (steps unknown)", "steps": None, "paused": [], "badPause": [],
@@ -1548,7 +1576,7 @@ def main(argv=None):
         print("%s: %s %s (%s)" % (MOCKUP_UNREAD_LINE, sid, mid, why))
     upkeep(data["steps"], added_at(source), marks, strays if not unread else ["unknown (%s)" % unread], info["live"],
            slug, repo, args.main_branch, unread, ref, source.ref if source is not None else None, args.sessions_source,
-           data["meta"])
+           data["meta"], rest)
     lines = stalled_lines(info["stalled"])
     if lines:
         print("\n".join(lines))
@@ -1560,7 +1588,7 @@ def main(argv=None):
     else:
         items = info["live"].get("pageItems")
         items_why = info["live"].get("itemsWhy") or info["live"]["read"]
-    for line in unasked_lines(data["steps"], items, items_why):
+    for line in unasked_lines(stored, items, items_why):  # a wait stays a wait while a pull for the step is open
         print(line)
     if pairs or misses or info["stalled"]["steps"] or info["stalled"]["items"] or over_limit(info["ready"]):
         raise SystemExit(1)
@@ -1849,9 +1877,47 @@ def github_token():
     return os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
 
 
+def step_line_reader():
+    """The step_line module, the one reader of a body's `Step:` lines, loaded on the first need."""
+    if str(HERE) not in sys.path:  # a caller that loads this file by its path has no such entry
+        sys.path.append(str(HERE))
+    import step_line
+    return step_line
+
+
+def line_steps(body):
+    """The step ids that the `done` and `left` lines of a pull body name, in body order, each once."""
+    if not isinstance(body, str) or "Step:" not in body:
+        return []
+    lines, _bad = step_line_reader().parse(body)
+    return list(dict.fromkeys(line["id"] for line in lines if line["kind"] != "none"))
+
+
+def live_doing(work):
+    """The step ids that the live pull rows name. The caller has checked pair_why(work)."""
+    return {sid for pull in work["pulls"] for sid in pull.get("steps") or []}
+
+
+def read_doing(steps, named):
+    """`steps` with `doing` read from `named`, the ids that open pulls have a `Step:` line for (decision stalled-steps,
+    Doing). A named step reads doing, unless it is done or folded or its status is none the build knows. A stored doing
+    or active with no such line reads todo. A changed step is a copy, so no reading reaches a step file."""
+    out = {}
+    for sid, step in steps.items():
+        status = step.get("status")
+        read = status
+        if sid in named:
+            if status in KNOWN_STATUS and status not in ("done", "folded"):
+                read = "doing"
+        elif isinstance(status, str) and status.strip().casefold() in LIVE_STATUS:
+            read = "todo"
+        out[sid] = step if read == status else dict(step, status=read)
+    return out
+
+
 def open_pulls_rest(slug):
-    """([{number, title, branch, head_repo, draft, updated_at, head, createdAt, url, session}], None) for every open pull
-    of `slug`, or (None, why). head_repo is head.repo.full_name, None when GitHub gives no head repo (a deleted fork).
+    """([{number, title, branch, head_repo, draft, updated_at, head, createdAt, url, session, steps}], None) for every open pull
+    of `slug`, or (None, why). steps is line_steps of the body, left out when it names no step. head_repo is head.repo.full_name, None when GitHub gives no head repo (a deleted fork).
     head, createdAt and url are each left out when GitHub gave none. session is the last session id the pull's body
     names, or None when the body names none; the body is not kept.
 
@@ -1878,6 +1944,9 @@ def open_pulls_rest(slug):
                  ("url", row.get("html_url")))
         rows[-1].update((key, value) for key, value in added if isinstance(value, str))
         rows[-1]["session"] = sessions[-1] if sessions else None
+        named = line_steps(row.get("body"))
+        if named:
+            rows[-1]["steps"] = named
     return rows, None
 
 
@@ -2024,8 +2093,7 @@ def settle(repo, slug, main_branch="main", wrote=None):
     mark = data["meta"].get("settled")
     if not isinstance(mark, dict):
         return unknown("unknown (%s holds no usable since)" % SETTLED_MARK)
-    import step_line  # here, so a plain build does not load the PR body reader
-
+    step_line = step_line_reader()
     fresh = [r for r in rows if zoned_time(r["updated_at"]) >= since]
     merged = {r["number"]: r for r in fresh if r.get("merged_at") and r["base"]["ref"] == main_branch}
     changed, no_line, skipped = set(), set(), False
@@ -2762,8 +2830,8 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
     """Entries for each idle lane of this repo, sorted: `<session id> (<steps>; topic <topic or ->)` to archive, or
     `hold (<reason>; lane <session id>)` for a lane not to archive now: no cs-step tag, a step that is neither on the
     record branch nor named by a Step trailer on main (that reason ends `; also tagged <tags>` when the lane carries
-    another repo's cs-repo tag), or a record-branch step whose `lane` is this session and that is still doing or active
-    and not landed (this hold clears when the step's status is set to todo or done; a lane whose pull an open or merged pull replaced has none of these holds). A lane that waits (step not done, open pull, open
+    another repo's cs-repo tag), or a record-branch step whose `lane` is this session and that still reads doing
+    and is not landed (this hold clears when the pull request with its Step line closes or merges, or the step is done; a lane whose pull an open or merged pull replaced has none of these holds). A lane that waits (step not done, open pull, open
     item) has no line. `unknown (<why>)` is only for a whole read that could not run.
 
     A session is listed only when it carries cs-build:lane and this repo's cs-repo tag, is not archived, has status
@@ -2880,7 +2948,8 @@ def idle_lanes(work, steps, marks, slug, repo, main_branch="main", marks_why=Non
         doing = sorted(k for k, d in steps.items()
                        if running_under(d, sid) and (joint or k not in marks))
         if doing:
-            out.append("hold (step %s still doing under this lane; set the step's status to todo or done; lane %s)"
+            out.append("hold (step %s still doing under this lane; close or merge the pull request whose Step line names it, "
+                       "or set the step's status to done; lane %s)"
                        % (" ".join(doing), sid))
             continue
         if joint:
@@ -3047,14 +3116,17 @@ def idle_lanes_report(repo, live, record_branch=None, main_branch="main"):
     slug = github_slug(repo, extra)
     work = live_work(live, steps, slug)  # idle_lanes reads no lease: slice 5a leaves it alone
     marks = add_marks(marks, pull_landed_marks(repo, ref, steps, work))
+    if not pair_why(work):
+        steps = read_doing(steps, live_doing(work))
     return idle_lanes(work, steps, marks, slug, repo, main_branch, unread, source.ref)
 
 
 def status_drift(steps, work, repo, main_branch, ref):
     """([(id, hand, derived)] in step order, why or None): each step whose hand status differs from the derived one.
 
-    Derived is done when a merged proof names the step (a Step trailer on main, or a landedPulls row), else doing when
-    an open pull's branch is in lane_head_refs(step), else the hand status, which then never differs. Merged beats
+    `steps` are the ones read_doing gave, so a hand doing is already the read one. Derived is done when a merged proof
+    names the step (a Step trailer on main, or a landedPulls row), else doing when
+    an open pull has a `Step:` line for it, else the hand status, which then never differs. Merged beats
     open. Hand `active` equals derived doing (LIVE_STATUS). Session tags are no source. A hand status that is not text
     is left to the unknown-status entry of unlaned.
 
@@ -3067,7 +3139,7 @@ def status_drift(steps, work, repo, main_branch, ref):
     if main_why:
         return [], why
     proven = set(found) | set(pull_landed_marks(repo, ref, steps, work, with_done=True))
-    branches = set() if pair_why(work) else {p.get("branch") for p in work["pulls"]}
+    doing = set() if pair_why(work) else live_doing(work)
     out = []
     for sid, d in sorted(steps.items(), key=lambda kd: kd[1].get("order", 1e9)):
         hand = d.get("status")
@@ -3075,7 +3147,7 @@ def status_drift(steps, work, repo, main_branch, ref):
             continue
         if sid in proven:
             derived = "done"
-        elif any(name in branches for name in lane_head_refs(sid)):
+        elif sid in doing:
             derived = "doing"
         else:
             continue
@@ -3089,7 +3161,8 @@ def status_drift(steps, work, repo, main_branch, ref):
 
 
 def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_branch="main", unread=None, ref=None,
-           record_ref=None, sessions_source=LIVE_FILE_SOURCE, meta=None):
+           record_ref=None, sessions_source=LIVE_FILE_SOURCE, meta=None, rest=None):
+    """Prints the upkeep list. `rest` is open_pulls_rest's answer when the build has read it, so one build reads it once."""
     now = datetime.datetime.now(datetime.timezone.utc)
     open_ = open_steps(steps)
     live = {d.get("phase") for _, d in open_ if d.get("status") in LIVE_STATUS and d.get("phase")}
@@ -3130,7 +3203,7 @@ def upkeep(steps, added, marks, strays, work=None, slug=None, repo=None, main_br
             ("no note in a live phase", empty), ("new in top %d with no placement line" % TOP, jumped),
             ("in progress with no live lane or open PR", unlaned(open_, marks, work)),
             ("ready todo steps", ready),
-            ("draft PRs over %d h with no live lane" % STALE_DRAFT_HOURS, stale_drafts(work, open_pulls_rest(slug), now, sessions_source, repo, slug)),
+            ("draft PRs over %d h with no live lane" % STALE_DRAFT_HOURS, stale_drafts(work, rest or open_pulls_rest(slug), now, sessions_source, repo, slug)),
             ("dated claims to re-check before a lane starts", dated_claims(open_, now.date())),
             ("page rulings not on their step", unfiled(steps, work)),
             (IDLE_LANES_LINE, idle),

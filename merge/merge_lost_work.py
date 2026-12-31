@@ -148,7 +148,7 @@ def lost_work_rows(h, pulls, facts, live, found=None):
     coordinator when there is no footer or that lane is archived. A stale log (its head moved) is no b row: it reads under state c.
     c: no review log, the lane completed or review ready, and its newest thread (`pr` = N) over 12 h before h.now(); a live lane row whose status_bucket
     is no SESSION_BUCKETS name reads unknown, as the roadmap build's idle-lanes list does. d: the lane in the body's footer is archived.
-    e: the head ref names a doing step (lane_head_refs) whose lane is absent from the live file or archived. A pull request in two states gets a row for each. A batch
+    e: the head ref names a step (lane_head_refs) that reads doing, since an open pull has a `Step:` line for it, and whose lane is absent from the live file or archived. A pull request in two states gets a row for each. A batch
     integration pull request is no lane's and gets none. A lane read that cannot run (a stale live file, no record branch, no thread that names the pull
     request) is `lost-work #N unknown: WHY; owner coordinator` for each pull request it would judge, never no row. Without `live` nothing is read and no row prints.
     f: a branch on origin that lost_work_branches lists; its row is `lost-work branch NAME (f): WHY; owner coordinator`, and a branch list that cannot
@@ -172,6 +172,8 @@ def lost_work_rows(h, pulls, facts, live, found=None):
         why = f"the lane read stopped: {type(e).__name__}: {' '.join(str(e).split())[:200]}"
     sessions = {r["id"]: r for r in work.get("laneSessions") or []} if not why else {}  # glossary-ok: laneSessions is the key the roadmap build's live_work emits
     step_ids = steps if not why and steps else {}  # the step each head ref names, for a ledger row
+    # doing is read from the `Step:` lines of the open pulls, never from the step files (build.read_doing)
+    read_steps = build.read_doing(step_ids, {sid for d in pulls for sid in build.line_steps(d.get("body"))}) if step_ids else {}
 
     def step_of(ref):
         return next((sid for sid in step_ids if ref in build.lane_head_refs(sid)), "")
@@ -234,7 +236,7 @@ def lost_work_rows(h, pulls, facts, live, found=None):
                         unread(f"no thread names #{n}, so how long its lane ({session}) has been idle is unread")
                     elif min(ages) > LOST_WORK_IDLE_HOURS:
                         row("c", f"no review log at the live head and its lane ({session}) idle {min(ages):.0f} h")
-            for sid, step in steps.items():
+            for sid, step in read_steps.items():
                 if ref in build.lane_head_refs(sid) and str(step.get("status")).strip().casefold() in build.LIVE_STATUS:
                     owner = step.get("lane").strip() if isinstance(step.get("lane"), str) else ""
                     held = sessions.get(owner)

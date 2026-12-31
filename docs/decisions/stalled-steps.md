@@ -10,7 +10,7 @@ A step also stayed `doing` after its pull request merged, and a merge alone does
 
 ### Each pull request says done or what is left
 
-Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once." Accepted loss: "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open." The build plan is `docs/plans/steps-say-what-is-left.md`. Built: the line reader (`skills/roadmap/step_line.py`), `settle` in `skills/roadmap/build.py`, the export commit that calls it (`commit_copies` in `skills/waiting-page/export_page.py`), the refusal (`refuse` in `skills/roadmap/step_line.py`), and the line in the lane brief, the pull request template and the reviewer's checks. The rest is not built.
+Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once." Accepted loss: "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open." The build plan is `docs/plans/steps-say-what-is-left.md`. Built: the line reader (`skills/roadmap/step_line.py`), `settle` in `skills/roadmap/build.py`, the export commit that calls it (`commit_copies` in `skills/waiting-page/export_page.py`), the refusal (`refuse` in `skills/roadmap/step_line.py`), and the line in the lane brief, the pull request template and the reviewer's checks, and `doing` read from open pulls (`read_doing` in `skills/roadmap/build.py`). The rest is not built.
 
 **The line.** A pull request body holds one or more of these lines. The lane brief prints the exact `Step: <id>` to use.
 
@@ -43,7 +43,7 @@ A roadmap that cannot be read prints unknown and refuses nothing. A repo with no
 
 ### Stalled steps and items
 
-- Nobody types a step's `doing` status. It comes from open pull requests (not yet built, see Mechanisms). GitHub Issues play no part. Ruling: owner 2026-11-11 16:44 CST, "agreed on p". p′ is the refuter's revised plan, in restart plan commit 69fb75f.
+- Nobody types a step's `doing` status. It comes from open pull requests (see Doing, above). GitHub Issues play no part. Ruling: owner 2026-11-11 16:44 CST, "agreed on p". p′ is the refuter's revised plan, in restart plan commit 69fb75f.
 - Triage closes the stale drafts on build.py's upkeep list (the row "draft PRs over STALE_DRAFT_HOURS h with no live lane") once, then again at each batch.
 - Until no `doing` status is typed, a `doing` or `active` step with no live lane is a **stalled step**. A live lane is a live step lease `step-<id>`, or an open PR on branch `<id>` or `lane/<id>`. The build also still holds a parked read of old session tags (skill `roadmap`). Rulings: owner 2026-11-07 12:22 CST; coordinator 2026-11-07 12:33 CST and 14:40 CST.
 - An answered waiting-page item whose lane is gone is stalled too.
@@ -58,7 +58,7 @@ A roadmap that cannot be read prints unknown and refuses nothing. A repo with no
 - `skills/roadmap/build.py` prints a `stalled step:` line for each stalled step. It exits 1 after it writes the page.
 - The Status tab lists the stalled steps and the waiting items whose lane is gone, under Work in progress. A mark by that heading counts the stalled steps.
 - `lint/report_guard.py` holds triage's Stop while stalled entries stand. The first Stop with entries refuses unless an owner override is live. A Stop after a refusal (`stop_hook_active`) is released when Input Needed names every stalled id and item n, or when an owner override is live. A held Stop ends with the report's correction tail (`CORRECTION_TAIL`), which `emit_stop` adds. For a build that ran through `verdict`, the guard reads the log file that `verdict` printed. A verdict-run build whose log is missing or unreadable is skipped, and older entries stand.
-- Owed, not built: `build.py` does not yet read `doing` from open pull requests. It still reads the typed status.
+- `build.py` reads `doing` from the open pull requests: the live file's pull rows, else, for the status file, GitHub's list. A failed read leaves the stored statuses and sets `doingWhy`. The hosted page reads its own live pulls, and `merge/merge_lost_work.py` reads the bodies it already holds.
 - Owed, not built: the backlog pass, above. The status drift row must then stop reading any merged proof as done.
 
 ## Coordinator rulings
