@@ -12,7 +12,6 @@ the step files and the mark, roadmap/data/meta/settled.json {"since": ISO time},
 It commits nothing. A step it files holds `settled` (the pull numbers it took) and, while something is left,
 `wait` {"who", "text", "pr"}.
 
-Until both exist, the two shims below stand in with "read nothing", so each case fails on its own assert.
 The fixtures come from test_build.py, and GitHub is its faked rest_get seam.
 """
 import json
@@ -26,6 +25,7 @@ from unittest import mock
 sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import step_line  # noqa: E402
 import test_build  # noqa: E402  the one home of the upkeep fixture (make_repo, UpkeepFixture)
 
 build = test_build.build
@@ -42,21 +42,6 @@ def tearDownModule():
     test_build.tearDownModule()
 
 
-def parse(body):
-    try:
-        import step_line
-    except ModuleNotFoundError as err:
-        if err.name != "step_line":
-            raise
-        return [], []
-    return step_line.parse(body)
-
-
-def settle(repo, slug):
-    run = getattr(build, "settle", None)
-    return run(repo, slug) if run else {"why": None, "noLine": []}
-
-
 def line(sid, kind, text, who=None, covers=None):
     return {"id": sid, "kind": kind, "who": who, "text": text, "covers": covers}
 
@@ -70,7 +55,7 @@ class ParseStepLines(unittest.TestCase):
                 "Step: c4 left owner: pick a colour\n"
                 "Step: c5 left trial: try it on the phone\n"
                 "Step: none: a typo fix")
-        self.assertEqual(parse(body), ([
+        self.assertEqual(step_line.parse(body), ([
             line("c1", "done", "test_a passes"),
             line("c2", "done", "test_b passes", covers=12),
             line("c3", "left", "the other half", who="session"),
@@ -81,23 +66,23 @@ class ParseStepLines(unittest.TestCase):
 
     def test_comment_openers_and_a_lone_quote_in_the_text_are_kept(self):
         text = "Don't count `// a`, `/* b` or # c in \"d"
-        self.assertEqual(parse("Step: c1 done: %s\nStep: c2 left session: %s" % (text, text))[0],
+        self.assertEqual(step_line.parse("Step: c1 done: %s\nStep: c2 left session: %s" % (text, text))[0],
                          [line("c1", "done", text), line("c2", "left", text, who="session")])
 
     def test_a_malformed_line_is_returned_as_bad(self):
         bad = ["Step: c1", "Step: c1 done:", "Step: c1 left: rest", "Step: c1 left nobody: rest",
                "Step: c1 left owner:", "Step: none:", "Step: c1 finished: yes"]
-        self.assertEqual(parse("\n".join(bad + ["Step: c2 done: ok"])), ([line("c2", "done", "ok")], bad))
+        self.assertEqual(step_line.parse("\n".join(bad + ["Step: c2 done: ok"])), ([line("c2", "done", "ok")], bad))
 
     def test_a_commented_or_fenced_template_line_is_not_read(self):
         body = ("<!--\nStep: c1 done: commented\n-->\n\n"
                 "```\nStep: c2 done: fenced\n\nStep: c3 done: fenced too\n```\n\n"
                 "Step: c4 done: real\n\n"
                 "\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)")
-        self.assertEqual(parse(body), ([line("c4", "done", "real")], []))
+        self.assertEqual(step_line.parse(body), ([line("c4", "done", "real")], []))
 
     def test_a_body_with_no_line_or_no_body_reads_empty_and_a_line_still_reads(self):
-        self.assertEqual([parse(None), parse(""), parse("Next step: ship."), parse("Step: c1 done: ok")[0]],
+        self.assertEqual([step_line.parse(None), step_line.parse(""), step_line.parse("Next step: ship."), step_line.parse("Step: c1 done: ok")[0]],
                          [([], []), ([], []), ([], []), [line("c1", "done", "ok")]])
 
 
@@ -151,7 +136,7 @@ class Settle(test_build.UpkeepFixture):
 
     def settle(self, *pulls, **kwargs):
         self.serve(*pulls, **kwargs)
-        return settle(self.repo, self.SLUG)
+        return build.settle(self.repo, self.SLUG)
 
     def statuses(self, *ids):
         return [self.step(sid)["status"] for sid in ids]
@@ -181,14 +166,19 @@ class Settle(test_build.UpkeepFixture):
                          "c2 merged to main since the mark; c3 closed unmerged, c4 other base, c5 before the mark")
 
     def test_left_line_blocks_and_the_newest_merge_holds_the_wait(self):
-        self.steps(c2={"wait": {"who": "trial", "text": "earlier", "pr": 3}})
+        self.steps(c2={"wait": {"who": "trial", "text": "earlier", "pr": 3}}, c3={}, c4={})
         self.settle(self.pull(12, "Step: c2 left session: twelve", day=1),
-                    self.pull(9, "Step: c2 left owner: nine", day=3))
+                    self.pull(9, "Step: c2 left owner: nine", day=3),
+                    self.pull(13, "Step: c3 left session: half\nStep: c3 done: ok"),
+                    self.pull(14, "Step: c4 done: ok\nStep: c4 left owner: rest"))
         step = self.step("c2")
         self.assertEqual((step["status"], step.get("wait")),
                          ("blocked", {"who": "owner", "text": "nine", "pr": 9}),
                          "the newest merge's left line is the whole remainder, oldest merge filed first")
         self.assertEqual(sorted(step["settled"]), [9, 12])
+        self.assertEqual([(self.step(sid)["status"], (self.step(sid).get("wait") or {}).get("text"))
+                          for sid in ("c3", "c4")], [("blocked", "half"), ("blocked", "rest")],
+                         "one body's done line closed over its own left line (c3 left first, c4 done first)")
 
     def test_done_closes_over_another_pulls_wait_only_with_covers(self):
         self.steps(c2={}, c3={})
@@ -214,6 +204,11 @@ class Settle(test_build.UpkeepFixture):
         self.settle(self.pull(8, "Step: b done: ok", day=2))
         self.assertEqual(self.statuses("b", "p", "q"), ["done", "done", "blocked"],
                          "p has each part done; q holds a wait")
+        self.commit_all()
+        self.steps(c={"status": "done"}, d={}, r={"parts": ["c", "d"]}, s={"parts": ["c"]})
+        self.settle(self.pull(9, "Step: r done: ok\nStep: s done: ok", day=3))
+        self.assertEqual(self.statuses("r", "s"), ["todo", "done"],
+                         "a done line closed r over its open part d; s has each part done")
 
     def test_a_repeat_read_changes_no_step(self):
         self.steps(c2={})
@@ -259,13 +254,17 @@ class Settle(test_build.UpkeepFixture):
         self.assertEqual((self.repo / MARK).read_bytes(), mark, "the mark moved past a skipped step")
 
     def test_a_merged_pull_that_names_a_step_with_no_valid_line_is_listed(self):
-        self.steps(c2={}, c3={}, c4={}, c5={})
-        result = self.settle(self.pull(7, None, branch="lane/c2"),
+        self.steps(c2={}, c3={}, c4={}, c5={}, c6={}, c7={}, c8={})
+        result = self.settle(self.pull(12, "Step: c6 done: ok\nStep: c8 left: rest"),
+                             self.pull(13, "Step: c7 done: ok\nStep: c7 left Session: rest"),
+                             self.pull(7, None, branch="lane/c2"),
                              self.pull(8, "Step: c3", title="Fix c3"),
                              self.pull(9, "Step: none: a note only", branch="lane/c4"),
                              self.pull(10, "Step: c5 done: ok", branch="lane/c5"),
                              self.pull(11, "no step here"))
-        self.assertEqual(sorted(result["noLine"]), [7, 8])
+        self.assertNotIn("done", self.statuses("c6", "c7", "c8"),
+                         "a body with a malformed Step: line closed a step (c6 beside `left:`, c7 beside `left Session:`)")
+        self.assertEqual(sorted(result["noLine"]), [7, 8, 12, 13])
         self.assertEqual(self.statuses("c2", "c3", "c4", "c5"), ["todo", "todo", "todo", "done"])
 
 
