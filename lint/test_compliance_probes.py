@@ -914,7 +914,8 @@ class Ios(unittest.TestCase):
         code, out = self.gold().run("ios")
         self.assertEqual(code, 0, out)
         self.assertTrue(out.startswith("ios: in shape"), out)
-        self.assertEqual(out.count(": pass"), 11, out)
+        self.assertEqual(out.count(": pass"), 12, out)
+        self.assertIn("  github route: pass - %s: job iphone" % self.IPHONE, out)
         self.assertIn("  ui wait: pass - native/TallyUITests/UIWait.swift equals", out)
         self.assertIn(self.DIAG_PASS, out)  # the gold runs its UI tests through sim-test, which adds the flag
 
@@ -1280,6 +1281,95 @@ class Ios(unittest.TestCase):
                 found = waits(before + "let app = XCUIApplication()\n")
                 self.assertEqual([line[:19] for line in found], ["  ui wait: warning "],
                                  "the UI test after a %s is not found" % name)
+
+    # The `github route` item (decision iphone-runs-in-two-places): one job, started by the label `iphone-ci` or by hand,
+    # runs the slow tests or the pictures on a GitHub Mac through actions/sim-boot. A warning, never counted.
+    STARTED = "    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'iphone-ci'\n"
+    BY_LABEL = "  pull_request:\n    types: [labeled]\n"
+    BOOT = "        uses: swlshiv/claude-settings/actions/sim-boot@stable\n"
+    SLOW_RUN = "        run: make native-check\n"
+
+    def route(self, *swaps):
+        """The starter with each (old, new) swap made in its iphone.yml."""
+        repo = self.gold()
+        for old, new in swaps:
+            self.edit(repo, self.IPHONE, old, new)
+        return repo
+
+    def route_line(self, repo):
+        """The `github route` line. It changes neither the group's verdict nor the exit code."""
+        line = self.line(repo, "github route")
+        code, out = repo.run("ios")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.startswith("ios: in shape"), out)
+        return line
+
+    def test_a_label_or_hand_job_on_a_github_mac_through_sim_boot_is_the_github_route(self):
+        cases = (
+            ("by hand only", (("  pull_request:\n    types: [labeled]\n", ""), (self.STARTED, ""))),
+            ("by label only", (("  workflow_dispatch:\n", ""),
+                               (self.STARTED, "    if: github.event.label.name == 'iphone-ci'\n"))),
+            ("by the label list", (("  workflow_dispatch:\n", ""), (self.STARTED,
+                "    if: contains(github.event.pull_request.labels.*.name, 'iphone-ci')\n"))),
+            ("the pinned image", (("runs-on: xcode-27", "runs-on: macos-26"), ("{devices: duo}", "{devices: pro}"))),
+            ("sim-boot at a commit", (("actions/sim-boot@stable", "actions/sim-boot@" + PIN),)),
+            ("the UI target", ((self.SLOW_RUN, "        run: make ui-test\n"),)),
+            ("sim-test itself", ((self.SLOW_RUN, "        run: cd native && sim-test -scheme Tally\n"),)),
+            ("pictures", ((self.SLOW_RUN, "        run: |\n          mkdir -p \"$RUNNER_TEMP/shots\"\n"
+                                          "          TMPDIR=\"$RUNNER_TEMP/shots\" screen-check\n"),)),
+            ("a comment opener in a string before the run", (
+                (self.SLOW_RUN, "        run: |\n          echo \"/* # //\"\n          make native-check\n"),)),
+            ("a lone quote in a step name", (("      - name: Every check, UI tests included\n",
+                                              "      - name: Don't skip a check\n"),)),
+        )
+        for case, swaps in cases:
+            with self.subTest(case=case):
+                self.assertEqual(self.route_line(self.route(*swaps)),
+                                 "github route: pass - %s: job iphone" % self.IPHONE)
+
+    def test_a_job_that_is_not_the_github_route_is_an_uncounted_warning(self):
+        other_label = (self.STARTED, "    if: github.event.label.name == 'ui-tests'\n")
+        cases = (
+            ("starts on a push only", (("  pull_request:\n    types: [labeled]\n  workflow_dispatch:\n", UI_PUSH),
+                                       (self.STARTED, ""))),
+            ("starts on each pull request", (("  pull_request:\n    types: [labeled]\n  workflow_dispatch:\n",
+                                              UI_PULL), (self.STARTED, ""))),
+            ("another label, no hand start", (("  workflow_dispatch:\n", ""), other_label)),
+            ("the label named in a comment only", (("  workflow_dispatch:\n", ""), (self.STARTED,
+                "    # iphone-ci\n    if: github.event.label.name == 'ui-tests'\n"))),
+            ("the if asks for a hand run that `on:` lacks", (
+                (self.BY_LABEL + "  workflow_dispatch:\n", self.BY_LABEL),
+                (self.STARTED, "    if: github.event_name == 'workflow_dispatch'\n"))),
+            ("a job that never runs", ((self.STARTED, "    if: false\n"),)),
+            ("a step that never runs", ((self.SLOW_RUN, "        if: false\n" + self.SLOW_RUN),)),
+            ("a Linux runner", (("runs-on: xcode-27", "runs-on: ubuntu-latest"),)),
+            ("a simulator of the repo's own", ((self.BOOT + "        with: {devices: duo}\n",
+                                                "        run: scripts/boot.sh\n"),)),
+            ("sim-boot in a comment only", ((self.BOOT + "        with: {devices: duo}\n",
+                "        run: echo boot  # uses: swlshiv/claude-settings/actions/sim-boot@stable\n"),)),
+            ("sim-boot and the tests in two jobs", (
+                ("      - name: Every check, UI tests included\n",
+                 "  tests:\n" + self.STARTED + "    runs-on: xcode-27\n    steps:\n      - name: Every check\n"),)),
+            ("no slow test and no picture", ((self.SLOW_RUN, "        run: make kit-test app-build\n"),)),
+            ("the target in a comment only", ((self.SLOW_RUN, "        run: make kit-test  # make native-check\n"),)),
+            ("the target in printed text", ((self.SLOW_RUN, "        run: echo \"next: make native-check\"\n"),)),
+            ("the target in a step name only", ((self.SLOW_RUN, "        run: make kit-test\n"),
+                ("name: Every check, UI tests included", "name: make native-check"))),
+        )
+        for case, swaps in cases:
+            with self.subTest(case=case):
+                line = self.route_line(self.route(*swaps))
+                self.assertTrue(line.startswith("github route: warning - "), line)
+        with self.subTest(case="no such workflow"):
+            line = self.route_line(self.ios_flow_only())
+            self.assertTrue(line.startswith("github route: warning - "), line)
+            self.assertIn("iphone-ci", line, "the warning does not name the label to add")
+        with self.subTest(case="a workflow that cannot be read"):
+            repo = self.gold().write(self.IPHONE, b"\xff\xfe\x00bad")
+            found = [out.strip() for out in repo.run("ios")[1].splitlines() if out.startswith("  github route:")]
+            self.assertEqual(len(found), 1, found)
+            self.assertTrue(found[0].startswith("github route: warning - "), found[0])
+            self.assertIn(self.IPHONE, found[0], "the warning does not name the unread file")
 
     def test_swift_5_mode_is_red(self):
         repo = self.edit(self.gold(), "native/project.yml", 'SWIFT_VERSION: "6.0"', "SWIFT_VERSION: 5.0")
@@ -11620,7 +11710,8 @@ class WarningSteps(unittest.TestCase):
                          "these warning checks have no step id in WARNING_STEPS")
         steps = getattr(probes, "WARNING_STEPS", {})
         # copy-of: lint/compliance_probes.py: the test pins the names as its oracle, so a dropped entry goes red
-        for name in ("fixed-wait", "ui-wait", "presses-never-wait", "save-tests", "route-trips", "screen-requests"):
+        for name in ("fixed-wait", "ui-wait", "presses-never-wait", "save-tests", "route-trips", "screen-requests",
+                     "github-route"):
             with self.subTest(name):
                 self.assertRegex(str(steps.get(name)), r"^(trial-%s$|verdict: )" % name)
 
