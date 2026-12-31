@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit e24de5006e86721209bf12111977b30fa2597a95
+Built from commit 7fe139300af00d195725a428e3473feb9c5ea48c
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -461,6 +461,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `intercom` | owner, 2026-12-17 08:33 CST: Build route A for this ask. | [`docs/decisions/intercom.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/intercom.md) |
 | `judge-fail-alert` | Kind: build Plan: docs/decisions/judge-fail-alert.md#what-it-means (all) Home: hooks/decision_watch.py | [`docs/decisions/judge-fail-alert.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/judge-fail-alert.md) |
 | `lanes-start-in-tool-worktrees` | Owner, 2026-10-21: refuse the hand-made worktree fully, and record which layer refused isolation. | [`docs/decisions/lanes-start-in-tool-worktrees.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/lanes-start-in-tool-worktrees.md) |
+| `long-jobs-run-in-agents` | Kind: build Plan: docs/decisions/long-jobs-run-in-agents.md#the-ruling (all) Home: hooks/guard_stream.py | [`docs/decisions/long-jobs-run-in-agents.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/long-jobs-run-in-agents.md) |
 | `machine-load-brake` | Owner, 2026-10-21 (spec), 2026-10-22 (foreground), 2026-10-23 (disk), 2026-10-25 (CPU dropped: a 200 ms sample is noise) and 2026-12-03 18:02 CST (CPU back, on this Mac only: B1 a, "let's just do 4 per cpu for now and leave it at that and decide to step down after it's implemented for a little bit"; the scope, 18:03 CST: "(for this mac specifically btw obviously, ...)" (the rest of the line is about who lands it)), 2026-12-04 01:43 CST (92a: retire the sim lease's fixed load caps; the brake judges per CPU only, from this one home), 2026-12-06 22:05 CST (the CPU has a Busy and a Full limit, holds heavy shell commands and stops running agents; confirmed 22:45 CST: "confirmed"), 2026-12-09 23:48 CST ("1. | [`docs/decisions/machine-load-brake.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/machine-load-brake.md) |
 | `mailbox-core-waits` | owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. | [`docs/decisions/mailbox-core-waits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/mailbox-core-waits.md) |
 | `merge-confirm-repo` | Owner, 23:29 CST Dec 23 2026, relayed (ruling `own-cloud-merges-in-any-repo`): "Approved, just like claude-settings", to: "a) Yes, lift it (recommended). | [`docs/decisions/merge-confirm-repo.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/merge-confirm-repo.md) |

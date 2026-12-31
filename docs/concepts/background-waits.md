@@ -1,6 +1,6 @@
 # Concept: background-waits
 
-Built from commit e24de5006e86721209bf12111977b30fa2597a95
+Built from commit 7fe139300af00d195725a428e3473feb9c5ea48c
 
 Background-waits covers how a session starts, watches, waits on or stops a background command, an agent or a CI run. That includes background-end notes and the foreground ban, Monitor and the waiter, stall and hang rules, the CI wake and the check-in caps, and wait timers. Each ruling or record that governs that work is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -9,6 +9,7 @@ Background-waits covers how a session starts, watches, waits on or stops a backg
 - record: stall-watch
 - record: background-needs-end-note
 - record: fg-bash-while-bg
+- record: long-jobs-run-in-agents
 - record: agents-wait-with-monitor
 - record: ci-wait-reads-run-status
 - record: ci-wait-cap-guard
@@ -41,9 +42,9 @@ Background-waits covers how a session starts, watches, waits on or stops a backg
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 542bf1f5d20883094063fd3873363e36340d5abc
+Built from store commit 5f8f4e642ffff3a5be48ec9da13690ff4e68edd6
 
-Built from records commit e24de5006e86721209bf12111977b30fa2597a95
+Built from records commit 7fe139300af00d195725a428e3473feb9c5ea48c
 
 - owner, 2026-11-16T13:39:00-06:00: `"have consultant pick"` — store own-854-consultant-pick-keep, step ci-wait-stop-needs-checkin
 - owner, 2026-11-15T23:10:39-06:00: `"B: Overrule it"` — store own-584-b-second-300s-cap, step overage-reader-then-300s-cap
@@ -65,6 +66,7 @@ Built from records commit e24de5006e86721209bf12111977b30fa2597a95
 - record, 2026-10-18: A stalled background command is reported, never stopped, ruling text: `The session learns within minutes that a background command stalled, and diagnoses the cause.` — stall-watch, no step
 - record, 2026-10-13: A background server or watcher needs an end condition at start, ruling text: `Owner, 2026-10-13 23:41 CDT: "End condition at start."` — background-needs-end-note, no step
 - record, 2026-11-16: A long foreground command waits in the background while the session's agents and background commands run, ruling text: `Owner, 2026-11-16 13:47 CST:…` — fg-bash-while-bg, no step
+- record, 2026-12-31: The triage holder's long jobs run in agents, ruling text: `Kind: build Plan: docs/decisions/long-jobs-run-in-agents.md#the-ruling (all) Home: hooks/guard_stream.py` — long-jobs-run-in-agents, no step
 - record, 2026-10-11: Agents wait with the Monitor tool, ruling text: `` Owner, 2026-10-11 and 2026-10-12: the `Monitor` tool, Claude Code's own wait-once tool, is allowed. `settings.json` does not list it under `permissions.deny`. `` — agents-wait-with-monitor, no step
 - record, 2026-10-16: CI waits read the run status, ruling text: `` Owner, 2026-10-16 01:47 CDT ("Status read only") and 03:00 CDT ("Change them too"): no program and no agent runs `gh run watch`, in the foreground or the backgr… `` — ci-wait-reads-run-status, no step
 - record, no date: A CI check-in never waits past the cache cap, ruling text: `` The guard refuses a `send_later` call that waits on CI for longer than the cap (rule `ci-wait-cap`, in `hooks/guard.py`). `` — ci-wait-cap-guard, no step
