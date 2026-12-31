@@ -100,7 +100,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
   handoff-state-copied flag, never a refusal. A write to a session handoff that adds a line with a changing state (draft,
                        open, ready, queued, ...) beside a PR or card number goes through with one context line naming
                        each line number. Final states, quotes, code and a dated premise are not read. Cost: a scan of
-                       the text. (precompact-handoff, rule 6)
+                       the text. (precompact-handoff, item 6)
   handoff-ruling-home  deny. A Write, Edit or MultiEdit to a session handoff that adds or changes a `[ruling]` premise whose
                        Source holds no token that resolves to a record: a file under docs/decisions, docs/debts, docs/plans,
                        roadmap/data/steps or roadmap/rulings that some branch holds, or a slug of one there. `NO HOME YET`
@@ -410,17 +410,18 @@ HANDOFF_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}(?:[ \t]|$)")
 HANDOFF_FENCE = re.compile(r"^[ \t]{0,3}(?:`{3,}|~{3,})")
 
 
-# `handoff-state-copied` (decision precompact-handoff, rule 6): a flag, never a refusal. A state a session reads later is
+# `handoff-state-copied` (decision precompact-handoff, item 6): a flag, never a refusal. A state a session reads later is
 # a state it can act on after it changed.
-HANDOFF_STATE_ID = re.compile(r"(?<![\w&#/])#\d{1,6}\b|(?<![\w/])page:\d+|\b(?:card|item)s?[ \t]+#?\d+\b", re.IGNORECASE)
+HANDOFF_STATE_ID = re.compile(r"(?<![&#])#\d{1,6}\b|(?<![\w/])page:\d+|\b(?:PR|card|item)s?[ \t]*#?\d+\b", re.IGNORECASE)
 # The states that change back and forth. A final one (merged, closed, answered, withdrawn) is safe to copy. A word followed
 # by `:` reads as a condition ("green: merge"), and a hyphenated word ("ready-made") is another word.
 HANDOFF_STATE_WORD = re.compile(
     r"(?<![\w-])(?:draft|open|ready|queued|pending|in review|green|red|running|unanswered|no answer)(?![\w:-])",
     re.IGNORECASE)
-# The list form, which needs no id beside it: `open: 1262, 1347`.
-HANDOFF_STATE_LIST = re.compile(r"(?<![\w-])(?:open|unanswered|draft|queued|pending)[ \t]*:[ \t]*#?\d+[ \t]*,[ \t]*#?\d+",
-                                re.IGNORECASE)
+# The list form, which needs no id beside it: `open: 1262, 1347`, `Open page items: 1262 1347`.
+HANDOFF_STATE_LIST = re.compile(
+    r"(?<![\w-])(?:open|unanswered|draft|queued|pending)(?:[ \t]+[a-z]+){0,2}[ \t]*:[ \t]*#?\d+(?:[ \t]*,[ \t]*|[ \t]+)#?\d+",
+    re.IGNORECASE)
 HANDOFF_STATE_GAP = 6   # the most words between an id and the state word that describes it
 HANDOFF_CLAUSE_END = re.compile(r"[;|]|[.!?](?=\s|$)")
 HANDOFF_QUOTED = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`')   # the owner's words and inline code
@@ -477,7 +478,7 @@ def flag_handoff_state(tool, result):
 HANDOFF_STATE_NOTE = (
     "Rule (handoff-state-copied): the write went through. Lines %s of the handoff copy a state that can change (such as "
     "draft, open or queued) beside a PR or card number. Write the id and the next act, and read the state when you need "
-    "it. (decision precompact-handoff, rule 6)"
+    "it. (decision precompact-handoff, item 6)"
 )
 
 

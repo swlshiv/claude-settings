@@ -1,11 +1,13 @@
 # section 43874
-# The flag handoff-state-copied (decision precompact-handoff, rule 6; owner, 19:10 CST Dec 30, 2026, yes to card 1471's C
+# The flag handoff-state-copied (decision precompact-handoff, item 6; owner, 19:10 CST Dec 30, 2026, yes to card 1471's C
 # as a flag, not a refusal). A write to a session handoff that leaves a line copying a changing state (draft, open,
 # queued ...) beside a PR or card number goes through, with one context line that names each such line by its number.
 # An Edit or MultiEdit is flagged only for a line it adds. Final states, the owner's quotes, code, a dated premise and
 # a number with no state word are silent. The write is never refused.
 #
 # The handoff-sections fixtures (s38287) build every handoff here, so handoff-sections never decides a case.
+import importlib
+
 FAMILY = "handoff-state-copied"
 HSF_RULE = "handoff-state-copied"
 
@@ -62,6 +64,11 @@ HSF_FLAGGED = (
     ("a list of open card numbers", "- Page items on this work, open: 1262, 1347, 1388"),
     ("a premise with no checked date", "- P2 [notes] card 1438 is open. Source: the page. Checked never."),
     ("a state word right after a colon", "- #6122: draft"),
+    ("a PR written without the hash", "- PR 6122 is still a draft"),
+    ("a PR written with PR and a hash", "- PR#6122 draft"),
+    ("another repo's PR", "- swlshiv/q_max#955 draft"),
+    ("a list of open cards with words before the colon", "- Open page items: 1262, 1347, 1388"),
+    ("a list of open ids with no commas", "- open: #1262 #1347"),
 )
 for _what, _line in HSF_FLAGGED:
     hsf_case("%s is flagged by its line number" % _what, (_line,), content=hsf_handoff(_line))
@@ -84,6 +91,7 @@ HSF_SILENT = (
     ("a word in another clause", "- #11 landed the reader; the next report is a draft"),
     ("a word far from the number", "- #11 adds the reader that the audit uses to find every ask still open"),
     ("a reviewed head", "- #11 reviewed at head 71d60b1"),
+    ("a line written as the prompt says", "- #11: review it, then merge with the merge tool"),
 )
 for _what, _line in HSF_SILENT:
     hsf_case("%s is silent" % _what, (), content=hsf_handoff(_line))
@@ -114,3 +122,20 @@ hsf_case("a MultiEdit that adds a bad line in its second edit is flagged", ("- c
 add("handoff-state-copied: a Write to a file that is not a session handoff is not judged",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
     file_path=os.path.join(NOGIT, "notes.md"), content="- #11 draft\n")
+
+
+def hsf_no_process():
+    """The flag's stated cost: it starts no process."""
+    module = importlib.import_module("guard_handoff")
+    started, real = [], subprocess.Popen
+    subprocess.Popen = lambda *args, **kwargs: started.append(args)
+    try:
+        hits = module.handoff_state_lines((None, hsf_handoff("- #11 draft")))
+    finally:
+        subprocess.Popen = real
+    return len(hits) == 1 and not started, "want one line found and no process start, got %r and %d" % (hits, len(started))
+
+
+_label = "handoff-state-copied: finding the lines starts no process"
+LOG_FAMILY[_label] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((_label, hsf_no_process),)
