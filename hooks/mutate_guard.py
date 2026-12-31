@@ -4709,6 +4709,15 @@ REPLAY_PROFILES = {
             "select": DEGEN_SELECT, "pick_only": True,
         },
     }},
+    # intake_submissions: one suite folder, skills/glen/tests, of unittest files that each run alone as a script.
+    # Product is the skill's scripts; the shared picker reads the imports of each suite, so a path that no suite reaches
+    # (lint/, .github/) is answered by the picker's own `all:` rule, not by a list kept here.
+    "intake_submissions": {
+        "code": r"^skills/glen/scripts/[^/]+\.py$", "code_not": r"(^|/)tests?/",
+        "tests": r"^skills/glen/tests/test_[^/]*\.py$",
+        "argv": ["python3", "{suite}"], "classify": "fail_line", "install": None, "sparse_skip": [],
+        "select": ["python3", SHARED_PICKER, "--profile", "intake_submissions", "{path}"],
+    },
     "ofci": {
         "code": r"^[^/]+\.py$", "code_not": r"^run_tests\.py$",
         "tests": r"^tests/test_[^/]*\.py$",
