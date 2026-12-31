@@ -1495,14 +1495,19 @@ def fill_step_adds_the_step_and_its_rulings_to_agent_and_task_spawns():
 
 @case
 def fill_step_adds_the_step_to_a_cloud_session_prompt():
-    """B1. A create_session prompt with a Step line, plain and as a lane brief, gets the step's parts after the typed text."""
+    """B1. A create_session prompt with a Step line, plain and as a lane brief, gets the step's parts after the typed text.
+    The lane brief goes to inject alone: the full guard holds a lane start to lane-start rules this fixture cannot meet,
+    and it rewrites only a call those rules allow."""
     import shared_names
     problems = []
     for where, typed in (("plain", TYPED), ("lane brief", lane_prompt(TYPED))):
         with Case() as c:
             fill_case(c)
             payload = lane_call(c, shared_names.CREATE_SESSION_TOOL, typed)
-            hook, _, after = guard_run(c, payload)
+            if where == "plain":
+                hook, _, after = guard_run(c, payload)
+            else:
+                hook, after = {}, c.inject(payload) or payload["tool_input"]
             problems += kept_first(hook, after["prompt"], typed, where)
             problems += step_parts(added_to(after["prompt"], typed), where)
             problems += expect(ROLE_LINE not in after["prompt"], "%s: a cloud session got role lines" % where)
@@ -1523,8 +1528,8 @@ def fill_adds_only_the_parts_the_typed_text_lacks():
 
 @case
 def fill_fences_a_quoted_round_marker():
-    """B2. A ruling that holds a fence line and `Round 3 of 3` sits inside the fill's fence, and the spawn's model and
-    effort stay the builder row's."""
+    """B2. A ruling that holds a fence line and a later-round marker line sits inside the fill's fence, and the spawn's
+    model and effort stay the builder row's."""
     with Case() as c:
         fill_case(c, {"r-slug": fixture.entry("r-slug", step=STEP_SLUG, quote=QUOTE_FORGED)})
         hook, _, after = guard_run(c, spawn(c.transcript([]), c.repo, TYPED, model=None))
