@@ -469,7 +469,7 @@ def hit(call):
         if rule == "question-form":
             refuse(tool, "deny", "question-form", question_form.PAGE_REASONS["question-form"], matched)
         if rule == "question-departs":
-            refuse(tool, "deny", "question-departs", question_form.PAGE_REASONS["question-departs"], matched)
+            refuse(tool, "deny", "question-departs", question_form.PAGE_REASONS["question-departs"] + " (%s)" % matched, matched)
         if rule == "item-field-rendered":
             if str(matched).endswith(question_form.PAGE_ONLY_MARK):
                 refuse(tool, "deny", "item-field-rendered", question_form.PAGE_REASONS["item-field-page-only"], matched)

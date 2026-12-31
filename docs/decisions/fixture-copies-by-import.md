@@ -8,7 +8,7 @@ The act: `copy_closure(dest_root, entries, folders, data, root)` in `testing/tra
 
 ## The one walk
 
-`import_closure`, `imported_names` and `repo_module` in `hooks/pin_files.py` are the one import walk of the repo. They were three: `hooks/pin_files.py` (top-level names, `lint/` and `hooks/` only), `lint/test_ci_scope.py` (dotted names, packages, by-name imports) and `lint/test_guard_inputs.py` (a copy of the second). The walk keeps the richest rules: `import a.b`, `from a import b` where `b` is a module, a string given to `importlib.import_module` or `__import__`, a package's `__init__.py`, an import at any depth, and each package on the way to `a.b`. A name counts only when it resolves under the caller's `folders`. The scope tests and the guard-inputs test call it. `import_time_closure` in `lint/test_ci_scope.py` is a different walk (only imports that run at load) and stays; it calls the same name reader.
+`import_closure`, `imported_names` and `repo_module` in `hooks/pin_files.py` are the one import walk of the repo. There were three walks: `hooks/pin_files.py` (top-level names, `lint/` and `hooks/` only), `lint/test_ci_scope.py` (dotted names, packages, by-name imports) and `lint/test_guard_inputs.py` (a copy of the second). The walk keeps the richest rules: `import a.b`, `from a import b` where `b` is a module, a string given to `importlib.import_module` or `__import__`, a package's `__init__.py`, an import at any depth, and each package on the way to `a.b`. A name counts only when it resolves under the caller's `folders`. The scope tests and the guard-inputs test call it. `import_time_closure` in `lint/test_ci_scope.py` is a different walk (only imports that run at load) and stays; it calls the same name reader.
 
 ## The mistake and the harm
 

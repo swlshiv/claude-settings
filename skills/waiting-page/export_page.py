@@ -581,11 +581,22 @@ def plain_key(key):
     return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
 
 
+def json_kinds(text):
+    """`kinds_in` for a JSON string or key. Every shape reads the raw text. Only the `email` find is dropped, when a
+    version pin such as `wrangler@4.177.0` made it. Four number groups are an IP host, not a pin."""
+    kinds = kinds_in(text)
+    if "email" in kinds:
+        unpinned = VERSION_PIN.sub(lambda pin: pin[0] if pin[0].count(".") == 3 else "@", text)
+        if "email" not in kinds_in(unpinned):
+            kinds.remove("email")
+    return kinds
+
+
 def scan(node, path, out):
     """Append (path, kind) to `out` for each string value, each key and each phone-length integer of the parsed JSON
     `node`. The path of a find in a key names that key as <redacted>, so a find's line never holds its value."""
     if isinstance(node, str):
-        out.extend((path, kind) for kind in kinds_in(node))
+        out.extend((path, kind) for kind in json_kinds(node))
     elif isinstance(node, int) and not isinstance(node, bool):
         if len(str(abs(node))) in PHONE_DIGITS:
             out.append((path, "phone"))
@@ -594,7 +605,7 @@ def scan(node, path, out):
             scan(child, "%s[%d]" % (path, number), out)
     elif isinstance(node, dict):
         for key, child in node.items():
-            hit = kinds_in(key)
+            hit = json_kinds(key)
             here = "%s.%s" % (path, "<redacted>" if hit else plain_key(key))
             out.extend((here, kind) for kind in hit)
             scan(child, here, out)
@@ -1592,6 +1603,12 @@ def tree_with(top, paths):
         return step("commit-tree", step("write-tree"), "-p", "HEAD", "-m", "The settled steps, for the status build")
 
 
+EXPORT_MESSAGE = "Export the page copy: %d file(s)"
+EXPORT_DELETE_MESSAGE = "DELETE: %d file(s) from the page copy, %d changed in all"
+# The subject of each commit an export makes, which `roadmap-write push-export` reads (hooks/roadmap_write.py).
+EXPORT_SUBJECT = re.compile("|".join(re.escape(text).replace("%d", r"\d+") for text in (EXPORT_MESSAGE, EXPORT_DELETE_MESSAGE)))
+
+
 def commit_copies(folders, unchecked=False, viewed=(), note=None):
     """One commit of what is uncommitted under the copy `folders` of one checkout, of the step files and the mark that
     settle_steps writes, and of no other path. It never pushes: the push stays the session's own act, which the
@@ -1661,9 +1678,9 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
             if not staged:  # the writes put back what HEAD already holds
                 return True, None
             deleted = sorted(path for path, status in staged.items() if status == "D")
-            message = ["-m", "Export the page copy: %d file(s)" % len(staged)]
+            message = ["-m", EXPORT_MESSAGE % len(staged)]
             if deleted:
-                message = ["-m", "DELETE: %d file(s) from the page copy, %d changed in all" % (len(deleted), len(staged)),
+                message = ["-m", EXPORT_DELETE_MESSAGE % (len(deleted), len(staged)),
                            "-m", "\n".join(deleted)]
             if note:
                 message += ["-m", note]

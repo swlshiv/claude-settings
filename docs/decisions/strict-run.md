@@ -19,6 +19,8 @@ Owner, 14:57 CST Dec 26, 2026, typed to the Mac session and relayed by mail d1bb
 
 Owner, 13:56 CST Dec 27, 2026: "New compliance checks start as warnings; bring me the trial numbers before one refuses a merge." So `fixed-wait` is a warning group (`WARNING_GROUPS` in `lint/compliance_probes.py`): `strict` prints its findings as `warning:` lines and `parent` as one CI warning, and neither counts them. It also lists a `ui-wait`, a UI wait with its own bound, which the finder's `--check` does not fail on. Once he has the numbers and says yes, the group leaves that constant and counts. It adds 13 to 17 s to a strict run on degen (load 6 to 9) and 34 s here (2026-12-27, one run each).
 
+`start-hooks` (a repo's own `SessionStart` setup that no record names) is a warning group for the same words.
+
 A new hand row starts with `warn` in its marker until he has its trial numbers and says yes: `strict` prints its gap or unread reading as a `warning:` line and counts neither. That those words of 13:56 CST Dec 27, 2026 cover hand rows is the session's reading of them, not his words; a refuter checked it on Dec 28, 2026. `presses-never-wait`, `save-tests`, `route-trips` and `screen-requests` landed after his words, so they hold `warn`.
 
 Each warning check of the compliance check has a verdict that is a roadmap step waiting on the owner or a trial. This tie reads only those checks, not `STALE005` or the reply judge. `WARNING_STEPS` in `lint/compliance_probes.py` names the step, or holds the recorded verdict, and `test_compliance_probes.py WarningSteps` fails a warning check with no entry. A status build of the two page writers prints `step <id> waits on the owner or a trial, and no open item names it`. Cost: the line is read in the build that already runs when the step files change; the writer passes it a scratch copy of the items; no process is added and no file is kept. So it shows at a write that rebuilds the status file, not at every write.
@@ -99,7 +101,7 @@ claude-settings' own tree is judged by the same groups: the checks.yml job `chec
 Session picks, 2026-12-26, after a refuter read the plan. Not owner rulings. Each may change on his ruling.
 
 - A strict run adds `pick_check.py --every-code-file`. It asks code files, not every path that is not Markdown: whole trees give mostly false `no-rule` lines on icons, images and data files.
-- Code is a language of `lint/code_check_standard.json`, `sql` and `jinja` aside, or what a replay profile's `code` matches. The design folder and the profile's tests are left out.
+- Code is a language of `lint/code_check_standard.json`, `sql`, `jinja` and `vba` (Excel macros) aside, or what a replay profile's `code` matches. The design folder and the profile's tests are left out.
 - No time cap (decision `hang-stop`). The pickers of ios-adblock, home, mailaudit, degen and q_max take many paths in one run. banchi's takes one path per process, so banchi is the longest run. q_max's row needs a picker that knows `--each` (compassdc/q_max pull request 45); an older q_max reads it as a path.
 - Measured 2026-12-27 with `pick_check.py` on a fresh clone of each child (q_max at the head of that pull request), one at a time, on a 4-core machine at load 14 to 17, wall time.
 

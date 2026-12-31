@@ -29,15 +29,15 @@ The layout:
   An extra kind never replaces a core or screen kind. The extras file marks the repo as rolled out only with
   its own key, `"rolled-out": true`. An extras file with no mark leaves the repo at its legacy folders. Its keys
   that are not about folder placement (`waiting-page`, `kind`, `caution`, `visibility`, `devices`, `roadmap`)
-  read whenever the file exists.
+  are read whenever the file exists.
 
 A repo that has not rolled out is read at its legacy folders, the ones each tool read before the
 layout. So no tool changes its verdict on a repo before that repo moves its own files. A kind that one
 repo keeps in a place of its own (q_max's `specs/todo.md`) is read there until that repo moves it.
 The layout's `legacy-repos` map holds that place, keyed by the repo's GitHub name. A rolled-out repo's extras
-file may repeat a path that map keeps for the kind, never name another. The last roll-out deletes both legacy maps.
+file may repeat the path that this map keeps for the kind. It may never name another path. The last roll-out deletes both legacy maps.
 
-Sim Manager's reading, not the owner's words: a repo's `waiting-page` entry in its extras file holds a list of page addresses, one per account. The owner said "like 2-3". `lint/layout.py` `live_pages` returns every link of each repo, and `skills/waiting-page/stale_pages.py` judges the repo by the links it could read: a link left unread while another link of the same repo was read is listed as `other-account`, with no re-file line and no exit 1. A not-found link of a repo none of whose links was read gets the re-file line. A session that makes its own page adds its page to the list and never replaces another's: `lint/layout.py` `set_waiting_page` replaces only the link of the same account label. With no account given, `waiting_page` returns this session's own link: `session_account()` maps the UUID in `CLAUDE_CODE_ACCOUNT_UUID` to a label in `account-labels.json` under `${CLAUDE_CONFIG_DIR:-~/.claude}` (outside any git checkout), and `waiting_page` returns that account's link, else the first link (`lint/layout.py`).
+Sim Manager's reading, not the owner's words: a repo's `waiting-page` entry in its extras file holds a list of page addresses, one per account. The owner said "like 2-3". `lint/layout.py` `live_pages` returns every link of each repo, and `skills/waiting-page/stale_pages.py` judges the repo by the links it could read: a link left unread while another link of the same repo was read is listed as `other-account`, with no re-file line and no exit 1. When none of a repo's links was read, a not-found link of that repo gets the re-file line. A session that makes its own page adds its page to the list and never replaces another's: `lint/layout.py` `set_waiting_page` replaces only the link of the same account label. With no account given, `waiting_page` returns this session's own link: `session_account()` maps the UUID in `CLAUDE_CODE_ACCOUNT_UUID` to a label in `account-labels.json` under `${CLAUDE_CONFIG_DIR:-~/.claude}` (outside any git checkout), and `waiting_page` returns that account's link, else the first link (`lint/layout.py`).
 
 - Owner ruling, 2026-10-22: the same folders in every repo, not a per-repo declaration.
 - Owner ruling, 2026-10-17: claude-settings moves first. Each child repo moves in its own roll-out.

@@ -34,7 +34,7 @@ Lane picks the owner may reverse:
 - Everything else is refused: local session tools, scheduled tasks, app settings, sidebar, host and directory writes, GitHub writes, Home Assistant writes, Cloudflare `execute` (the allow list covers it, and an agent is still refused), artifact deletes and any unknown connector write.
 - `mcp__ccd_session__*` and `mcp__start-lane__*` stay hidden by the agent files for good.
 - The judgment is `judgment` in `hooks/guard_agent_tools.py`, on the name as sent. It has two entry points. The PreToolUse guard runs it for each tool the matcher names. The `session-board` mod asks it for every other MCP call of an agent (`mod_ask`), and skips a name the matcher names, so an override is spent once. JavaScript holds no list of names. When the mod cannot run that judgment (python fails or takes too long, or the mod cannot find the session or its folders), it refuses the agent's call, a read and a matched name too, says the check did not run and to try again, and logs a note (lane pick the owner may reverse: a stopped agent is a smaller harm than an unjudged write).
-- The matcher names the acting tools that can do irreversible or outside harm, the terminal run tool, and the tools rule `one-driver` judges. `AGENT_ONLY_MATCHED_TOOLS` lists the newly named ones that no rule of the session's own judges, and the guard returns at once for the session's own call to one, ahead of the handoff and compaction-audit holds. The matcher never names an `mcp__ccd_session__*` or `mcp__start-lane__*` tool, since the entry would raise a card.
+- The matcher names the acting tools that can do irreversible or outside harm, the terminal run tool, and the tools rule `one-driver` judges. `AGENT_ONLY_MATCHED_TOOLS` lists the newly named tools that no rule judges for the session's own calls. When the session itself calls one of them, the guard returns at once, ahead of the handoff and compaction-audit holds. The matcher never names an `mcp__ccd_session__*` or `mcp__start-lane__*` tool, since the entry would raise a card.
 - The claude-code-remote outward tools stay with `agent-no-remote-tools`.
 
 ## Terminal commands
@@ -56,7 +56,7 @@ Made on the owner's grant, typed 19:11 CST Dec 30 2026: "Make the full opening" 
 ## The answers rule
 
 - Rule `agent-answer-write` (`hooks/guard_pages.py`; `agent_answer_write` in `hooks/question_form.py`) refuses a call with a non-empty `agent_id` that sets, updates, str_replaces or deletes a doc of an `answers` collection, alone or in a batch, by `ArtifactData` or any server's db tool.
-- Another repo's waiting page cannot be told from any other artifact. So from a git checkout every artifact counts, save one that the checkout's repo registers as something else. An unread registry counts it too. A cwd in no checkout passes.
+- Another repo's waiting page cannot be told from any other artifact. So for a call from a git checkout, every artifact counts as a waiting page. The one exception is an artifact that the checkout's repo registers as something else. An unread registry counts it too. A cwd in no checkout passes.
 - The session's own write and every read pass. The owner's typed override lifts it.
 
 ## The mistake
@@ -104,12 +104,12 @@ Made on the owner's grant, typed 19:11 CST Dec 30 2026: "Make the full opening" 
 - Cards: the matcher does not name `mcp__ccd_session_mgmt__read_cloud_session`, so its refusal rests on the mod. A listed act can raise a card of the app's own, such as the built-in browser's prompts on outside sites (decision `browser-prompts-are-the-apps`). Unmeasured: whether the mod's refusal comes before the app's card for a session tool.
 - Writes by other routes stay: clicks or script on a signed-in site, computer use, shell commands beyond today's guards, artifact database rows and publishing, and Claude Docs edits.
 - Terminal: text typed into a running program is judged as a shell command. The session's own call with no `cwd` runs in the tab's folder, which the guard cannot read. Only the guard's rules run: the other shell hooks of settings.json (`stall_watch.py`, `sim_boot_record.py` and the rest) do not see a terminal call. A Windows terminal is judged as bash.
-- Terminal: a check that takes an earlier shell run as proof (`merge N --ready`, a `git show` of the plan) does not count a run made in the terminal. The shell tool's run clears its refusal.
+- Terminal: a check that takes an earlier shell run as proof (`merge N --ready`, a `git show` of the plan) does not count a run made in the terminal. A run in the shell tool clears that check's refusal.
 - A guard that fails to load now also refuses a main session's `run_in_terminal`, computer-use and claude-in-chrome input calls, since the matcher names them.
 - The mod has not been measured inside a Workflow agent.
 - In Bypass mode no prompt is raised, so the PermissionRequest entry never runs. An agent's MCP call that the PreToolUse matcher does not name then meets only the mod's `agent-mcp-kind`: a read or a listed act passes. When the mod's run fails, it refuses the call.
 - Unmeasured: whether the runtime honours the partial glob `mcp__remote-devices__computer_*` (note `disallowed-glob-unmeasured`).
-- `agent-answer-write`: a shell, script or browser route to the page is not judged, and neither is another server's db tool that the matcher does not name, which rests on `agent-mcp-kind`.
+- `agent-answer-write`: a shell, script or browser route to the page is not judged, and neither is another server's db tool that the matcher does not name. Such a db tool rests on `agent-mcp-kind`.
 - The remote-session read tools that are not outward pass the guard. Outside Bypass mode, a prompt for one that no allow entry covers is refused.
 - Unmeasured: whether PermissionRequest input carries `agent_id` for an agent. The owner's live test settles it. If the key is absent, the hook stays silent and an agent's prompt shows unanswered (in auto mode it is refused).
 

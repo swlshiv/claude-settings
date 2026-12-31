@@ -12,11 +12,12 @@ to the repo (`rule:building-land-design-or-abandon` had no mechanism).
 - Each section of a memory file that this session wrote needs a `home:` line. The value is
   `process-only`, or a repo-relative path to a file that the tree of some branch holds now, a ledger
   branch left out. A brief is not a home, because it is not tracked. `MEMORY.md`, the index, is exempt.
-- A ledger ref is no home. A ref whose branch name, after `refs/heads/` or `refs/remotes/<remote>/`, starts
-  with `LEDGER_REF_PREFIX` (`hooks/ruling_home.py`) or with `archive/` plus it (the ledger branches and their
-  archive copies) answers no home read, so a file that only a ledger branch holds does not resolve. The
-  match is anchored, not any path segment, so a lane branch such as `fix/ledger/x` keeps its homes, and
-  so does a branch whose name only starts with `ledger` (`ledger-notes`). This is the Sim Manager's reading
+- A ledger ref is no home. The ledger branches and their archive copies answer no home read. These are the refs whose branch name,
+  after `refs/heads/` or `refs/remotes/<remote>/`, starts with `LEDGER_REF_PREFIX` (`hooks/ruling_home.py`)
+  or with `archive/` plus it. So a file that only a ledger branch holds does not resolve. The
+  match is anchored at the start of the branch name. It does not match any path segment. So a lane branch
+  such as `fix/ledger/x` keeps its homes. A branch whose name only starts with `ledger` (`ledger-notes`)
+  keeps them too. This is the Sim Manager's reading
   of decisions gripe-loop and memory-never-rulings-only-home, and the anchored match is the Sim Manager's
   pick after a refuter consult, not an owner ruling. Open point: a lane that names its branch
   `ledger/<slug>` would lose its homes.

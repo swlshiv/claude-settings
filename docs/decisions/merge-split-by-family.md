@@ -23,7 +23,7 @@ The lane reads the owner's items this way (lane's reading, 2026-12-16 19:48 CST)
 - A split test file that `checks.yml` runs with `MERGE_SHARD` goes in `HEAVY` and `PLAIN_HEAVY` of `.github/scripts/touched-tests.py`. `MergeShardSuitePins` in `lint/test_touched_tests.py` checks this.
 - `merge/test_merge_audit_prs.py` runs unsharded and takes about 172 s whole, so it is in both lists too. The `AuditFamilySelection` cases pin it in both lists.
 - `.github/scripts/ci-scope.sh` has two arms for merge code. The arm `merge/merge.py|merge/merge_*.py)` sets `checks_windows_merge`, `checks_windows`, `checks_macos`, `code` and `guard`. The catch-all `merge/*)` sets `checks_windows_merge`, `shell_macos` and `code`. A family module matches the arm's glob, so a family PR needs no edit to this script.
-- Each move also reads and, where a name moved, edits `hooks/mutate_guard.py`, `.github/known-defects.json`, `docs/map` and `map.config.json`.
+- Each move also reads `hooks/mutate_guard.py`, `.github/known-defects.json`, `docs/map` and `map.config.json`. Where a name moved, the move also edits them.
 
 Departs from: `docs/decisions/guard-split-by-family.md`. It gave "installers copy files" as the reason for flat files. This record reaches flat for a different reason: `merge/` is run from a checkout and is already flat.
 

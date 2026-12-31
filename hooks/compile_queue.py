@@ -73,11 +73,11 @@ Wait: no default wait, so a run waits as long as the CPU and the slots need (dec
 CPU wait: before it asks for a slot, a queued run waits while the load brake judges the CPU over (hooks/guard_load_brake.py wait_for_cpu,
 this queue's word is `wait`; its limit is the Busy row load-per-cpu-darwin of hooks/limits.json, not the Full row load-per-cpu-full-darwin; decision machine-load-brake),
 re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait. A cloud run takes no slot and waits by the row of platform `cloud`. CI runs never wait. Past a caller's cap: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
-Critical memory: while a Mac reports critical pressure the same wait holds, and the first run in line takes no slot and keeps its
+Memory: while a Mac reports critical pressure, or its compressed memory is at or over its line, the same wait holds, and the first run in line takes no slot and keeps its
 ticket (guard_load_brake.MemoryHold). A run the owner's `override load-brake` lifted, and a run on a simulator its own sim-test
-booted (COMPILE_QUEUE_SIM_BOOTED=1), is not held: its ticket records `free`, and while the pressure is critical it passes every
-earlier ticket that does not. COMPILE_QUEUE_MEMORY_CRITICAL (1 or 0) stands in for the pressure; with only the load stand-in set,
-the pressure reads as not critical.
+booted (COMPILE_QUEUE_SIM_BOOTED=1), is not held: its ticket records `free`, and while memory holds it passes every
+earlier ticket that does not. COMPILE_QUEUE_MEMORY_CRITICAL (1 or 0) stands in for the whole memory hold; with only the load stand-in set,
+memory holds nothing.
 Busy test file: a queued run of one whole test file that the draft pull request's run takes is refused (exit 2, kind=ci, no slot) while
 the CPU is over: commit, push, read the draft run (decision machine-load-brake, caller `queued-test`; `busy_test_refusal`). So is a
 `red-run` that adds test files and runs one, where the `checks` run can make that red run (`ci_proves_red`): commit with
@@ -906,7 +906,7 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
     try:
         while True:
             cells = store.read(host)
-            critical, held = hold.poll() if hold else (False, False)
+            holding, held = hold.poll() if hold else (False, False)
             lifted = lifted or bool(hold and hold.free and not booted)
             start_name, start_token, last = last_start(cells, host, {entry["holder"]})
             stopped = bool(start) and last is not None and start.stops(last)
@@ -931,7 +931,7 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
                 if not cell or not cell.entry or cell.entry.get("holder") == entry["holder"] or cell.entry.get("holder") in slot_holders:
                     continue
                 theirs = (cell.entry.get("seq") or 0, cell.entry["holder"])
-                if critical and free and not cell.entry.get("free"):
+                if holding and free and not cell.entry.get("free"):
                     continue  # memory holds that run, not this one
                 if stopped and lifted and not cell.entry.get("lifted"):
                     continue  # the start hold holds that run, not this one
@@ -956,7 +956,7 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
                     # Lost: another run took this cell first. Try the next free or dead cell of the same read; when every one is lost,
                     # fall through to the ticket and the wait as any waiter does, and read again after the store's poll.
             if time.monotonic() >= deadline:
-                why = "memory pressure is critical; " if held else ""
+                why = hold.why + "; " if held else ""
                 if waiting_start:
                     why += "waited for %s; " % start.waited
                 raise Timeout(why + ("another run was writing its build start" if raced else holders_text(cells, slot_names)))
@@ -1512,15 +1512,15 @@ def cpu_stand_ins():
 
 
 def read_memory_critical():
-    """The memory pressure as the queue reads it: True critical, False not, None unknown. The env stand-in replaces the reading;
-    a run that stands in only the load reads not critical, so it never reads this machine."""
+    """The memory hold as the queue reads it: True critical, a text when compressed memory holds, else False, "" or None. The env
+    stand-in replaces the whole hold; a run that stands in only the load reads no hold, so it never reads this machine."""
     stand_in = os.environ.get("COMPILE_QUEUE_MEMORY_CRITICAL")
     if stand_in:
         return {"1": True, "0": False}.get(stand_in)
     if os.environ.get("COMPILE_QUEUE_LOAD_PER_CPU"):
         return False
     import guard_load_brake
-    return guard_load_brake._read_memory_critical()
+    return guard_load_brake.read_memory_hold()
 
 
 def sim_booted():
@@ -1529,7 +1529,7 @@ def sim_booted():
 
 
 def wait_for_cpu(wait_s):
-    """Waits while the CPU is over or the memory pressure is critical. -> (the seconds of `wait_s` left, True when the owner's grant
+    """Waits while the CPU is over or memory holds. -> (the seconds of `wait_s` left, True when the owner's grant
     lifted the wait). Raises Timeout past `wait_s`. The wait is the brake's one (hooks/guard_load_brake.py wait_for_cpu), here as
     the caller compile-queue; the env stand-ins replace the readings and the platform. A run on a simulator it booted waits for no
     memory. A fault in the reading or the limits file waits for nothing, as the brake's rule says."""

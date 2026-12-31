@@ -3,6 +3,11 @@ note, a waiter loop over a pattern and two ported shell traps.
 
 guard.py is the only entry point, and it runs these checks in its fixed order.
 Other files reach these names through `guard`.
+
+Rule index:
+  triage-bg-job        deny. A background shell call of the main loop of the session that holds lease/triage, a lone
+                       `mail wait` aside. An agent's call, the terminal tool, a session with no lease and a lease that
+                       cannot be read allow. (long-jobs-run-in-agents)
 """
 import importlib
 import json
@@ -2376,11 +2381,50 @@ def background_work_running(transcript) -> bool:
         return False
 
 
+# Guard rule triage-bg-job (decision long-jobs-run-in-agents). guard.py calls it for the typed background shell call of
+# a main loop. An agent's own calls never reach it, so the agent route is open for each job it blocks.
+TRIAGE_BG_REASON = (
+    "this session holds lease/triage, and its main loop runs no background shell call: each long job runs in one "
+    "agent (ruling own-record-writes-and-long-jobs-leave-triage, owner, 2026-12-31 02:13 CST). Remedy: start one Agent "
+    "for this job, and have it run the command in its own foreground. One foreground call stops at 10 minutes: for a "
+    "longer job the agent sets run_in_background itself and waits for the completion notice, since an agent's calls "
+    "pass this rule. A short call may run in this session's foreground, `merge <pr> --ready` and `--confirm` included. "
+    "An agent cannot set a check-in: when it reports on a run that is still open, set the check-in here. The doorbell "
+    "passes as one lone call: `~/.claude/bin/mail wait`. If you took the lease for one write only, give it back first: "
+    "`~/.claude/bin/lease give back triage`. (decision long-jobs-run-in-agents)")
+
+
+def triage_bg_hit(tool_input: dict, cwd: str, session_id: str) -> str:
+    """The command of a main-loop background shell call that is refused, else "". A lone `mail wait` passes, and so does
+    a session that does not hold lease/triage. A lease that cannot be read passes: the rule fails open. The local
+    tracking ref is asked first, so a session that does not hold the lease reads no network."""
+    command = str(tool_input.get("command") or "").strip()
+    if tool_input.get("run_in_background") is not True or LONE_MAIL_WAIT.fullmatch(command):
+        return ""
+    try:
+        import git_reads
+        import guard_merge
+        import lease
+        import own_session
+        holder = lease.holder_id(os.environ, session_id)
+        role = guard_merge.RECORD_WRITER_TIER  # glossary-ok: RECORD_WRITER_TIER is the existing name
+        # The ref is read from its file, so a checkout that never fetched the lease starts no git.
+        if not holder or not git_reads.ref_from_files(cwd, own_session.LEASE_TRACKING + role):
+            return ""
+        if not own_session.lease_held_by(cwd, role, (holder,)):
+            return ""
+        root = guard_merge._checkout_top(cwd)
+        return command if guard_merge._own_role_proved("", role, session_id, root) else ""
+    except Exception:
+        return ""
+
+
 FG_BACKGROUND_REASON = (
     "refused in the foreground while background work runs: this call can run long, and this session has a "
     "background command or agent that is still running. A long foreground call holds the session still, so no "
     "notice from that work can be read until it ends (decision fg-bash-while-bg, owner, 2026-11-16 13:47 CST). "
     "Remedy: rerun it with run_in_background and it is allowed. Read its result when its notice arrives. "
+    "A session that holds lease/triage gives it to one agent instead (rule triage-bg-job). "
     "A quick call stays in the foreground: when it is quick, drop its timeout to 60000 ms or less, or omit it."
 )
 
@@ -2528,7 +2572,13 @@ def _tree_job_hit(transcript, moves) -> str:
 def shell_hit(call) -> None:
     """Refuse (rule fg-bash-while-bg, second reason) a checkout, switch or reset that changes a checkout where this
     session's own long background command still runs. A call from an agent, a call with no transcript and a failed
-    read allow."""
+    read allow. First rule triage-bg-job, on the typed call alone."""
+    payload = call.payload or {}
+    # The terminal tool's call carries `sent_tool`: the guard made it a background Bash call, and it is none.
+    if not payload.get("agent_id") and not payload.get("sent_tool"):
+        matched = triage_bg_hit(call.tool_input or {}, call.cwd, call.session_id)
+        if matched:
+            refuse(call.tool, "deny", "triage-bg-job", TRIAGE_BG_REASON, matched)
     stripped = getattr(call, "stripped", None)
     transcript = call.transcript
     payload = call.payload or {}  # an agent is read as guard.py reads it for the foreground reason: agent_id or agent_type

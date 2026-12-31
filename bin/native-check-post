@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""The one poster of the commit status `native-check`: a commit's native checks passed, on the owner's Mac or on a GitHub
+Mac (decision iphone-runs-in-two-places). Call it only after the checks passed. It posts success and nothing else.
+
+    native-check-post --sha <40-hex> [--part <name>] [--description <text>] [--preflight]
+
+--sha is the head the run started on. --part posts `native-check/<part>`. --preflight makes the refusals below and asks
+GitHub for the head, then posts nothing: run it before a long test run. It refuses when --sha is not HEAD, when the tree
+has an edited, staged or untracked file, and on any host but Darwin. In GitHub Actions the status links the run.
+
+Cost per run: one uname, two git calls (rev-parse, status) and two gh calls."""
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
+import _nowindow  # noqa: E402
+import utf8_streams  # noqa: E402
+
+CONTEXT = "native-check"
+VALUED = ("--sha", "--part", "--description")
+SHA = re.compile(r"[0-9a-f]{40}")
+PART = re.compile(r"[a-z0-9][a-z0-9_-]*")
+
+
+class Refusal(Exception):
+    pass
+
+
+def read(*args):
+    """Stdout of the command. A command that fails, hangs or cannot start is a refusal."""
+    try:
+        done = _nowindow.run(list(args), capture_output=True, text=True, stdin=_nowindow.subprocess.DEVNULL,
+                             hang=_nowindow.hang_seconds_default())
+    except (OSError, _nowindow.subprocess.SubprocessError) as error:
+        raise Refusal("`%s` could not run: %s" % (" ".join(args[:3]), error))
+    if done.returncode:
+        raise Refusal("`%s` failed: %s" % (" ".join(args[:3]), " ".join((done.stderr or done.stdout).split())))
+    return done.stdout.strip()
+
+
+def options(argv):
+    """{name: value} of the arguments; --preflight has the value ""."""
+    found = {}
+    words = iter(argv)
+    for name in words:
+        if name in found or name not in VALUED + ("--preflight",):
+            raise Refusal("unexpected argument %r" % name)
+        value = next(words, None) if name in VALUED else ""
+        if value is None:
+            raise Refusal("%s has no value" % name)
+        found[name] = value
+    if not SHA.fullmatch(found.get("--sha", "")):
+        raise Refusal("--sha needs the 40 lowercase hex digits of the head the run started on")
+    if "--part" in found and not PART.fullmatch(found["--part"]):
+        raise Refusal("--part %r is not a lowercase name with no slash or space" % found["--part"])
+    return found
+
+
+def run_url():
+    """The Actions run that posts, or None on a Mac with no run to link."""
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        return None
+    repo, run = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_RUN_ID")
+    if not (repo and run):
+        raise Refusal("GITHUB_ACTIONS is true, but GITHUB_REPOSITORY or GITHUB_RUN_ID is empty")
+    return "https://github.com/%s/actions/runs/%s" % (repo, run)
+
+
+def post(argv):
+    found = options(argv)
+    sha = found["--sha"]
+    url = run_url()
+    host = read("uname", "-s")
+    if host != "Darwin":
+        raise Refusal("this is %s, not a Mac (Darwin)" % host)
+    head = read("git", "rev-parse", "HEAD")
+    if head != sha:
+        raise Refusal("HEAD is %s, not --sha %s" % (head, sha))
+    # --untracked-files is named so that status.showUntrackedFiles=no hides nothing.
+    if read("git", "status", "--porcelain", "--untracked-files=normal"):
+        raise Refusal("the tree has edited, staged or untracked files, so the run was not of the head")
+    repo = read("gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner")
+    if "--preflight" in found:
+        read("gh", "api", "repos/%s/commits/%s" % (repo, sha))
+        print("native-check-post: preflight ok for %s@%s. Nothing posted." % (repo, sha))
+        return
+    context = CONTEXT + ("/" + found["--part"] if "--part" in found else "")
+    fields = {"state": "success", "context": context, "description": found.get("--description"), "target_url": url}
+    args = [word for key, value in fields.items() if value is not None for word in ("-f", "%s=%s" % (key, value))]
+    read("gh", "api", "repos/%s/statuses/%s" % (repo, sha), *args)
+    print("native-check-post: posted %s success on %s@%s." % (context, repo, sha))
+
+
+def main(argv):
+    utf8_streams.force_utf8_streams()
+    try:
+        post(argv)
+    except Refusal as refusal:
+        print("native-check-post: FAIL: %s" % refusal, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

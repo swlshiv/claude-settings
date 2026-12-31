@@ -38,7 +38,7 @@ Departs from: decision `session-messages`, section "One route", for `/intercom` 
 
 ## The rule
 
-The person drafts with the typed command, confirms with the typed command or the pane's two presses, and cancels with the typed command or the pane's Drop draft. Plugins, peers, schedules, continuations and coordinators may not send. A typed write checks the origin with `isUserOrigin`, the same one `/brake` uses. A press carries no origin, so no origin check runs for it. A typed confirm and each write press need an attended session (`CLAUDE_CODE_SESSION_ATTENDED` is "1") and are refused in a cloud session. A pick, Send or Drop draft press writes nothing when the stored draft is no longer the one it was drawn with. A Yes press writes nothing once its confirm step has ended, and Put it back once its copy is restored or replaced.
+The person drafts with the typed command, confirms with the typed command or the pane's two presses, and cancels with the typed command or the pane's Drop draft. Plugins, peers, schedules, continuations and coordinators may not send. A typed write checks the origin with `isUserOrigin`, the same one `/brake` uses. A press carries no origin, so no origin check runs for it. A typed confirm and each write press need an attended session (`CLAUDE_CODE_SESSION_ATTENDED` is "1") and are refused in a cloud session. A pick, Send or Drop draft press writes nothing when the stored draft is no longer the one it was drawn with. A Yes press writes nothing once its confirm step has ended. Put it back writes nothing once its copy is restored or replaced.
 
 - Draft: `/intercom [at <time>] [to <filter>] [wind down] <text>` writes the person's draft, the key `intercom-draft:<senderId>`. The time comes first, then the filter. It sends nothing. The preview lists the sessions open now, or the sessions a filter matches, then the exact text, the due time, and the line `/intercom confirm`.
 - Time forms: `at 7am`, `at 7:30pm` or `at 19:30` is the next such time on the computer's clock. `in 30m` or `in 2h` is that long from now. With no time, the message is due now. Only the leading words are read. A time word in the middle of the text is text.
@@ -91,7 +91,7 @@ The build for them (lane branch `intercom-groups`, mod 0.1.26):
 
 ## The pane
 
-The pane picks who gets the draft and sends it (the ruling of 2026-12-22 15:16 CST). Send writes nothing and shows the list. "Yes, send to N" saves the message and sends to the list shown. With nobody open and a later due time, the button reads "Yes, send it", and the message goes to the sessions open at the due time. Yes sends nothing and goes back to Send when the stored draft changed, a listed session closed, with no filter a session opened, or nobody is listed and the due time passed. A session that cannot write draws no pick, skip, clear, send or drop control. A draft due now is due at the moment of Yes. A pick writes the stored draft's filter. Drop draft deletes the draft, and Put it back writes it again. Its designs are `docs/design/intercom-pane-notes.md`, Message first, and `docs/design/intercom-pane-controls-notes.md`. `mods/session-board/README.md`, "The /intercom pane", says what it draws.
+The pane picks who gets the draft and sends it (the ruling of 2026-12-22 15:16 CST). Send writes nothing and shows the list. "Yes, send to N" saves the message and sends to the list shown. With nobody open and a later due time, the button reads "Yes, send it", and the message goes to the sessions open at the due time. Yes sends nothing and goes back to Send in any of these cases: the stored draft changed; a listed session closed; there is no filter and a session opened; or nobody is listed and the due time passed. A session that cannot write draws no pick, skip, clear, send or drop control. A draft due now is due at the moment of Yes. A pick writes the stored draft's filter. Drop draft deletes the draft, and Put it back writes it again. Its designs are `docs/design/intercom-pane-notes.md`, Message first, and `docs/design/intercom-pane-controls-notes.md`. `mods/session-board/README.md`, "The /intercom pane", says what it draws.
 
 ## What it cannot promise
 
@@ -108,7 +108,7 @@ The cost, in short: the beat adds no process and no timer. The beat lists the st
 ## Why
 
 - Route A adds no process and no timer. The due time is a value in the store. The session's own 30 s beat checks it, inside a process already running (rule `outcomes-mechanize-rules`).
-- Route B, the mailbox, reaches cloud sessions and other machines. An idle session wakes for it only through its doorbell: the background process `mail wait`, or for a session with the git-mail mod the mod's beat (decision `session-messages`, section "The doorbell: mail wait"). Route A needs no such process.
+- Route B, the mailbox, reaches cloud sessions and other machines. An idle session wakes for it only through its doorbell: the background process `mail wait`, or, for a session with the git-mail mod, the mod's beat (decision `session-messages`, section "The doorbell: mail wait"). Route A needs no such process.
 - The usage brake already prompts each session from its own beat (decision `usage-brake`, "The mod sends no message to another session"). Route A uses the same shape.
 
 ## Open points

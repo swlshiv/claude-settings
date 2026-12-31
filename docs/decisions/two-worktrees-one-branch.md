@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. Orchestrator's call, not an owner grant: the forms and the deny.
+Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. The forms and the deny are the Orchestrator's call, not an owner grant.
 
 The guard rule `two-worktrees-one-branch` refuses a git command that checks out a branch another worktree of the clone already holds. The forms are:
 
