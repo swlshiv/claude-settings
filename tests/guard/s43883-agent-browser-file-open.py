@@ -99,11 +99,10 @@ browser_allow("an agent's browser_batch of https items only is allowed", BROWSER
     {"name": "navigate", "input": {"url": "https://example.com"}},
     {"name": "navigate", "input": {"url": "https://example.org"}}]})
 browser_allow("an agent's browser_batch with no actions is allowed", BROWSER_BATCH, {"actions": []})
-# The remote-devices names are not in settings.json's allow list, so an agent's call to them is refused by agent-no-mcp-tools
-# today. This rule passes an https page through, so that other rule keeps its verdict: the control names it, not this rule.
+# The remote-devices names are not in settings.json's allow list. This rule passes an https page through, and no other rule
+# refuses it for being unlisted.
 for _name, _tool, _input in (
         ("navigate", REMOTE_NAVIGATE, {"url": "https://example.com"}),
         ("preview_start", REMOTE_PREVIEW, {"url": "https://example.com"}),
         ("browser_batch", REMOTE_BATCH, {"actions": [{"name": "navigate", "input": {"url": "https://example.com"}}]})):
-    add("agent-browser-file-open: an agent's remote-devices %s of https://example.com keeps today's verdict" % _name,
-        "deny", rule="agent-no-mcp-tools", tool=_tool, raw=browser_payload(_tool, _input))
+    browser_allow("an agent's remote-devices %s of https://example.com is allowed" % _name, _tool, _input)
