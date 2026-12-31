@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Selects the test files a draft lane PR touches, for .github/workflows/lane-touched-tests.yml.
 
-The Linux leg runs each selected test, edited or reached, that no lint job of checks.yml runs on the draft (owner, 2026-12-30 22:29
-CST), save the guard suite, merge/test_merge.py (its edited classes run) and the NEEDS_SETUP suites. REACHED_SUITES adds the suites
-that no import or name selects. The Windows list holds only a test the pull request edits. The macOS
+The Linux leg runs each selected test, edited or reached, that no lint job of checks.yml runs on the draft (ruling
+own-draft-runs-every-reached-test), save the guard suite, merge/test_merge.py (its edited classes run) and the NEEDS_SETUP suites.
+REACHED_SUITES adds the suites that no import or name selects. The Windows list holds only a test the pull request edits. The macOS
 list holds each selected test that is a macOS subject, edited or reached: no other run before main is on macOS. A change to the
 mutation test's mutants also gets one Linux entry that runs the mutants the change adds or alters (owner, 15:20 CST Dec 13, 2026).
 
