@@ -1066,12 +1066,24 @@ def behind_git(folder, *args):
                    capture_output=True, text=True, timeout=60)
 
 
-def behind_repo(landed, branch="lane/x", own=True):
+def behind_edit(folder, first, last):
+    """Commit shared.txt with `first` and `last` as its two far-apart lines."""
+    with open(os.path.join(folder, "shared.txt"), "w", encoding="utf-8") as handle:
+        handle.write("\n".join([first, *"bcdefg", last]) + "\n")
+    behind_git(folder, "add", "shared.txt")
+    behind_git(folder, "commit", "-q", "-m", "edit %s %s" % (first, last))
+
+
+def behind_repo(landed, branch="lane/x", own=True, change=None):
     """A checkout on `branch` whose origin/main holds `landed` commits it lacks. `own` gives the branch a commit of
-    its own. Returns (folder, a call that lands more on origin/main)."""
+    its own. `change` makes the branch and origin/main each change shared.txt, main's change in one of the `landed`
+    commits: "clash" changes the same line two ways, "apart" changes two far-apart lines. Returns (folder, a call that
+    lands more on origin/main)."""
     folder = tempfile.mkdtemp(prefix="behind_", dir=ROOT)
     subprocess.run(["git", "init", "-q", "-b", "main", folder], check=True, capture_output=True, timeout=60)
     behind_git(folder, "commit", "-q", "--allow-empty", "-m", "base")
+    if change:
+        behind_edit(folder, "a", "h")
 
     def land(count):
         behind_git(folder, "switch", "-q", "main")
@@ -1083,6 +1095,11 @@ def behind_repo(landed, branch="lane/x", own=True):
     behind_git(folder, "switch", "-q", "-c", branch)
     if own:
         behind_git(folder, "commit", "-q", "--allow-empty", "-m", "own work")
+    if change:
+        behind_edit(folder, "ours", "h")
+        behind_git(folder, "switch", "-q", "main")
+        behind_edit(folder, *(("theirs", "h") if change == "clash" else ("a", "theirs")))
+        landed -= 1
     land(landed)
     return folder, land
 
@@ -1090,11 +1107,22 @@ def behind_repo(landed, branch="lane/x", own=True):
 BEHIND_WORDS = "merged pull requests"
 
 
-def behind_said(cfg, folder, prompt="hello"):
+CLASH_LINE = "main now clashes with lane/x, so a main-in is due"
+
+
+def behind_out(cfg, folder, prompt="hello"):
+    """The whole stdout of one prompt in `folder`."""
     run, why = cwd_run(cfg, folder, prompt)
     if run is None or run.returncode != 0:
         return "run failed: %s" % (why or run.stderr[-300:])
-    return "\n".join(line for line in run.stdout.splitlines() if BEHIND_WORDS in line)
+    return run.stdout
+
+
+def behind_said(cfg, folder, prompt="hello"):
+    out = behind_out(cfg, folder, prompt)
+    if out.startswith("run failed: "):
+        return out
+    return "\n".join(line for line in out.splitlines() if BEHIND_WORDS in line)
 
 
 def case_behind_line_after_twenty_merges_once():
@@ -1128,9 +1156,9 @@ def case_behind_line_needs_own_work_off_main():
     check("behind: unsaved work says it", BEHIND_WORDS in behind_said(cfg, folder, TASK_NOTIFICATION_TAG + " done"))
 
 
-def behind_reads(base, *folders):
-    """The git reads that one behind_line call (hooks/clean_forward.py) on each folder starts, and the lines, run in
-    this process."""
+def behind_reads(base, *folders, merge_tree=None):
+    """The git reads that one behind_line call (hooks/clean_forward.py) on each folder starts, by git command, and the
+    lines, run in this process. `merge_tree`, a one-item list, holds what a `merge-tree` read returns in place of git."""
     sys.path.insert(0, os.path.dirname(MODULE_PATH))
     import clean_forward
     import git_reads
@@ -1138,17 +1166,20 @@ def behind_reads(base, *folders):
 
     def counted(where, *args, **kwargs):
         reads.append(args[0])
+        if merge_tree is not None and args[0] == "merge-tree":
+            return merge_tree[0]
         return real(where, *args, **kwargs)
 
     with mock.patch.object(git_reads, "_git", counted):
         lines = [clean_forward.behind_line({"cwd": folder}, base) for folder in folders]
-    return len(reads), "".join(lines)
+    return reads, "".join(lines)
 
 
 def case_behind_line_starts_no_git_while_tips_stand():
-    """outcomes-mechanize-rules: the stated cost. A judged pair of tips starts no git again, per checkout."""
+    """outcomes-mechanize-rules: the stated cost. A judged pair of tips starts no git again, per checkout. One judge
+    starts at most 6 git reads, and `merge-tree` is one of them only when the behind-main line prints."""
     base = os.path.join(ov_cfg(), "s")
-    one, _land = behind_repo(20)
+    one, land_one = behind_repo(20)
     two, _land = behind_repo(3)
     on_main, land_main = behind_repo(0)
     behind_git(on_main, "switch", "-q", "main")
@@ -1156,13 +1187,52 @@ def case_behind_line_starts_no_git_while_tips_stand():
     behind_git(on_main, "commit", "-q", "--allow-empty", "-m", "more")
     behind_git(on_main, "update-ref", "refs/remotes/origin/main", "HEAD")
     behind_git(on_main, "reset", "-q", "--hard", "HEAD~1")
-    first, _said = behind_reads(base, one, two, on_main)
-    again, said = behind_reads(base, one, two, on_main)
-    check("behind: cost, first judge reads git", 0 < first <= 10, str(first))
-    check("behind: cost, unchanged tips start no git", again == 0 and said == "", "%d %r" % (again, said))
+    # Uncommitted work only is the longest path to the line: it also reads `status`.
+    unsaved, _land = behind_repo(20, own=False)
+    with open(os.path.join(unsaved, "draft.txt"), "w", encoding="utf-8") as handle:
+        handle.write("x")
+    idle, _land = behind_repo(20, own=False)
+
+    def judged(folder):
+        reads, said = behind_reads(base, folder)
+        return len(reads), reads.count("merge-tree"), said
+
+    for name, folder, printed in (("own commit", one, True), ("uncommitted only", unsaved, True),
+                                  ("under 20 behind", two, False), ("no own work", idle, False),
+                                  ("on main", on_main, False)):
+        count, merges, said = judged(folder)
+        check("behind: cost, %s: the line prints only when due" % name, (BEHIND_WORDS in said) == printed, repr(said))
+        check("behind: cost, %s: first judge reads git, 6 at most" % name, 0 < count <= 6, str(count))
+        check("behind: cost, %s: merge-tree runs once, only for a printed line" % name, merges == int(printed),
+              str(merges))
+    reads, said = behind_reads(base, one, two, on_main)
+    check("behind: cost, unchanged tips start no git", not reads and said == "", "%r %r" % (reads, said))
+    land_one(1)  # the tips move, so the branch already told is judged anew
+    count, merges, said = judged(one)
+    check("behind: cost, already told: judged anew with no merge-tree", count > 0 and merges == 0 and said == "",
+          "%d %d %r" % (count, merges, said))
     ahead, _land = behind_repo(0)
-    count, said = behind_reads(base, ahead)
-    check("behind: cost, a lane on top of main starts no git", count == 0 and said == "", "%d %r" % (count, said))
+    reads, said = behind_reads(base, ahead)
+    check("behind: cost, a lane on top of main starts no git", not reads and said == "", "%r %r" % (reads, said))
+
+
+def case_behind_line_says_when_main_clashes():
+    """Page card 1473 option B: a second line when merging main would clash. A clean merge or a failed read adds
+    nothing."""
+    folder, _land = behind_repo(20, change="clash")
+    out = behind_out(ov_cfg(), folder)
+    check("clash: the behind line prints", " 20 " + BEHIND_WORDS in out, repr(out))
+    check("clash: a clashing main is said", CLASH_LINE in out.splitlines(), repr(out))
+    apart, _land = behind_repo(20, change="apart")
+    out = behind_out(ov_cfg(), apart)
+    check("clash control: the behind line prints for a clean merge", " 20 " + BEHIND_WORDS in out, repr(out))
+    check("clash control: a clean merge adds no clash line", "main now clashes" not in out, repr(out))
+    _reads, real = behind_reads(os.path.join(ov_cfg(), "s"), folder)
+    check("clash: the in-process line carries the clash", real.splitlines()[1:] == [CLASH_LINE], repr(real))
+    for name, got in (("did not run", None), ("exit 128", subprocess.CompletedProcess([], 128, "", "fatal")),
+                      ("exit 2", subprocess.CompletedProcess([], 2, "", "error"))):
+        _reads, said = behind_reads(os.path.join(ov_cfg(), "s"), folder, merge_tree=[got])
+        check("clash: merge-tree %s leaves the behind line alone" % name, [said] == real.splitlines()[:1], repr(said))
 
 
 def case_behind_line_counts_one_per_merge():
@@ -6987,6 +7057,7 @@ def suite_cases():
         case_behind_line_counts_one_per_merge,
         case_behind_line_silent_on_main_and_with_no_shared_commit,
         case_behind_line_is_told_per_branch,
+        case_behind_line_says_when_main_clashes,
         case_cost_tests,
         case_zero_cases_exit_nonzero,
     ]

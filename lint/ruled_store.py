@@ -719,6 +719,18 @@ def step_path(slug):
     return STEP_DIR + slug + ".json"
 
 
+def uncommitted_steps(repo_dir):
+    """The slugs of the step files git status lists as changed in repo_dir, or None when git cannot answer."""
+    paths = uncommitted_paths(repo_dir, [STEP_DIR])
+    return None if paths is None else {posixpath.splitext(posixpath.basename(p))[0] for p in paths}
+
+
+def step_is_ascii(checkout_dir, slug):
+    """True when the checkout's file of step `slug` holds ASCII bytes only, so a writer keeps it so."""
+    with open(os.path.join(str(checkout_dir), step_path(slug)), "rb") as handle:
+        return handle.read().isascii()
+
+
 def has_data_dir(checkout_dir):
     """True when the checkout holds the roadmap data folder."""
     return os.path.isdir(os.path.join(str(checkout_dir), DATA_DIR))

@@ -11,8 +11,10 @@ The live program is Worker version f9dedf1e-2100-4b07-8de2-22c2cceb580e, deploye
 - `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves the
   page (page rules below) and `GET /form` a bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
 - `POST /undo` (undo rules below).
+- `POST`, `GET` and `DELETE /file?addr=` (file rules below).
 - `GET /chat`, `GET /threads` and `POST /chat/send`: the chat view (chat view rules below). `chat.html` is its page.
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
+- `GET /live?addr=[&list=&after=]`: the Status tab's live lists (live rules below).
 - `GET /design?addr=&item=&design=&commit=` and `GET /frame` (design rules below).
 - `GET /repos` (repo rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
@@ -32,8 +34,9 @@ The live program is Worker version f9dedf1e-2100-4b07-8de2-22c2cceb580e, deploye
 | `style-src 'unsafe-inline'` | the page's `<style>` and the style attributes it writes |
 | `style-src https://fonts.googleapis.com` | the font stylesheet |
 | `font-src https://fonts.gstatic.com` | the font files |
-| `img-src data:` | the repo's icon |
-| `connect-src 'self'` | `/state`, `/status`, `/mail`, `/send`, `/undo` |
+| `img-src data: blob:` | the repo's icon, and a picture of an ask |
+| `media-src blob:` | a video of an ask |
+| `connect-src 'self'` | `/state`, `/status`, `/live`, `/mail`, `/send`, `/undo`, `/file` |
 
 - Objects, framing, `base-uri` and `form-action` are `'none'`. Cite, for the table and this line: core.mjs `servePage`; no test covers objects; core.test.mjs "GET / sends a policy that lets only nonce'd scripts run and keeps the key on this origin, with a new nonce each load".
 
@@ -98,6 +101,16 @@ The live program is Worker version f9dedf1e-2100-4b07-8de2-22c2cceb580e, deploye
 - A DELETE that was lost in flight, or answered 502 or 504, gets 502 naming the id and saying the undo may have gone through. The same undo again gets 404 when it did. Cite: core.mjs `undo`; core.test.mjs "a DELETE that is answered 502 gets 502 that names the id and says the undo may have gone through".
 - A failed file read gets 502 and no DELETE. Cite: core.mjs `deleteOpenMail`; core.test.mjs "POST /undo whose file read is answered 500 gets 502 and deletes nothing".
 
+## File rules
+
+A file of an ask. Cite: core.mjs `fileRoute`; the `file:` cases of core.test.mjs.
+
+- The device key, then the address, then the id, are checked before any call to GitHub. An id is 40 lowercase hex.
+- `POST /file?addr=` takes the body of GitHub's blob create, `{"content":<base64>,"encoding":"base64"}`, and passes it on unread. It needs a length (411), at most the base64 of `FILE_MAX` and a little (413), and an address that takes sends (403). It writes a blob, a tree with the one path `file`, a commit with no parent and the ref `refs/page-files/<commit>`, and replies `{"id":<commit>}`. A failed step gets 502 and no id.
+- `GET /file?addr=&id=` streams `file` at that commit as `application/octet-stream` with `nosniff`. A mail commit has no such path.
+- `DELETE /file?addr=&id=` removes that ref. It needs an address that takes sends, as an undo does. A ref already gone is a success.
+- `GET /` puts `fileMax` in `hostConfig`. A page with none shows no attach control.
+
 ## Read rules
 
 - All three routes check the device key, then the address (repo rules above), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
@@ -115,6 +128,18 @@ The live program is Worker version f9dedf1e-2100-4b07-8de2-22c2cceb580e, deploye
 - `GET /state` finishes the mail read before it starts the view read. A capture writes the view and then takes the mail, so one that lands between the two reads leaves the answer in the reply. Cite: core.mjs `readRoute`; core.test.mjs "GET /state keeps an answer in the reply when a capture lands between its two reads".
 - A public store repo needs no App install: an installation token read a public repo its App is not installed on (200, contents API and GraphQL, probe at 14:33 CST Dec 22, 2026). A private store repo without the install is not tested.
 - Cloudflare's docs accept `cache: "no-store"` from compatibility date 2024-11-11 (flag `cache_option_enabled`), and wrangler.toml sets 2026-12-01. Not checked on the live Worker.
+
+## Live rules
+
+`GET /live?addr=<addr>[&list=pulls|landed|leases&after=<cursor>]` reads what the Status tab lays over the status file.
+
+- The device key, then the address, are checked before any read, as on the other read routes. `after` with no `list`, another `list`, or a cursor that is no base64 text gets 400 with no GitHub call. Cite: core.mjs `readRoute` and `liveRoute`; core.test.mjs "GET /live with an unknown list gets 400 and makes no GitHub call".
+- One GraphQL query with the read App's token, for the address's store repo: `pulls` (open), `landed` (the 100 merged pulls updated last, with `defaultBranchRef`), `leases` (refs under `refs/heads/lease/` with their commit message) and `stepsTree` (the tree of `roadmap/data/steps` on `roadmap`). `list` and `after` move that one list's cursor. Cite: core.mjs `LIVE_QUERY`.
+- GitHub's body goes on unread, as `GET /status` sends it. The page reads its `errors` itself. Any answer but 200 gets 502. Cite: core.mjs `passOn`; core.test.mjs "GET /live answers 502 with no token in the text when GitHub's answer is not 200".
+- The page asks at each opening of the Status tab, and follows `pulls` and `leases` past one page (`skills/waiting-page/page.html` `readLive`).
+- The page also asks `/live?list=sessions`, and gets 400 until the Worker reads sessions (`page.html` `liveSessions`). The tab says "Sessions not read." meanwhile.
+- The read App needs read access to pull requests on each repo.
+- Cost of one opening: one Worker request and one GraphQL call for each page read, plus a token request while the token is cold.
 
 ## Design rules
 
@@ -158,7 +183,7 @@ The chat view shows the git mailbox as threads by address, and sends a message t
 | `STORE_REPOS` | var (wrangler.toml) | comma-joined `addr=owner/repo@branch`: the store repo and branch of an address outside the org, or one that reads another repo's store. Once the read App is set, a private repo outside the account cannot be read |
 | `APP_ID`, `INSTALLATION_ID` | var (wrangler.toml) | the GitHub App that reads and writes mail, and its install on the mailbox repo |
 | `APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
-| `READ_APP_ID`, `READ_INSTALLATION_ID` | secret | the read-only App for the view, status, design, page mark and repo list reads, and its install on the org |
+| `READ_APP_ID`, `READ_INSTALLATION_ID` | secret | the read-only App for the view, status, live, design, page mark and repo list reads, and its install on the org |
 | `READ_APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key. With none of the three `READ_` names set, those reads use the mail App, and `GET /repos` gets 500; set in part, they get 500 |
 | `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's reads only; unset refuses every read |
 | `CHAT_SEND_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's sends only; unset refuses every send. A hash also in `CHAT_KEY_HASHES` defeats the split |

@@ -2474,6 +2474,15 @@ class ReadyNotStarted(ReadyFixture):
         self.assertEqual(self.ready_ids(ready), ["c2"], "the todo step in phase now is listed")
         self.assertEqual(self.code, 0, "a ready step alone does not stall the build")
 
+    def test_blocked_step_that_waits_on_a_session_is_listed(self):
+        for order, who in enumerate(("session", "owner", "trial"), 2):
+            self.ready_step("c%d" % order, order=order, status="blocked",
+                            wait={"who": who, "text": "the rest", "pr": 7})
+        self.known_read()
+        page, _ = self.build_from_main("--live", str(self.live))
+        self.assertEqual(self.ready_ids(self.ready_block(page)), ["c2"],
+                         "only the step a session can finish (wait.who session) is listed")
+
     def test_ready_status_step_is_listed(self):
         self.ready_step("c2", order=2, status="ready")
         self.known_read()

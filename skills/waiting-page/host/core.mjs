@@ -6,11 +6,14 @@
    PAGE_URL, under a nonce policy), GET /form serves a bare send form, and GET
    /state and GET /status read the store (the view and status files, and the open mail). GET /status passes GitHub's body of
    the status file through unread, with its content-encoding and no ETag: the file is too large to read, hash and encode
-   inside the CPU limit. GET /design?addr=&item=&design=
+   inside the CPU limit. GET /live?addr=[&list=&after=] sends one GraphQL query for the repo's open and merged pulls,
+   step leases and step files' tree, and passes GitHub's body through unread, as GET /status does. GET /design?addr=&item=&design=
    reads one mockup of one item. GET /frame is the fixed
    page that shows a mockup full size. GET /mail?addr=&id= says whether one mail is open, taken or gone. POST /undo {addr, id} deletes
    one open mail the page wrote: its first line says it is from page/<label>, for any label. GET /repos lists the org's
-   repos that have a page.
+   repos that have a page. POST, GET and DELETE /file?addr= keep a file of an ask in the mailbox repo: POST passes the
+   body of GitHub's blob create on unread and replies the file's commit as its id; GET streams the file of that commit;
+   DELETE removes its ref.
 
    One Worker serves every repo of the org: repo/swlshiv-<name> is swlshiv/<name> at branch roadmap, with no list entry.
    A repo has a page when its waiting/meta/page.json holds `hosted: true`: this repo has switched to the hosted page.
@@ -32,6 +35,13 @@ import { beforeTake, buildMessage, parseMessage, safe, safeId } from "./message.
 
 const GITHUB = "https://api.github.com";
 const MAX_BODY_BYTES = 64 * 1024;
+// The largest file of an ask. GET / tells the page as hostConfig.fileMax.
+const FILE_MAX = 32 * 1024 * 1024;
+// The body that carries such a file: its base64, and room for the JSON around it.
+const FILE_BODY_MAX = Math.ceil(FILE_MAX / 3) * 4 + 1024;
+// A file's id is its commit, whose only path is `file`, held by its own ref outside the mail branch.
+const FILE_REFS = "refs/page-files";
+const FILE_ID = /^[0-9a-f]{40}$/;
 const MAIL_BRANCH = "mail";
 const ORG = "swlshiv";
 const RECORD_BRANCH = "roadmap";
@@ -509,7 +519,97 @@ async function undo(request, env, deps) {
   }
 }
 
-/* ---------- GET /state, GET /status, GET /mail and GET /design ---------- */
+/* ---------- POST, GET and DELETE /file ---------- */
+
+/* One POST to the mailbox repo's git database: the new object's sha. Any answer but 201 throws. */
+async function gitMake(env, deps, token, what, body) {
+  const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/git/${what}`, {
+    method: "POST",
+    headers: { ...ghHeaders(token), "content-type": "application/json" },
+    body,
+    duplex: "half", // node wants it for a stream body
+  });
+  if (res.status !== 201) {
+    dropRefusedToken(mailApp(env), res.status);
+    throw new Error(`${what} answered ${res.status}`);
+  }
+  return (await res.json()).sha; // a ref reply has none
+}
+
+/* The phone's body is GitHub's blob create body, passed on as a stream the Worker never reads: reading or encoding a
+   file costs more than the CPU limit. */
+async function fileWrite(addr, request, env, deps) {
+  const length = request.headers.get("content-length") || "";
+  if (!/^[0-9]+$/.test(length) || Number(length) === 0) return reply({ error: "no length" }, 411);
+  if (Number(length) > FILE_BODY_MAX) return reply({ error: "file too large" }, 413);
+  const refused = await refusesSends(addr, env, deps, "not uploaded");
+  if (refused) return refused;
+  try {
+    const token = await installationToken(mailApp(env), deps);
+    const blob = await gitMake(env, deps, token, "blobs", request.body);
+    const tree = await gitMake(env, deps, token, "trees", JSON.stringify({ tree: [{ path: "file", mode: "100644", type: "blob", sha: blob }] }));
+    // The random id gives equal files their own commits, so removing one leaves the other.
+    const id = await gitMake(env, deps, token, "commits", JSON.stringify({ message: `page file ${crypto.randomUUID()}`, tree, parents: [] }));
+    await gitMake(env, deps, token, "refs", JSON.stringify({ ref: `${FILE_REFS}/${id}`, sha: id }));
+    return reply({ id }, 200);
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: "the file was not uploaded" }, 502);
+  }
+}
+
+/* The bytes of `file` at that commit, streamed on. A commit of the mail branch has no such path. */
+async function fileRead(id, env, deps) {
+  try {
+    const token = await installationToken(mailApp(env), deps);
+    const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/contents/file?ref=${id}`, {
+      headers: { ...ghHeaders(token), accept: "application/vnd.github.raw+json" },
+      cache: "no-store",
+      redirect: "manual",
+    });
+    if (res.status !== 200) {
+      dropRefusedToken(mailApp(env), res.status);
+      return res.status === 404 ? reply({ error: "no such file" }, 404) : reply({ error: "file read failed" }, 502);
+    }
+    // Never a type a browser runs: the page picks the type it shows the bytes as.
+    const headers = { "content-type": "application/octet-stream", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    const packing = res.headers.get("content-encoding");
+    if (packing) headers["content-encoding"] = packing;
+    return new Response(res.body, { headers });
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: "file read failed" }, 502);
+  }
+}
+
+async function fileDelete(addr, id, env, deps) {
+  const refused = await refusesSends(addr, env, deps, "not removed");
+  if (refused) return refused;
+  try {
+    const token = await installationToken(mailApp(env), deps);
+    const res = await deps.fetch(`${GITHUB}/repos/${env.MAILBOX_REPO}/git/${FILE_REFS}/${id}`, { method: "DELETE", headers: ghHeaders(token) });
+    // GitHub answers 422 for a ref that is already gone.
+    if (res.status === 204 || res.status === 422) return reply({ id }, 200);
+    dropRefusedToken(mailApp(env), res.status);
+    return reply({ error: `file removal refused (${res.status})` }, 502);
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: "mailbox unreachable" }, 502);
+  }
+}
+
+/* The device key first, then the address, then the id. A write also needs an address that takes sends. */
+async function fileRoute(request, env, deps) {
+  if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
+  const params = new URL(request.url).searchParams;
+  const addr = params.get("addr"), id = params.get("id");
+  if (!(request.method === "GET" ? addrAllowed(addr, env) : writeAllowed(addr, env))) return reply({ error: "address not allowed" }, 400);
+  if (request.method === "POST") return fileWrite(addr, request, env, deps);
+  if (!FILE_ID.test(id || "")) return reply({ error: "bad id" }, 400);
+  return request.method === "GET" ? fileRead(id, env, deps) : fileDelete(addr, id, env, deps);
+}
+
+/* ---------- GET /state, GET /status, GET /live, GET /mail and GET /design ---------- */
 
 // `status` is GitHub's HTTP status, when the failure is one.
 class ReadFailed extends Error {
@@ -731,12 +831,74 @@ async function designRoute(addr, request, env, deps) {
   }
 }
 
+/* GitHub's body as it is: unread, so the runtime sends its packed bytes on and content-encoding names them. No other
+   header of GitHub's goes on. */
+function passOn(upstream) {
+  const headers = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
+  const packing = upstream.headers.get("content-encoding");
+  if (packing) headers["content-encoding"] = packing;
+  return new Response(upstream.body, { headers });
+}
+
+/* ---------- GET /live ---------- */
+
+// The lists GET /live can read past one page. Each name is a field of LIVE_QUERY and its cursor variable.
+const LIVE_LISTS = ["pulls", "landed", "leases"];
+// base64 or base64url text, as GitHub writes a cursor.
+const CURSOR = /^[A-Za-z0-9+/_-]+={0,2}$/;
+const LIVE_QUERY = `query($owner:String!,$name:String!,$pulls:String,$landed:String,$leases:String){
+  repository(owner:$owner,name:$name){
+    defaultBranchRef { name }
+    pulls: pullRequests(states:OPEN,first:100,after:$pulls,orderBy:{field:UPDATED_AT,direction:DESC}){
+      pageInfo { hasNextPage endCursor }
+      nodes { number title url headRefName isDraft createdAt updatedAt body }
+    }
+    landed: pullRequests(states:MERGED,first:100,after:$landed,orderBy:{field:UPDATED_AT,direction:DESC}){
+      pageInfo { hasNextPage endCursor }
+      nodes { number title url mergedAt updatedAt baseRefName }
+    }
+    leases: refs(refPrefix:"refs/heads/lease/",first:100,after:$leases){
+      pageInfo { hasNextPage endCursor }
+      nodes { name target { oid ... on Commit { message } } }
+    }
+    stepsTree: object(expression:"${RECORD_BRANCH}:roadmap/data/steps"){ oid }
+  }
+}`;
+
+/* GET /live's part after the key and address checks. */
+async function liveRoute(addr, request, env, deps) {
+  const query = new URL(request.url).searchParams;
+  const [list, after] = [query.get("list"), query.get("after")];
+  if ((list === null && after !== null) || (list !== null && !LIVE_LISTS.includes(list))) return reply({ error: "bad list" }, 400);
+  if (after !== null && !CURSOR.test(after)) return reply({ error: "bad cursor" }, 400);
+  let res;
+  try {
+    const [owner, name] = storeTarget(addr, env).repo.split("/");
+    const app = readApp(env);
+    const token = await installationToken(app, deps);
+    res = await deps.fetch(`${GITHUB}/graphql`, {
+      method: "POST",
+      headers: { ...ghHeaders(token), "content-type": "application/json" },
+      body: JSON.stringify({ query: LIVE_QUERY, variables: { owner, name, ...(after === null ? {} : { [list]: after }) } }),
+    });
+    if (res.status !== 200) {
+      dropRefusedToken(app, res.status);
+      throw new ReadFailed(`GitHub answered ${res.status}`);
+    }
+  } catch (err) {
+    if (err instanceof ConfigError) return reply({ error: err.message }, 500);
+    return reply({ error: `live read failed${err instanceof ReadFailed ? ` (${err.message})` : ""}` }, 502);
+  }
+  return passOn(res);
+}
+
 /* The device key first, then the address, then any read. */
 async function readRoute(kind, request, env, deps) {
   if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
   const addr = new URL(request.url).searchParams.get("addr");
   if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
   if (kind === "design") return designRoute(addr, request, env, deps);
+  if (kind === "live") return liveRoute(addr, request, env, deps);
   if (kind === "mail") {
     const id = new URL(request.url).searchParams.get("id");
     if (!safeId(id)) return reply({ error: "bad id" }, 400);
@@ -757,11 +919,7 @@ async function readRoute(kind, request, env, deps) {
       if (err instanceof ConfigError) return reply({ error: err.message }, 500);
       return reply({ error: `status read failed${repoReason(err)}` }, 502);
     }
-    // The body stays unread, so the runtime sends GitHub's packed bytes on as they are and content-encoding names them.
-    const headers = { "content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff" };
-    const packing = upstream.headers.get("content-encoding");
-    if (packing) headers["content-encoding"] = packing;
-    return new Response(upstream.body, { headers });
+    return passOn(upstream);
   }
   // Mail first, then the view. A capture writes the view and then takes the mail, so one that lands between the two
   // reads leaves the answer in the reply. Reads started together could miss it in both.
@@ -1088,7 +1246,7 @@ async function servePage(request, env, deps) {
   }
   const nonce = newNonce();
   // `<` is escaped so no address can end the block.
-  const json = JSON.stringify({ addr }).replace(/</g, "\\u003c");
+  const json = JSON.stringify({ addr, fileMax: FILE_MAX }).replace(/</g, "\\u003c");
   const body = addNonce(page, `<script type="application/json" id="hostConfig">${json}</script>\n`, nonce);
   if (body === null) return unread();
   const head = `<!doctype html>\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n<style>${HOST_STYLE}</style>\n`;
@@ -1098,7 +1256,9 @@ async function servePage(request, env, deps) {
     // No nonce or hash here: either one turns 'unsafe-inline' off, and the page writes style attributes.
     "style-src 'unsafe-inline' https://fonts.googleapis.com",
     "font-src https://fonts.gstatic.com",
-    "img-src data:",
+    // blob: a file of an ask, fetched with the key, is shown from an object URL.
+    "img-src data: blob:",
+    "media-src blob:",
     "connect-src 'self'",
     "object-src 'none'",
     "base-uri 'none'",
@@ -1203,8 +1363,9 @@ export async function route(request, env, deps = {}) {
   if (path === "/form") return request.method === "GET" ? formPage(env) : reply({ error: "method not allowed" }, 405);
   if (path === "/send") return request.method === "POST" ? send(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/undo") return request.method === "POST" ? undo(request, env, d) : reply({ error: "method not allowed" }, 405);
+  if (path === "/file") return ["POST", "GET", "DELETE"].includes(request.method) ? fileRoute(request, env, d) : reply({ error: "method not allowed" }, 405);
   if (path === "/repos") return request.method === "GET" ? reposRoute(request, env, d) : reply({ error: "method not allowed" }, 405);
-  if (path === "/state" || path === "/status"|| path === "/mail" || path === "/design") {
+  if (path === "/state" || path === "/status" || path === "/live" || path === "/mail" || path === "/design") {
     return request.method === "GET" ? readRoute(path.slice(1), request, env, d) : reply({ error: "method not allowed" }, 405);
   }
   return reply({ error: "not found" }, 404);

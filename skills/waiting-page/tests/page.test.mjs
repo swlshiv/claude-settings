@@ -195,7 +195,7 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
     page.requested.push(url);
     if (url === ORIGIN || (host && host.served && url.startsWith(ORIGIN + "?"))) return host && host.served ? host.page(r) : r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
     if (host && host.served && /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) return host.font(r);
-    if (host && /^(state|status|send|undo|mail|design|repos)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
+    if (host && /^(state|status|send|undo|mail|design|repos|live|file)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
     return r.abort();
   });
   await page.addInitScript(() => { new MutationObserver(() => { const w = document.querySelector(".dfitwrap"); if (w && window.__firstFit === undefined) window.__firstFit = w.getBoundingClientRect().height; }).observe(document, { childList: true, subtree: true }); });
@@ -5316,7 +5316,7 @@ test("closes: Undo after That answers it brings back the note he had typed on th
 // Owner, Dec 13 CST: Reply asks again on a kept pick. Send reply saves the message with its own time and keeps the pick. The question then waits on
 // triage again, since the later message is newer than the writer's reply. Item search (skills/waiting-page/tests) found no case for the kept card's Reply.
 test("reopen: Reply on a kept pick saves its message with its own time, keeps the pick, and puts the question back in Waiting on triage", async (t) => {
-  const it = mk("kept-reply", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-reply-o", 2, { added: NEW_ADDED });
+  const it = mk("kept-reply", 1, { title: "Where should the nightly backup of the photo library go once the old disk is full and replaced?", added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-reply-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), clock: LOAD_AT }); if (!page) return;
   await need(page.locator(`#keptreply-${it.id}`), `No. ${it.n}, a kept pick the reply returned, has no Reply button`);
   await page.click(`#keptreply-${it.id}`);
@@ -5330,6 +5330,16 @@ test("reopen: Reply on a kept pick saves its message with its own time, keeps th
   assert.equal(body.messages[1].text, "Blue would also do.", `Send reply did not keep the added message of No. ${it.n}`);
   assert.ok(!Number.isNaN(Date.parse(body.messages[1].at)) && body.messages[1].at !== ANSWERED_AT, `the added message of No. ${it.n} has no time of its own`);
   assert.ok(await holds(page, (id) => { const el = document.getElementById("item-" + id); const s = el && el.closest("section.tier"); return !!s && s.id === "tier-wait"; }, it.id), `No. ${it.n} did not go back to Waiting on triage after Send reply`);
+  // Its collapsed line keeps the words of what stands readable beside a long title, on a phone and then at desktop width.
+  for (const [width, height] of [[390, 800], [1280, 900]]) {
+    await page.setViewportSize({ width, height });
+    const kp = await page.locator(`#wl-${it.id} .wlast .kp`).evaluate((e) => {
+      const r = e.getBoundingClientRect(), box = e.closest(".wlast").getBoundingClientRect();
+      return { words: e.textContent.trim(), needs: Math.round(r.width), shows: Math.round(Math.max(0, Math.min(r.right, box.right) - Math.max(r.left, box.left))) };
+    });
+    assert.equal(kp.words, "A stands.", `No. ${it.n}'s line does not say what stands at ${width}px`);
+    assert.ok(kp.needs > 0 && kp.shows >= kp.needs - 1, `No. ${it.n}'s waiting line squeezes "${kp.words}" at ${width}px: ${kp.shows}px of ${kp.needs}px show`);
+  }
 });
 
 // Owner, Dec 13 CST: Change on a kept pick opens its options with the pick marked. Send stays off until a different pick. A different pick saves as a
@@ -13690,6 +13700,7 @@ test("saved answers survive a rebuild and republish", async (t) => {
   assert.deepEqual((await page.evaluate(() => window.__reads)).filter(statusRead), [], "the status part reads the live database");
   // The artifact page (no hostConfig) reads its own block, so it asks the Worker route for nothing.
   assert.deepEqual(page.requested.filter((u) => u.startsWith(ORIGIN + "status")), [], "the artifact page sent a request for /status");
+  assert.deepEqual(page.requested.filter((u) => u.startsWith(ORIGIN + "live")), [], "the artifact page sent a request for /live");
   assert.equal(await page.evaluate(() => window.__uses.length), usesBefore, "opening Status calls window.claude.use");
   assert.deepEqual((await page.evaluate(() => window.__log)).filter((l) => l[1] === "answers"), [], "a document in answers/ was written or deleted");
   assert.deepEqual(await answers(page), SAVED_A);
@@ -18612,6 +18623,7 @@ test("a case that passes", () => {});
 //   POST /send {addr, id, re, kind, body}  one new id per send; body is the record as JSON; re is the doc id of an answer
 //   POST /undo {addr, id}               takes back one open mail
 //   GET /status?addr=<addr>             when the Status tab first opens; after a failed read, again at its next opening
+//   GET /live?addr=<addr>[&list=&after=]  at each opening of the Status tab; GitHub's GraphQL answer, passed on unread
 //   GET /mail?addr=<addr>&id=<id>       {"state": "open" | "taken" | "gone"}: what became of one mail
 //   GET /design?addr=<addr>&item=<item id>&design=<design slug>&commit=<40 hex>   one mockup's HTML as text; 404 when there is none, and a
 //       404 that reads apart from that one when the view's entry has another commit
@@ -18636,7 +18648,7 @@ const mailFile = (id, { kind, body, re = null, from = "page/phone" }) => ({ id, 
 // .seen lists each /state request: its address, key, If-None-Match, and the status and ETag it got. config null: no block.
 // served: the page itself comes from the Worker's GET /, which reads it from branch stable, not from the stand-in. Then
 // .fonts lists each font request, and window.__blocked each thing the served policy refused.
-function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false, views = null, repos = null, marked = true, sendOnly = "*", oldWorker = false } = {}) {
+function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false, views = null, repos = null, marked = true, sendOnly = "*", oldWorker = false, files = null } = {}) {
   // marked: whether each store repo's page mark says hosted. sendOnly: the Worker's SEND_ONLY_ADDRS. oldWorker: /state replies with no takesSends.
   // views: the view of each address, else .view. repos: the org's marked repos, [{ name, identity }], which GET /repos reads through the
   // Worker's own route; .reposSeen lists each request, .reposFail "502" | "offline" | "refused", .reposHold a promise the reply waits for.
@@ -18651,7 +18663,17 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
   // the file is still there. .lost: GitHub access is gone, so every file read is 404 (the Worker reads "gone") and the listing fails.
   // .loseAt n: access is lost as the n-th /mail request arrives.
   const store = { view, served, fonts: [], mail: [...mail], done: [], config, fail: "", lose: "", refuse: false, seen: [], writes: [], status: null, statusFail: "", statusHold: null, statusSeen: [], asked: [], mailFail: "", unlisted: new Set(), lost: false, loseAt: 0, keys: [HOST_KEY],
-    views, repos, reposSeen: [], reposFail: "", reposHold: null };
+    views, repos, reposSeen: [], reposFail: "", reposHold: null,
+    // GET /live, through the Worker's own route. .live: GitHub's GraphQL answer, or null for a Worker with no /live route yet.
+    // .livePages: "<list>:<cursor>" -> the answer to that follow-up, or a status GitHub fails it with. .liveSeen lists each request.
+    live: null, livePages: {}, liveSeen: [] };
+  // POST, GET and DELETE /file, through the Worker's own route. .files: commit id -> the file's bytes, as the mailbox repo holds them. .fileSeen lists
+  // each request. files: { hold, fail, code } as stubDb's assets: with hold an upload waits for .releaseUploads(), and the first `fail` uploads are
+  // refused, as GitHub down (code unavailable) or with the Worker's 413 (too_large). .fileHold: a promise each GET's reply waits for.
+  // With `files` given, the page's window.__uploads, __unassets and __log (its ask sends) are filled as stubDb fills them.
+  Object.assign(store, { files: new Map(), fileSeen: [], fileHold: null, uploadN: 0 });
+  let toFail = (files && files.fail) || 0;
+  const uploadsHeld = new Promise((release) => { store.releaseUploads = release; });
   const markText = marked ? '{"hosted":true}' : "{}";
   const env = () => ({ ...HOST_ENV, DEVICE_KEY_HASHES: keyHashes(store.keys), SEND_ONLY_ADDRS: sendOnly,
     ...(store.repos ? { ALLOWED_ADDRS: config.addr, READ_APP_ID: "3", READ_INSTALLATION_ID: "4", READ_APP_PRIVATE_KEY: APP_KEY } : {}) });
@@ -18799,6 +18821,44 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     seen.status = res.status;
     return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
   };
+  // The git database of the mailbox repo, for upload n: its commit is fileId(n).
+  const fileGithub = (n) => {
+    let bytes = null;
+    return async (url, opts = {}) => {
+      const u = String(url), method = opts.method || "GET", file = /\/contents\/file\?ref=([0-9a-f]{40})$/.exec(u), git = /\/acme\/mailbox\/git\/(.+)$/.exec(u);
+      if (file) return store.files.has(file[1]) ? new Response(store.files.get(file[1]), { status: 200 }) : new Response("{}", { status: 404 });
+      if (!git) return github(url, opts);
+      if (method === "DELETE") { store.files.delete(git[1].split("/").at(-1)); return new Response(null, { status: 204 }); }
+      if (git[1] === "blobs") bytes = Buffer.from(JSON.parse(await new Response(opts.body).text()).content, "base64");
+      if (git[1] === "refs") store.files.set(fileId(n), bytes);
+      return new Response(JSON.stringify({ sha: fileId(n) }), { status: 201 });
+    };
+  };
+  const mirror = (frame, name, value) => files && frame.evaluate(([k, v]) => { (window[k] = window[k] || []).push(v); }, [name, value]).catch(() => {});
+  const answerFile = async (r) => {
+    const req = r.request(), headers = await req.allHeaders(), url = new URL(req.url()), method = req.method(), body = req.postDataBuffer();
+    const seen = { method, addr: url.searchParams.get("addr"), id: url.searchParams.get("id"), key: headers.authorization, status: 0 };
+    store.fileSeen.push(seen);
+    const n = method === "POST" ? ++store.uploadN : 0;
+    let refused = null;
+    if (method === "POST") {
+      headers["content-length"] = String(body ? body.length : 0);
+      let bytes = Buffer.alloc(0);
+      try { bytes = Buffer.from(JSON.parse(body).content, "base64"); } catch (e) {}
+      // A case's files are told apart by their bytes: SHOT and RUNS, else the file's content is its name.
+      const known = [SHOT, RUNS].find((f) => f.buffer.equals(bytes)), name = known ? known.name : bytes.toString();
+      await mirror(req.frame(), "__uploads", { id: fileId(n), name, type: FILE_TYPES[name.split(".").at(-1)] || "", size: bytes.length });
+      if (files && files.hold) await uploadsHeld;
+      if (toFail > 0) { toFail--; refused = files.code === "too_large" ? 413 : 502; }
+    }
+    if (method === "DELETE") await mirror(req.frame(), "__unassets", seen.id);
+    if (method === "GET") await store.fileHold;
+    const res = refused ? new Response('{"error":"refused"}', { status: refused })
+      : await route(new Request(req.url(), { method, headers, body: method === "POST" ? body : undefined }), env(), { fetch: fileGithub(n) });
+    seen.status = res.status;
+    await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
+    [...waiters].forEach((look) => look());
+  };
   const write = async (r) => {
     const req = r.request(), headers = await req.allHeaders(), body = req.postData();
     const seen = { path: new URL(req.url()).pathname.slice(1), input: JSON.parse(body), key: headers.authorization, status: 0 };
@@ -18807,6 +18867,11 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     const res = refused ? new Response('{"error":"bad body"}', { status: 400 })
       : await route(new Request(req.url(), { method: req.method(), headers, body }), env(), { fetch: github, readView });
     seen.status = res.status;
+    if (files && seen.path === "send" && seen.input.kind === "ask" && res.status === 200) {
+      const ask = JSON.parse(seen.input.body);
+      await mirror(req.frame(), "__log", ["set", "asks", ask.id, ask]);
+      await req.frame().evaluate((a) => { const kept = JSON.parse(localStorage.getItem("__stub.asks") || "{}"); kept[a.id] = a; localStorage.setItem("__stub.asks", JSON.stringify(kept)); }, ask).catch(() => {});
+    }
     await fulfill(seen.path, r, { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
     [...waiters].forEach((look) => look());
   };
@@ -18832,8 +18897,31 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     store.fonts.push(sheet ? "sheet" : "file");
     return r.fulfill(sheet ? { contentType: "text/css", body: "@font-face{font-family:probe;src:url(https://fonts.gstatic.com/probe.woff2)}" } : { contentType: "font/woff2", body: "" });
   };
+  const answerLive = async (r) => {
+    const req = r.request(), headers = await req.allHeaders(), params = new URL(req.url()).searchParams;
+    const seen = { method: req.method(), addr: params.get("addr"), list: params.get("list"), after: params.get("after"), key: headers.authorization, status: 404, done: false };
+    store.liveSeen.push(seen);
+    const answer = seen.list ? store.livePages[seen.list + ":" + seen.after] ?? 500 : store.live;
+    if (answer === null) await r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not found"}' });
+    // The sessions store's Worker side is not settled, so this read does not go through route().
+    else if (seen.list === "sessions") {
+      seen.status = typeof answer === "number" ? 502 : 200;
+      await r.fulfill({ status: seen.status, contentType: "application/json", body: typeof answer === "number" ? '{"error":"sessions read failed"}' : JSON.stringify(answer) });
+    }
+    else {
+      const gh = async (url, opts) => (!String(url).endsWith("/graphql") ? github(url, opts)
+        : new Response(typeof answer === "number" ? "{}" : JSON.stringify(answer), { status: typeof answer === "number" ? answer : 200 }));
+      const res = await route(new Request(req.url(), { method: req.method(), headers }), env(), { fetch: gh });
+      seen.status = res.status;
+      await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
+    }
+    seen.done = true;
+    [...waiters].forEach((look) => look());
+  };
   store.answer = async (r) => {
+    if (new URL(r.request().url()).pathname === "/file") return answerFile(r);
     if (r.request().method() === "POST") return write(r);
+    if (new URL(r.request().url()).pathname === "/live") return answerLive(r);
     if (new URL(r.request().url()).pathname === "/status") return answerStatus(r);
     if (new URL(r.request().url()).pathname === "/design") return answerDesign(r);
     if (new URL(r.request().url()).pathname === "/mail") return askMail(r);
@@ -19910,23 +19998,24 @@ const HOSTED_BUILD = {
   },
 };
 
-test("hosted page: a status file with the build key draws work in progress, recently landed, stalled steps and read times as the artifact page does", async (t) => {
-  const data = { ...HOSTED_STEPS, steps: { ...HOSTED_STEPS.steps, stuck: { title: "Stalled step wren", status: "doing", order: 1, updatedAt: "2026-10-27T00:00:00Z" } } };
+test("hosted page: with a live read and a failed sessions read, a status file with the build key draws live rows, no Stalled anywhere and no threads chip", async (t) => {
+  const data = { ...HOSTED_STEPS, steps: { ...HOSTED_STEPS.steps, stuck: { title: "Quiet step wren", status: "doing", order: 1, updatedAt: "2026-10-27T00:00:00Z" } } };
   const store = hostStore({ view: viewOf({ items: [DECISION] }) });
-  store.status = { ...data, build: HOSTED_BUILD };
+  Object.assign(store, { status: { ...data, build: HOSTED_BUILD }, live: liveReply(), livePages: SESSIONS_FAIL });
   const page = await openHost(t, store); if (!page) return;
-  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
-  const parts = [".sv-head", "#svWip", "#svLanded", "#svOpen"];
-  const hosted = await Promise.all(parts.map((part) => partText(page, part)));
-  const artifact = await artifactParts(t, data, HOSTED_BUILD, parts);
-  assert.match(artifact[1], /1 stalled[\s\S]*Stalled step wren/, "setup: the artifact page draws no stalled step");
-  assert.match(artifact[2], /Merged pull plover/, "setup: the artifact page draws no landed pull");
-  parts.forEach((part, i) => assert.equal(hosted[i], artifact[i], part + " differs from the artifact page's for the same data"));
-  // Thread titles are not published, so the thread list is not read, never empty.
-  await page.locator("#svWip details.live > summary").click();
-  const live = await partText(page, "#svWip details.live");
-  assert.match(live, /threads unknown/i, "the hosted tab does not say the threads are not known");
-  assert.doesNotMatch(live, /No thread is open/, "the hosted tab says no thread is open, though none was read");
+  await askLive(page, store, 1);
+  assert.ok(await holds(page, () => document.getElementById("svLanded")?.textContent.includes("Live merged teal")), "the live landed pull is not drawn");
+  const artifact = await artifactParts(t, data, HOSTED_BUILD, ["#svOpen", "#svWip"]);
+  assert.match(artifact[1], /1 stalled[\s\S]*Quiet step wren/, "setup: the artifact page draws no stalled step");
+  const open = await partText(page, "#svOpen");
+  const row = await page.locator("#s-stuck").evaluate((li) => li.querySelector(".orow").getAttribute("aria-label") + " " + li.textContent);
+  assert.doesNotMatch(open + " " + row, /stalled/i, "Open items says Stalled with a live read: " + open);
+  assert.match(row, /marked in progress/i, "the step's Open items row does not read marked in progress: " + row);
+  const wipShown = await partText(page, "#svWip");
+  assert.equal(await page.locator("#svWip li.ws.stl, #svWip .tag.stl").count(), 0, "the hosted tab draws a stalled group: " + wipShown);
+  assert.doesNotMatch(wipShown, /\d+ stalled|No step is stalled/i, "the hosted tab counts stalled steps");
+  assert.equal(await page.locator("#svWip .thr-unk").count(), 0, "the hosted tab draws the threads-unknown chip");
+  assert.equal(sessionWords(wipShown).length, 1, "the tab does not word the unread sessions one way: " + wipShown);
 });
 
 test("hosted page: the Status tab reads GET /status at its first opening, once, and draws it as the artifact page draws the same data", async (t) => {
@@ -20019,6 +20108,439 @@ test("hosted page: a status file with no steps draws an empty Open items list, n
   assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
   assert.match(await partText(page, "#svOpen"), /No step is open\./, "a read status file with no steps does not draw an empty list");
   assert.doesNotMatch(await partText(page, "#sPanel"), STATUS_NOT_READ, "a good read says the status was not read");
+});
+
+// ---------------------------------------------------------------- the hosted page: GET /live over the status file
+
+const LIVE_NOW = "2026-11-02T18:00:00Z"; // the page's clock, so a live read's time is Nov 2 and the file's is Nov 1
+const conn = (nodes, next = null) => ({ pageInfo: { hasNextPage: next !== null, endCursor: next }, nodes });
+const livePull = (number, over = {}) => ({ number, title: "Live pull " + number, url: "https://github.com/acme/store/pull/" + number, headRefName: "lane/other-" + number,
+  isDraft: false, createdAt: "2026-11-01T10:00:00Z", updatedAt: "2026-11-01T17:00:00Z", body: "", ...over });
+const liveMerged = (number, title, mergedAt, over = {}) => ({ number, title, url: "https://github.com/acme/store/pull/" + number, mergedAt, updatedAt: mergedAt, baseRefName: "trunk", ...over });
+// A merged pull into another branch, updated long ago: it is never listed, and it keeps the oldest-fetched floor below every row a case expects.
+const FLOOR = liveMerged(1, "Merged into a side branch", "2026-01-01T00:00:00Z", { baseRefName: "side" });
+const lease = (step, message) => ({ name: "step-" + step, target: { oid: "0".repeat(40), message } });
+const standing = (step, taken = "2026-10-31T15:00:00Z") => `lease step-${step}\nholder: session_01AAAAAAAAAAAAAAAAAAAA\ntaken: ${taken}\n`;
+function liveReply({ pulls = [livePull(21, { title: "Live pull amber" })], landed = [liveMerged(31, "Live merged teal", "2026-11-02T09:00:00Z"), FLOOR], leases = [], tree = "a".repeat(40), pullsNext = null, leasesNext = null, landedNext = null, over = {}, errors } = {}) {
+  const repository = { defaultBranchRef: { name: "trunk" }, pulls: conn(pulls, pullsNext), landed: conn(landed, landedNext), leases: conn(leases, leasesNext), stepsTree: { oid: tree }, ...over };
+  return { data: { repository }, ...(errors ? { errors } : {}) };
+}
+// Opens the Status tab (the n-th time) and waits for the n-th unfollowed /live read and its drawing.
+async function askLive(page, store, n) {
+  if (n === 1) await askStatus(page, store, 1);
+  else { await questionsTab(page).click(); await statusTab(page).click(); }
+  const reads = () => store.liveSeen.filter((x) => !x.list && x.done);
+  assert.ok(await store.until(() => reads().length >= n), `the Status tab sent no GET /live at opening ${n}`);
+  await page.evaluate(() => fetch("/turn").catch(() => {}));
+  await frameWait(page, 3);
+}
+// The sessions read answers a missing store unless a case passes `sessions`: plain rows, or an HTTP status it fails with.
+// This helper is the one place that knows the store's shape: rows of {id, repo, title, code, state, why, since, at}, a string
+// for a file that cannot be read, or null for no store.
+const sessionsReply = (rows) => ({ data: { repository: { sessions: rows && { entries: rows.map((r, i) => ({ name: (r.id || "bad" + i) + ".json",
+  object: { text: typeof r === "string" ? r : JSON.stringify(r), isTruncated: false } })) } } } });
+const SESSIONS_FAIL = { "sessions:null": 500 };
+async function openLive(t, { file = { ...HOSTED_STEPS, build: HOSTED_BUILD }, live = liveReply(), pages = {}, sessions = null } = {}) {
+  const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+  Object.assign(store, { status: file, live, livePages: { "sessions:null": typeof sessions === "number" ? sessions : sessionsReply(sessions), ...pages } });
+  const page = await openHost(t, store, { timers: true, clock: LIVE_NOW }); if (!page) return {};
+  await askLive(page, store, 1);
+  return { page, store };
+}
+const textOf = (page, sel) => page.locator(sel).textContent().then((s) => s.replace(/\s+/g, " "));
+const hasText = (page, sel, text) => holds(page, ([s, w]) => !!document.querySelector(s)?.textContent.includes(w), [sel, text]);
+const doing = (title, over = {}) => ({ title, status: "doing", order: 1, updatedAt: "2026-10-27T00:00:00Z", ...over });
+const stepFile = (steps, build = HOSTED_BUILD) => ({ steps, topics: {}, meta: {}, build });
+const stepRowLive = (page, id) => page.locator(`#svWip li.ws.act`).filter({ has: page.locator(`[data-go="${id}"]`) });
+// The ways the page words that the sessions were not read, each once. One way is one entry.
+const sessionWords = (text) => [...new Set((text.match(/sessions(?: are)? not read/gi) || []).map((w) => w.toLowerCase()))];
+const RETRY = "Open this tab again to retry.";
+const retries = async (page, sel) => (await textOf(page, sel)).split(RETRY).length - 1;
+const NO_PULL = /no open pull request/i;
+
+test("hosted page: the Status tab reads GET /live with the stored key at each opening, redraws in place, and reads /status once", async (t) => {
+  const { page, store } = await openLive(t); if (!page) return;
+  const first = store.liveSeen[0];
+  assert.deepEqual([first.method, first.addr, first.key, first.status], ["GET", HOST_ADDR, "Bearer " + HOST_KEY, 200], "the live read is not a GET for the block's address with the stored key");
+  assert.ok(await hasText(page, "#svWip", "Live pull amber"), "the live pull is not drawn");
+  assert.match((await textOf(page, ".sv-head details.readat > summary")).trim(), /^Open items read .*Nov 1/, "the hosted top read time stands as the live lists' read time");
+  const [artifactHead] = await artifactParts(t, HOSTED_STEPS, HOSTED_BUILD, [".sv-head details.readat > summary"]);
+  assert.match(artifactHead.trim(), /^Read /, "control: the artifact page's read line changed");
+  store.live = liveReply({ pulls: [livePull(22, { title: "Live pull beryl" })] });
+  await askLive(page, store, 2);
+  assert.ok(await hasText(page, "#svWip", "Live pull beryl"), "the second opening's live read is not drawn");
+  assert.ok(!(await textOf(page, "#svWip")).includes("Live pull amber"), "the first read's row stayed");
+  assert.equal(store.statusSeen.length, 1, "the page read /status again");
+});
+
+test("hosted page: live open pulls and merged pulls draw over a status file that has neither list, with the live read time", async (t) => {
+  const { page } = await openLive(t, { file: HOSTED_STEPS, live: liveReply({ pulls: [livePull(21, { title: "Live pull amber", isDraft: true })] }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Live pull amber"), "the live pull is not drawn over a file with no build");
+  assert.match(await textOf(page, "#svWip"), /#21 draft/, "a draft live pull is not marked draft");
+  assert.match(await textOf(page, "#svLanded"), /Live merged teal/, "the live merged pull is not drawn");
+  const head = await textOf(page, ".sv-head");
+  assert.match(head, /Work in progress[^:]*:[^]*?(Nov 2|2026-11-02)[^]*Recently landed[^]*?(Nov 2|2026-11-02)/, "the read-at line does not give the live read's time for both lists: " + head);
+  assert.equal(await retries(page, "#sPanel"), 0, "a good live read asks to retry");
+});
+
+test("hosted page: a live pull takes the file's act by number only when the pull was not updated after the act was read", async (t) => {
+  const act = { ...HOSTED_BUILD.live.pulls[0], number: 12, title: "Open pull lark" };
+  const build = { ...HOSTED_BUILD, live: { ...HOSTED_BUILD.live, pulls: [HOSTED_BUILD.live.pulls[0], act] } };
+  const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build }, live: liveReply({ pulls: [
+    livePull(11, { title: "Live pull amber", updatedAt: "2026-11-01T17:54:00Z" }), livePull(12, { title: "Live pull beryl", updatedAt: "2026-11-01T17:54:01Z" })] }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Live pull beryl"), "the live pulls are not drawn");
+  const row = (title) => page.locator("#svWip details.live li li").filter({ hasText: title }).textContent();
+  assert.match(await row("Live pull amber"), /merge it/, "a pull not updated since the act was read lost its act");
+  const late = await row("Live pull beryl");
+  assert.doesNotMatch(late, /merge it/, "a pull updated after the act was read keeps the old act");
+  assert.match(late, /act unknown: [^]*(updated|changed|newer)/i, "the row does not say why its act is unknown: " + late);
+});
+
+// build.py's SESSION_ID is the home of the rule; the page groups each pull under the last id its body names.
+const BODIES = [
+  "see https://claude.ai/code/session_01AAAAAAAAAAAAAAAAAAAA", "session_01AAAAAAAAAAAAAAAAAAAA then session_01BBBBBBBBBBBBBBBBBBBB",
+  "local_0a1b2c3d-1111-2222-3333-444455556666", "local_0A1B2C3D-1111-2222-3333-444455556666.", "a session_queue row", "xsession_01AAAAAAAAAAAAAAAAAAAA",
+  "session_01AAAAAAAAAAAAAAAAAAAA_x", "session_1abc", "cse_01AAAAAAAAAAAAAAAAAAAA", "", null,
+];
+test("contract: the page reads a pull body's session id as build.py SESSION_ID does, last match", async (t) => {
+  const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import build; print(json.dumps([(build.SESSION_ID.findall(b) if isinstance(b, str) else []) for b in json.loads(sys.argv[2])]))",
+    path.join(HERE, "..", "..", "roadmap"), JSON.stringify(BODIES)], { encoding: "utf8" });
+  assert.equal(r.status, 0, "build.py was not read: " + r.stderr);
+  const want = JSON.parse(r.stdout).map((ids) => ids.at(-1) ?? "");
+  const { page } = await openLive(t, { live: liveReply({ pulls: BODIES.map((body, i) => livePull(101 + i, { body })) }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "#111"), "the live pulls are not drawn");
+  const got = await page.evaluate((n) => Array.from({ length: n }, (_, i) => {
+    const num = [...document.querySelectorAll("#svWip .grp li .num")].find((e) => e.textContent.trim().split(" ")[0] === "#" + (101 + i));
+    return num ? num.closest(".grp").dataset.g : "not drawn";
+  }), BODIES.length);
+  assert.deepEqual(got, want, "the page's session ids differ from build.py's, by body");
+});
+
+test("hosted page: Recently landed lists only merges into the default branch, newest merge first, and drops a row older than the oldest update fetched", async (t) => {
+  const landed = [
+    liveMerged(41, "Merged older", "2026-11-01T08:00:00Z", { updatedAt: "2026-11-02T12:00:00Z" }),
+    liveMerged(42, "Merged newer", "2026-11-02T08:00:00Z"),
+    liveMerged(43, "Merged elsewhere", "2026-11-02T10:00:00Z", { baseRefName: "lane/heron" }),
+    liveMerged(44, "Merged long ago", "2026-10-01T08:00:00Z", { updatedAt: "2026-10-31T00:00:00Z" }),
+  ];
+  const { page, store } = await openLive(t, { live: liveReply({ landed, landedNext: "c-landed" }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svLanded", "Merged newer"), "the live merged pulls are not drawn");
+  const shownRows = await page.locator("#svLanded li.lrow .pn").allTextContents();
+  assert.deepEqual(shownRows, ["#42", "#41"], "Recently landed rows");
+  assert.deepEqual(store.liveSeen.filter((x) => x.list === "landed"), [], "the page followed the landed list past its 100");
+});
+
+test("hosted page: open pulls and leases past one page are read with the list's cursor", async (t) => {
+  const steps = { one: doing("Step one"), two: doing("Step two", { order: 2 }) };
+  const { page, store } = await openLive(t, { file: stepFile(steps),
+    live: liveReply({ pulls: [livePull(21, { title: "Live pull amber" })], pullsNext: "cur-p", leases: [lease("one", standing("one"))], leasesNext: "cur-l" }),
+    pages: { "pulls:cur-p": { data: { repository: { pulls: conn([livePull(22, { title: "Live pull beryl" })]) } } },
+      "leases:cur-l": { data: { repository: { leases: conn([lease("two", standing("two"))]) } } } } }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Live pull beryl"), "the second page of pulls is not drawn");
+  assert.match(await textOf(page, "#svWip"), /Live pull amber/, "the first page of pulls is lost");
+  assert.ok(await holds(page, () => document.querySelectorAll("#svWip li.ws.act").length === 2), "a lease of the first or second page is lost: " + (await textOf(page, "#svWip")));
+  assert.doesNotMatch(await textOf(page, "#svWip"), /live read failed/i, "a followed list reads failed");
+});
+
+// The file's own rows, which an unread list falls back to: pull #11 and landed #10, read Nov 1.
+const PULLS_BAD = [
+  ["a GraphQL error", { live: liveReply({ errors: [{ path: ["repository", "pulls"], message: "timeout" }] }) }],
+  ["a null list", { live: liveReply({ over: { pulls: null } }) }],
+  ["a next page that fails", { live: liveReply({ pullsNext: "cur-p" }), pages: { "pulls:cur-p": 500 } }],
+];
+for (const [name, how] of PULLS_BAD) {
+  test(`hosted page: open pulls with ${name} fall back to the file's rows and time and say live read failed, and Recently landed stays live`, async (t) => {
+    const { page } = await openLive(t, how); if (!page) return;
+    assert.ok(await hasText(page, "#svWip", "live read failed"), "the open pulls do not say the live read failed");
+    const wipShown = await textOf(page, "#svWip");
+    assert.match(wipShown, /Open pull kestrel/, "the file's pull row is not drawn");
+    assert.doesNotMatch(wipShown, /Live pull amber/, "a row of the unread list is drawn");
+    assert.match(await textOf(page, "#svWip details.live > summary"), /Nov 1/, "the old read time is not shown");
+    assert.equal(await retries(page, "#svWip"), 1, "Work in progress does not say once to open the tab again: " + wipShown);
+    assert.equal(await retries(page, "#svLanded"), 0, "Recently landed asks to retry though its read held");
+    const landed = await textOf(page, "#svLanded");
+    assert.match(landed, /Live merged teal/, "Recently landed did not stay live");
+    assert.doesNotMatch(landed, /live read failed/i, "Recently landed says its read failed");
+  });
+}
+
+test("hosted page: unread open pulls claim nothing about no open pull request and list no step from a file pull row as current", async (t) => {
+  const steps = { heron: doing("Step on the file's pull"), quiet: doing("Step quiet", { order: 2 }), held: doing("Step held", { order: 3 }) };
+  const { page } = await openLive(t, { file: stepFile(steps), live: liveReply({ over: { pulls: null }, leases: [lease("held", standing("held"))] }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "live read failed"), "the open pulls do not say the live read failed");
+  assert.equal(await stepRowLive(page, "held").count(), 1, "control: the step with a live lease is not listed");
+  const current = (await stepRowLive(page, "heron").allTextContents()).filter((x) => !/as read [^]*Nov 1/i.test(x));
+  assert.deepEqual(current, [], "a step is in progress by a file pull row, shown as current");
+  const claims = await page.locator("#svWip").evaluate((box) => [...box.querySelectorAll("p, summary, h4, li")]
+    .filter((e) => !e.querySelector("p, summary, h4, li")).map((e) => e.textContent.replace(/\s+/g, " "))
+    .filter((x) => /no open pull request/i.test(x) && !/as read/i.test(x)));
+  assert.deepEqual(claims, [], "with the open pulls unread the page still claims there is no open pull request");
+});
+
+test("hosted page: unread open pulls with read sessions draw one failed line, which names Open pull requests, above the Sessions list", async (t) => {
+  const { page } = await openLive(t, { file: HOSTED_STEPS, live: liveReply({ over: { pulls: null } }), sessions: [sess("Lane busy wren")] }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane busy wren"), "no session row is drawn");
+  const failed = await page.locator("#svWip").evaluate((box) => [...box.querySelectorAll("p")].filter((p) => !p.closest("details.live"))
+    .map((p) => p.textContent.replace(/\s+/g, " ").trim()).filter((x) => /not read|live read failed/i.test(x)));
+  assert.equal(failed.length, 1, "not one failed line above the Sessions list: " + JSON.stringify(failed));
+  assert.match(failed[0], /Open pull requests/, "the failed line does not name Open pull requests");
+});
+
+for (const [name, live] of [
+  ["a GraphQL error", liveReply({ errors: [{ path: ["repository", "landed"], message: "timeout" }] })],
+  ["a null list", liveReply({ over: { landed: null } })],
+]) {
+  test(`hosted page: merged pulls with ${name} fall back to the file's rows and time and say live read failed, and open pulls stay live`, async (t) => {
+    const { page } = await openLive(t, { live }); if (!page) return;
+    assert.ok(await hasText(page, "#svLanded", "live read failed"), "Recently landed does not say the live read failed");
+    const landed = await textOf(page, "#svLanded");
+    assert.match(landed, /Merged pull plover/, "the file's landed row is not drawn");
+    assert.doesNotMatch(landed, /Live merged teal/, "a row of the unread list is drawn");
+    assert.match(await textOf(page, "#svLanded .bx-h"), /Nov 1/, "the old read time is not shown");
+    const wipShown = await textOf(page, "#svWip");
+    assert.match(wipShown, /Live pull amber/, "the open pulls did not stay live");
+    assert.doesNotMatch(wipShown, /live read failed/i, "Work in progress says its read failed");
+    assert.equal(await retries(page, "#svLanded"), 1, "Recently landed does not say once to open the tab again");
+    assert.equal(await retries(page, "#svWip"), 0, "Work in progress asks to retry though its reads held");
+  });
+}
+
+test("hosted page: unread leases say live read failed and leave the pull lists live", async (t) => {
+  const steps = { pulled: doing("Step with a pull"), quiet: doing("Step quiet", { order: 2 }) };
+  const pulls = [livePull(21, { title: "Live pull amber", headRefName: "lane/pulled" })];
+  const { page } = await openLive(t, { file: stepFile(steps), live: liveReply({ over: { leases: null }, pulls }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "live read failed"), "Work in progress does not say the live read failed");
+  assert.match(await textOf(page, "#svWip"), /Live pull amber/, "the open pulls did not stay live");
+  assert.match(await textOf(page, "#svLanded"), /Live merged teal/, "Recently landed did not stay live");
+  assert.doesNotMatch(await textOf(page, "#svWip"), /with no live lease/i, "steps are counted as having no live lease, though no lease was read");
+  assert.equal(await stepRowLive(page, "pulled").count(), 1, "the step with an open pull is not listed in Work in progress");
+  assert.equal(await retries(page, "#svWip"), 1, "Work in progress does not say once to open the tab again");
+});
+
+test("hosted page: a doing step whose lease names a pid or a child is not counted as having no live lease", async (t) => {
+  const steps = { quiet: doing("Step quiet"), pidded: doing("Step pidded", { order: 2 }), childed: doing("Step childed", { order: 3 }) };
+  const { page } = await openLive(t, { file: stepFile(steps), live: liveReply({ pulls: [], leases: [
+    lease("pidded", standing("pidded") + "pid: 4242\n"), lease("childed", standing("childed") + "child: 4243\n")] }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "marked in progress"), "no quiet-steps line: " + (await textOf(page, "#svWip")));
+  assert.match(await textOf(page, "#svWip"), /(?<!\d)1 marked in progress, with no live lease/, "a step with a pid or child lease is counted as having no live lease");
+});
+
+for (const [name, live] of [["a Worker with no /live route", null], ["a 502", 500]]) {
+  test(`hosted page: ${name} leaves the file's rows drawn, both saying live read failed`, async (t) => {
+    const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+    Object.assign(store, { status: stepFile({ ...HOSTED_STEPS.steps, quiet: doing("Step quiet", { order: 2 }) }), live });
+    const page = await openHost(t, store); if (!page) return;
+    await askLive(page, store, 1);
+    assert.ok(await hasText(page, "#svLanded", "live read failed"), "Recently landed does not say the live read failed");
+    assert.match(await textOf(page, "#svLanded"), /Merged pull plover/, "the file's landed row is not drawn");
+    assert.match(await textOf(page, "#svWip"), /live read failed/i, "Work in progress does not say the live read failed");
+    assert.match(await textOf(page, "#svWip"), /Open pull kestrel/, "the file's pull row is not drawn");
+    assert.doesNotMatch(await textOf(page, "#svWip"), /with no live lease/i, "steps are counted as having no live lease, though no lease was read");
+    for (const part of ["#svWip", "#svLanded"]) assert.equal(await retries(page, part), 1, part + " does not say once to open the tab again");
+  });
+}
+
+test("hosted page: a step is in progress by a live lease, or as a doing step with an open pull on its branch, its pr field or its lane's session", async (t) => {
+  const sid = "session_01CCCCCCCCCCCCCCCCCCCC";
+  const steps = {
+    held: { title: "Step held by lease", status: "todo", order: 1, updatedAt: "2026-10-27T00:00:00Z" },
+    byid: doing("Step by branch id"), bylane: doing("Step by lane branch"), bypr: doing("Step by pr number", { pr: 63 }),
+    byhash: doing("Step by pr text", { pr: "#64" }), bysid: doing("Step by session", { lane: sid }),
+  };
+  const pulls = [livePull(61, { headRefName: "byid" }), livePull(62, { headRefName: "lane/bylane" }), livePull(63), livePull(64),
+    livePull(65, { body: "Claude-Session: https://claude.ai/code/" + sid })];
+  // The build's stalled read is unknown, as the owner's was: the live read tells the steps apart without it.
+  const build = { ...HOSTED_BUILD, stalled: { why: "unknown (no live file)", steps: null } };
+  const { page } = await openLive(t, { file: stepFile(steps, build), live: liveReply({ pulls, leases: [lease("held", standing("held"))] }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Step held by lease"), "a step with a live lease is not listed: " + (await textOf(page, "#svWip")));
+  for (const id of Object.keys(steps)) assert.equal(await stepRowLive(page, id).count(), 1, `step ${id} is not listed in progress`);
+  assert.match(await stepRowLive(page, "held").textContent(), /lease held since .{0,12}Oct 31/i, "the lease row does not say since when");
+  assert.doesNotMatch(await stepRowLive(page, "byid").textContent(), /lease held/i, "a step with no lease says one is held");
+  assert.doesNotMatch(await textOf(page, "#svWip"), /Steps not read|marked in progress/i, "Work in progress says steps are not read, or folds a matched step");
+});
+
+test("hosted page: with sessions unread, doing steps with no live lease and no open pull fold into one line, a valid pause shows Paused, and none reads stalled", async (t) => {
+  const steps = {
+    quiet: doing("Step quiet"), gone: doing("Step given back", { order: 2 }),
+    bad: doing("Step bad pause", { order: 3, paused: { why: "no one decides" } }),
+    rest: doing("Step paused", { order: 4, paused: { why: "Waits for numbers.", decides: "owner", at: "2026-10-28T16:00:00Z", by: "triage" } }),
+  };
+  const build = { ...HOSTED_BUILD, stalled: { why: null, steps: [{ id: "quiet", fix: "todo" }, { id: "gone", fix: "todo" }, { id: "bad", fix: "todo" }], paused: ["rest"], badPause: [{ id: "bad", why: "it names no one to decide" }], items: [], itemsWhy: null } };
+  const { page } = await openLive(t, { sessions: 500, file: stepFile(steps, build), live: liveReply({ pulls: [], leases: [lease("gone", "lease step-gone\nexpires: 0\nreleased: 1\nby: give")] }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "marked in progress"), "no fold line: " + (await textOf(page, "#svWip")));
+  const said = await partText(page, "#svWip");
+  assert.match(said, /3 marked in progress, with no live lease and no open pull request/, "the fold line: " + said);
+  const fold = page.locator("#svWip details:not(.live)").filter({ has: page.locator("summary", { hasText: "3 marked in progress" }) });
+  assert.equal(await fold.count(), 1, "the quiet-steps count line is not a fold: " + said);
+  assert.equal(await fold.getAttribute("open"), null, "the quiet-steps fold starts open");
+  const listed = await fold.textContent();
+  for (const title of ["Step quiet", "Step given back", "Step bad pause"]) assert.ok(listed.includes(title), `the fold does not name ${title}: ${listed}`);
+  assert.equal(sessionWords(await textOf(page, "#sPanel")).length, 1, "the tab does not word the unread sessions one way: " + said);
+  assert.equal(await page.locator("#svWip li.ws.pzd").filter({ has: page.locator('[data-go="rest"]') }).count(), 1, "the paused step is not a Paused row");
+  assert.equal(await page.locator("#svWip li.ws.act, #svWip li.ws.stl, #svWip .tag.stl").count(), 0, "a folded step has a row, or a stalled mark is drawn");
+  assert.doesNotMatch(said, /stalled/i, "Work in progress calls a step stalled");
+});
+
+// The shape of a mark: each element's geometry and whether it is filled, with no colour.
+const glyphShape = (page, id) => page.locator(`#s-${id} .rg svg`).evaluate((svg) => JSON.stringify([...svg.querySelectorAll("*")].map((e) =>
+  [e.tagName, e.getAttribute("fill") === "none", ...["d", "r", "cx", "cy", "x", "y", "width", "height", "stroke-dasharray"].map((a) => e.getAttribute(a))])));
+test("hosted page: the marked in progress mark differs in shape from the in progress mark", async (t) => {
+  const steps = { held: doing("Step held"), quiet: doing("Step quiet", { order: 2 }) };
+  const { page } = await openLive(t, { file: stepFile(steps), live: liveReply({ pulls: [], leases: [lease("held", standing("held"))] }) }); if (!page) return;
+  assert.ok(await holds(page, () => /marked in progress/i.test(document.querySelector("#s-quiet .rg")?.getAttribute("aria-label"))), "setup: the quiet step is not marked");
+  assert.equal(await page.locator("#s-held .rg").getAttribute("aria-label"), "In progress", "setup: the held step is not in progress");
+  assert.notEqual(await glyphShape(page, "quiet"), await glyphShape(page, "held"), "the two marks differ in colour only");
+});
+
+// hooks/lease.py live() is the home of the rule. Each record is a lease on its own to-do step, which only a live lease lists in progress.
+const LEASE_RECORDS = [
+  "lease a\nholder: h\ntaken: 2026-10-31T15:00:00Z\n",
+  "lease a\nexpires: 0\nreleased: 1\nby: give",
+  "lease a\nholder: h\ntaken: 2026-10-31T15:00:00Z\nexpires: 0",
+  "lease a\nholder: h\nexpires: 00",
+  "lease a\nholder: h\nexpires: 5\nexpires: 0",
+  "expires: 0\nholder: h",
+  "lease a\nholder: h\ntopic: expires: 0",
+  "lease a\nholder: h\n expires: 0",
+];
+test("contract: the page reads a step lease as live exactly when hooks/lease.py does", async (t) => {
+  const r = spawnSync(process.env.PYTHON || "python3", ["-B", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import lease; print(json.dumps([lease.live(lease._parse('0', m.rstrip())) for m in json.loads(sys.argv[2])]))",
+    path.join(HERE, "..", "..", "..", "hooks"), JSON.stringify(LEASE_RECORDS)], { encoding: "utf8" });
+  assert.equal(r.status, 0, "lease.py was not read: " + r.stderr);
+  const want = JSON.parse(r.stdout);
+  assert.ok(want.includes(true) && want.includes(false), "setup: the records are not of both kinds");
+  const steps = Object.fromEntries(LEASE_RECORDS.map((_, i) => ["r" + i, { title: "Step r" + i, status: "todo", order: i, updatedAt: "2026-10-27T00:00:00Z" }]));
+  const { page } = await openLive(t, { file: stepFile(steps), live: liveReply({ pulls: [], leases: LEASE_RECORDS.map((m, i) => lease("r" + i, m)) }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Step r0"), "the standing lease's step is not listed");
+  const got = [];
+  for (let i = 0; i < LEASE_RECORDS.length; i++) got.push((await stepRowLive(page, "r" + i).count()) === 1);
+  assert.deepEqual(got, want, "the page's lease reader differs from lease.py, by record");
+});
+
+test("hosted page: a live step tree that differs from the file's says the steps changed since the file's build, and one that is the same or unrecorded does not", async (t) => {
+  for (const [name, stepsTree, changed] of [["another tree", "b".repeat(40), true], ["the same tree", "a".repeat(40), false], ["no tree recorded", undefined, false]]) {
+    const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree } } }); if (!page) return;
+    assert.ok(await hasText(page, "#sPanel", "Live merged teal"), `setup, ${name}: the live read is not drawn`);
+    const said = await textOf(page, "#sPanel");
+    if (changed) assert.match(said, /steps changed since [^.]*(Nov 1|2026-11-01)/i, `${name}: the page does not say the steps changed`);
+    else assert.doesNotMatch(said, /steps changed since/i, `${name}: the page says the steps changed`);
+    await page.close();
+  }
+});
+
+// ---------------------------------------------------------------- the hosted page: session files (list=sessions)
+
+const CLOUD_A = "session_01DDDDDDDDDDDDDDDDDDDD", CLOUD_B = "session_01EEEEEEEEEEEEEEEEEEEE", CLOUD_C = "session_01FFFFFFFFFFFFFFFFFFFF";
+const LOCAL_UUID = "0a1b2c3d-1111-2222-3333-444455556666";
+const FRESH = "2026-11-02T17:30:00Z"; // half an hour before LIVE_NOW
+let sessionNo = 0;
+const sess = (title, state = "working", at = FRESH, over = {}) => ({ id: "session_01" + String(++sessionNo).padStart(20, "0"), repo: HOST_ADDR,
+  title, code: "", state, why: "", since: at, at, ...over });
+// Where a session's row sits in Live work: in view, or in a fold inside it (`fold` numbers each fold), open or closed.
+const rowsOf = (page, titles) => page.evaluate((names) => {
+  const folds = [...document.querySelectorAll("#svWip details:not(.live)")];
+  return names.map((name) => {
+    const li = [...document.querySelectorAll("#svWip li:not(.ws)")].find((x) => !x.querySelector("li") && x.textContent.includes(name));
+    if (!li) return { drawn: false };
+    const fold = li.closest("details:not(.live)");
+    return { drawn: true, fold: folds.indexOf(fold), open: !!fold?.open, text: li.textContent.replace(/\s+/g, " ") };
+  });
+}, titles);
+const counts = (page) => page.locator("#svWip details.live > summary .tag[class*=st-]").allTextContents();
+
+test("hosted page: a blocked session stays in view with its age for 7 days, a working one silent for 3 hours reads no word since and is not counted, and a failed one shows its reason", async (t) => {
+  const { page } = await openLive(t, { sessions: [
+    sess("Lane asks kite", "blocked", "2026-10-31T16:00:00Z"), sess("Lane asked long ago", "blocked", "2026-10-25T16:00:00Z"), sess("Lane silent ibis", "working", "2026-11-02T15:00:00Z"),
+    sess("Lane busy wren", "working"), sess("Lane broke dove", "failed", FRESH, { why: "usage limit reached" })] }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane asks kite"), "no session row is drawn: " + (await textOf(page, "#svWip")));
+  const [asks, silent, busy, broke] = await rowsOf(page, ["Lane asks kite", "Lane silent ibis", "Lane busy wren", "Lane broke dove"]);
+  assert.match(asks.text, /asking in its chat/i, "a blocked session does not say it asks");
+  assert.equal(asks.fold, -1, "a blocked session 2 days old is folded away");
+  assert.ok(await page.locator("#svWip li:not(.ws)").filter({ hasText: "Lane asks kite" }).isVisible(), "the blocked session's row is not in view with no press");
+  assert.equal(await page.locator("#svWip details.live > summary .rg.unk").count(), 0, "control: read sessions show the not-read ring");
+  const [gone] = await rowsOf(page, ["Lane asked long ago"]);
+  assert.ok(gone.drawn && gone.fold >= 0 && !gone.open, "a session blocked 8 days is not in a closed fold: " + JSON.stringify(gone));
+  assert.match(asks.text, /2\s*days|50\s*h/i, "the blocked row does not show its age: " + asks.text);
+  assert.match(silent.text, /no word since [^.]*(09:00|15:00)/i, "a working session silent 3 hours does not say so: " + silent.text);
+  assert.doesNotMatch(busy.text, /no word since/i, "a fresh working session reads silent");
+  assert.match(broke.text, /usage limit reached/, "a failed session does not show its reason");
+  const said = await counts(page);
+  assert.ok(said.some((c) => /^1 working$/.test(c.trim())), "the working count is not 1: " + JSON.stringify(said));
+  assert.doesNotMatch(await textOf(page, "#svWip"), /sessions are not read|sessions not read/i, "the tab says sessions are not read, though they were");
+});
+
+test("hosted page: a session stopped 25 hours ago sits in a closed fold, and another repo's sessions sit in one closed fold", async (t) => {
+  const elsewhere = { repo: "repo/acme-gadgets" };
+  const { page } = await openLive(t, { sessions: [
+    sess("Lane old heron", "stopped", "2026-11-01T17:00:00Z"), sess("Lane new stork", "stopped"),
+    sess("Gadget lane one", "working", FRESH, elsewhere), sess("Gadget lane two", "blocked", FRESH, elsewhere)] }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane new stork"), "no session row is drawn");
+  const [old, fresh, one, two] = await rowsOf(page, ["Lane old heron", "Lane new stork", "Gadget lane one", "Gadget lane two"]);
+  assert.equal(fresh.fold, -1, "a session stopped just now is folded away");
+  assert.ok(old.drawn && old.fold >= 0 && !old.open, "a session stopped 25 hours ago is not in a closed fold: " + JSON.stringify(old));
+  assert.ok(one.drawn && one.fold >= 0 && !one.open && one.fold === two.fold, "another repo's sessions are not in one closed fold: " + JSON.stringify([one, two]));
+  assert.notEqual(old.fold, one.fold, "this repo's old session sits with the other repo's");
+  assert.doesNotMatch((await counts(page)).join(), /working|asking/, "another repo's sessions are counted as this repo's");
+});
+
+test("hosted page: a session file that cannot be read does not hide the others", async (t) => {
+  const { page } = await openLive(t, { sessions: ["{not json", "null", sess("Lane busy wren")] }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane busy wren"), "a bad file hid the good one: " + (await textOf(page, "#svWip")));
+});
+
+test("hosted page: a session joins its step by the lease holder and its pull by the id in the pull's body, cloud and local", async (t) => {
+  const steps = { held: { title: "Step held by cloud", status: "todo", order: 1, updatedAt: "2026-10-27T00:00:00Z" }, mine: { title: "Step held by local", status: "todo", order: 2, updatedAt: "2026-10-27T00:00:00Z" },
+    echo: { title: "Step named by its session", status: "todo", order: 3, updatedAt: "2026-10-27T00:00:00Z" } };
+  // A lane title that only repeats its step's title, with a pull the row still names.
+  const build = { ...HOSTED_BUILD, live: { ...HOSTED_BUILD.live, threads: [{ step: "mine", title: "Step held by local", pr: "PR-72", state: "working" }] } };
+  const held = (step, holder) => lease(step, `lease step-${step}\nholder: ${holder}\ntaken: 2026-10-31T15:00:00Z`);
+  const { page } = await openLive(t, { file: stepFile(steps, build),
+    live: liveReply({ leases: [held("held", CLOUD_A), held("mine", LOCAL_UUID), held("echo", CLOUD_B)], pulls: [livePull(71, { body: "https://claude.ai/code/" + CLOUD_A }), livePull(72, { body: "local_" + LOCAL_UUID })] }),
+    sessions: [sess("Lane cloud finch", "working", FRESH, { id: CLOUD_A }), sess("Lane local robin", "working", FRESH, { id: "local_" + LOCAL_UUID }),
+      sess("Step named by its session", "working", FRESH, { id: CLOUD_B })] }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane cloud finch"), "no session row is drawn");
+  const [cloud, local] = await rowsOf(page, ["Lane cloud finch", "Lane local robin"]);
+  for (const [name, row, step, pull] of [["cloud", cloud, "held", "#71"], ["local", local, "mine", "#72"]]) {
+    assert.ok(row.drawn && row.text.includes("step " + step), `the ${name} session's row does not name its step: ${row.text}`);
+    assert.ok(row.text.includes(pull), `the ${name} session's row does not name its pull: ${row.text}`);
+  }
+  assert.match(await stepRowLive(page, "held").textContent(), /Lane cloud finch/, "the step's row does not name its session");
+  const subOf = (id) => stepRowLive(page, id).locator(".nm").textContent();
+  assert.doesNotMatch(await subOf("echo"), /Step named by its session/, "the step row's sub line repeats the step title as a session title");
+  assert.doesNotMatch(await subOf("mine"), /Step held by local/, "the step row's sub line repeats the step title as a lane title");
+  assert.match(await subOf("mine"), /PR-72/, "the lane's pull is lost with its repeated title");
+});
+
+test("hosted page: one line counts the sessions that a live lease or an open pull names and that have no state file", async (t) => {
+  const steps = { held: { title: "Step held", status: "todo", order: 1, updatedAt: "2026-10-27T00:00:00Z" } };
+  // CLOUD_A is named twice and counts once, CLOUD_B once, and CLOUD_C has a file.
+  const { page } = await openLive(t, { file: stepFile(steps), sessions: [sess("Lane known", "working", FRESH, { id: CLOUD_C })],
+    live: liveReply({ leases: [lease("held", `lease step-held\nholder: ${CLOUD_A}\ntaken: 2026-10-31T15:00:00Z`)],
+      pulls: [livePull(71, { body: CLOUD_A }), livePull(72, { body: CLOUD_B }), livePull(73, { body: CLOUD_C })] }) }); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "Lane known"), "no session row is drawn");
+  assert.match(await textOf(page, "#svWip"), /\b2\b[^.]*sessions?[^.]*reported no state/i, "no line counts the 2 sessions with no file");
+});
+
+for (const [name, sessions] of [["GitHub fails", 500], ["GitHub answers with an error", null]]) {
+  test(`hosted page: a sessions read that ${name} says Sessions not read, never zero, and the pull lists stay live`, async (t) => {
+    const pages = sessions === null ? { "sessions:null": { ...sessionsReply(null), errors: [{ path: ["repository", "sessions"], message: "timeout" }] } } : {};
+    const { page } = await openLive(t, { sessions, pages }); if (!page) return;
+    assert.ok(await holds(page, () => /sessions(?: are)? not read/i.test(document.querySelector("#svWip")?.textContent)), "a failed sessions read is not said: " + (await textOf(page, "#svWip")));
+    const said = await textOf(page, "#svWip");
+    assert.equal(await page.locator("#svWip details.live > summary .rg.unk").count(), 1, "the closed Live work row shows no not-read ring for the unread sessions");
+    assert.equal(sessionWords(said).length, 1, "the tab does not word the unread sessions one way: " + said);
+    assert.equal(await retries(page, "#svWip"), 0, "Work in progress asks to open the tab again for sessions the Worker cannot read yet: " + said);
+    assert.equal(await retries(page, "#svLanded"), 0, "Recently landed asks to retry though its read held");
+    assert.doesNotMatch(said, /No thread is open|no session has reported|\b0 working/i, "a failed sessions read reads as zero");
+    assert.match(said, /Live pull amber/, "the open pulls did not stay live");
+    assert.match(await textOf(page, "#svLanded"), /Live merged teal/, "Recently landed did not stay live");
+  });
+}
+
+test("hosted page: a missing sessions branch says that no session has reported yet", async (t) => {
+  const { page } = await openLive(t); if (!page) return;
+  assert.ok(await hasText(page, "#svWip", "No session has reported yet"), "a missing branch is not said: " + (await textOf(page, "#svWip")));
+  assert.doesNotMatch(await textOf(page, "#svWip"), /sessions not read|sessions are not read/i, "a missing branch reads as a failed read");
 });
 
 // ---------------------------------------------------------------- the hosted page as the Worker's GET / serves it, under its own policy
@@ -21639,8 +22161,29 @@ const boxFiles = (page) => page.locator("#askFiles .fi");
 // Waits up to 3 s for n of them, so the caller's assert names a count that never came.
 const upTo = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 3000 }).catch(() => {});
 const nUploads = (page, n) => upTo(page, (k) => window.__uploads.length >= k, n);
+// The hosted page's file ids are the commits of the mailbox repo (fileId); the claude.ai page's are the stub's.
+const fileId = (n) => n.toString(16).padStart(40, "0");
+const FILE_TYPES = { png: "image/png", csv: "text/csv", pdf: "application/pdf" };
+const FILE_MAX_HOST = 32 * 1024 * 1024;
+// Each case runs on the claude.ai page and on the hosted page (page item 1465 a): t.hosted picks the surface in openFiles and openFilesOnly.
+function filesTest(name, fn) {
+  test(name, fn);
+  test(name.replace("files:", "files, hosted:"), (t) => { t.hosted = true; return fn(t); });
+}
+// The hosted page with files: its store, and the page's window.__uploads, __unassets and __log as stubDb keeps them.
+async function openHostedFiles(t, { assets = {}, dbExtra = {}, hold = {}, fileMax = FILE_MAX_HOST, served = false, held = {}, ...opts } = {}) {
+  const store = hostStore({ view: viewOf({ items: [DECISION, TASK], asks: dbExtra.asks || {} }), config: { addr: HOST_ADDR, ...(fileMax ? { fileMax } : {}) }, files: assets, served });
+  if (hold.landed !== undefined) store.hold("send");
+  // held: the files the mailbox repo has before the page loads, by id.
+  for (const [id, bytes] of Object.entries(held)) store.files.set(id, bytes);
+  const page = await openHost(t, store, { init: () => { window.__uploads = []; window.__unassets = []; window.__log = window.__log || []; }, ...opts });
+  if (!page) return null;
+  await page.exposeFunction("__finishUploads", () => store.releaseUploads());
+  page.hosted = true; page.store = store;
+  return page;
+}
 async function openFiles(t, opts = {}) {
-  const page = await open(t, { assets: {}, ...opts }); if (!page) return null;
+  const page = t.hosted ? await openHostedFiles(t, opts) : await open(t, { assets: {}, ...opts }); if (!page) return null;
   await openAskSheet(page);
   await mustHave(page, "#askAttach", "attach control");
   return page;
@@ -21654,7 +22197,7 @@ const sendOff = (page) => page.locator("#askSend").isDisabled();
 const asRecord = (ups) => ups.map(({ id, name, type, size }) => ({ id, name, type, size }));
 const has = (loc, name) => loc.evaluateAll((els, n) => els.some((e) => e.textContent.includes(n) || [...e.querySelectorAll("img")].some((i) => i.alt === n)), name);
 
-test("files: the attach control is in the Ask sheet alone, with none on a reply, none when assets is null and none on the hosted page", async (t) => {
+test("files: the attach control is in the Ask sheet alone, with none on a reply, none when assets is null and none on a hosted page whose Worker names no fileMax", async (t) => {
   const page = await openFiles(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } } }); if (!page) return;
   assert.equal(await page.locator("#askSheet #askAttach").count(), 1, "the attach control is not inside the Ask sheet");
   await openReply(page, ASK_ANSWERED.id);
@@ -21666,12 +22209,19 @@ test("files: the attach control is in the Ask sheet alone, with none on a reply,
   await upTo(none, () => window.__uses.includes("assets"));
   assert.ok((await none.evaluate(() => window.__uses)).includes("assets"), "the page never asked for the assets capability");
   assert.equal(await none.locator(".attach").count(), 0, "a null assets capability still draws an attach control");
-  const hosted = await openHost(t, hostStore()); if (!hosted) return;
+  const old = await openHost(t, hostStore()); if (!old) return;
+  await openAskSheet(old);
+  assert.equal(await old.locator(".attach").count(), 0, "a hosted page whose Worker names no fileMax draws an attach control");
+  const hosted = await openHostedFiles(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } } });
   await openAskSheet(hosted);
-  assert.equal(await hosted.locator(".attach").count(), 0, "the hosted page draws an attach control");
+  await mustHave(hosted, "#askSheet #askAttach", "attach control on the hosted page");
+  await openReply(hosted, ASK_ANSWERED.id);
+  await hosted.evaluate((id) => { const dt = new DataTransfer(); dt.items.add(new File(["x"], "r.png", { type: "image/png" })); document.getElementById("rt-" + id).dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); }, ASK_ANSWERED.id);
+  assert.equal(await hosted.locator(".attach").count(), 1, "a reply box on the hosted page has its own attach control");
+  assert.deepEqual(await uploads(hosted), [], "a paste in a reply box on the hosted page uploaded a file");
 });
 
-test("files: a picked file uploads at once, an ask with no words sends its files and names, the wake comment names the ids, and Undo gives the files back", async (t) => {
+filesTest("files: a picked file uploads at once, an ask with no words sends its files and names, the wake comment names the ids, and Undo gives the files back", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await pick(page, SHOT, RUNS);
   await nUploads(page, 2);
@@ -21686,9 +22236,11 @@ test("files: a picked file uploads at once, an ask with no words sends its files
   assert.ok(body, "Send wrote no ask");
   assert.deepEqual(body.files, asRecord(ups), "the record's files");
   assert.match(body.text, /^Attached: .*shot\.png.*runs\.csv/, "the text of an ask with no words");
-  await upTo(page, () => window.__sent.length > 0);
-  const said = await page.evaluate(() => window.__sent.map((s) => s.text).join(" "));
-  for (const u of ups) assert.ok(said.includes(u.id), `the wake comment does not name ${u.id}: ${said}`);
+  if (!page.hosted) {
+    await upTo(page, () => window.__sent.length > 0);
+    const said = await page.evaluate(() => window.__sent.map((s) => s.text).join(" "));
+    for (const u of ups) assert.ok(said.includes(u.id), `the wake comment does not name ${u.id}: ${said}`);
+  }
   const sent = page.locator("li.askc .afiles > li");
   await upTo(page, () => document.querySelectorAll("li.askc .afiles > li").length === 2);
   assert.equal(await sent.count(), 2, "the sent ask does not show its two files");
@@ -21699,7 +22251,7 @@ test("files: a picked file uploads at once, an ask with no words sends its files
   assert.deepEqual(await page.evaluate(() => window.__unassets), [], "Undo deleted an asset");
 });
 
-test("files: they stay through Add to list, a reload and an edit, and go with the words in the record", async (t) => {
+filesTest("files: they stay through Add to list, a reload and an edit, and go with the words in the record", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await page.fill("#askText", "Look at this one");
   await pick(page, SHOT);
@@ -21729,10 +22281,10 @@ test("files: they stay through Add to list, a reload and an edit, and go with th
   assert.deepEqual(writes.map((w) => (w.files || []).map((f) => f.name)), [["shot.png"], ["runs.csv"]], "the files of each ask sent");
 });
 
-test("files: a paste and a drop each attach to the ask", async (t) => {
+filesTest("files: a paste and a drop each attach to the ask", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await page.evaluate(() => {
-    const at = (type, key, name) => { const dt = new DataTransfer(); dt.items.add(new File(["x"], name, { type: "image/png" })); const E = type === "paste" ? ClipboardEvent : DragEvent; document.getElementById("askText").dispatchEvent(new E(type, { [key]: dt, bubbles: true, cancelable: true })); };
+    const at = (type, key, name) => { const dt = new DataTransfer(); dt.items.add(new File([name], name, { type: "image/png" })); const E = type === "paste" ? ClipboardEvent : DragEvent; document.getElementById("askText").dispatchEvent(new E(type, { [key]: dt, bubbles: true, cancelable: true })); };
     at("paste", "clipboardData", "pasted.png");
     at("drop", "dataTransfer", "dropped.png");
   });
@@ -21741,7 +22293,7 @@ test("files: a paste and a drop each attach to the ask", async (t) => {
   assert.equal(await boxFiles(page).count(), 2, "the box does not show both files");
 });
 
-test("files: removing an unsent file deletes its asset, in the box and in a listed ask", async (t) => {
+filesTest("files: removing an unsent file deletes its asset, in the box and in a listed ask", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await pick(page, SHOT);
   await sendOn(page);
@@ -21758,7 +22310,7 @@ test("files: removing an unsent file deletes its asset, in the box and in a list
   assert.deepEqual(await page.evaluate(() => window.__unassets), (await uploads(page)).map((u) => u.id), "the assets deleted");
 });
 
-test("files: Send waits for an upload", async (t) => {
+filesTest("files: Send waits for an upload", async (t) => {
   const page = await openFiles(t, { assets: { hold: true } }); if (!page) return;
   await page.fill("#askText", ASK_TEXT);
   await pick(page, SHOT);
@@ -21768,7 +22320,7 @@ test("files: Send waits for an upload", async (t) => {
   assert.equal(await sendOff(page), false, "Send ask stays off after the upload ended");
 });
 
-test("files: a failed upload holds Send until it is retried or removed", async (t) => {
+filesTest("files: a failed upload holds Send until it is retried or removed", async (t) => {
   const page = await openFiles(t, { assets: { fail: 2 } }); if (!page) return;
   await page.fill("#askText", ASK_TEXT);
   await pick(page, SHOT);
@@ -21792,7 +22344,7 @@ test("files: a failed upload holds Send until it is retried or removed", async (
   assert.equal(await sendOff(two), false, "Send ask stays off after the failed file was removed");
 });
 
-test("files: a refused type or a file over 32 MB never uploads and does not hold Send", async (t) => {
+filesTest("files: a refused type or a file over 32 MB never uploads and does not hold Send", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await page.fill("#askText", ASK_TEXT);
   // Made in the page: a 32 MB buffer is slow to pass to the browser.
@@ -21825,7 +22377,7 @@ const sendControl = async (page) => {
 };
 const emptyWrites = (writes) => writes.filter((w) => !String(w.text || "").trim() && !(w.files || []).length).map((w) => ({ text: w.text, files: w.files }));
 
-test("files: a listed ask with no words whose only file is refused by the upload after Add to list is never written empty", async (t) => {
+filesTest("files: a listed ask with no words whose only file is refused by the upload after Add to list is never written empty", async (t) => {
   const page = await openFiles(t, { assets: { hold: true, fail: 1, code: "too_large" } }); if (!page) return;
   await pick(page, SHOT);
   await page.click("#askAdd");
@@ -21836,7 +22388,7 @@ test("files: a listed ask with no words whose only file is refused by the upload
   assert.deepEqual(emptyWrites(await sendControl(page)), [], "Send wrote an ask with no words and no files, after its only file was refused");
 });
 
-test("files: a listed ask with no words is never written empty after its last file is removed", async (t) => {
+filesTest("files: a listed ask with no words is never written empty after its last file is removed", async (t) => {
   const page = await openFiles(t, { assets: { fail: 1 } }); if (!page) return;
   await pick(page, SHOT);
   await mustHave(page, '[aria-label="Try shot.png again"]', "failed upload");
@@ -21858,14 +22410,14 @@ async function reloadToSent(page) {
   await openAskSheet(page);
 }
 
-test("files: a row reloaded while saving, after its write landed, never deletes the sent ask's file when removed", async (t) => {
+filesTest("files: a row reloaded while saving, after its write landed, never deletes the sent ask's file when removed", async (t) => {
   const page = await openFiles(t, { hold: { landed: 0 } }); if (!page) return;
   await page.fill("#askText", "First ask");
   await pick(page, SHOT);
   await sendOn(page);
   await page.click("#askSend");
   await waitAskWrites(page, 1);
-  assert.deepEqual(await namedIds(page), ["asset-1"], "setup: the write did not land with its file");
+  assert.deepEqual(await namedIds(page), [page.hosted ? fileId(1) : "asset-1"], "setup: the write did not land with its file");
   await reloadToSent(page);
   // A page that drops the written row at load has no press here, which is as good.
   const rm = page.getByRole("button", { name: "Remove ask 1", exact: true });
@@ -21874,7 +22426,7 @@ test("files: a row reloaded while saving, after its write landed, never deletes 
   assert.deepEqual(await deletedNamed(page), [], "the page deleted an asset a sent ask names, from the row it reloaded");
 });
 
-test("files: a stale draft of a file already sent, as a second tab leaves it, never deletes the sent ask's file when removed", async (t) => {
+filesTest("files: a stale draft of a file already sent, as a second tab leaves it, never deletes the sent ask's file when removed", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await pick(page, SHOT);
   await sendOn(page);
@@ -21882,17 +22434,17 @@ test("files: a stale draft of a file already sent, as a second tab leaves it, ne
   assert.equal(stale.length, 1, "setup: the box's file was not kept as a draft");
   await page.click("#askSend");
   await waitAskWrites(page, 1);
-  assert.deepEqual(await namedIds(page), ["asset-1"], "setup: the sent ask does not name its file");
+  assert.deepEqual(await namedIds(page), [page.hosted ? fileId(1) : "asset-1"], "setup: the sent ask does not name its file");
   await page.evaluate((kv) => kv.forEach(([k, v]) => localStorage.setItem(k, v)), stale);
   await reloadToSent(page);
   if (await page.locator("#askFiles .fx").count()) await page.click("#askFiles .fx");
   assert.deepEqual(await deletedNamed(page), [], "the page deleted an asset a sent ask names, from a stale draft");
 });
 
-test("files: a paste of files with text keeps the text", async (t) => {
+filesTest("files: a paste of files with text keeps the text", async (t) => {
   const page = await openFiles(t); if (!page) return;
   const kept = await page.evaluate(() => {
-    const dt = new DataTransfer(); dt.items.add("see this shot", "text/plain"); dt.items.add(new File(["x"], "pasted.png", { type: "image/png" }));
+    const dt = new DataTransfer(); dt.items.add("see this shot", "text/plain"); dt.items.add(new File(["pasted.png"], "pasted.png", { type: "image/png" }));
     const box = document.getElementById("askText"), e = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
     box.dispatchEvent(e);
     // A made paste types nothing itself: the text stays when the page lets the browser paste it, or puts it in the box.
@@ -21908,7 +22460,12 @@ const FILES_ONLY = { id: "ask-files-only", text: "Attached: one.png, two.png, pl
   files: [["a1", "one.png", "image/png"], ["a2", "two.png", "image/png"], ["a3", "plan.pdf", "application/pdf"]].map(([id, name, type]) => ({ id, name, type, size: 10 })) };
 const FILES_ONLY_ANSWERED = { ...FILES_ONLY, answered: "2026-11-10T18:01:00Z", reply: "Seen." };
 const FILES_NAME = "2 images, 1 PDF";
-const openFilesOnly = (t, ask, opts = {}) => open(t, { clock: "2026-11-10T19:00:00Z", dbExtra: { asks: { [ask.id]: ask } }, ...opts });
+const openFilesOnly = async (t, ask, opts = {}) => {
+  const at = { clock: "2026-11-10T19:00:00Z", ...opts };
+  if (!t.hosted) return open(t, { dbExtra: { asks: { [ask.id]: ask } }, ...at });
+  const files = ask.files.map((f, i) => ({ ...f, id: fileId(101 + i) }));
+  return openHostedFiles(t, { dbExtra: { asks: { [ask.id]: { ...ask, files } } }, held: Object.fromEntries(files.map((f) => [f.id, Buffer.from(f.name)])), ...at });
+};
 // What a place draws and what it tells a screen reader.
 const saidBy = (loc) => loc.evaluate((e) => [e.textContent, ...[e, ...e.querySelectorAll("[aria-label]")].map((x) => x.getAttribute("aria-label") || "")].join(" | "));
 async function placeSays(loc, place, named = true) {
@@ -21919,27 +22476,27 @@ async function placeSays(loc, place, named = true) {
   if (named) assert.ok(said.includes(FILES_NAME), `${place} does not name a files-only ask "${FILES_NAME}": ${said}`);
 }
 
-test("files: a sent files-only ask's card shows its files and not the record's text", async (t) => {
+filesTest("files: a sent files-only ask's card shows its files and not the record's text", async (t) => {
   const page = await openFilesOnly(t, FILES_ONLY); if (!page) return;
   await mustHave(page, "#row-ask-files-only .afiles", "files on the sent ask's card");
   await placeSays(page.locator("#row-ask-files-only"), "the ask's card", false);
 });
 
-test("files: a files-only ask's folded line reads by the kinds of its files", async (t) => {
+filesTest("files: a files-only ask's folded line reads by the kinds of its files", async (t) => {
   const page = await openFilesOnly(t, FILES_ONLY_ANSWERED); if (!page) return;
   await mustHave(page, '#row-ask-files-only .morebtn[data-ask]', "Fold press");
   await page.click("#row-ask-files-only .morebtn[data-ask]");
   await placeSays(page.locator("#row-ask-files-only.folded .frow"), "the folded line");
 });
 
-test("files: a files-only ask's Marked read line reads by the kinds of its files", async (t) => {
+filesTest("files: a files-only ask's Marked read line reads by the kinds of its files", async (t) => {
   const page = await openFilesOnly(t, FILES_ONLY_ANSWERED); if (!page) return;
   await mustHave(page, '[data-close="ask-files-only"]', "That answers it press");
   await page.click('[data-close="ask-files-only"]');
   await placeSays(page.locator("#row-ask-files-only.dropped"), "the Marked read line");
 });
 
-test("files: the New replies row of a files-only ask reads by the kinds of its files", async (t) => {
+filesTest("files: the New replies row of a files-only ask reads by the kinds of its files", async (t) => {
   const page = await openFilesOnly(t, FILES_ONLY_ANSWERED); if (!page) return;
   await stripMust(page);
   const row = stripRow(page, "Your ask");
@@ -21948,7 +22505,7 @@ test("files: the New replies row of a files-only ask reads by the kinds of its f
   await placeSays(row, "the open New replies row");
 });
 
-test("files: an item card's line for a files-only ask reads by the kinds of its files", async (t) => {
+filesTest("files: an item card's line for a files-only ask reads by the kinds of its files", async (t) => {
   const page = await openFilesOnly(t, { ...FILES_ONLY, about: DECISION.n }); if (!page) return;
   await placeSays(page.locator(`#item-${DECISION.id} .askline`), "the item card's line");
 });
@@ -21963,7 +22520,7 @@ const sheetView = (page) => page.evaluate(() => {
     presses: [...first.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), inside(b)]), newest: inside(last) };
 });
 
-test("files: after an upload fails at 667x420, its presses and the newest file both stay in view", async (t) => {
+filesTest("files: after an upload fails at 667x420, its presses and the newest file both stay in view", async (t) => {
   const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 667, height: 420 } }); if (!page) return;
   await pick(page, SHOT, RUNS);
   await nUploads(page, 2);
@@ -21976,7 +22533,7 @@ test("files: after an upload fails at 667x420, its presses and the newest file b
   assert.deepEqual({ presses: v.presses.map((p) => p[1]), newest: v.newest }, { presses: [true, true], newest: true }, "a failed upload left its presses or the newest file out of view");
 });
 
-test("files: at 320x300, an upload that fails leaves its cross in view", async (t) => {
+filesTest("files: at 320x300, an upload that fails leaves its cross in view", async (t) => {
   const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 320, height: 300 } }); if (!page) return;
   await pick(page, SHOT);
   await page.evaluate(() => window.__finishUploads());
@@ -21987,7 +22544,7 @@ test("files: at 320x300, an upload that fails leaves its cross in view", async (
   assert.equal(cross[1], true, "a failed upload left its cross out of view");
 });
 
-test("files: an upload lost to a reload is not told to be tried again", async (t) => {
+filesTest("files: an upload lost to a reload is not told to be tried again", async (t) => {
   const page = await openFiles(t, { assets: { hold: true } }); if (!page) return;
   await pick(page, SHOT);
   await page.reload();
@@ -21998,7 +22555,7 @@ test("files: an upload lost to a reload is not told to be tried again", async (t
   assert.doesNotMatch(await page.locator("#askHint").textContent(), /\btry\b/i, "the hint says to try an upload again, and no press does that");
 });
 
-test("files: a listed ask with no words draws a failed upload's reason clear of its presses", async (t) => {
+filesTest("files: a listed ask with no words draws a failed upload's reason clear of its presses", async (t) => {
   const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 1280, height: 800 } }); if (!page) return;
   await pick(page, SHOT);
   await page.click("#askAdd");
@@ -22012,14 +22569,14 @@ test("files: a listed ask with no words draws a failed upload's reason clear of 
   assert.equal(over, 0, "the failure reason is drawn under a press");
 });
 
-test("files: an item card's line for a files-only ask does not quote the kind name as his words", async (t) => {
+filesTest("files: an item card's line for a files-only ask does not quote the kind name as his words", async (t) => {
   const ask = { id: "ask-fo-q", text: "Attached: shot.png", at: "2026-10-31T08:00:00Z", about: DECISION.n, files: [{ id: "a".repeat(32), name: "shot.png", type: "image/png", size: 10 }] };
   const page = await openFiles(t, { assets: {}, dbExtra: { asks: { [ask.id]: ask } } }); if (!page) return;
   await mustHave(page, `#item-${DECISION.id} .askline .what`, "the card's ask line");
   assert.equal(await page.locator(`#item-${DECISION.id} .askline q`).count(), 0, "a file name is quoted as his words");
 });
 
-test("files: at 320x300, a file lost to a reload is in view when the sheet opens", async (t) => {
+filesTest("files: at 320x300, a file lost to a reload is in view when the sheet opens", async (t) => {
   const page = await openFiles(t, { assets: { hold: true }, viewport: { width: 320, height: 300 } }); if (!page) return;
   await pick(page, SHOT);
   await page.reload();
@@ -22030,6 +22587,138 @@ test("files: at 320x300, a file lost to a reload is in view when the sheet opens
   const cross = (await sheetView(page)).presses.find((p) => p[0] === "Remove shot.png");
   assert.ok(cross, "setup: the lost file has no cross");
   assert.equal(cross[1], true, "a file lost to a reload opened out of sight");
+});
+
+// ---------------------------------------------------------------- the hosted page's files (docs/plans/page-files.md, page item 1465 a)
+// A sent file's id is a 40-hex commit. The page reads it from GET /file with the key and shows it from an object URL.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpJ1QAAAABJRU5ErkJggg==", "base64");
+const sentAsk = (...files) => ({ id: "ask-sent", text: "See these", at: "2026-11-10T17:00:00Z", files: files.map(([id, name, type]) => ({ id, name, type, size: 10 })) });
+const SENT = "#row-ask-sent .afiles > li";
+const openSent = (t, ask, held = {}, opts = {}) => openHostedFiles(t, { dbExtra: { asks: { [ask.id]: ask } }, held, ...opts });
+const fileGets = (page) => page.store.fileSeen.filter((x) => x.method === "GET");
+const blobImg = (page, sel) => upTo(page, (q) => { const i = document.querySelector(q); return !!i && i.src.startsWith("blob:") && i.complete && i.naturalWidth > 0; }, sel);
+
+test("hosted files: a sent picture is read with the key once and drawn from one object URL across redraws", async (t) => {
+  const page = await openSent(t, sentAsk([fileId(101), "one.png", "image/png"]), { [fileId(101)]: PNG }, { timers: true }); if (!page) return;
+  await mustHave(page, SENT, "sent ask's file");
+  await blobImg(page, SENT + " img");
+  const src = await page.locator(SENT + " img").getAttribute("src", { timeout: 3000 }).catch(() => "");
+  assert.match(src || "", /^blob:/, "the sent picture is not drawn from an object URL");
+  const read = fileGets(page).at(-1);
+  assert.deepEqual([read && read.addr, read && read.id, read && read.key], [HOST_ADDR, fileId(101), "Bearer " + HOST_KEY], "the picture was not read with the key");
+  page.store.view = viewOf({ items: [DECISION, TASK, mk("redraw", 90)], asks: page.store.view.asks });
+  await poll(page);
+  assert.equal(await page.locator(SENT + " img").getAttribute("src"), src, "a redraw made a second object URL");
+  assert.equal(fileGets(page).length, 1, "a redraw read the picture again");
+  assert.deepEqual(page.requested.filter((u) => u.includes("/_blob/")), [], "the hosted page asked for a claude.ai file address");
+});
+
+test("hosted files: a draft picture is read again after a reload, and falls back to its name when it cannot be read", async (t) => {
+  const page = await openHostedFiles(t); if (!page) return;
+  await openAskSheet(page);
+  await mustHave(page, "#askAttach", "attach control on the hosted page");
+  await pick(page, { name: "one.png", mimeType: "image/png", buffer: PNG });
+  await sendOn(page);
+  const again = async () => { await page.reload(); await page.waitForFunction("state.loaded"); await openAskSheet(page); };
+  await again();
+  await blobImg(page, "#askFiles .fi img");
+  assert.match(await page.locator("#askFiles .fi img").getAttribute("src", { timeout: 3000 }).catch(() => "") || "", /^blob:/, "the draft picture is not drawn from an object URL after a reload");
+  page.store.files.clear();
+  await again();
+  await upTo(page, () => !document.querySelector("#askFiles .fi img") && /one\.png/.test(document.querySelector("#askFiles")?.textContent || ""));
+  assert.equal(await page.locator("#askFiles .fi img").count(), 0, "a draft picture that cannot be read still draws an image");
+  assert.match(await page.locator("#askFiles").textContent(), /one\.png/, "a draft picture that cannot be read does not show its name");
+});
+
+test("hosted files: a text file opens its window in the press, and the window then shows the file", async (t) => {
+  const page = await openSent(t, sentAsk([fileId(101), "notes.txt", "text/plain"]), { [fileId(101)]: Buffer.from("words in the file") }); if (!page) return;
+  await mustHave(page, SENT, "sent ask's file");
+  let release; page.store.fileHold = new Promise((r) => { release = r; });
+  const opened = page.waitForEvent("popup", { timeout: 3000 }).catch(() => null);
+  await page.locator(SENT).locator("a, button").first().click();
+  const popup = await opened;
+  release();
+  assert.ok(popup, "the press opened no window while the file was still being read");
+  await popup.waitForFunction(() => /words in the file/.test(document.body?.textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  assert.match(await popup.locator("body").textContent().catch(() => ""), /words in the file/, "the window does not show the file");
+  assert.deepEqual(fileGets(page).map((x) => [x.id, x.key]), [[fileId(101), "Bearer " + HOST_KEY]], "the file was not read once with the key");
+});
+
+for (const [name, type] of [["x.svg", "image/svg+xml"], ["notes.bin", "application/octet-stream"], ["clip.xml", "video/x-test+xml"]]) {
+  test(`hosted files: ${name} downloads and never opens on this origin`, async (t) => {
+    const bytes = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><script>1</script></svg>");
+    const page = await openSent(t, sentAsk([fileId(101), name, type]), { [fileId(101)]: bytes }); if (!page) return;
+    await mustHave(page, SENT, "sent ask's file");
+    const saved = page.waitForEvent("download", { timeout: 3000 }).catch(() => null);
+    await page.locator(SENT).locator("a, button").first().click();
+    const download = await saved;
+    assert.ok(download, `a press on ${name} downloaded nothing`);
+    assert.equal(download.suggestedFilename(), name, "the download's name");
+    assert.equal(page.context().pages().length, 1, `${name} opened a window`);
+    assert.equal(await page.locator(SENT + ' a[href^="blob:"]:not([download])').count(), 0, `${name} has a link that opens it on this origin`);
+  });
+}
+
+// A press reads the file first. Until the bytes arrive, the pressed file is marked aria-busy and a new tab says what it waits for.
+for (const [name, type, tab] of [["notes.txt", "text/plain", true], ["a.pdf", "application/pdf", true], ["clip.mp4", "video/mp4", true], ["notes.bin", "application/octet-stream", false]]) {
+  test(`hosted files: a press on ${name} marks that file busy until its bytes arrive, and a second press reads nothing more`, async (t) => {
+    const ask = sentAsk([fileId(101), name, type], [fileId(102), "other.txt", "text/plain"]);
+    const page = await openSent(t, ask, { [fileId(101)]: Buffer.from("words in the file"), [fileId(102)]: Buffer.from("other") }); if (!page) return;
+    await mustHave(page, SENT, "sent ask's file");
+    let release; page.store.fileHold = new Promise((r) => { release = r; });
+    t.after(() => release());
+    const pressed = page.locator(SENT).nth(0), press = pressed.locator("a, button").first();
+    const busy = (li) => li.evaluate((e) => e.matches('[aria-busy="true"]') || !!e.querySelector('[aria-busy="true"]'));
+    const marked = (want) => upTo(page, ([q, w]) => { const e = document.querySelector(q); return !!e && (e.matches('[aria-busy="true"]') || !!e.querySelector('[aria-busy="true"]')) === w; }, [SENT, want]);
+    const opened = tab ? page.waitForEvent("popup", { timeout: 3000 }).catch(() => null) : null;
+    const saved = tab ? null : page.waitForEvent("download", { timeout: 5000 }).catch(() => null);
+    await press.click();
+    await marked(true);
+    assert.equal(await busy(pressed), true, `${name} shows no busy mark while it is read`);
+    assert.equal(await busy(page.locator(SENT).nth(1)), false, "a file that was not pressed is marked busy");
+    if (tab) {
+      const popup = await opened;
+      assert.ok(popup, "the press opened no window");
+      await popup.waitForFunction(() => /Reading /.test(document.body?.textContent || ""), null, { timeout: 3000 }).catch(() => {});
+      const said = await popup.locator("body").textContent().catch(() => "");
+      assert.ok(said.includes(`Reading ${name}…`) || said.includes(`Reading ${name}...`), `the new tab does not say it is reading ${name}: ${JSON.stringify(said)}`);
+    }
+    await press.click({ force: true });
+    await frameWait(page, 3);
+    release();
+    if (!tab) assert.ok(await saved, `${name} did not download once its bytes arrived`);
+    await marked(false);
+    assert.equal(await busy(pressed), false, `${name} stays marked busy after its bytes arrived`);
+    assert.deepEqual(fileGets(page).map((x) => x.id), [fileId(101)], "a second press while busy started another read");
+  });
+}
+
+test("hosted files: an old claude.ai file id shows its name with no link, and nothing is asked for it", async (t) => {
+  const page = await openSent(t, sentAsk(["asset-1", "old.png", "image/png"], ["b".repeat(32), "old.pdf", "application/pdf"])); if (!page) return;
+  await mustHave(page, SENT, "sent ask's file");
+  await frameWait(page, 3);
+  const said = await page.locator("#row-ask-sent .afiles").textContent();
+  assert.ok(said.includes("old.png") && said.includes("old.pdf"), `an old file does not show its name: ${said}`);
+  assert.equal(await page.locator("#row-ask-sent .afiles").locator("a, button, img").count(), 0, "an old file has a link or a picture");
+  assert.deepEqual(page.requested.filter((u) => u.includes("/_blob/") || /\/file\?/.test(u)), [], "the page asked for an old file");
+});
+
+test("hosted files: a file over the Worker's fileMax never uploads", async (t) => {
+  const page = await openHostedFiles(t, { fileMax: 5 }); if (!page) return;
+  await openAskSheet(page);
+  await mustHave(page, "#askAttach", "attach control on the hosted page");
+  await page.setInputFiles("#askPick", [SHOT]);
+  await mustHave(page, "#askFiles .fi.bad", "note on a file over fileMax");
+  assert.match(await boxFiles(page).textContent(), /Not added/, "the file over fileMax is not refused");
+  assert.deepEqual(page.store.fileSeen, [], "the file over fileMax was uploaded");
+});
+
+test("hosted files: under the served policy a sent picture is drawn", async (t) => {
+  const page = await openSent(t, sentAsk([fileId(101), "one.png", "image/png"]), { [fileId(101)]: PNG }, { served: true }); if (!page) return;
+  await mustHave(page, SENT, "sent ask's file");
+  await blobImg(page, SENT + " img");
+  assert.ok(await page.locator(SENT + " img").evaluate((i) => i.src.startsWith("blob:") && i.naturalWidth > 0).catch(() => false), "the picture is not drawn from an object URL");
+  assert.deepEqual((await page.evaluate(() => window.__blocked)).filter((b) => /^(img|media|connect)-/.test(b)), [], "the policy blocked the file");
 });
 
 shardDone();
