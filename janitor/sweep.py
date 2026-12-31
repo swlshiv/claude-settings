@@ -6005,22 +6005,34 @@ STATE_DAYS = 7  # time-pinned-ok: the age of any other state ref (the same secti
 STATE_PUSH_REFS = 50  # deletes in one push, so the argv stays under Windows' limit
 
 
-def state_ref_pass(confirm):
+def state_ref_pass(confirm, settings_path=None):
     """Deletes the old session-state refs of MAILBOX_REPO (decision session-state-ref, "Expiry"): a `waiting` ref
     STATE_WAITING_DAYS days after its record's `at`, any other ref STATE_DAYS days after it, and a ref with no readable
     record as another ref, by its commit date. Never in the cloud, whose git proxy refuses a ref delete. Each delete
     names the sha that was read (--force-with-lease), so a ref that moved stays. A preview (no CONFIRM) deletes
-    nothing. A failure prints its own unknown line and never changes the sweep's exit code. Cost: one fetch into the
-    mailbox cache, one for-each-ref, and one push for each STATE_PUSH_REFS old refs; no file outside the cache."""
+    nothing. A failure prints its own unknown line and never changes the sweep's exit code. MAILBOX_REPO unset (the
+    daily job gets no settings.json `env`) reads that file's `env.MAILBOX_REPO`; set and empty turns the pass off.
+    Cost: one settings read when unset, one fetch into the mailbox cache, one for-each-ref, and one push for each STATE_PUSH_REFS old refs; no file outside the cache."""
     import mail  # here: only the full run reads the mailbox
     import session_state
     env = dict(os.environ)
-    remote = env.get("MAILBOX_REPO")
-    if shared_names.is_cloud() or not remote:
+    if shared_names.is_cloud() or env.get("MAILBOX_REPO") == "":
         return
     mine = "refs/sweep/state/"  # apart from the refs the writer of this machine keeps in the same cache
     old = []
     try:
+        remote = env.get("MAILBOX_REPO")
+        if remote is None:
+            path = settings_path or default_settings_path()
+            if not os.path.isfile(path):
+                return
+            with open(path, "r", encoding="utf-8") as handle:
+                settings = json.load(handle)
+            block = settings.get("env") if isinstance(settings, dict) else None
+            remote = block.get("MAILBOX_REPO") if isinstance(block, dict) else None
+            if not remote or not isinstance(remote, str):
+                return
+            env["MAILBOX_REPO"] = remote  # the git calls read the address here
         cache = mail.cache_path(env)
         mail.ensure_cache(cache)
         mail.must(["fetch", "--quiet", "--no-tags", "--prune", remote,
@@ -6158,7 +6170,7 @@ def _sweep_roots(args, roots, restore_log_path, mode):
     if not session_end and not _past_deadline():  # the daily job and a person's run, not the SessionEnd hook
         draft_idle_pass(results, args.confirm)
     if not session_end and not _past_deadline():
-        state_ref_pass(args.confirm)
+        state_ref_pass(args.confirm, args.settings_path)
     return 1 if failed else 0
 
 

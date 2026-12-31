@@ -3495,8 +3495,8 @@ def stop():
         try:
             import session_state  # imported here: only a Stop needs it
             session_state.save(call, session_state.STOP, busy=lambda: runs_jobs(call["transcript_path"]))
-        except Exception:  # a state save never fails a Stop
-            pass
+        except Exception as e:  # a state save never fails a Stop
+            print("stall_watch: state: %s" % e, file=sys.stderr)
     return 0
 
 

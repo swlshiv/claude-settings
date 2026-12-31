@@ -73,6 +73,7 @@ Only the owner's typed prompt or a Stop with no `!!` or `??` clears `waiting`.
 - The sweep deletes any other ref with no write for 7 days.
 - A ref with no readable record counts as any other ref, from its commit date. The probe left one: `refs/heads/state/probe-off-artifacts-1`.
 - A `working` row with no write for 2 hours reads "no word since <time>" and leaves the count. Any state but `waiting` with no write for 24 hours goes to the closed fold.
+- The sweep takes `MAILBOX_REPO` from its environment. When it is unset, as in the daily job, it reads `env.MAILBOX_REPO` from `settings.json`. Set and empty turns the pass off.
 - The sweep runs in the daily janitor run, `janitor/sweep.py` full run, on a local machine only. Each delete is a push with `--force-with-lease` on the sha it read, so a ref that moved after the read stays.
 
 ## Cost

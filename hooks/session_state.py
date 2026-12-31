@@ -97,7 +97,11 @@ def rules(note, last):
 
 
 def record_after(note, last):
-    """The record to save on top of the record `last` (None: no readable one), or None."""
+    """The record to save on top of the record `last` (None: no readable one), or None. A `last` newer than this
+    note keeps its place."""
+    theirs, ours = instant((last or {}).get("at")), instant(note["record"]["at"])
+    if theirs and ours and theirs > ours:
+        return None
     ruled = rules(note, (last or {}).get("state"))
     if ruled is None:
         return None
@@ -128,8 +132,8 @@ def _fetched(env, cache, ref):
 
 
 def write(note, env):
-    """The detached half: commit on the tip and push. A rejected push reads the remote tip once and tries once more,
-    unless that tip is newer."""
+    """The detached half: commit on the tip and push. A rejected push reads the remote tip once and tries once
+    more."""
     import lease  # the one home of the git identity for a commit of this kind
     env = dict(env, LC_ALL="C")
     cache = mail.cache_path(env)
@@ -155,8 +159,7 @@ def write(note, env):
     sha = commit(tip, record)
     if not mail.push(env, sha, ref, expect=tip or ""):
         tip, last = _fetched(env, cache, ref)
-        theirs, ours = instant((last or {}).get("at")), instant(record["at"])
-        record = None if theirs and ours and theirs > ours else record_after(note, last)
+        record = record_after(note, last)
         if record is None:
             return
         sha = commit(tip, record)
