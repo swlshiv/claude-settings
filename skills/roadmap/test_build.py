@@ -5620,7 +5620,7 @@ class DataFileReads(Fixture):
         return batch_answer(change)
 
     def test_a_blob_read_stopped_as_hung_fails_the_build_and_writes_no_page(self):
-        # PR 6234 F2: a stopped read answers no file, which is not a record branch with no steps.
+        # A stopped read answers no file, which is not a record branch with no steps.
         self.out.write_text("the last page", encoding="utf-8")
         nowindow = build.ruled_store._nowindow
         refused, stub = fixture.git_start_stub(lambda argv: "cat-file" in argv and "--batch" in argv,

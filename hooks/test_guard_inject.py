@@ -2133,7 +2133,7 @@ def desktop_start(c, prompt, pre=""):
 
 @case
 def fill_of_a_real_name_passes_when_a_record_read_is_stopped_as_hung():
-    """PR 6234 F1. A git read the hang stop ended answers nothing, which is not "not there": a start that names a real
+    """A git read the hang stop ended answers nothing, which is not "not there": a start that names a real
     decision, rule or ruling that only main holds, or a ruling by its alias, passes on each path of the check."""
     problems = []
     rulings = {"r-named": fixture.entry("r-named", aliases=["r-alias"])}
