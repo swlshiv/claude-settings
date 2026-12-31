@@ -1,15 +1,15 @@
 {
  "id": "compliance-sees-own-session-hooks",
  "title": "The compliance check flags a repo's own session hook and copied guards",
- "status": "doing",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "owner": "triage",
  "blockedBy": [],
  "why": "A hand-built SessionStart hook beside session-setup, and a hook that redoes shared guards, passed /compliance-check.",
  "source": "mail e696625a1534, job-cost-reporting session, 01:23 CST Dec 31; owner's pick on its page (item 24, 01:22 CST), relayed",
- "note": "Go: his 16:52 CST Dec 30 ruling (card 1458). Refuter pass 01:28: SessionStart probe as a warning, setup hooks only, plus arrives.md; measure a shared-guard-name probe first; tell him the hand row local-rule-checks should have caught it.",
+ "note": "Go: his 16:52 CST Dec 30 ruling (card 1458). Refuter pass 01:28: SessionStart probe as a warning, setup hooks only, plus arrives.md; measure a shared-guard-name probe first; tell him the hand row local-rule-checks should have caught it. Done check green on main: #6199.",
  "ask": "Relayed: tell claude-settings triage about this gap. The sender says the owner called it a devastating fault.",
- "updatedAt": "2026-12-31T01:31:00-06:00",
+ "updatedAt": "2026-12-31T03:00:34-06:00",
  "lane": "session_01CTP6d4WYCcuTGJ4sTJp7ht"
 }
