@@ -490,6 +490,7 @@ MAIN_STEPS = [
     'Start check suite',
     'Quiet child report suite',
     'Lease file suite',
+    'Roadmap write suite',
     'Session setup suite',
     'Directory before a segment suite',
     'Push closing paren suite',

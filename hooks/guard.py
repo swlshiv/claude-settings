@@ -216,7 +216,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   roadmap-one-writer   deny. A `git push`, also one inside `bash -c`, `sh -c` or `eval`, whose destination is
                        the checkout's record branch (lint/layout.py record_branch) or `roadmap`, except a
                        dry run, unless the session holds the triage lease, or pushes its own lane's handoff file
-                       from that lane's branch. No tag is read. An override lifts it.
+                       from that lane's branch. The holder's own main session (no agent_id) is refused too: it
+                       writes by bin/roadmap-write or by an agent. Not refused: a holder on a `lane/` branch or
+                       with a live step lease (a lane wearing the hat). No tag is read. An override lifts it.
   trust-card-in-build  deny. A call to either tool that opens the owner's trust card, from every session. It reads
                        no tag, transcript or env id. An override lifts it.
   lane-closes-after-records
@@ -2028,8 +2030,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # pushing its own handoff (rule roadmap-one-writer). Cost: one `git rev-parse` and one small file read
     # per push, and one transcript read only when the push reaches the record branch. A lane's push that
     # reaches it adds three git processes, one `git rev-list --parents`, one `git diff-tree --stdin` that reads
-    # every pushed commit's paths and one `git symbolic-ref` for the branch; a triage push, any other session's push and a push to another branch read no diff.
-    matched = record_writer_hit(stripped, cwd, transcript, record_branch_of, read_verb, session_id)
+    # every pushed commit's paths and one `git symbolic-ref` for the branch; a triage agent's push, any other session's push and a push to another branch read no diff.
+    # A holder's main-session push also reads its branch, and off a lane/ branch it lists and reads the step leases.
+    matched = record_writer_hit(stripped, cwd, transcript, record_branch_of, read_verb, session_id, (payload or {}).get("agent_id"))
     if matched:
         refuse(tool, "deny", "roadmap-one-writer", record_reason(matched), matched)
 

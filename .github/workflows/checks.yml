@@ -2451,6 +2451,10 @@ jobs:
         if: ${{ ((needs.scope.outputs.code == 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_lease.py '))) || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_lease.py
 
+      - name: Roadmap write suite
+        if: ${{ (needs.scope.outputs.code == 'true') && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_roadmap_write.py ')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_roadmap_write.py
+
       - name: Scratchpad owner fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_scratchpad_owner.py ')) }}
         run: python3 hooks/test_scratchpad_owner.py
