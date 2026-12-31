@@ -32,4 +32,4 @@ The owner drops one of the two places, or a GitHub Mac image no longer lists an 
 Cost: per job that uses the action, three `simctl` reads, then a create, a boot and a bootstatus per device (unmeasured in minutes).
 
 Kind: process
-Home: actions/sim-boot
+Home: actions/sim-boot/action.yml

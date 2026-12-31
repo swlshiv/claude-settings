@@ -11,6 +11,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import _nowindow  # noqa: E402
+import utf8_streams  # noqa: E402
 
 TYPES = {"duo": "iPhone Duo", "pro": "iPhone 18 Pro"}
 TOOLS = ("sim-test", "screen-check", "duo-fold", "compile-queue")
@@ -57,6 +58,7 @@ def link_tools():
 
 
 def main():
+    utf8_streams.force_utf8_streams()
     words = os.environ.get("DEVICES", "").split()
     if not words or set(words) - set(TYPES):
         fail("devices takes duo, pro, or both, not %r" % os.environ.get("DEVICES", ""))
