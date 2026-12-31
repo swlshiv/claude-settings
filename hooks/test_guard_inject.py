@@ -1937,6 +1937,42 @@ def fill_of_a_dead_ruling_id_is_refused_with_the_closest_id():
                               c.folder)
             hook, _, _ = guard_run(c, start_call(c, "Agent", "Ruling: %s\nDo the pruning task." % rid))
             problems += passed_problems(hook, "ruling " + rid)
+    return problems + child_repo_ruling_problems()
+
+
+def shared_records(c):
+    """Make this case's pointer checkout (fill_case's role table) the home of shared records that this repo does not
+    hold: a decision and a rule on disk and on its main, and a ruling on its record branch."""
+    pointer = os.path.join(c.folder, "pointer")
+    files = {"docs/decisions/shared-only-decision.md": "# Shared\n",
+             "CLAUDE.md": "- Keep it.<!-- rule:shared-only-rule -->\n"}
+    for path, text in files.items():
+        full = os.path.join(pointer, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:
+            handle.write(text)
+    subprocess.run(["git", "init", "-q", pointer], check=True, capture_output=True)
+    fixture.point_ref(pointer, fixture.MAIN_REF, files, c.folder)
+    fixture.point_ref(pointer, fixture.STORE_REF,
+                      fixture.ruling_files({"own-shared-only": fixture.entry("own-shared-only")}), c.folder)
+
+
+def child_repo_ruling_problems():
+    """In a repo with no decisions and no rules file of its own, a shared decision, rule or ruling passes, and a made-up
+    own- id is still refused."""
+    problems = []
+    for name in ("shared-only-decision", "shared-only-rule", "own-shared-only") + RECORD_NAMES + ("own-made-up-here",):
+        with Case() as c:
+            fill_case(c)
+            record_origin(c)
+            shared_records(c)
+            hook, _, _ = guard_run(c, start_call(c, "Agent", "Ruling: %s\nDo the pruning task." % name))
+            if name != "own-made-up-here":
+                problems += passed_problems(hook, "child repo, ruling " + name)
+                continue
+            reason = hook.get("permissionDecisionReason", "")
+            problems += expect(denied(hook) and reason.startswith(DEAD_RULE + ":") and name in reason,
+                               "child repo: the made-up id %s was not refused: %r" % (name, reason[:300]))
     return problems
 
 
@@ -1981,7 +2017,8 @@ def fill_of_an_unknown_or_unjudged_name_refuses_nothing():
                          ("indented code", "The old brief:\n\n    Step: no-such-step\n    Ruling: r-nowhere\n\n"
                                            "Do the pruning task."),
                          ("HTML comment", "<!--\nStep: no-such-step\nRuling: r-nowhere\n-->\nDo the pruning task."),
-                         ("numbered plan", "Plan:\nStep: 1\nRead the feed.\nStep: 2a\nPrune it.")):
+                         ("numbered plan", "Plan:\nStep: 1\nRead the feed.\nStep: 2a\nPrune it."),
+                         ("lettered plan", "Plan:\nStep: A1\nRead the feed.\nStep: P2\nPrune it.")):
         with Case() as c:
             fill_case(c)
             if where == "no record branch":
@@ -2011,15 +2048,29 @@ def other_repo_brief_problems():
             record_origin(c)
             other = os.path.join(c.folder, "other")
             subprocess.run(["git", "init", "-q", other], check=True, capture_output=True)
-            subprocess.run(["git", "-C", other, "remote", "add", "origin", "https://github.com/octo/other.git"],
-                           check=True, capture_output=True)
+            fixture.git(other, "remote", "add", "origin", "https://github.com/octo/other.git")
             typed = "Repo: octo/other\nCheckout: %s\nStep: other-repo-step\nDo the pruning task." % other
             hook, _, _ = guard_run(c, start_call(c, tool, typed))
             problems += passed_problems(hook, tool + " for another repo")
+    for role in ("reviewer", "fix-verifier"):
+        with Case() as c:
+            fill_case(c)
+            record_origin(c)
+            other = os.path.join(c.folder, "other")
+            subprocess.run(["git", "init", "-q", other], check=True, capture_output=True)
+            fixture.git(other, "remote", "add", "origin", "https://github.com/octo/other.git")
+            typed = "PR, head and checkout: #12, abc1234, %s\nStep: other-repo-step\nReview it." % other
+            hook, _, _ = guard_run(c, spawn(c.transcript([]), c.repo, typed, role=role, model=None))
+            problems += passed_problems(hook, role + " of another repo's checkout")
     with Case() as c:
         fill_case(c)
         record_origin(c)
         typed = "Repo: %s\nStep: prune-the-fed\nDo the pruning task." % LANE_REPO
+        problems += refused_problems(c, "Agent", typed, "prune-the-fed", STEP_SLUG)
+    with Case() as c:
+        fill_case(c)
+        record_origin(c)
+        typed = "PR, head and checkout: #12, abc1234, %s\nStep: prune-the-fed\nReview it." % c.repo
         problems += refused_problems(c, "Agent", typed, "prune-the-fed", STEP_SLUG)
     return problems
 
