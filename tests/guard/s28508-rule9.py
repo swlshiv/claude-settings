@@ -1236,6 +1236,18 @@ _store.point_ref(DEAD_NAME_REPO, _store.STORE_REF, {"roadmap/data/steps/prune-th
 for _args in (["push", "-q", DEAD_NAME_ORIGIN, _store.STORE_REF + ":refs/heads/roadmap"],
               ["remote", "add", "origin", DEAD_NAME_ORIGIN]):
     subprocess.run(["git", "-C", DEAD_NAME_REPO] + _args, check=True, capture_output=True)
+# The shared home every repo reads, with a record branch that can be read, so no doubt passes the dead name.
+DEAD_NAME_SHARED = os.path.join(ROOT, "dead-name", "shared")
+DEAD_NAME_CFG = os.path.join(ROOT, "dead-name", "cfg")
+os.makedirs(DEAD_NAME_CFG)
+subprocess.run(["git", "init", "-q", DEAD_NAME_SHARED], check=True, capture_output=True)
+_store.point_ref(DEAD_NAME_SHARED, _store.STORE_REF, {"roadmap/data/steps/paint-the-shed.json": "{}"},
+                 os.path.join(ROOT, "dead-name"))
+for _path, _text in ((os.path.join(DEAD_NAME_SHARED, "CLAUDE.md"), "shared\n"),
+                     (os.path.join(DEAD_NAME_CFG, "CLAUDE.md"),
+                      "@%s/CLAUDE.md\n" % DEAD_NAME_SHARED.replace(os.sep, "/"))):
+    with open(_path, "w", encoding="utf-8") as _handle:
+        _handle.write(_text)
 add("brief-dead-name: builder brief whose Step line names no step is denied", "deny", "brief-dead-name",
     tool="Agent", cwd=DEAD_NAME_REPO, prompt="Step: prune-the-fed\nDo the pruning task.",
-    subagent_type="builder", model="sonnet", carries=("prune-the-feed",))
+    subagent_type="builder", model="sonnet", carries=("prune-the-feed",), config=DEAD_NAME_CFG)
