@@ -6,13 +6,13 @@
 
 - **Style ask as a shared space.** owner, 2026-12-11 21:26 CST: the style ask must be a shared space, implemented everywhere on the front end.
 
-- **Plain writing stays the standard.** owner, 2026-12-12 14:31 CST: the one standard stays plain writing, and the ASD-STE100 words stay in as a nudge. No check refuses on them. This supersedes the owner's 2026-11-02 13:22 CST drop of STE as a named standard, and, for rule `output-write-in-ste`, the part of restart plan R37 that drops the STE name. The rest of R37 stands. The owner agreed that the five habits (answer first, one idea per sentence, everyday words, one name per thing, nothing nobody asked for) go in the one home, which every check reads. Code checks cannot read prose; see Judges and checks.
+- **Plain writing stays the standard.** owner, 2026-12-12 14:31 CST: the one standard stays plain writing, and the ASD-STE100 words stay in as a nudge. No check refuses on them. This supersedes the owner's 2026-11-02 13:22 CST drop of STE as a named standard. For rule `output-write-in-ste`, it also supersedes the part of restart plan R37 that drops the STE name. The rest of R37 stands. The owner agreed that the five habits (answer first, one idea per sentence, everyday words, one name per thing, nothing nobody asked for) go in the one home, which every check reads. Code checks cannot read prose; see Judges and checks.
 
 - **Rule wording names ASD-STE100.** owner, 2026-12-12 14:39 CST: answered yes to switching the rule's wording to "in the spirit of ASD-STE100".
 
 - **Every writer sees the rule before it writes.** owner, 2026-12-30 23:20 CST, typed in the triage chat: "not a single area of text should be left ungoverned by this rule every single area that text exists anywhere needs this". This replaces the 2026-12-12 14:49 CST ruling, which accepted that a few areas may not be possible. Ruling own-plain-writing-mandate.
 - **No grade on prose.** owner, 2026-12-30 23:21 CST, typed in the triage chat: "there won't be no \"grade\" afterwards like there would be on something more binary". A judge or hook after writing is for a place that cannot show the rule first.
-- **The goal.** owner, 2026-12-30 23:27 CST: "every word ever written anywhwere should have at some point either by the writer (or worst case by a judge) have gone through a touch of my prose rules". He typed it in this lane's chat.
+- **The goal.** owner, 2026-12-30 23:27 CST: "every word ever written anywhwere should have at some point either by the writer (or worst case by a judge) have gone through a touch of my prose rules". He typed it in the chat of lane plain-writing-mandate.
 
 The answer is a pointer, not a copy: text that restates a rule names the rule's id, and a check or a judge reads the live rule. Built: the agent-file deletion (see Agents) and the delivery of the writing rule (see Coverage). The rest is not built yet.
 
@@ -60,7 +60,7 @@ Not reached:
 
 No judge and no grade was added for prose. The two fixed pointers gloss the rule in fewer words and name its id. A test holds the id on the time line.
 
-The live sentence has one reader, `home_sentence` in `hooks/guard_pointer.py`. Cost: a writing line reads `CLAUDE.md` and starts no process (`hooks/test_agent_brief.py` pins the read of `CLAUDE.md`). An agent start adds that read to the read for its principle line. Each judge attempt adds it, so a key failover reads again. A prompt turn adds no file read.
+The live sentence has one reader, `home_sentence` in `hooks/guard_pointer.py`. Cost: a writing line reads `CLAUDE.md` and starts no process (`hooks/test_agent_brief.py` pins the read of `CLAUDE.md`). An agent start adds that read to the read for its principle line. Each judge attempt adds it, so a key failover reads again. A prompt turn adds no file read. Unchecked: no model call has shown that a judge receives the sentence through `--append-system-prompt` under `--safe-mode`. It has not run on Windows.
 
 ## The five habits and their anchors
 
@@ -74,7 +74,7 @@ Each habit names its anchor, the rule id that a check or a judge reads. Moved an
 | one name per thing | `speak-one-name-per-thing` | CLAUDE.md:88 | already there |
 | nothing nobody asked for | `style-cut-narration` | shiv-stylisms.md:14 | move |
 
-PR #4702 has merged (`build/plain-writing-nudge`, merge 623472e4ae). It put one idea per sentence and everyday words into `output-write-in-ste`, and dropped the one-to-three-sentence limit from `style-simple-answer-short` (owner, 2026-12-11 21:50 CST, for a proportion wording). So only `output-start-with-point` and `style-cut-narration` still move. The everyday-words habit now sits in the home, so anchor `style-plain-words` stays in the style. Anchor `style-simple-answer-short` (its text is now the proportion wording, shiv-stylisms.md:22) stays in the style. Owner question: it moves with the habits, or it stays (not blocking).
+PR #4702 has merged (`build/plain-writing-nudge`, merge 623472e4ae). It put one idea per sentence and everyday words into `output-write-in-ste`, and dropped the one-to-three-sentence limit from `style-simple-answer-short` (owner, 2026-12-11 21:50 CST, for a proportion wording). So only `output-start-with-point` and `style-cut-narration` still move. The everyday-words habit now sits in the home, so anchor `style-plain-words` stays in the style. Anchor `style-simple-answer-short` (its text is now the proportion wording, shiv-stylisms.md:22) stays in the style. Owner question (not blocking): does it move with the habits, or does it stay?
 
 ## Judges and checks
 
@@ -156,7 +156,7 @@ In this order:
 - Records: each copy of a rule sentence in a record becomes a cite of the rule's id, with a short gloss. This change does it for the copies found on 2026-11-25.
 - Brief lines carry their id: each standing line in `hooks/agent_brief.py` shows the rule or decision it restates, as an inline cite.
 - Judges take the live rule sentence: a judge prompt reads the current sentence of each rule it names, by id, through the one reader in `lint/rule_audit.py`.
-- Planned: the check "Rules and records move together" (`lint/compliance_probes.py` `probe_aligned`) also reads ids in Python text, one direction only. A changed record or rule sentence asks the Python string that names it to be touched or confirmed. An edit to the string asks nothing.
+- Planned: the check "Rules and records move together" (`lint/compliance_probes.py` `probe_aligned`) also reads ids in Python text, one direction only. When a record or rule sentence changes, the check asks for the Python string that names it to be touched or confirmed. When the string is edited, the check asks nothing.
 - Agent files, skills and templates: the same planned check (`lint/compliance_probes.py` `probe_aligned`) counts a backticked id as a cite. Each file gets its cite.
 
 What the cite-and-confirm check leaves open, so a reader knows the limit:

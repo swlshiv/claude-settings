@@ -16,8 +16,8 @@ machine runs its hooks, lint and agents out of it, so an edit there is live for 
     outside the pointer; an unreadable or missing pointer; Read and Grep. Artifact and ArtifactData are not
     writes and pass.
   - A shell write is not judged.
-- **Liftability.** An owner override (the `owner-override` decision, the owner's typed override) lifts a direct
-  pointer path while the pointer is a plain checkout. Two cases lift nothing:
+- **Liftability.** An owner override (the `owner-override` decision, the owner's typed override) lifts the refusal of a direct
+  pointer path while the pointer is a plain checkout. The override lifts nothing in two cases:
   - The pointer is the live pinned checkout or the main mirror. `is_frozen` then covers every file in it, and
     the `frozen-path` rule (refuses writes to frozen files and checkouts) already refuses them. The
     `never_lifted` list reads `is_frozen`, so no override lifts this rule's refusal of them. One set is left to

@@ -113,10 +113,10 @@ Each PR merges alone, on its own proof and the review its risk needs, or joins a
 - Lanes bring main in only on a conflict (owner, 2026-11-17 14:20 CST, page item 925 `main-in-once-before-lint`, pick d;
   rule d, decision `merge-needs-current-base`). The lint step pushes no merge of main into a lane's branch. It lints the
   merged tree of the head and main's tip. A conflict still stops it. Its PASS names the head the branch holds (owner,
-  23:31 CST Nov 28, 2026, question 20, option 20a, "approved"). The `--ready` step merges main into no head: a clean head
-  is kept and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a).
+  23:31 CST Nov 28, 2026, question 20, option 20a, "approved"). The `--ready` step does not merge main into any head. A clean head
+  is kept, and the green draft run stands (owner, 21:53 CST Dec 7, 2026, extending pick 1072 a).
 
-**Run a lint.** Start each run with no load read of your own. Each `merge --lane-lint`, each `merge --ready`, each
+**Run a lint.** Do not read the load yourself before you start a run. Each `merge --lane-lint`, each `merge --ready`, each
 `bin/ci-job --lint` and each full `bin/cheap-lints` waits inside itself on the load brake (decision
 `machine-load-brake`), and refuses at a full disk. `bin/cheap-lints --diff` never waits: over the CPU limit it runs no
 row and reads unknown, and it refuses at a full disk. When the disk refuses one, free space first, then retry (decision
@@ -133,8 +133,8 @@ and no CPU, or only repeated lines, for 600 s is stopped by the hang stop and re
 `compile-queue run -- <command>`, background calls and agents' calls too. The queued run waits as long as it needs.
 While the CPU is at its busy limit, the queue may refuse one whole test-file run that the draft run on GitHub takes, or
 one red run that the checks run can prove. It tells the session to commit, push and read the run on GitHub (decision
-`machine-load-brake`). A test file the draft run does not take, a mutant, a build and a red run CI cannot prove still
-wait their turn here.
+`machine-load-brake`). These still wait their turn here: a test file that the draft run does not take, a mutant, a build,
+and a red run that CI cannot prove.
 
 A hand list of checks never stands in for the lint: `bin/ci-job` reads its steps from the workflow, so it cannot miss
 one. A lane never runs a whole CI job (decision `lanes-run-no-full-ci-job`).

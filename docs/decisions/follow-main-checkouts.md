@@ -11,9 +11,9 @@ Owner, 18:50 CST Dec 27, 2026, relayed by triage: he picked C on page item 1430,
 ## What it does
 
 - Where: local sessions only.
-- When: a `startup` or `resume` start, and a prompt that reads in a listed checkout's `refs/remotes/origin/main` a commit the state file has not acted on. A prompt reads files only (decision `stale-install-cost`). No timer.
+- When: a `startup` or `resume` start, and a prompt that finds, in a listed checkout's `refs/remotes/origin/main`, a commit that the state file has not acted on. A prompt reads files only (decision `stale-install-cost`). No timer.
 - One detached runner at a time per machine, under `<config dir>/follow-main.lock`.
-- Per checkout: fetch origin main, move a build worktree under the user's cache folder to the fetched commit, fast-forward the checkout when it stands on `main` and `hooks/clean_forward.py` may (decision `fast-forward-clean-start`), then run the build worktree's `tools/after-main <sha> --into <checkout>`. The checkout's state never stops the build.
+- Per checkout: fetch origin main, move a build worktree under the user's cache folder to the fetched commit, fast-forward the checkout when it stands on `main` and `hooks/clean_forward.py` may move it (decision `fast-forward-clean-start`), then run the build worktree's `tools/after-main <sha> --into <checkout>`. The checkout's state never stops the build.
 - The hang stop ends a build that hangs (decision `hang-stop`).
 - Result: `<config dir>/follow-main-state.json` holds per checkout the commit, `done`, `held` or `failed`, the time, and for the last two the cause and the log path. An `after-main: held ` line of the script, or a checkout that did not move, is `held`; a checkout on another branch is named by it. A checkout that holds the commit already is `done`, whatever its branch. A failed run's cause also names what was held.
 - Each session prints a held or failed result once, at its next prompt. A run that succeeds ends it.

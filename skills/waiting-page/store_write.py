@@ -60,7 +60,8 @@ record branch until the repo moved to the hosted page: it is written only when i
 (waiting/meta/page.json), fetched from origin, holds the key `hosted`, true or false (false is the way back). No flag
 lifts either refusal. The question checks add: message-time-matches-clock (an item's
 `added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit, page-item-design, and the review's
-rule name (question-judge, the past-ruling rule of hooks/question_form.py, or page-reply-in-proportion).
+rule name (question-judge, the past-ruling rule of hooks/question_form.py, consult-before-ask, or
+page-reply-in-proportion).
 
 After the push it prints `store_write: <op> <collection>/<doc id>` per write, with ` n=<n>` for a stored item: the Stop
 hooks read these lines as the page writes (lint/_transcript.py store_writes).
@@ -576,6 +577,13 @@ def pass_on(top, commit, docs, writes):
         for line in answered + notify + undelivered + unknown:
             if line.startswith(PASSED_ON):
                 print(line)
+        # the line counts every unread noted answer of the store, and prints only when these writes saved one of them:
+        # a later write to its item does not repeat it
+        saved = {write["doc_id"] for write in writes if write["collection"] == "answers"}
+        noted = stale_pages.noted_answers(*([{"id": key, "data": docs[name][key]} for key in sorted(docs[name])]
+                                            for name in JUDGED_DOCS))
+        if saved.intersection(key for key, _ in noted):
+            print(stale_pages.fan_out_line(noted))
         if unchecked:
             print("note: the store commit holds no step file, so no step lane was checked")
     except Exception as err:  # a Refused from a git read, or a defect in the judge

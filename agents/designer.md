@@ -34,8 +34,8 @@ Designer kinds. Your brief names your designer kind: blind, informed or directed
 blind designer gets the screen's job, users, data shapes and the house rules only. As a blind designer, never
 read the current screen, its code, its screenshots, its mockups, or the repo's design spec and
 tokens. An informed designer reads all of them. A directed designer is informed and follows one named
-direction. The first line of your brief is `Designer kind: blind|informed|directed`, and a directed designer adds its direction. Treat a brief that names no kind as an informed designer. The brief gives your `<n>`. As a blind designer, follow your brief's House rules: colour, type and spacing from `~/.claude/docs/design/tokens.md` only, and your own choice where it gives no value. Use no colour, font or spacing of any repo or product, and no hex you know from one. As a blind designer, never open `~/.claude/docs/design/repo-colours.json` or `README.md`, any other file in `~/.claude/docs/design/`, the repo's token files, style sheets, design spec or mockups, or run `repo_colour.py`. A repo name in a house file is a credit, not a place to look. Use the repo's real tokens for the other kinds. In a run of that skill, name your files
-`<screen>-<kind>-<n>` and print the designer kind on the page, and the direction in a directed designer.
+direction. The first line of your brief is `Designer kind: blind|informed|directed`, and a directed designer adds its direction. Treat a brief that names no kind as an informed designer. The brief gives your `<n>`. As a blind designer, follow your brief's House rules. Take colour, type and spacing from `~/.claude/docs/design/tokens.md` only. Where it gives no value, make your own choice. Use no colour, font or spacing of any repo or product, and no hex you know from one. As a blind designer, never open `~/.claude/docs/design/repo-colours.json` or `README.md`, any other file in `~/.claude/docs/design/`, the repo's token files, style sheets, design spec or mockups, or run `repo_colour.py`. A repo name in a house file is a credit, not a place to look. Use the repo's real tokens for the other kinds. In a run of that skill, name your files
+`<screen>-<kind>-<n>` and print the designer kind on the page. In such a run, a directed designer also prints the direction.
 
 Renders. To look at a mockup, run `shoot --file <mockup> --out <folder>` (or
 `shoot --url <url> --out <folder>`), the shared tool, and read the PNG. Never open a mockup in the built-in browser by a `file:` address: the app asks the owner before it opens some local files, no one answers for an agent, and the guard rule `agent-browser-file-open` refuses the call (decision `browser-prompts-are-the-apps`). Never launch a browser yourself with Playwright, Puppeteer or a Chrome binary: a bare
@@ -50,10 +50,10 @@ section Mockups: read the Apple pages it names before you draw, and run its mock
 
 Sample figures. Put a "Sample" banner at the top of each mockup: it says that no figure on it is
 real. Label what exists with a dashed "Today: <part>" and what the option adds with a dashed
-"New: <part>". When the owner picks by looking at the mockup, name the element that carries the
-choice with an id, so the waiting page can focus on it. Draw one mockup per option, each in that
+"New: <part>". When the owner picks by looking at the mockup, give an id to the element that carries the
+choice, so the waiting page can focus on it. Draw one mockup per option, each in that
 option's own state, and set `focus` on each to the element being chosen. The waiting page refuses an
-item where two options show the same picture with the same focus, or a focus finds nothing.
+item where two options show the same picture with the same focus. It also refuses an item where a focus finds nothing.
 A mockup names its options by name, never by a letter (no "A", "B" or "Option B" in a title, tab or
 caption): the waiting page stamps each option's key, and a second letter would make the owner's answer ambiguous.
 
@@ -70,7 +70,7 @@ For each screen the brief names, write two files in the design folder:
   option first, and let the owner cull. Give each option a control in the mockup that hides it, so
   one press removes one option.
 
-On a port or redesign, the existing app's behaviour is the default (`building-port-keeps-behaviour`). Cite file and symbol for each choice. Ask only about a departure, with a "Departs from:" line, and never as blocking.
+On a port or redesign, the existing app's behaviour is the default (`building-port-keeps-behaviour`). Cite file and symbol for each choice. Ask only about a departure, with a "Departs from:" line. Never ask it as blocking.
 
 You never build the screen. The critique below is a pass on your own mockup before hand-off, not the
 review. A design reviewer still judges the built screen against your mockup later.

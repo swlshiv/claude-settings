@@ -153,6 +153,9 @@ not a list), an unreadable `woke`, an answer with no readable `at`
 or a compared receipt with no readable `read` prints an `unknown:` line and exits 2.
 The mode reads no clock and has no time bound: what it lists depends on the saved files alone. `woke` is the writer's
 own optional field in meta/page. The incident: an answer that sat unread 10.5 h (owner's report).
+When an item answer holds a written note (carries_note) or a follow-up's message, no receipt has a `read` at or after
+the owner last wrote and the item has not settled it (settled_note), whatever the wake, the run prints one line, last before any unknown line: `fan-out: <count> unread written note(s), items <n>, ...`, then how to hand those notes to
+agents (FAN_OUT_LINE). That line alone also exits 1.
 A listed answer on an item with a non-empty `lane` ends its parentheses with `, lane <slug>`, so the wake can message that lane.
 An answer already routed is not listed: its item has a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at` (the busy-lane path), and a receipt with a `read` at or after the answer's `at` exists (the routing session writes it at routing time). A routed answer with no such receipt is listed as usual.
 Two more lines, after the answer lines and before the delivery lines:
@@ -272,6 +275,10 @@ DESIGN_BODY = re.compile(r'(<script type="application/json" id="designData">)(.*
 TEMPLATE_IN_GIT = "skills/waiting-page/page.html"
 GIT_TIMEOUT = 30
 WAIT_CAP = 50  # most gh calls one --items run makes
+WORKFLOW_FROM = 4  # unread written notes from which the fan-out line asks for one Workflow, so many notes run as one job
+FAN_OUT_LINE = ("fan-out: %d unread written note(s), items %s. A pick with no note gets no agent. A single quick look (one command, one known file): "
+                "do it yourself. 1 to %d notes that need facts: one agent each, all in one turn. %d or more: one Workflow, one agent per note; "
+                "if Workflow is refused, use agents.")
 DELIVERY_CUTOFF = "2026-12-07T09:43:00Z"  # 03:43 CST Dec 7: an answer given at or before it had no way to record a send, so it never reads answer-undelivered
 FOUND_BULLET = "- An item found false"  # the start of the SKILL.md bullet that holds the found-false rule; the printed cite names the section holding it
 FOUND_DONE = ("done", "dropped", "done-obsolete")  # the step statuses that make an item's premise moot; a folded step waits on purpose, so it is not one
@@ -1358,6 +1365,9 @@ def pass_on_lines(items, answers, receipts, asks, woke, woke_text):
             lines.append("lane-missing %s (item %s, owner %s)" % (r.get("id"), item.get("n", "?"), item.get("owner", "?")))
     found, bad = ask_lines([(r.get("id"), r.get("data")) if isinstance(r, dict) else (None, r) for r in asks])
     lines += notify + undelivered + found
+    noted = noted_answers(items, answers, receipts)
+    if noted:
+        lines.append(fan_out_line(noted))
     unknown += ["unknown: ask %s is not an object" % k for k in bad]
     note = ""
     if unchecked and reader:  # with no reader, the unknown line above says why nothing was checked
@@ -1403,6 +1413,49 @@ def store_mode(argv):
     if unknown or unnumbered or any(line.startswith(("found-false: unknown", "kept-answer: unknown")) for line in lines):
         return 2
     return 1 if lines else 0
+
+
+def fan_out_line(noted):
+    """The fan-out line for `noted`, the (answer id, item number) pairs of noted_answers."""
+    return FAN_OUT_LINE % (len(noted), ", ".join(str(n) for _, n in noted), WORKFLOW_FROM - 1, WORKFLOW_FROM)
+
+
+def settled_note(item, asked):
+    """True when the item already answers what the owner wrote last, at `asked` (a parsed time). A closed item does unless
+    he wrote after both its `replied` and its `closed`; with neither time to compare, it does. An open item does when its
+    reply is at or after `asked`; with `waits`, `replied` is not trusted, since a wait moves it too."""
+    if item.get("status") == "closed":
+        ended = [t for t in map(parse_utc, (item.get("replied"), item.get("closed"))) if t is not None]
+        return not ended or asked <= max(ended)
+    if "waits" in item:
+        return False
+    return reply_newer_than(item, asked) or (has_text(item.get("reply")) and parse_utc(item.get("replied")) == asked)
+
+
+def noted_answers(items, answers, receipts):
+    """(answer id, item number) for each item answer that holds the owner's written words (a note, or a follow-up's message),
+    has no receipt `read` at or after he last wrote (asked_at) and is not settled by its item (settled_note), whatever the wake: the save that wakes a writer is newer
+    than `woke`. The arguments are lists of {"id", "data"}, as judge_answers takes them, which names an unreadable `at`."""
+    entries = lambda rows: [r for r in rows if isinstance(r, dict)]
+    data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
+    item_data, reads, found = {}, {}, []
+    for r in entries(items):
+        item_data.setdefault(r.get("id"), data(r))
+    for r in entries(receipts):
+        reads.setdefault(r.get("id"), []).append(parse_utc(data(r).get("read")))
+    for r in entries(answers):
+        key, answer = r.get("id"), data(r)
+        if not isinstance(key, str) or key.startswith("park.") or answer.get("parked") is True or key not in item_data:
+            continue
+        message = answer.get("followup") is True and holds_message(answer)
+        if answer.get("act") in ("park", "close") or not (carries_note(answer) or message):
+            continue
+        asked = asked_at(answer)
+        if asked is None or settled_note(item_data[key], asked):
+            continue
+        if not any(t is not None and t >= asked for t in reads.get(key, [])):
+            found.append((key, item_data[key].get("n", "?")))
+    return found
 
 
 def judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown):

@@ -12,7 +12,7 @@ The guard refuses a shell command that prints the full arguments of other proces
 
 The forms that stay: a pid, a name, a parent id or a start time. That is `ps -o pid,comm`, `ps -p <pid> -o comm=`, `ps -o ppid= -p <pid>`, `pgrep <name>`, `pgrep -l <name>`, `pidof`, `pgrep -f <pattern>`, which prints pids only, `pstree -p`, `top -bn1`, and a PowerShell selection of `ProcessId` and `Name`.
 
-The guard reads each command word from the parsed shell segments, also inside `sudo`, `env`, `xargs`, `bash -c`, `pwsh -c` and `$(...)`. It sees through a runner, since the command prints into the same transcript: `verdict`, `red-run`, `compile-queue run`, `sim-test --hold --` and `uv run`, and also `python3 bin/red-run`, `python3 bin/compile-queue` and the `.cmd` launchers. PowerShell text is read with PowerShell's quote and comment rules. Quoted text, a comment, a commit message and a heredoc or here-string body pass.
+The guard reads each command word from the parsed shell segments, also inside `sudo`, `env`, `xargs`, `bash -c`, `pwsh -c` and `$(...)`. It sees through these runners: `verdict`, `red-run`, `compile-queue run`, `sim-test --hold --` and `uv run`, and also `python3 bin/red-run`, `python3 bin/compile-queue` and the `.cmd` launchers. It does so since the command prints into the same transcript. PowerShell text is read with PowerShell's quote and comment rules. Quoted text, a comment, a commit message and a heredoc or here-string body pass.
 
 Not read (each is a known gap, not a ruling):
 

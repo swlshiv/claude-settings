@@ -544,6 +544,20 @@ def too_long(files, dirs):
             and f.endswith(".md") and len(os.path.basename(f.replace("\\", "/"))[:-3]) > MAX]
 
 
+def long_names(root):
+    """(new, touched) record and note names over MAX characters in what `root` changes against origin/main. `new` is a
+    name the change brings in: an added file, or a rename to another name. A move that keeps the name brings none.
+    `touched` is an old long name that the change edits or moves. Raises Unknown or layout.LayoutError."""
+    dirs = record_dirs(root) + (note_dir(root),)
+    added_, moved = changes(root)
+    kinds = {folder.rstrip("/").rsplit("/", 1)[-1] for folder in dirs}  # a record folder of any layout ends so
+    gone = {os.path.basename(old) for status, old, _ in moved if status in "DR" and kinds & set(old.split("/")[:-1])}
+    brought = added_ + [new for status, old, new in moved if status == "R"]
+    new = [f for f in too_long(brought, dirs) if os.path.basename(f) not in gone]
+    kept = [f for status, _, f in moved if status != "D"] + [f for f in added_ if os.path.basename(f) in gone]
+    return new, [f for f in too_long(kept, dirs) if f not in new]
+
+
 def section_faults(root):
     """[(path, message)] for each guard test section file of `root` that has a bad header, a name that disagrees with its
     header, or a header number another file holds. Paths are relative to `root`, with forward slashes."""

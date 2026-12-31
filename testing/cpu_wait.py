@@ -56,7 +56,8 @@ def patched(recorder):
 
 def start_quiet():
     """For a module's setUpModule, or a child process before merge.main: the wait is a quiet Recorder until the module's cleanup,
-    and the brake's critical memory pressure reads False, so no case judges this Mac's own memory. -> that Recorder."""
+    and the brake's critical memory pressure reads False and its compressed share unread, so no case judges this Mac's own
+    memory. -> that Recorder."""
     recorder = Recorder()
     patch = unittest.mock.patch.object(_home(), WAIT_NAME, recorder, create=True)
     patch.start()
@@ -64,4 +65,7 @@ def start_quiet():
     memory = unittest.mock.patch.object(_home(), "_read_memory_critical", lambda: False, create=True)
     memory.start()
     unittest.addModuleCleanup(memory.stop)
+    compressed = unittest.mock.patch.object(_home(), "_read_compressed_share", lambda: None, create=True)
+    compressed.start()
+    unittest.addModuleCleanup(compressed.stop)
     return recorder
