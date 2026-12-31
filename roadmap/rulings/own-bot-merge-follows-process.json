@@ -1,0 +1,11 @@
+{
+ "id": "own-bot-merge-follows-process",
+ "at": "2026-12-30T23:51:00-06:00",
+ "title": "A bot may merge only through our merge process",
+ "ruling": "Card 1489: yes, the ios-adblock bump bot stops merging outside our process. Automated or bot merging is fine when it follows our process.",
+ "quote": "i mean im pretty content/okay with having automated merging/ bot merging occur, nothing wrong with it as long as it can still follow our process",
+ "source": "waiting page card 1489, saved 23:51 CST Dec 30",
+ "status": "open",
+ "supersedes": [],
+ "step": "rollout-compliance"
+}
