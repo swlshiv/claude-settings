@@ -4487,6 +4487,10 @@ GOAL_SHIM = "\n".join([
     "if fx.get('gh_fail'):",
     "    sys.stderr.write('gh: HTTP 500\\n')",
     "    sys.exit(1)",
+    "if any('repos/%s/' % r in a for r in fx.get('hidden', []) for a in sys.argv[1:]):",
+    "    print('{\"message\": \"Not Found\"}')",
+    "    sys.stderr.write('gh: Not Found (HTTP 404)\\n')",
+    "    sys.exit(1)",
     "def pull(number, state):",
     "    ref, sha = fx.get('heads', {}).get(number, ['lane', 'a' * 40])",
     "    return {'number': int(number), 'state': 'open' if state in ('open', 'draft') else 'closed',",
@@ -4627,9 +4631,8 @@ def goal_seed(c, entries):
                                                  for n, (s, age) in entries.items()}}))
 
 
-def goal_job_lines(closed=False, command="sleep 600", job="bgjob1"):
-    """The transcript lines of one background shell job that still runs; with `closed`, its terminal notice
-    too. hooks/test_stall_watch_stop.py builds them: it is the one home of the record shapes scan_jobs reads."""
+def stall_fixtures():
+    """hooks/test_stall_watch_stop.py, the one home of the record shapes scan_jobs reads."""
     # Importing it only defines helpers (its cases run from its own main), but it makes its scratch folder at import.
     # It gets this run's folder, so the run keeps one (test-temp-standard).
     own_run_folder = _test_temp.run_folder
@@ -4638,7 +4641,26 @@ def goal_job_lines(closed=False, command="sleep 600", job="bgjob1"):
         import test_stall_watch_stop as sw
     finally:
         _test_temp.run_folder = own_run_folder
+    return sw
+
+
+def goal_job_lines(closed=False, command="sleep 600", job="bgjob1"):
+    """The transcript lines of one background shell job that still runs; with `closed`, its terminal notice too."""
+    sw = stall_fixtures()
     records = sw.flagged(job, command=command) + ([sw.notice(job)] if closed else [])
+    return [json.dumps(r) for r in records]
+
+
+def monitor_lines(task, closed=False):
+    """A persistent Monitor's call and result; with `closed`, its terminal notice too."""
+    cid = "toolu_" + task
+    records = [
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": cid, "name": "Monitor", "input": {"command": "tail -f x", "persistent": True}}]}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": cid, "content": "Monitor started (task %s)" % task}]},
+         "toolUseResult": {"taskId": task, "timeoutMs": 0, "persistent": True}},
+    ] + ([stall_fixtures().notice(task)] if closed else [])
     return [json.dumps(r) for r in records]
 
 
@@ -6813,6 +6835,21 @@ def case_precompaction_writes_survive_a_reader():
 FACTS_V1 = "2026-12-01T12:00:00-06:00"
 FACTS_V2 = "2026-12-02T12:00:00-06:00"
 FACTS_SIDE = ("lane/facts-side", "lane/facts-other")
+FACTS_ADDED = "2026-11-30T00:00:00Z"
+FACTS_AT = "2026-12-01T00:00:00Z"
+# (card number, what the facts file says, item kind, item `added`, the saved answer). A saved answer is not an answer when
+# it is a comment, asks something back, is parked, or is older than the reworded item, as page.html asksBack and
+# stale_pages.asks_back read it.
+FACTS_CARDS = (
+    (1401, "open", "decision", FACTS_ADDED, {"choice": "none", "commentOnly": True, "note": "what is this?"}),
+    (1402, "open", "decision", FACTS_ADDED, {"choice": "none", "note": "which repo do you mean?"}),
+    (1403, "open", "decision", FACTS_ADDED, {"parked": True, "choice": "a"}),
+    (1404, "open", "decision", "2026-12-01T12:00:00Z", {"choice": "a"}),
+    (1405, "answered", "decision", FACTS_ADDED, {"choice": "a", "label": "Option A"}),
+    (1406, "answered", "task", FACTS_ADDED, {"done": True, "note": "did it"}),
+    (1407, "answered", "decision", FACTS_ADDED, {"choice": "none"}),
+    (1408, "open", "task", FACTS_ADDED, {"note": "where is the button?"}),
+)
 
 
 def facts_path(c, sid=None):
@@ -6855,10 +6892,18 @@ def facts_origin(c, record=True):
         env = dict(os.environ, GIT_COMMITTER_DATE=when, GIT_AUTHOR_DATE=when)
         _git(c.repo, "commit", "-q", "-m", "export", env=env)
 
+    items = {"items/one.json": {"id": "one", "n": 1347}, "items/two.json": {"id": "two", "n": 1388}}
+    answers = {"answers/one.json": {"item": "one", "n": 1347}}
+    for n, _, kind, added, answer in FACTS_CARDS:
+        items["items/c%d.json" % n] = {"id": "c%d" % n, "n": n, "kind": kind, "added": added}
+        answers["answers/c%d.json" % n] = dict({"item": "c%d" % n, "n": n, "at": FACTS_AT}, **answer)
+    # a parked line's own answer, keyed park.<id>: it answers no card
+    items["items/c1409.json"] = {"id": "c1409", "n": 1409, "kind": "decision", "added": FACTS_ADDED}
+    answers["answers/park.c1409.json"] = {"parked": True, "id": "c1409", "act": "unpark", "at": FACTS_AT}
     _git(c.repo, "checkout", "-q", "-b", "roadmap")
-    commit({"items/one.json": {"id": "one", "n": 1347}, "items/two.json": {"id": "two", "n": 1388}}, FACTS_V1)
+    commit(items, FACTS_V1)
     _git(c.repo, "push", "-q", "origin", "roadmap")
-    commit({"answers/one.json": {"item": "one", "n": 1347}}, FACTS_V2)
+    commit(answers, FACTS_V2)
     _git(c.repo, "push", "-q", "origin", "HEAD:refs/heads/side")
     _git(bare, "update-ref", "refs/heads/roadmap", _git(c.repo, "rev-parse", "HEAD").stdout.strip())
     _git(c.repo, "checkout", "-q", main)
@@ -6866,9 +6911,11 @@ def facts_origin(c, record=True):
     return heads
 
 
-def facts_brief(c, handoff, prs, lines=(), gh_fail=False):
-    """--audit-brief under the process-start log, with the handoff, the gh answers and the transcript lines given."""
+def facts_brief(c, handoff, prs, lines=(), gh_fail=False, hidden=()):
+    """--audit-brief under the process-start log, with the handoff, the gh answers and the transcript lines given.
+    `hidden` names repos the token cannot see: each read of one answers HTTP 404."""
     put(c.fixture, json.dumps({"log": c.calls, "prs": {str(k): v for k, v in prs.items()}, "gh_fail": gh_fail,
+                               "hidden": list(hidden),
                                "heads": {str(k): list(v) for k, v in GOAL_HEADS.items()}}))
     put(c.handoff_path(), handoff)
     tpath = os.path.join(c.root, "transcript.jsonl")
@@ -6896,9 +6943,11 @@ def case_facts_tell_the_pr_card_and_branch_state_now():
     try:
         heads = facts_origin(c)
         handoff = ("## Goal\n- #101 draft, in review. #102 draft. #103 open.\n- card 1347, still open. page:1388 asked.\n"
-                   "- branch `lane/facts-side` and branch `lane/facts-other` have no PR.\n")
-        p = facts_brief(c, handoff, {101: "open", 102: "draft", 103: "merged", 303: "draft"},
-                        lines=opened_pr_lines(303))
+                   "- branch `lane/facts-side` and branch `lane/facts-other` have no PR.\n"
+                   "- card 1401, 1402, 1403, 1404, 1405, 1406, 1407, 1408, 1409 are on the page.\n"
+                   "- swlshiv/banchi PR #45 is a draft.\n")
+        p = facts_brief(c, handoff, {101: "open", 102: "draft", 103: "merged", 303: "draft", 45: "open"},
+                        lines=opened_pr_lines(303), hidden=["swlshiv/banchi"])
         check("facts: --audit-brief exits 0 and raises nothing",
               p.returncode == 0 and "Traceback" not in p.stderr, "rc=%r err=%r" % (p.returncode, p.stderr[-300:]))
         text = facts_lines(c)
@@ -6915,6 +6964,13 @@ def case_facts_tell_the_pr_card_and_branch_state_now():
             check("facts: card %d reads %s, as of the fetched export commit" % (card, state),
                   len(got) == 1 and got[0].startswith("card %d: %s" % (card, state)) and FACTS_V2[:10] in got[0],
                   "got %r of %r" % (got, text))
+        for card, state in [(n, said) for n, said, _, _, _ in FACTS_CARDS] + [(1409, "open")]:
+            got = facts_of(c, "card %d" % card)
+            check("facts: card %d, by its saved answer, reads %s" % (card, state),
+                  len(got) == 1 and got[0].startswith("card %d: %s" % (card, state)), "got %r" % got)
+        about = [ln for ln in text if re.search(r"#45\b", ln)]
+        check("facts: a bare #N on a line that names another repo never reads as this repo's PR",
+              bool(about) and set(about) <= {"PR #45: UNKNOWN", "PR swlshiv/banchi#45: UNKNOWN"}, "got %r" % about)
         for branch in FACTS_SIDE:
             want = "branch %s: head %s" % (branch, heads[branch])
             check("facts: %s reads its head on origin" % branch, want in text, "want %r in %r" % (want, text))
@@ -6942,9 +6998,17 @@ def case_facts_list_running_jobs_only():
     c = goal_case("facts-jobs")
     try:
         lines = goal_job_lines(job="runjob1") + goal_job_lines(closed=True, job="endjob2")
+        lines += monitor_lines("mon1") + monitor_lines("mon2", closed=True)
+        lines += [json.dumps(r) for r in stall_fixtures().workflow_launch("flow1")]
         facts_brief(c, "## Goal\n- runjob1 and endjob2 still run.\n", {}, lines=lines)
         check("facts: a job still running is listed", "job runjob1: running" in facts_lines(c),
               "facts: %r" % facts_lines(c))
+        check("facts: a live persistent Monitor is listed", "job mon1: running" in facts_lines(c),
+              "facts: %r" % facts_lines(c))
+        check("facts: a live local workflow is listed", "job flow1: running" in facts_lines(c),
+              "facts: %r" % facts_lines(c))
+        check("facts: an ended Monitor is not listed as running",
+              os.path.isfile(facts_path(c)) and not facts_of(c, "job mon2"), "facts: %r" % facts_lines(c))
         check("facts: an ended job is not listed as running",
               os.path.isfile(facts_path(c)) and not facts_of(c, "job endjob2"), "facts: %r" % facts_lines(c))
         check("facts cost: no git ls-remote when the handoff names no branch",
@@ -6972,6 +7036,20 @@ def case_facts_say_unknown_for_a_failed_read():
                   facts_of(c, head) == [head + ": UNKNOWN"], "facts: %r" % facts_lines(c))
     finally:
         c.cleanup()
+    # A 404 says nothing about a PR of a repo the token cannot see. It means `not open` only in a repo that was read.
+    for name, numbers in (("one", (45,)), ("two", (45, 46))):
+        c = goal_case("facts-404-" + name)
+        try:
+            handoff = "## Goal\n- #101 and #404 here.\n- %s waits.\n" % ", ".join("secret/repo#%d" % n for n in numbers)
+            facts_brief(c, handoff, {101: "open", 404: "gone"}, hidden=["secret/repo"])
+            for n in numbers:
+                head = "PR secret/repo#%d" % n
+                check("facts 404: %s reads UNKNOWN with %d PR(s) of an unseen repo" % (head, len(numbers)),
+                      facts_of(c, head) == [head + ": UNKNOWN"], "facts: %r" % facts_lines(c))
+            check("facts 404 control: a number with no PR in a repo that was read reads not open (%s)" % name,
+                  facts_of(c, "PR #404") == ["PR #404: not open"], "facts: %r" % facts_lines(c))
+        finally:
+            c.cleanup()
 
 
 def case_audit_brief_and_prompt_name_the_facts_file():
