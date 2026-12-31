@@ -559,6 +559,19 @@ RED = [
 ]
 # A version pin in the text must not hide a real address beside it.
 RED += [("command with a version pin and an email address", "npx wrangler@4.177.0 deploy, ask " + MAIL, MAIL)]
+# (kind, note, matched value). A version pin drops only the email find, and only a version is a pin: each other shape after
+# an @ is still found, and so are an IP host and a retina image name in a JSON string.
+AT_SIGN_PHONE = "512-" + "555-" + "0148"
+AT_SIGN_STREET = "1600 " + "Elm " + "Street"
+AT_SIGN_PASSWORD = "Sup3r" + "S3cret"
+AT_SIGN_HOST = ".".join(("10", "0", "0", "5"))
+AT_SIGN_RED = [
+    ("phone", "call me " + "@" + AT_SIGN_PHONE, AT_SIGN_PHONE),
+    ("address", "dinner " + "@" + AT_SIGN_STREET, AT_SIGN_STREET),
+    ("url-credentials", "postgres" + "://" + "admin:'" + AT_SIGN_PASSWORD + "'" + "@" + AT_SIGN_HOST + '"', AT_SIGN_PASSWORD),
+    ("email", "root" + "@" + AT_SIGN_HOST, "root" + "@" + AT_SIGN_HOST),
+    ("email", "logo" + "@" + "2x.png", "logo" + "@" + "2x.png"),
+]
 # A paren in the password keeps the email rule from reading the dotted host as an address, so only the URL-credentials rule
 # can refuse these. Each templated user form must refuse on its own.
 TEMPLATED_USERS = ("{cfg.user}", "{self.user}", "{{user}}", "%(user)s", "${var.db_user}", "{user!r}", "{cfg[user]}")
@@ -1034,11 +1047,18 @@ class Scan(Base):
         self.assertEqual(r.returncode, 1, "%s: refused must exit 1. Output:\n%s" % (label, shown(r, [secret])))
         self.assertNotIn(secret, r.stdout + r.stderr, "%s: the matched value was printed" % label)
         self.assertEqual(snapshot(out), before, "%s: a refused run wrote into the copy" % label)
+        return r
 
     def test_refuses_each_secret_shape_and_writes_nothing(self):
         for label, note, secret in RED:
             with self.subTest(label=label):
                 self.assert_refused(label, note, secret)
+        for kind, note, secret in AT_SIGN_RED:
+            with self.subTest(kind=kind, note=note):
+                r = self.assert_refused(kind, note, secret)
+                finds = [line for line in (r.stdout + r.stderr).splitlines() if "leak" in line]
+                self.assertTrue(any(line.endswith("note " + kind) for line in finds),
+                                "no find names the note as %s:\n%s" % (kind, shown(r, [secret])))
 
     def test_a_secret_as_a_doc_id_is_refused_and_never_printed(self):
         # A doc's file name is its id, so a secret there is a find too. The find's line names the doc with the id redacted.
