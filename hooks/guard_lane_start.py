@@ -156,9 +156,10 @@ DESKTOP_NO_BRIEF_REASON = (
     "'Push to: none'."
 )
 DESKTOP_MERGE_AWAY_REASON = "a lane merges its own pull request: cut the sentence that hands the merge away, or quote it."
-# The seconds the name check may take. The mod stops the whole run at 10 (register.mjs START_CHECK_MS), which would lose
-# the lane refusals, so this check ends first and the start runs with a note.
-NAME_CHECK_SECONDS = 6
+# The seconds the name check may take. The mod stops the whole run at 50 for a prompt with a name (register.mjs
+# NAMED_CHECK_MS), which would lose the lane refusals, so this check ends first and the start runs with a note. A dead
+# ruling is the slow case: it searches every record before it refuses.
+NAME_CHECK_SECONDS = 45
 
 
 def desktop_lane_hits(prompt: str) -> list:
