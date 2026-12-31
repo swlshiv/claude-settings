@@ -20684,7 +20684,7 @@ test("hosted page: a waiting session stays in view with its age from when it ask
   assert.equal(pill, holds_, "the asking pill does not take the blocking colour");
 });
 
-test("hosted page: a working session silent for 2 hours reads was working, leaves the working count and is counted as no word", async (t) => {
+test("hosted page: a working session silent for 2 hours reads was working, leaves the working count and is counted as was working", async (t) => {
   const { page } = await openLive(t, { sessions: [sess("Lane silent ibis", "working", "2026-11-02T15:00:00Z"), sess("Lane busy wren"), sess("Lane read owl", "review")] }); if (!page) return;
   assert.ok(await hasText(page, "#svWip", "Lane silent ibis"), "no session row is drawn: " + (await textOf(page, "#svWip")));
   const [silent, busy, review] = await rowsOf(page, ["Lane silent ibis", "Lane busy wren", "Lane read owl"]);
@@ -20694,7 +20694,7 @@ test("hosted page: a working session silent for 2 hours reads was working, leave
   assert.match(review.text, /in review/i, "a session in review does not say so");
   const said = await counts(page);
   assert.ok(said.includes("1 working") && said.includes("1 in review"), "the counts are not 1 working and 1 in review: " + JSON.stringify(said));
-  assert.match(await summaryLine(page), /1 no word/, "the Live work line does not count the silent session");
+  assert.match(await summaryLine(page), /1 was working/, "the Live work line does not count the silent session as was working");
 });
 
 test("hosted page: a failed session is first under Sessions and gives its reason in plain words on its own line", async (t) => {
@@ -20713,11 +20713,14 @@ test("hosted page: a failed session is first under Sessions and gives its reason
 
 // Every code of hooks/title_status.py, so a code added there with no words on the page fails here. `fin` rows are done and not drawn.
 const savedCodes = () => [...fs.readFileSync(path.join(HERE, "..", "..", "..", "hooks", "title_status.py"), "utf-8").match(/^CODES = \(([^)]*)\)/m)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]).filter((c) => c !== "fin");
-test("hosted page: each title code leaves its row's title and the saved words give way to the page's words", async (t) => {
+test("hosted page: each title code leaves its row's title and the saved words give way to the page's words, but a stopped row titled with an asking code keeps its own", async (t) => {
   const TITLE_CODES = savedCodes();
   assert.ok(TITLE_CODES.length >= 7, "setup: the codes were not read from title_status.py: " + JSON.stringify(TITLE_CODES));
   const STATE = { "!!": "waiting", "??": "waiting", rev: "review", bz: "working" };
-  const { page } = await openLive(t, { sessions: TITLE_CODES.map((code, i) => sess(`${code} [aw] Fix: Sample ${i}`, STATE[code] || "stopped", FRESH, { code, why: `saved words ${i}.` })) }); if (!page) return;
+  // A title keeps its asking code after the session stops; the row then gives the saved reason, not the code's words.
+  const STALE = ["!!", "??"];
+  const { page } = await openLive(t, { sessions: [...TITLE_CODES.map((code, i) => sess(`${code} [aw] Fix: Sample ${i}`, STATE[code] || "stopped", FRESH, { code, why: `saved words ${i}.` })),
+    ...STALE.map((code, i) => sess(`${code} [aw] Fix: Halted ${i}`, "stopped", FRESH, { code, why: "interrupted" }))] }); if (!page) return;
   assert.ok(await hasText(page, "#svWip", "Sample 0"), "no session row is drawn: " + (await textOf(page, "#svWip")));
   const rows = await rowsOf(page, TITLE_CODES.map((c, i) => `Sample ${i}`));
   TITLE_CODES.forEach((code, i) => {
@@ -20728,6 +20731,11 @@ test("hosted page: each title code leaves its row's title and the saved words gi
   for (const [code, words] of [["!!", "needs you to act"], ["??", "has a question"], ["park", "you said wait"], ["mq", "in the merge queue"], ["W8", "waits on something else"]]) {
     assert.ok(said(code).includes(words), `code ${code} does not read "${words}": ${said(code)}`);
   }
+  const halted = await rowsOf(page, STALE.map((c, i) => `Halted ${i}`));
+  STALE.forEach((code, i) => {
+    assert.ok(halted[i].text.includes("interrupted"), `a stopped row of code ${code} does not show its own reason: ${halted[i].text}`);
+    assert.doesNotMatch(halted[i].text, /needs you to act|has a question/, `a stopped row of code ${code} reads as asking`);
+  });
 });
 
 test("hosted page: an asking or failed cloud session links to its chat, and a local one names its computer", async (t) => {
@@ -20760,12 +20768,17 @@ test("hosted page: a session stopped 25 hours ago sits in a closed fold, and ano
   assert.ok(old.drawn && old.fold >= 0 && !old.open, "a session stopped 25 hours ago is not in a closed fold: " + JSON.stringify(old));
   assert.equal(old.summary, "1 with no word for a day", "the fold of quiet sessions is not named");
   assert.ok(one.drawn && one.fold >= 0 && !one.open && one.fold === two.fold, "another repo's sessions are not in one closed fold: " + JSON.stringify([one, two]));
+  assert.equal(one.summary, "3 in other repos, 1 asking", "the other repos' fold does not say how many ask");
   assert.notEqual(old.fold, one.fold, "this repo's old session sits with the other repo's");
   assert.doesNotMatch((await counts(page)).join(), /working|asking/, "another repo's sessions are counted as this repo's");
   assert.ok(one.text.includes("acme-gadgets") && !one.text.includes("repo/"), "another repo is not named by its short name: " + one.text);
   assert.ok(three.text.includes("no repo") && !three.text.includes("no-checkout"), "a session in no checkout does not read no repo: " + three.text);
   const away = await page.locator("#svWip details.sfold").filter({ hasText: "Gadget lane one" }).locator("li").allTextContents();
   assert.match(away[0], /Gadget lane two/, "another repo's asking session is not first in its fold");
+
+  const { page: calm } = await openLive(t, { sessions: [sess("Gadget lane four", "working", FRESH, elsewhere)] }); if (!calm) return;
+  assert.ok(await hasText(calm, "#svWip", "Gadget lane four"), "control: no session row is drawn");
+  assert.equal((await rowsOf(calm, ["Gadget lane four"]))[0].summary, "1 in other repos", "control: a fold with none asking does not keep its plain words");
 });
 
 test("hosted page: a session ref with no readable record does not hide the others", async (t) => {
@@ -20844,6 +20857,12 @@ test("hosted page: no session ref says in the Live work line that no session has
   assert.ok(await hasText(page, "#svWip", "No session has reported yet"), "an empty list is not said: " + (await textOf(page, "#svWip")));
   assert.match(await summaryLine(page), /No session has reported yet/, "it takes a press to see that no session has reported");
   assert.doesNotMatch(await textOf(page, "#svWip"), /sessions not read|sessions are not read/i, "an empty list reads as a failed read");
+
+  // With no pull list at all, live or in the status file, there is no Live work line to carry the words.
+  const { pulls, ...listless } = HOSTED_BUILD.live;
+  const { page: bare } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, live: listless } }, live: liveReply({ over: { pulls: null } }) }); if (!bare) return;
+  assert.ok(await hasText(bare, "#svWip", "live read failed"), "control: the open pulls are not unread: " + (await textOf(bare, "#svWip")));
+  assert.ok(await bare.locator("#svWip").getByText("No session has reported yet").isVisible(), "with the open pulls unread, the empty sessions list is not said in view: " + (await textOf(bare, "#svWip")));
 });
 
 // ---------------------------------------------------------------- the hosted page as the Worker's GET / serves it, under its own policy
