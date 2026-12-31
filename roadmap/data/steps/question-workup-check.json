@@ -1,12 +1,12 @@
 {
  "repo": "swlshiv/claude-settings",
- "phase": "next",
+ "phase": "now",
  "blockedBy": [],
- "status": "todo",
- "updatedAt": "2026-12-30T20:45:00-06:00",
+ "status": "doing",
+ "updatedAt": "2026-12-30T23:26:00-06:00",
  "id": "question-workup-check",
  "title": "A check that a question was worked through before he sees it",
  "why": "Ruling own-question-process-done-ahead is rule text only; nothing reads it.",
  "source": "Triage, pull request 6143, Dec 30",
- "note": "Candidate check in the question judge or form guard: a behaviour question carries a Based on (measured) line, and a refuter or consultant read the card before it was written. Round 3 review of PR 6143, nits in docs/decisions/plan-refuter.md: the ruled list adds 'each one able to be the pick'; step 1 limits the case count the ruled bullet does not; the read line lacks path:line and commit; 'the guard below still checks the cite' is wrong for a consultant reader; no way to reject a revise or refuted verdict, so a money question could be dropped."
+ "note": "Owner, 23:24-23:25 CST Dec 30: it belongs in the pre-tool question checks and is thereby enforceable. Lane question-workup-check builds it. Candidate check in the question judge or form guard: a behaviour question carries a Based on (measured) line, and a refuter or consultant read the card before it was written. Round 3 review of PR 6143, nits in docs/decisions/plan-refuter.md: the ruled list adds 'each one able to be the pick'; step 1 limits the case count the ruled bullet does not; the read line lacks path:line and commit; 'the guard below still checks the cite' is wrong for a consultant reader; no way to reject a revise or refuted verdict, so a money question could be dropped."
 }
