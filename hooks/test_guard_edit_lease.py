@@ -226,6 +226,42 @@ def network(starts, verbs=("ls-remote", "fetch", "push")):
     return [line for line in starts if any(" %s " % verb in " %s " % line for verb in verbs)]
 
 
+def no_known_step(world, session):
+    """Put the session's clone on a branch that names no step: no lane/ branch."""
+    git(world.clone(session), "checkout", "-q", "-B", "scratch")
+
+
+def briefed(world, step, topic):
+    """A transcript whose opening prompt is a lane brief of `step` and `topic`."""
+    path = os.path.join(tempfile.mkdtemp(dir=world.base), "session.jsonl")
+    prompt = ("Grant: B is good, 13:19 CST Nov 10\nLane brief: %s. Topic: %s.\nDo the task in the brief file."
+              % (step, topic))
+    write(path, json.dumps({"type": "user", "message": {"role": "user", "content": prompt}}) + "\n")
+    return path
+
+
+def lease_names(world, repo="claude-settings"):
+    """The names of every lease ref on the bare remote."""
+    refs = git(world.bares[repo], "for-each-ref", "--format=%(refname)", "refs/heads/lease/")
+    return sorted(ref[len("refs/heads/lease/"):] for ref in refs.split())
+
+
+def run_lease(world, session, *args):
+    """The real lease command in the session's clone, under its id."""
+    child = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
+    child.update({"CLAUDE_CODE_SESSION_ID": session, "CLAUDE_CONFIG_DIR": world.config})
+    return subprocess.run([sys.executable, os.path.join(HERE, "lease.py"), *args], cwd=world.clone(session), env=child,
+                          capture_output=True, text=True, timeout=HANG_S)
+
+
+def plant_by_code(world, name, holder, topic="topic-of-x"):
+    """A live step lease that code took for lane/work-a: `by: code`, with no topic when `topic` is None."""
+    lines = lease_fixture.step_text(name, holder, topic or "", 60, files=[], branch="lane/work-a").split("\n")
+    if topic is None:
+        lines = [line for line in lines if not line.startswith("topic:")]
+    lease_fixture.plant(world.bares["claude-settings"], name, "\n".join(lines + ["by: code"]))
+
+
 class EditLeaseCase(unittest.TestCase):
     def assert_allowed(self, said):
         self.assertNotIn(said.decision, ("deny", "ask"), "the call was held, not only told: " + said.raw)
@@ -334,12 +370,14 @@ class EditLeaseTest(EditLeaseCase):
     def test_a_session_with_no_step_lease_is_told_and_records_nothing(self):
         world = World(self)
         world.plant(STEP_A, A, files=["a.py"])
+        no_known_step(world, B)
         before = world.refs()
         self.assert_told(world.edit(B, "a.py"), A, "a session with no step lease was not told")
         self.assertEqual(world.refs(), before, "a session with no step lease wrote a lease")
         for route in ("repeat edit", "commit"):
             with self.subTest(after_the_take=route):
                 world = World(self)
+                no_known_step(world, A)
                 self.assert_allowed(world.edit(A, "a.py"))
                 self.assert_allowed(world.take(A, STEP_A))
                 if route == "repeat edit":
@@ -492,6 +530,117 @@ class EditLeaseTest(EditLeaseCase):
         self.assert_allowed(said)
         self.assertEqual(world.files(STEP_A), ["a.py", "b.py"], "two adds by one holder did not both survive")
         self.assertTrue(os.path.isfile(mark), "no edit pushed, so the second agent never ran in the gap")
+
+
+class AutoTakeTest(EditLeaseCase):
+    """A session takes its step lease by code at its first edit, agent spawn or git commit (decision lease, card 1414
+    pick g)."""
+
+    def assert_taken(self, world, name, holder, branch):
+        self.assertIn(name, lease_names(world), "no step lease %s was taken by code" % name)
+        fields = world.record(name)
+        self.assertEqual(fields.get("holder"), holder, "the lease %s names another holder" % name)
+        self.assertEqual(fields.get("by"), "code", "the take by code is not marked by: code")
+        self.assertEqual(fields.get("branch"), branch, "the record names no lane branch, so a merge cannot give it back")
+
+    def test_the_first_edit_spawn_or_commit_takes_the_step_of_the_lane_branch(self):
+        calls = {
+            "edit": lambda world: world.edit(A, "a.py"),
+            "agent spawn": lambda world: world.guard(A, "Agent", {"subagent_type": "Explore", "prompt": "Read a.py.",
+                                                                  "description": "read", "model": "sonnet"}),
+            "commit": lambda world: world.bash(A, "git commit --allow-empty -m work"),
+        }
+        for name, call in calls.items():
+            with self.subTest(first_call=name):
+                world = World(self)
+                self.assert_allowed(call(world))
+                self.assert_taken(world, "step-work-a", A, "lane/work-a")
+                if name == "edit":
+                    self.assertEqual(world.files("step-work-a"), ["a.py"], "the first edit is not on the lease taken")
+
+    def test_the_opening_prompts_lane_brief_names_the_step_before_the_branch_and_brings_its_topic(self):
+        world = World(self)
+        self.assert_allowed(world.edit(A, "a.py", transcript=briefed(world, "brief-step", "brief-topic")))
+        self.assert_taken(world, "step-brief-step", A, "lane/work-a")
+        self.assertEqual(lease_names(world), ["step-brief-step"], "the branch's step was taken beside the brief's")
+        self.assertEqual(world.record("step-brief-step").get("topic"), "brief-topic", "the record has no brief topic")
+
+    def test_a_held_step_lease_comes_first_and_gets_the_briefs_topic_only_when_it_has_none(self):
+        for held, want in ((None, "brief-topic"), ("kept-topic", "kept-topic")):
+            with self.subTest(recorded_topic=held):
+                world = World(self)
+                plant_by_code(world, "step-brief-step", A, topic=held)
+                transcript = briefed(world, "brief-step", "brief-topic")
+                self.assert_allowed(world.edit(A, "a.py", transcript=transcript))
+                self.assertEqual(lease_names(world), ["step-brief-step"], "a second step lease was taken")
+                self.assertEqual(world.record("step-brief-step").get("topic"), want, "the record's topic is wrong")
+
+    def test_a_branch_that_names_no_step_takes_nothing_and_prints_the_take_command(self):
+        for branch in ("scratch", "lane/group/name"):
+            with self.subTest(branch=branch):
+                world = World(self)
+                git(world.clone(A), "checkout", "-q", "-B", branch)
+                said = world.edit(A, "a.py")
+                self.assert_allowed(said)
+                self.assertEqual(lease_names(world), [], "a lease was taken with no known step")
+                self.assertIn("lease take", said.context, "the session was not given the take command: " + said.raw)
+
+    def test_code_never_takes_over_another_sessions_step_lease(self):
+        world = World(self)
+        plant_by_code(world, "step-work-a", B)
+        self.assert_allowed(world.edit(A, "a.py"))
+        self.assertEqual(world.record("step-work-a").get("holder"), B, "code took another session's lease")
+        self.assertEqual(lease_names(world), ["step-work-a"], "code added a lease for a step another session holds")
+        world = World(self)
+        self.assert_allowed(world.edit(A, "a.py"))
+        self.assert_taken(world, "step-work-a", A, "lane/work-a")  # control: a free step is taken
+
+    def test_a_session_with_a_role_hat_takes_none(self):
+        for hat in ("coordinator", "triage", "consultant"):
+            with self.subTest(hat=hat):
+                world = World(self)
+                self.assert_allowed(world.take(A, hat))
+                self.assert_allowed(world.edit(A, "a.py"))
+                self.assert_allowed(world.bash(A, "git commit --allow-empty -m work"))
+                self.assertEqual(lease_names(world), [hat], "a session that holds a hat took a step lease")
+                self.assert_allowed(world.edit(B, "b.py"))
+                self.assert_taken(world, "step-work-b", B, "lane/work-b")  # control: a session with no hat takes one
+
+    def test_only_a_claude_settings_checkout_takes_a_step_lease(self):
+        world = World(self)
+        world.repo("banchi")
+        self.assert_allowed(world.edit(A, "a.py", cwd=world.clone(A, "banchi")))
+        self.assertEqual(lease_names(world, "banchi"), [], "an edit in another repo took a lease")
+        self.assert_allowed(world.edit(A, "a.py"))
+        self.assert_taken(world, "step-work-a", A, "lane/work-a")  # control
+
+    def test_the_lanes_own_take_clears_the_by_code_mark_so_a_merge_keeps_the_lease(self):
+        world = World(self)
+        plant_by_code(world, "step-work-a", A)
+        done = run_lease(world, A, "take", "step-work-a")
+        self.assertEqual(done.returncode, 0, "the take failed: " + done.stderr)
+        fields = world.record("step-work-a")
+        self.assertNotIn("by", fields, "the lane's own take left the by: code mark")
+        self.assertEqual(fields.get("branch"), "lane/work-a", "the take lost the branch line")
+        self.assertEqual(lease.after_merge(world.clone(A), "origin", A, "lane/work-a", lambda: []), [],
+                         "control: the merge did not update the lease")
+        self.assertIn("held by " + A, run_lease(world, A, "show", "step-work-a").stdout,
+                      "the merge gave back the lane's own lease")
+
+    def test_a_lanes_take_replaces_another_sessions_by_code_lease_only(self):
+        for by_code in (True, False):
+            with self.subTest(by_code=by_code):
+                world = World(self)
+                if by_code:
+                    plant_by_code(world, "step-work-a", B)
+                else:
+                    world.plant("step-work-a", B)
+                done = run_lease(world, A, "take", "step-work-a")
+                fields = world.record("step-work-a")
+                said = done.stdout + done.stderr
+                self.assertEqual(fields.get("holder"), A if by_code else B, "the wrong session holds the lease: " + said)
+                self.assertEqual(done.returncode, 0 if by_code else 1, said)
+                self.assertNotIn("by", fields, "the record still carries a by: code mark")
 
 
 @unittest.skipIf(os.name == "nt", "the gh stand-in is a POSIX shell script")
