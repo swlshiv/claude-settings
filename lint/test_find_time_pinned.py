@@ -4555,6 +4555,117 @@ class OwnBoundTest(FinderCase):
                     ["do step"]),
             }))
 
+    def assert_warned(self, rows):
+        """Each row maps a name to (Swift source, wanted categories, needles of the own_bound lines). Every row is
+        its own file. `--check` passes: a row here warns and refuses no merge, so it lists no elapsed-assert or sleep."""
+        for name, (text, _, _) in rows.items():
+            self.put("tests/%sTests.swift" % name, text)
+        code, out = self.report("--check")
+        got = {name: sorted((f["category"], f["line"], bool(f.get("own_bound"))) for f in out["findings"]
+                            if f["path"] == "tests/%sTests.swift" % name) for name in rows}
+        self.assertEqual(got, {name: sorted((cat, lineno(text, n), True) for cat, n in zip(cats, needles))
+                               for name, (text, cats, needles) in rows.items()})
+        self.assertEqual(code, 0, "a warning fails --check (exit %d)" % code)
+
+    def test_a_swift_timer_that_fails_a_waiter_holds_its_own_bound(self):
+        def timer(delay, does="once.fire(false)"):
+            return "DispatchQueue.global().asyncAfter(deadline: .now() + %s) { %s }" % (delay, does)
+
+        def one(*lines, delay="5"):
+            return (swift_func(*lines), ["wait-cap"], ["asyncAfter(deadline: .now() + %s)" % delay])
+
+        self.assert_warned({
+            "fires_false": one("waiters.append(once)", timer("5")),
+            "in_a_continuation": one(
+                "await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in",
+                "let once = Once(cont)", timer("5"), "}"),
+            "a_seconds_interval": one("let resumed = await answered { finish in", timer(".seconds(5)", "finish(false)"), "}",
+                delay=".seconds(5)"),
+            "after_comment_openers_in_text": one(
+                'let note = "open /* and // and # in a string"', 'let doc = """', "/*", '"""',
+                'let lone = "don\'t"', timer("5")),
+            "a_timer_only_in_text": (swift_func(
+                'let note = "%s"' % timer("5"), 'let doc = """', timer("6"), '"""', "// " + timer("7"),
+                "/* " + timer("8") + " */", 'let lone = "don\'t"'), [], []),
+            "a_delay_that_delivers_after_a_parameter": (swift_func(
+                timer("delay", "self.deliver(proto)")), [], []),
+        })
+
+    def test_a_swift_timer_on_a_shared_or_passed_delay_has_no_own_bound(self):
+        def timer(delay):
+            return swift_func("DispatchQueue.global().asyncAfter(deadline: .now() + %s) { once.fire(false) }" % delay)
+
+        self.assert_own(("tests/%sTests.swift", {
+            "a_shared_bound": (timer("UIWait.hang"), []),
+            "a_delay_named_elsewhere": (timer("Limits.reply"), []),
+        }))
+
+    def test_a_swift_clock_read_through_min_or_a_helper_warns_on_the_assert(self):
+        helpers = src(
+            "private func ms(_ d: Duration) -> Double { Double(d.components.seconds) * 1000 }",
+            "private func fastest(_ runs: Int = 12, _ body: () -> Void) -> Double {",
+            "    (0..<runs).map { _ in",
+            "        let start = ContinuousClock.now",
+            "        body()",
+            "        return ms(ContinuousClock.now - start)",
+            "    }.min()!",
+            "}",
+        )
+
+        def timed(*lines):
+            return helpers + swift_func(*lines)
+
+        def warned(text, *needles):
+            return (text, ["wait-cap"] * len(needles), list(needles))
+
+        start = "let start = ContinuousClock.now"
+        self.assert_warned({
+            "a_scalar_min": warned(timed(
+                "var best = Double.infinity", "for _ in 0..<12 {", start, "work()",
+                "best = min(best, ms(ContinuousClock.now - start))", "}",
+                'XCTAssertLessThan(best, Budget.cold, "a cold read took \\(best) ms")'), "XCTAssertLessThan(best"),
+            "an_array_min": warned(timed(
+                "var best = [Double.infinity, Double.infinity]", "for n in 0..<2 {", start, "work()",
+                "best[n] = min(best[n], ms(ContinuousClock.now - start))", "}",
+                "for n in 0..<2 {", "XCTAssertLessThan(best[n], bound)", "}"), "XCTAssertLessThan(best[n]"),
+            "a_min_with_no_wrapper": warned(swift_func(
+                "var best = Duration.seconds(9)", start, "work()", "best = min(best, ContinuousClock.now - start)",
+                "#expect(best < budget)"), "#expect(best"),
+            "a_helper_with_a_trailing_closure": warned(timed(
+                "let took = fastest { work() }", "XCTAssertLessThan(took, budget)",
+                "let again = fastest { more() }", "XCTAssertLessThan(again, Budget.body)"),
+                "XCTAssertLessThan(took", "XCTAssertLessThan(again"),
+            "after_comment_openers_in_text": warned(timed(
+                'let note = "open /* and // and # in a string"', 'let doc = """', "/*", '"""',
+                'let lone = "don\'t"', "let took = fastest { work() }", "XCTAssertLessThan(took, budget)"),
+                "XCTAssertLessThan(took"),
+            "the_reads_only_in_text": warned(timed(
+                "var best = 9.0", 'let note = "best = min(best, ms(ContinuousClock.now - start))"',
+                'let doc = """', "let best = fastest { work() }", '"""', "// best = fastest { work() }",
+                "/* best = min(best, ms(ContinuousClock.now - start)) */", "XCTAssertLessThan(best, budget)")),
+            "a_min_of_no_clock": warned(swift_func(
+                "var best = 9.0", "best = min(best, cost(of: rows))", "XCTAssertLessThan(best, budget)")),
+            "a_min_of_a_call_handed_a_clock": warned(swift_func(
+                "var best = 9.0", "best = min(best, store.cost(at: Date()))", "XCTAssertLessThan(best, budget)")),
+            "a_helper_that_reads_no_clock": warned(src(
+                "private func fewest(_ body: () -> Int) -> Int {", "    (0..<3).map { _ in body() }.min()!", "}")
+                + swift_func("let took = fewest { rows.count }", "XCTAssertLessThan(took, budget)")),
+            "a_floor_on_the_helper": warned(timed(
+                "let took = fastest { work() }", "XCTAssertGreaterThanOrEqual(took, floor)")),
+            "the_same_name_in_another_function": warned(
+                timed("var best = 9.0", start, "best = min(best, ms(ContinuousClock.now - start))", "log(best)")
+                + swift_func("let best = rows.count", "XCTAssertLessThan(best, budget)")),
+        })
+
+    def test_a_swift_clock_difference_that_needs_no_min_stays_an_elapsed_assert(self):
+        text = swift_func("let start = ContinuousClock.now", "let took = ms(min(ContinuousClock.now - start, cap))",
+                          "let spent = ContinuousClock.now - start", "XCTAssertLessThan(spent, budget)")
+        self.put("tests/StillTests.swift", text)
+        code, out = self.report("--check")
+        self.assertEqual(self.rows(out), pinned("tests/StillTests.swift", text,
+                                                ("XCTAssertLessThan(spent", "elapsed-assert")))
+        self.assertEqual(code, 1, "a plain elapsed-assert no longer fails --check")
+
     def test_a_playwright_config_limit_is_not_an_own_wait_cap(self):
         config = src(
             "import { defineConfig } from '@playwright/test';",

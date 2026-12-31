@@ -21,7 +21,7 @@ An item write whose picture the page would refuse, or would draw as a thin strip
   - A design the page does not hold passes: the page warns in its frame, so the floor does not read it.
   - An option with a design but no card on the page, or no picture box in its card, is unknown, never a pass.
   - It prints `{"problem": string|null}` and exits 0 pass, 1 miss, 3 unknown. It caps itself at 20 s.
-- No total time (decision `hang-stop`): each pictured item of one call is checked, however long the ones before it took. A run is stopped only on silence (`hooks/limits.json`, row `hook-read-silence-seconds`). The first run stopped so ends the batch: the write is allowed, with one `noted` line.
+- No total time (decision `hang-stop`): each pictured item of one call is checked, however long the ones before it took. A run is stopped only on silence (`hooks/limits.json`, row `hook-read-silence-seconds`). The first run that is stopped this way ends the batch: the write is allowed, with one `noted` line.
 - The file it loads is the one the last allowed publish stamped. `page_stale_hit` writes the absolute path of an allowed current publish to `<git common dir>/waiting-page-published` (`stale_pages.write_published`, beside `write_stamp`, both through `write_common_file`). A refused publish leaves the stamp.
 - Miss: it denies. The reason is the page's sentence, then the fix: republish the design, then write the item again. It names no forbidden target.
 - Unknown (no node, no Playwright or Chromium, no stamp, the stamped file gone, a run stopped on silence): it allows and logs one `noted` line under `page-item-design`. The rule fails open.

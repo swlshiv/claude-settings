@@ -431,6 +431,46 @@ class LeaseTakeTest(LeaseCase):
         self.assertEqual(fields.get("holder"), ALPHA, "a topic with a holder line inside it changed the holder")
 
 
+class LeaseStepBranchTest(LeaseCase):
+    """A take of a step lease from a checkout on no lane branch says what to do next, in one line; on a lane branch it says
+    nothing more."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-q", "--allow-empty", "-m", "start")
+
+    def switch(self, *args):
+        done = subprocess.run(["git", "-C", self.repo, "switch", "-q", *args], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, "fixture switch failed: " + done.stderr)
+
+    def extra_lines(self, name):
+        """The lines `lease take name` prints besides its result, its mail line and the other live step leases."""
+        done = self.command("take", name, "--holder", ALPHA)
+        self.assertEqual(done.returncode, 0, "control: the take did not exit 0: " + done.stdout + done.stderr)
+        printed = (done.stdout + done.stderr).splitlines()
+        result = [line for line in printed if line.startswith("lease %s: " % name)]
+        self.assertEqual(len(result), 1, "control: no single result line: %r" % printed)
+        usual = ("mail to this role: ", "live step lease: ")  # what a take prints on any branch
+        return [line for line in printed if line not in result and not line.startswith(usual)]
+
+    def test_a_step_take_on_no_lane_branch_says_in_one_line_to_switch_to_the_lane_branch(self):
+        for where, args, slug in (("main", ("-C", "main"), "alpha-step"),
+                                  ("an assigned branch", ("-C", "claude/quiet-fox"), "beta-step"),
+                                  ("a detached head", ("--detach",), "gamma-step")):
+            with self.subTest(where):
+                self.switch(*args)
+                extra = self.extra_lines("step-" + slug)
+                self.assertEqual(len(extra), 1, "a take on %s printed %d lines besides its result: %r" % (where, len(extra), extra))
+                self.assertIn("lane/" + slug, extra[0], "the line does not name the lane branch to switch to")
+                self.assertIn("git switch", extra[0], "the line does not say how to switch")
+
+    def test_a_step_take_on_a_lane_branch_prints_nothing_more(self):
+        for branch, slug in (("lane/alpha-step", "alpha-step"), ("lane/other-step", "beta-step"), ("gamma-step", "gamma-step")):
+            with self.subTest(branch):
+                self.switch("-C", branch)
+                self.assertEqual(self.extra_lines("step-" + slug), [], "a take on branch %s printed more than its result" % branch)
+
+
 class LeaseLocalLineTest(LeaseCase):
     """A take writes a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID), so the
     roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was. A take in another
@@ -2290,6 +2330,7 @@ QUEUED_MEMORY_BODY = r'''import argparse, sys
 import guard_load_brake
 guard_load_brake.read_load_per_cpu = lambda: 0.5
 guard_load_brake._read_memory_critical = lambda: CRITICAL
+guard_load_brake._read_compressed_share = lambda: None
 _asks = []
 def _grant_once():
     _asks.append(_clock[0])
@@ -2386,7 +2427,8 @@ class CompileMemoryTest(CompileCase):
         ticket = module.cell_name("host-fixture", "w1")
         self.need_queue()
         body = CLOCK_BODY + ("SLOTS = 1\nLOSE_N = []\nWAIT_S = 600.0\nimport guard_load_brake\n"
-                             "guard_load_brake._read_memory_critical = lambda: _clock[0] < 30\n") + SCRIPTED_STORE_BODY
+                             "guard_load_brake._read_memory_critical = lambda: _clock[0] < 30\n"
+                             "guard_load_brake._read_compressed_share = lambda: None\n") + SCRIPTED_STORE_BODY
         proc = self.child(body, "", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_LOAD_PER_CPU="")
         self.assertTrue(proc.stdout.strip(), "the scripted acquire printed no result: %s" % proc.stderr.strip()[-600:])
         result = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -2398,6 +2440,23 @@ class CompileMemoryTest(CompileCase):
                                 "30: %s" % (slept, events))
         self.assertIn(["take", ticket, True], before, "the held run filed no ticket, so it keeps no place in line: %s" % events)
         self.assertNotIn(["give", ticket], before, "the held run gave its ticket back while it waited: %s" % events)
+
+    def test_a_free_slot_is_not_taken_while_compressed_memory_is_over_the_line_with_a_quiet_cpu(self):
+        slot = self.queue_module().cell_name("host-fixture", "1")
+        self.need_queue()
+        body = CLOCK_BODY + ("SLOTS = 1\nLOSE_N = []\nWAIT_S = 600.0\nimport guard_load_brake\n"
+                             "guard_load_brake.read_load_per_cpu = lambda: 0.5\n"
+                             "guard_load_brake._read_memory_critical = lambda: False\n"
+                             "guard_load_brake._read_compressed_share = lambda: 45.0 if _clock[0] < 30 else 39.9\n"
+                             ) + SCRIPTED_STORE_BODY
+        proc = self.child(body, "", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_LOAD_PER_CPU="")
+        self.assertTrue(proc.stdout.strip(), "the scripted acquire printed no result: %s" % proc.stderr.strip()[-600:])
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        events = result["events"]
+        self.assertEqual(result.get("grant"), [slot, "taken"], "the run did not get the slot once the share fell: %s" % result)
+        slept = sum(event[1] for event in events[:events.index(["take", slot, True])] if event[0] == "sleep")
+        self.assertGreaterEqual(slept, 30, "the run took the free slot after %s fake seconds, while compressed memory was 45%% "
+                                "until 30: %s" % (slept, events))
 
     def test_a_run_lifted_in_the_first_wait_still_takes_its_slot_more_than_ten_minutes_later(self):
         result, ran = self.queued_at_pressure(held_until=700, wait_s=1200)

@@ -35,7 +35,7 @@ Short and plain are one goal. Never trade one for the other.
 - Use plain words everywhere. Explain a technical term in everyday words, or drop it, with
   no added length. If the user asks "explain it like I'm five", the message
   failed. Read the user's words by meaning, as rule `speak-one-name-per-thing` (one name per thing) says.<!-- rule:style-plain-words -->
-- Work each question up before he sees it, box or page, as decision `plan-refuter` (section "A question gets a refuter") sets out: the shape comes first, then the reader checks the finished question. Write each question with two or more options in the question form, in the question box, in this order:
+- Work each question up before he sees it, box or page, as decision `plan-refuter` (section "A question gets a refuter") sets out. The shape comes first. Then the reader checks the finished question. Write each question with two or more options in the question form, in the question box, in this order:
   `Goal: <the goal>` in the user's terms; `Problem (<stake>): <the problem in one plain sentence, and
   why it needs their word>`. The stake is one of goal, money, risk, rule, cannot undo. Then one to
   three `Based on (<kind>): <one premise>`. The kind is one of `premise-format`'s kinds. Then a
@@ -43,16 +43,16 @@ Short and plain are one goal. Never trade one for the other.
   main, never "none", "stays" or "as today". A new thing is `Departs from: main — adds <X>`. A question that
   restates main is not asked. Each
   option's description says `Gain:` and `Lose:`, as effects on the user. Each loss names its source, after `Lose:` as `Source: <source>` (on the
-  page, the option's `source`): a file or `path:line`, a test as `file::test_name`, `(measured <date>, <result>)`, or `unmeasured: checked <what>; <why that gave no answer>`. A gain needs none. Each labelled line, and each option's how, gain, lose and `why`, is one plain sentence; the evidence goes on the page item, not in the box. No separate question line follows these lines. The options ask the question, except for a pick that fits yes or no. That pick's `Problem` sentence asks it: the sentence ends in `?` and still says why it needs their word, the page item's `title` holds the question too, and its two options are labelled Yes and No, each with `Gain:` and `Lose:` (on the page, `gain` and `lose`). An option that widens
+  page, the option's `source`): a file or `path:line`, a test as `file::test_name`, `(measured <date>, <result>)`, or `unmeasured: checked <what>; <why that gave no answer>`. A gain needs none. Each labelled line, and each option's how, gain, lose and `why`, is one plain sentence; the evidence goes on the page item, not in the box. No separate question line follows these lines. The options ask the question, except for a pick that fits yes or no. That pick's `Problem` sentence asks it. The sentence ends in `?` and still says why it needs their word. The page item's `title` holds the question too. The pick's two options are labelled Yes and No, each with `Gain:` and `Lose:` (on the page, `gain` and `lose`). An option that widens
   what a shared tool accepts, such as a second form, an allow-list entry or a per-repo exception,
   carries "Goes against your ruling: a repo changes to fit a shared tool, never the tool to fit a repo" and is never the recommended option. Widening means a shared tool is made so that the differing form of a repo other than swlshiv/claude-settings passes. Never flag a change to the shared tool that every repo gets alike, with no repo named as its reason. Also never flag a change that names only swlshiv/claude-settings, the tool's home, as where it applies, unless it lets the differing form of a repo other than swlshiv/claude-settings pass. Item 734 (widening means one repo) rules the second sentence: owner, 2026-11-17 14:19 CST, scoped by owner, 2026-11-24 19:31 CST. The third sentence, the names-only bound, is the consultant's reading (2026-11-24 19:50 CST), not the owner's words. On the
   waiting page the same lines go in `context`, with a `gain` and a `lose` on each option and `widens:
   true` on a widening one. When the options trade off heavily, so that every `Lose:` is large (a ruling gone, a known gap left
   open), add one better-solution option that keeps most of the gain. That option is a writing rule only:
-  no check reads it. `hooks/question_form.py` checks the box, the page and a reply's Input Needed pick (its Goal, Problem and Based on lines; a `Based on (read)` or `(measured)` line names a source the session read since its last compaction, or its kind is `assumed`), and vets each question against past rulings
-  read from the decision and debt records, the ruled store, the roadmap step notes, `docs/notes`, `docs/todo.md` and the
-  ledger sheets' open gripes: those that share words with it or name it, best first, a decision or debt record ahead of
-  a note, todo line or gripe at equal score, as many as fit one model call's 80,000-character limit. A record's ruling is its first 800
+  no check reads it. `hooks/question_form.py` checks the box, the page and a reply's Input Needed pick. For that pick, it checks the Goal, Problem and Based on lines. There, a `Based on (read)` or `(measured)` line names a source the session read since its last compaction, or its kind is `assumed`. The hook also vets each question against past rulings.
+  It reads them from the decision and debt records, the ruled store, the roadmap step notes, `docs/notes`, `docs/todo.md` and the
+  ledger sheets' open gripes. It takes those that share words with the question or name it, best first. At equal score, a decision or debt record comes ahead of
+  a note, todo line or gripe. It takes as many as fit one model call's 80,000-character limit. A record's ruling is its first 800
   characters plus its owner-ruling sentences past the cut (decision `question-form`).<!-- rule:style-question-form -->
 - Put the form and the options inside the question box: its text, its options, or an option's
   preview. The evidence goes on the page item, which the box points to. Text written before the box may not show. While work runs there is no box (rule
@@ -65,8 +65,8 @@ Short and plain are one goal. Never trade one for the other.
   check run, the act is not mine yet: run it first. In a cloud session, an act the cloud refuses
   goes first to a session on my computer, and the check names that try.<!-- rule:output-never-hand-off-doable-step -->
 - Access that made a thing can remove it: a thing you made, you clean up yourself.<!-- rule:style-hand-off-cleanup -->
-- "Can't" and "shouldn't" differ. An act
-  you can do but that cannot be undone is not handed over as acts: ask me one yes or no on the
+- "Can't" and "shouldn't" differ. Do not hand me an act
+  that you can do but that cannot be undone. Ask me one yes or no on the
   exact act, and do it on the yes. A plan that makes throwaway things (test IDs, branches, data)
   names their cleanup in the same ask, so one yes covers both.<!-- rule:style-hand-off-irreversible -->
 - When the act is mine, give
@@ -74,9 +74,9 @@ Short and plain are one goal. Never trade one for the other.
   runs as is: it starts with its `cd` (Git Bash: after the comment `# open Git Bash`), has no
   blank lines, and needs no admin. The block sits outside
   the report blockquote, and the report names it in one line.<!-- rule:style-hand-off-runs-as-is -->
-- A gh command block takes its login, after its `cd`, through GH_TOKEN from
-  `gh auth token -u shivinate7`, scoped to the block, or `-u ssemwal-cdc` where shivinate7 has no access,
-  and stops when the token is empty (an empty GH_TOKEN makes gh run as the machine login). Bash:
+- A gh command block takes its login, after its `cd`, through GH_TOKEN. The token comes from
+  `gh auth token -u shivinate7`, or with `-u ssemwal-cdc` where shivinate7 has no access. The token is scoped to the block.
+  The block stops when the token is empty (an empty GH_TOKEN makes gh run as the machine login). Bash:
   `( export GH_TOKEN=$(gh auth token -u shivinate7); [ -n "$GH_TOKEN" ] || exit 1; gh ...; gh ... )`.
   PowerShell 5.1, one wrapped statement: `& { $env:GH_TOKEN = (gh auth token -u shivinate7);
   if (-not $env:GH_TOKEN) { throw 'no token' }; try { gh ...; gh ... } finally
@@ -127,7 +127,7 @@ These rules bind a session that starts agents, lanes or reviews, or merges. An a
 - After a Plan agent returns, a refuter gets the task brief and the plan, word for word, and nothing else. It tries to refute the plan's premises and find a simpler route. A clash goes to the session that spawned it, and to me when it stakes a rule, money or an act that cannot be undone (decision `plan-refuter`).<!-- rule:roles-plan-gets-refuter -->
 - A brief carries the task, the files, the governing rulings, the failure classes from `outcomes-tests-are-statements`, and the check that proves the task done, in the fewest words. It names the push target on its own line: `Push to: <branch>`, or `Push to: none` when the agent pushes nothing. It asks for a succinct report kept to the big rocks, and may name a size that fits the choice it feeds. A round 2 or 3 brief names the lane's earlier commits to keep.<!-- rule:roles-brief-contents -->
 - Each layer proves a change once. The test-author shows the case red on the old code. The builder turns it green. The reviewer hunts bypasses and false alarms and never replays a passing run. The merge check is the first proof of the head: a green run of the live head, or, where main has no merge queue, a lane-lint PASS. The spawner reads that proof once, on the head it merges.<!-- rule:roles-each-layer-proves-once -->
-- A change gets at most three review rounds, in order, with no skip. A round that passes ends review. A passing fix verifier after any round ends it too. A small fix to a round's finding gets a fix verifier and merges on green. A failed fix verifier leads to the next round, never a later one. After a passed round 2, or a failed round 2 whose fix verifier passed, it leads to no round 3: the change goes into a new pull request, which starts at round 1. A wider diff starts a new lane at round 1. There is no round 4, by grant or otherwise. After a failed round 3 nothing waits for me: one net-value check, run by a fresh judge and a fresh refuter (agents that did not build or review the change), reads the whole diff: what works lands at zero or positive net value, a part they disagree on does not land, and the rest goes into a new pull request with its own three rounds from round 1, with what failed in its brief. If no split works, or the test looks stale, ask me. The report names a change that failed three rounds. Never weaken a test to reach green. Before you split a change, read decision `hold-unsafe-after-round-3`.<!-- rule:roles-review-cap-three -->
+- A change gets at most three review rounds, in order, with no skip. A round that passes ends review. A passing fix verifier after any round ends it too. A small fix to a round's finding gets a fix verifier and merges on green. A failed fix verifier leads to the next round, never a later one. After a passed round 2, or a failed round 2 whose fix verifier passed, it leads to no round 3: the change goes into a new pull request, which starts at round 1. A wider diff starts a new lane at round 1. There is no round 4, by grant or otherwise. After a failed round 3, nothing waits for me. One net-value check reads the whole diff. A fresh judge and a fresh refuter run it (agents that did not build or review the change). What works lands at zero or positive net value. A part they disagree on does not land. The rest goes into a new pull request with its own three rounds from round 1, with what failed in its brief. If no split works, or the test looks stale, ask me. The report names a change that failed three rounds. Never weaken a test to reach green. Before you split a change, read decision `hold-unsafe-after-round-3`.<!-- rule:roles-review-cap-three -->
 - A builder's third try runs as round 3. Its brief carries `Round 3 of 3`.<!-- rule:roles-third-round-steps-up -->
 - Resume a dead agent by name, never fresh. When a finished agent's worktree is gone, send a fresh agent of the same role the prior report instead.<!-- rule:roles-resume-by-name -->
 - Fan tasks out to agents now, each in its own checkout. A workflow run is a fan-out too. Give each workflow agent that writes files `isolation: 'worktree'`. A read-only one shares the caller's checkout.<!-- rule:parallelism-each-own-checkout -->

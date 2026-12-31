@@ -1,0 +1,1 @@
+- ios-probe-diag-misses: the `test diagnostics` item of `probe_ios` (lint/compliance_probes.py) misses `$(XCODEBUILD) test` when the Makefile does not set XCODEBUILD or sets it only for one target, and misses a Makefile in a subfolder. Fix: none — rare and harmless. Seen: 2026-12-31 x1

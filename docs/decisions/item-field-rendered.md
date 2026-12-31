@@ -2,7 +2,7 @@
 
 ## The ruling
 
-A field on a waiting item is for the owner to read. A field the page does not draw is lost to him. The page lists the top-level item fields it draws, plus one named machine flag, `holdsLane`, which the page does not draw, in one block, `<script type="application/json" id="itemFields">[...]</script>` in `skills/waiting-page/page.html`. That block is the one home of the list. The page reads it, and so does the guard. Nothing else holds a copy.
+A field on a waiting item is for the owner to read. A field the page does not draw is lost to him. The page lists, in one block, the top-level item fields it draws. The list also holds one named machine flag, `holdsLane`, which the page does not draw. The block is `<script type="application/json" id="itemFields">[...]</script>` in `skills/waiting-page/page.html`. That block is the one home of the list. The page reads it, and so does the guard. Nothing else holds a copy.
 
 - The page shows a visible warning on the card of an item that carries a top-level field outside the list. It names each field. It never blocks Send.
 - Guard rule `item-field-rendered` (`hooks/question_form.py`, `item_field_hit`, called by `item_hit`) refuses an `ArtifactData` write to `items` that names a top-level field outside the list.
@@ -23,7 +23,7 @@ A field on a waiting item is for the owner to read. A field the page does not dr
   - The page's own test is `typeof it.n === "number" && isFinite(it.n)` (`problem()` in `skills/waiting-page/page.html`); `page_number` follows it, and a case reads that line of the page.
   - A `set` with no `n`, a `set` or `update` whose `n` is text, a bool, null, a list, an object, NaN or infinity, and a `str_replace` on `n` are refused. An `update` that does not name `n` passes.
   - It reads the parsed value, never the text of the write. It reads each write in a batch and data read from `file_path`.
-  - The posted reason (`n_reason` in `hooks/question_form.py`, which opens with the item id and the bad `n`, then `PAGE_REASONS["item-n-number"]`) names the item and says `n` is a number such as 929, not "929". It names no other rule's remedy.
+  - The posted reason (`n_reason` in `hooks/question_form.py`) opens with the item id and the bad `n`, then `PAGE_REASONS["item-n-number"]`. It names the item and says `n` is a number such as 929, not "929". It names no other rule's remedy.
   - Incident: 2026-11-17 09:43 CST, triage wrote items 928 and 929 with `n` as text. The page showed "This item has no number, so it cannot be answered", and the owner could not answer.
   - Cost: no new process and no file read. It runs in `item_hit`, inside the guard process that every `ArtifactData` call already starts.
   - Known limit: it sees the write, not the stored item. An update that leaves a stored text `n` alone passes.

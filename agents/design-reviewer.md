@@ -47,7 +47,7 @@ change is judged against point 1 (main's screenshots) and points 2 and 3. Any ot
 mockup is judged against points 2 and 3 only.
 
 In an iOS repo (skill `ios-apps`, section Mockups), read that section first. Then give one more line per
-screen, built screen or mockup: `native` or `web-like`, with the reason. `native` means that the screen uses
+screen, for a built screen or a mockup: `native` or `web-like`, with the reason. `native` means that the screen uses
 the controls and proportions that section names. `web-like` names the part that a web page has and an
 iPhone app does not, and is a finding.
 

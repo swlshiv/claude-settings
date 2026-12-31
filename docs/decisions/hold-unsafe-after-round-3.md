@@ -34,13 +34,13 @@ Owner, 2026-10-15 12:00 CDT. The owner's words:
   - A fix verifier PASS ends review after any round, a failed round 1, 2 or 3 too. A negative net value still does not land.
   - The net-value test runs after a failed round 3, for every change, run by a fresh judge and a refuter. It tells which part may land.
   - Every round and the net-value test read the whole diff against main. Only a fix check reads the delta, `git diff <reviewed head>..<head>`. Why: a whole-diff round 2 caught 2 of 14 blocking defects in new places (PR 3584, CI skip for untouched steps; PR 3525, the Facts-line check). Consultant pick a, 2026-11-18 11:32 CST.
-  - The merge tool is the code home of these rules (`review_state` in `merge/merge_review_read.py`). Decision `pr-review-record` holds the form and the done rules, and its changed-head route is set out in The review a changed head owes.
+  - The merge tool is the code home of these rules (`review_state` in `merge/merge_review_read.py`). Decision `pr-review-record` holds the form and the done rules. Its changed-head route is in its section The review a changed head owes.
   - The owner's relayed words, 19:45 CST Nov 17 (`land their findings`), sit in roadmap step `repeated-findings-count`, which counts findings a later round repeats.
   - That step counted 1 of 22 findings named in round 2 or 3 as a strict repeat, at 20:36 CST Nov 17. It is a floor, not a rate.
   - Its follow-up, an id per finding, is the Findings rule in `agents/reviewer.md`.
   - Not decided: whether round 1 runs Sonnet for every logic change. Deferred, as the owner said.
 - The judgment is semantic.
-- A main ask that the change turns into a refusal closes a safety hole. Like any finding, it counts as better.
+- A change that turns an ask on main into a refusal closes a safety hole. Like any finding, that counts as better.
 - Red CI is split, not a safety hole (owner, 2026-10-15 13:40 CDT).
 - A part with zero or positive net value merges on green. Only a part with negative net value, or one the judge and the refuter disagree on, does not land (owner, 2026-10-29 16:33 CDT, option a; a disputed part: owner, 2026-12-22 14:55 CST). `Net value:` records a disputed part as `negative`, which the merge tool reads as open, and records `zero` or `positive` only for a part both agree on. The owner's words: `i thought its zero and greater not just positive that r permitted`.
 - Owner, 2026-11-03 22:24 CST, Cockpit item 203 a, in every repo: a small fix to a round's finding gets one short read, a fix check, and then merges. Incident: degen page item 83, where five PRs waited about 2 hours (degen D10, a record in that repo, not read here). The definition:

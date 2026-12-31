@@ -161,6 +161,25 @@ def str_value(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
+def guard_case_tuple(name):
+    """The tuple of strings that the guard's lane prompt cases hold under `name`, read with ast: the one home of those
+    sentences."""
+    path = os.path.join(REPO, "tests", "guard", "s44501-lane-prompt-gaps.py")
+    found = [value for target, value in module_assigns(path) if target == name]
+    assert len(found) == 1, "%s holds %d assignments of %s" % (path, len(found), name)
+    return ast.literal_eval(found[0])
+
+
+def operating_model_fallback():
+    """The operating model's sentence on who merges when the merge tool refuses, wrapped over two lines as it stands there."""
+    path = os.path.join(REPO, "skills", "project-ops", "templates", "operating-model.md")
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    found = [at for at, line in enumerate(lines) if line.endswith("refuses its confirm, a local")]
+    assert len(found) == 1, "%s holds %d wrapped fallback sentences" % (path, len(found))
+    return "\n".join(lines[found[0]:found[0] + 2])
+
+
 def parsed_tree(path):
     """The ast of a source file."""
     with open(path, encoding="utf-8") as handle:
@@ -325,7 +344,7 @@ class LaneStartHelper(unittest.TestCase):
         self.assertIn(switch, lines[2], "the prompt's third line does not tell the lane to switch to its lane branch first")
         self.assertIn("EnterWorktree", lines[2], "the prompt's third line does not have the lane call EnterWorktree first")
         self.assertLess(lines[2].index("EnterWorktree"), lines[2].index(switch), "the prompt's third line runs the switch before EnterWorktree")
-        already = "If it prints `lane/%s`" % SLUG
+        already ="If it prints `lane/%s`" % SLUG
         stay = "call no EnterWorktree and run no switch"
         self.assertIn(already, lines[2], "the prompt's third line has no case for a checkout already on its lane branch")
         self.assertIn(stay, lines[2], "the prompt's third line does not tell a lane already in a worktree on its branch to skip the worktree and the switch")
@@ -339,6 +358,8 @@ class LaneStartHelper(unittest.TestCase):
         self.assertIn(enter, lines[2], "the prompt's third line does not have the lane call EnterWorktree with a name")
         order = [lines[2].index(part) for part in back_to_main + (enter, switch)]
         self.assertEqual(order, sorted(order), "the prompt's third line does not order: fetch main, switch to main, EnterWorktree, switch to the lane branch")
+        self.assertRegex(lines[2], r"(?i)\bassigned\b[^.]*\bbranch\b|\bbranch\b[^.]*\bassigned\b",
+                         "the switch line does not say that it wins over the branch the session was assigned")
         lease = LEASE_TAKE_TEXT % (step_lease_name(SLUG), TOPIC)
         self.assertGreater(len(lines), 3, "the prompt ends at the switch line: it has no lease line")
         self.assertIn(lease, lines[3], "the prompt's fourth line does not tell the lane to run %r" % lease)
@@ -388,6 +409,29 @@ class LaneStartHelper(unittest.TestCase):
                     self.assertIn(part, line, "the prompt's fifth line does not name %s" % part)
                 self.assertLess(line.index("`add_repo`"), line.index("mail wait"), "the wait for mail comes before the attach")
                 self.assertEqual(lines[5:], brief.splitlines(), "the brief does not follow the mailbox line")
+
+    def test_a_brief_that_gives_the_merge_away_is_refused(self):
+        for sentence in ("When your PR is ready, mail triage to merge it.",
+                         "Mail repo/swlshiv-claude-settings/triage when it is ready to merge.",
+                         "Send the PR to triage to merge.",
+                         "Report to the coordinator, who merges it.",
+                         "Triage merges PRs.",
+                         "Triage will merge.",
+                         "Your coordinator merges.",
+                         "Hand the pull request to triage for merging.",
+                         # Neither gives a merge away. The false refusal is accepted, at one retype, so no hand-off passes.
+                         "Add a rule so triage merges the roadmap record.",
+                         "Fix the bug where the watcher forgets to report merge requests to the session.") + guard_case_tuple("LPG_HANDOFF_SENTENCES"):
+            with self.subTest(sentence):
+                run = self.run_helper(SLUG, TOPIC, GRANT, self.brief(sentence + "\n"), "--repo", OWNER_REPO)
+                self.assert_refused(run, "lane-start-merge-away")
+
+    def test_a_brief_that_only_speaks_of_a_merge_is_printed(self):
+        for sentence in ("Mail triage once it merges.",
+                         "Tell the session to merge main first.",
+                         operating_model_fallback()):
+            with self.subTest(sentence):
+                self.assertIn(sentence, self.start("--repo", OWNER_REPO, brief_text=sentence + "\n")["prompt"])
 
     def test_a_topic_that_starts_with_a_dash_is_passed_as_topic_equals_so_the_lease_tool_reads_it_as_the_value(self):
         fields = self.start("--repo", OWNER_REPO, topic="-x")

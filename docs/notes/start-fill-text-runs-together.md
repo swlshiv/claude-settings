@@ -1,0 +1,1 @@
+- start-fill-text-runs-together: the start fill's hook text drops blank lines (`_join` in hooks/hook_text.py), so a ruling of more than one paragraph runs together. No live desktop session has tried the first-message fill (`fill_text` in hooks/start_check.py). Measured: read in the code, not run. Seen: 2026-12-31 x1

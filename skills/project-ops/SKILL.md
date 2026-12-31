@@ -7,7 +7,7 @@ This skill packages the way the claude-settings project on claude.ai works, so a
 adopt it. The owner decides when a repo adopts it. Never set it up in a repo without the owner's grant.
 
 The model assumes a claude.ai project: one coordinator session per repo starts every other
-session except the consultant, which the owner starts. It starts triage before any lane.
+session except the consultant, which the owner starts. The coordinator starts triage before any lane.
 Without a project, each session holds one or more roles, and the owner acts as the coordinator.
 
 ## What it packages
@@ -60,7 +60,7 @@ that triage writes for its successor.
    `roadmap-one-writer`, the record branch's one writer). The coordinator starts triage before any other
    session (decision `session-tiers`). Send triage the repo and the branch name. Triage does steps 2 and 3
    in its own worktree, then commits and pushes the branch. The push needs no PR and runs no CI.
-6. **Protect the default branch.** The shared form requires no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST). Exception: a repo whose merge queue is on requires `all-jobs-passed` instead (owner, 2026-12-22 15:06 CST). It is a ruleset that blocks deletion and force-push, and the Admin role can bypass on pull requests only. Without `--queue`, protect.py still writes the removed one-check form, and with `"protection"` merge refuses a base with no check, until the code change lands. So do not set it. Ask the owner. The current command previews with `python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<name> --check all-jobs-passed [--branch main]`. The script still refuses any other `--check` name, and more than one. Its `--confirm` form sets the removed form, so it waits for the owner's act (it changes the live repo). It never touches classic protection. For a repo that gets a merge queue, add `--queue`: a session on the owner's computer previews, then runs `--confirm`, with no ask (standing grant "Switch on merge queues"). It edits no existing ruleset: it writes nothing where an active ruleset already holds the queue, and otherwise adds one ruleset with only the queue rule and the required check. It refuses a repo whose default-branch `all-jobs-passed` does not run on `merge_group`. The waits for the owner above are for a run without `--queue`. With `"protection"`, merge reads the required checks from the ruleset first, then from classic protection, so keep `merge.requiredChecks` at `"protection"` in a repo that names its checks there. `"none"` names no check and reads neither (decision `private-repos-no-ci`).
+6. **Protect the default branch.** The shared form requires no status check (ruling `own-all-jobs-passed-removed`, 2026-11-15 19:08 CST). Exception: a repo whose merge queue is on requires `all-jobs-passed` instead (owner, 2026-12-22 15:06 CST). The shared form is a ruleset that blocks deletion and force-push, and the Admin role can bypass on pull requests only. Without `--queue`, protect.py still writes the removed one-check form, and with `"protection"` merge refuses a base with no check, until the code change lands. So do not set it. Ask the owner. The current command previews with `python3 ~/.claude/skills/project-ops/scripts/protect.py --repo <owner>/<name> --check all-jobs-passed [--branch main]`. The script still refuses any other `--check` name, and more than one. Its `--confirm` form sets the removed form, so it waits for the owner's act (it changes the live repo). It never touches classic protection. For a repo that gets a merge queue, add `--queue`: a session on the owner's computer previews, then runs `--confirm`, with no ask (standing grant "Switch on merge queues"). It edits no existing ruleset: it writes nothing where an active ruleset already holds the queue, and otherwise adds one ruleset with only the queue rule and the required check. It refuses a repo whose default-branch `all-jobs-passed` does not run on `merge_group`. The waits for the owner above are for a run without `--queue`. With `"protection"`, merge reads the required checks from the ruleset first, then from classic protection, so keep `merge.requiredChecks` at `"protection"` in a repo that names its checks there. `"none"` names no check and reads neither (decision `private-repos-no-ci`).
 7. **Add the PR template.** If the adopting repo has no `.github/pull_request_template.md`, copy
    `templates/pull_request_template.md` to that path. Put it in by a pull request on the repo's default
    branch, never on the record branch. The template holds the two PR-body lines the merge tool reads:
@@ -88,11 +88,11 @@ Decision `shared-resource-owner` (a shared machine names one owning repo) govern
   `shared-resources` with the owner, the preflight path and the hold record path.
 - Each user repo owns its own deploy and restart scripts. The owner repo owns only the preflight
   and the hold record (decision `resource-manager`, shared-machine ownership).
-- Before a deploy, a restart or a bulk import, run the owner's preflight and read its holds.
+- Before a deploy, a restart or a bulk import, run the owner repo's preflight and read its holds.
   A hold stops the act.
 - A user repo that needs a change to the preflight or the holds writes a handoff to the owner
-  repo's session: a note in the owner's outbox on its record branch. It never edits the owner's
-  files. It never overrides the owner's guard.
+  repo's session: a note in the owner repo's outbox on its record branch. It never edits the owner repo's
+  files. It never overrides the owner repo's guard.
 
 ## Rules this skill does not restate
 

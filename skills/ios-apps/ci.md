@@ -82,7 +82,7 @@ so a red one blocks the merge: prefer the start by hand.
   on each run. Apple caps how many a team may hold. At the cap, releases stop.
 - Import one stored `.p12` into a throwaway keychain. Fail when the secret is empty. Count the signing identities before
   and after the build, and fail when there is a new one. Delete the keychain in a step with `if: always()`.
-- Home's `testflight.yml`, "Import the signing identity", is the model, with one change: on an empty secret it goes on and lets
+- Home's `testflight.yml`, "Import the signing identity", is the model, with one change. On an empty secret, Home's file goes on and lets
   Xcode make a certificate. Your copy must fail there. Skill `ci-hygiene`, `platforms.md`, "Releases and
   secrets", holds the rest.
 - To put a build on the phone from CI, use `actions/phone-install` (`SKILL.md`, "The make targets").
