@@ -1,0 +1,1 @@
+- mail-not-done-no-follow: After a "not done yet" reply, nothing follows up with the sender. The report guard counts that reply as an answer, and PR 6163 (the mail-answer check) names no later follow-up.
