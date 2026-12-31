@@ -2290,6 +2290,7 @@ QUEUED_MEMORY_BODY = r'''import argparse, sys
 import guard_load_brake
 guard_load_brake.read_load_per_cpu = lambda: 0.5
 guard_load_brake._read_memory_critical = lambda: CRITICAL
+guard_load_brake._read_compressed_share = lambda: None
 _asks = []
 def _grant_once():
     _asks.append(_clock[0])
@@ -2386,7 +2387,8 @@ class CompileMemoryTest(CompileCase):
         ticket = module.cell_name("host-fixture", "w1")
         self.need_queue()
         body = CLOCK_BODY + ("SLOTS = 1\nLOSE_N = []\nWAIT_S = 600.0\nimport guard_load_brake\n"
-                             "guard_load_brake._read_memory_critical = lambda: _clock[0] < 30\n") + SCRIPTED_STORE_BODY
+                             "guard_load_brake._read_memory_critical = lambda: _clock[0] < 30\n"
+                             "guard_load_brake._read_compressed_share = lambda: None\n") + SCRIPTED_STORE_BODY
         proc = self.child(body, "", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_LOAD_PER_CPU="")
         self.assertTrue(proc.stdout.strip(), "the scripted acquire printed no result: %s" % proc.stderr.strip()[-600:])
         result = json.loads(proc.stdout.strip().splitlines()[-1])
@@ -2398,6 +2400,23 @@ class CompileMemoryTest(CompileCase):
                                 "30: %s" % (slept, events))
         self.assertIn(["take", ticket, True], before, "the held run filed no ticket, so it keeps no place in line: %s" % events)
         self.assertNotIn(["give", ticket], before, "the held run gave its ticket back while it waited: %s" % events)
+
+    def test_a_free_slot_is_not_taken_while_compressed_memory_is_over_the_line_with_a_quiet_cpu(self):
+        slot = self.queue_module().cell_name("host-fixture", "1")
+        self.need_queue()
+        body = CLOCK_BODY + ("SLOTS = 1\nLOSE_N = []\nWAIT_S = 600.0\nimport guard_load_brake\n"
+                             "guard_load_brake.read_load_per_cpu = lambda: 0.5\n"
+                             "guard_load_brake._read_memory_critical = lambda: False\n"
+                             "guard_load_brake._read_compressed_share = lambda: 45.0 if _clock[0] < 30 else 39.9\n"
+                             ) + SCRIPTED_STORE_BODY
+        proc = self.child(body, "", COMPILE_QUEUE_MEMORY_CRITICAL="", COMPILE_QUEUE_LOAD_PER_CPU="")
+        self.assertTrue(proc.stdout.strip(), "the scripted acquire printed no result: %s" % proc.stderr.strip()[-600:])
+        result = json.loads(proc.stdout.strip().splitlines()[-1])
+        events = result["events"]
+        self.assertEqual(result.get("grant"), [slot, "taken"], "the run did not get the slot once the share fell: %s" % result)
+        slept = sum(event[1] for event in events[:events.index(["take", slot, True])] if event[0] == "sleep")
+        self.assertGreaterEqual(slept, 30, "the run took the free slot after %s fake seconds, while compressed memory was 45%% "
+                                "until 30: %s" % (slept, events))
 
     def test_a_run_lifted_in_the_first_wait_still_takes_its_slot_more_than_ten_minutes_later(self):
         result, ran = self.queued_at_pressure(held_until=700, wait_s=1200)
