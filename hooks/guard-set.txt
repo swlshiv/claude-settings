@@ -23,6 +23,7 @@ follow_main.py
 git_bash.py
 git_reads.py
 handoff_extract.py
+handoff_facts.py
 hook_text.py
 lease.py
 limits.json

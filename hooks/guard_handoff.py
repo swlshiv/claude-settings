@@ -1340,7 +1340,7 @@ AUDIT_SPAWN_PASSED: list = []
 
 
 def audit_brief_fill(payload) -> None:
-    """Put the printed audit brief, on window files written now, in place of the passed spawn's prompt in
+    """Put the printed audit brief, on window and facts files written now, in place of the passed spawn's prompt in
     guard_core.CALL_REWRITE, so a brief typed from memory never reaches the audit agent. When the brief or a window
     file cannot be made, the typed brief stays, with one stderr line."""
     said = io.StringIO()   # the writer's own line joins the one line below
@@ -1351,7 +1351,8 @@ def audit_brief_fill(payload) -> None:
             transcript = payload.get("transcript_path") or ph.find_transcript(sid)
             pages = ph._write_window(sid, transcript)
             if pages:
-                brief = ph.audit_brief(sid, transcript, pages)
+                cwd = payload.get("cwd") or ph.recorded_dir(sid) or os.getcwd()   # as run_audit_brief picks it
+                brief = ph.audit_brief(sid, transcript, pages, ph._write_facts(sid, transcript, cwd))
     except Exception as error:
         said.write("%s: %s" % (type(error).__name__, error))
     if not brief:

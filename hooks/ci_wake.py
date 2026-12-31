@@ -1196,6 +1196,14 @@ def pr_fields(p, merge=False):
     return out
 
 
+def open_pulls(repo, cwd, per_page, hang=None):
+    """The open pull requests of `repo` ("[HOST/]OWNER/REPO", None: the folder's), newest first, as pr_fields dicts: one
+    REST read of one page of at most `per_page`."""
+    slug, tail = repo_route(repo)
+    found = gh_json(["api", "repos/%s/pulls?state=open&per_page=%d" % (slug, per_page), *tail], cwd, hang=hang)
+    return [pr_fields(p) for p in found]
+
+
 def git_read(args, cwd, what, **how):
     """One git child, windowless as gh()'s is. Raises Unknown, worded `<what> failed: <cause>`, when git cannot run.
     how: more subprocess.run arguments."""
