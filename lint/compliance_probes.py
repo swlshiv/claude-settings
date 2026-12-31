@@ -2171,6 +2171,7 @@ WARNING_STEPS = {
     "save-tests": "trial-save-tests",
     "screen-requests": "trial-screen-requests",
     "ui-wait": "trial-ui-wait",
+    "writing-rule-shown": "trial-writing-rule-shown",
 }
 
 
