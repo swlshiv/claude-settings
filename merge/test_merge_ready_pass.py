@@ -1958,7 +1958,7 @@ class DraftReadyStepLine(tm.DraftReady):
     def test_the_steps_are_read_on_the_record_branch_the_layout_names(self):
         self.steps_on_origin(branch="roadmap-fork")
         self.draft()
-        put(os.path.join(self.co, "roadmap", "extras.json"), json.dumps({"record-branch": "roadmap-fork"}))
+        put(os.path.join(self.co, ".claude", "layout-extras.json"), json.dumps({"record-branch": "roadmap-fork", "kinds": {}}))
         self.assert_step_refusal("Why this change.", "Step:")
 
     def test_none_on_a_lane_branch_is_refused_and_asks_triage_for_a_step(self):
@@ -1996,7 +1996,7 @@ class DraftReadyStepLine(tm.DraftReady):
     def test_a_roadmap_that_cannot_be_read_says_unknown_and_refuses_nothing(self):
         self.steps_on_origin()
         self.draft()
-        put(os.path.join(self.co, "roadmap", "extras.json"), json.dumps({"record-branch": "no..branch"}))  # no branch name: no store ref
+        put(os.path.join(self.co, ".claude", "layout-extras.json"), json.dumps({"record-branch": "no..branch", "kinds": {}}))  # no branch name: no store ref
         out = self.assert_marked("Why this change.")
         self.assertRegex(out, r"(?i)unknown[^\n]*(step|roadmap)|(step|roadmap)[^\n]*unknown", "the unread roadmap is not reported as unknown: %s" % out)
 
