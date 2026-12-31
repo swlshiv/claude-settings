@@ -1481,13 +1481,13 @@ def transcript_program_read(raw, name):
 
 def shell_hit(call) -> None:
     """Rule audit-reads-pages: an audit agent reads its window files, never the whole transcript by a program."""
-    session = call.session_id
-    if not call.payload.get("agent_id") or not isinstance(session, str) or not session:
+    session, payload = call.session_id, call.payload or {}   # some readers of a shell text pass no payload
+    if not payload.get("agent_id") or not isinstance(session, str) or not session:
         return
     name = session.lower() + ".jsonl"
     if name not in call.raw.lower():
         return
-    brief = agent_brief_text(call.payload)
+    brief = agent_brief_text(payload)
     if brief is None:
         record(call.tool, "noted", "audit-reads-pages", "unknown: no brief read")
         return
@@ -1497,7 +1497,7 @@ def shell_hit(call) -> None:
     row = reread_check.AUDIT_ROW
     if not windows or row is None or not row.search(first) or not transcript_program_read(call.raw, name):
         return
-    path = call.payload.get("transcript_path")
+    path = payload.get("transcript_path")
     path = shlex.quote(path) if isinstance(path, str) and path else "<transcript>"
     refuse(call.tool, "deny", "audit-reads-pages", AUDIT_READS_PAGES_REASON % (windows, path), name)
 
