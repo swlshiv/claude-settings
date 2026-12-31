@@ -77,7 +77,8 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
   label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile, an action
   file or a shell script sets `-collect-test-diagnostics never`), account IDs in the repo, and `ui wait` (each tracked
-  UIWait.swift of an app with UI tests equals the skill's template but for line ends; it warns and never grades a miss). A repo with no
+  UIWait.swift of an app with UI tests equals the skill's template but for line ends; it warns and never grades a miss), and
+  `github route` (a label or hand job runs slow tests or pictures on a GitHub Mac; it warns too). A repo with no
   iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
   one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
   with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
@@ -2166,6 +2167,7 @@ WARNING_GRADE = "warning"
 # step that waits for its verdict, or "verdict: <the recorded one>". The one home of that mapping.
 WARNING_STEPS = {
     "fixed-wait": "trial-fixed-wait",
+    "github-route": "trial-github-route",
     "presses-never-wait": "trial-presses-never-wait",
     "route-trips": "trial-route-trips",
     "save-tests": "trial-save-tests",
@@ -2194,6 +2196,84 @@ def ui_wait(root, files):
     if off:
         return WARNING_GRADE, "; ".join(off)
     return "pass", "%s equals the template of skill ios-apps" % ", ".join(copies)
+
+
+# The `github route` item (decision iphone-runs-in-two-places): the label that starts the route, the images of a GitHub
+# Mac, the shared action that boots its phone, and the commands that run slow tests or take pictures.
+ROUTE_LABEL = "iphone-ci"
+ROUTE_IMAGES = ("macos-", "xcode-")
+ROUTE_ACTION = SETTINGS_REPO + "/actions/sim-boot@"
+ROUTE_MAKE_TARGETS = {"native-check", "ui-test"}
+ROUTE_COMMANDS = {"sim-test", "screen-check"}
+
+
+def route_test(flow, expr, event, label):
+    """ci_eval of an `if:` on a run of `event` that added `label` (None: a run by hand), with each named-label test put in."""
+    def named(found):
+        return str(found.group(0).split("'")[-2].lower() == label)
+
+    expr = ADDED_LABEL_TEST.sub(named, LABEL_TEST.sub(named, CI_FOLD_MARK.sub("", expr)))
+    return ci_eval(expr, event, actions=("labeled",))
+
+
+def route_runs(script):
+    """True when a `run:` script runs the slow tests or takes the pictures, not only prints or names them."""
+    for group in command_words(strip_heredoc_bodies(script)):
+        at = resolve_command(group)
+        if at is not None and basename(group[at]) == "compile-queue" and "--" in group[at:]:
+            group = group[group.index("--", at) + 1:]
+            at = resolve_command(group)
+        if at is None:
+            continue
+        name = basename(group[at])
+        if name in ROUTE_COMMANDS or name == "make" and ROUTE_MAKE_TARGETS & set(group[at + 1:]):
+            return True
+    return False
+
+
+def route_job(text, job, events):
+    """True when `job` of one uncommented workflow is the GitHub route."""
+    from all_jobs_passed_rules import job_key, step_key
+    flow = CiWorkflow(text)
+    condition = flow.condition(job)
+    if condition is None or not (job_key(flow.block(job), "runs-on") or "").startswith(ROUTE_IMAGES):
+        return False
+    starts = []  # (event, label) of each asked start that runs the job
+    if "workflow_dispatch" in events and (not condition or route_test(flow, condition, "workflow_dispatch", None)):
+        starts.append(("workflow_dispatch", None))
+    # A job that another label starts too is not started by this one.
+    if "labeled" in (events.get("pull_request") or ()) and condition \
+            and route_test(flow, condition, "pull_request", ROUTE_LABEL) is True \
+            and route_test(flow, condition, "pull_request", "another-label") is False:
+        starts.append(("pull_request", ROUTE_LABEL))
+    steps = flow.steps(job)
+    for event, label in starts:
+        live = [step for step in steps
+                if step_key(step, "if") is None or route_test(flow, step_key(step, "if"), event, label) is not False]
+        if any(ci_scalar(step_key(step, "uses")).startswith(ROUTE_ACTION) for step in live) \
+                and any(route_runs(ci_script(step)) for step in live):
+            return True
+    return False
+
+
+def github_route(texts):
+    """(grade, why) of the `github route` item. `texts`: {workflow: its uncommented text, or None when it cannot be read}.
+    The grade is `pass` or `warning`, never a miss."""
+    unread = []
+    for rel, text in texts.items():
+        events = None if text is None else ci_triggers(text)
+        jobs = None if text is None else ci_job_names(text)
+        if events is None or jobs is None:
+            unread.append(rel)
+            continue
+        for job in jobs:
+            if route_job(text, job, events):
+                return "pass", "%s: job %s" % (rel, job)
+    add = ("no job that the label %s or a hand start runs takes slow tests or pictures to a GitHub Mac through "
+           "actions/sim-boot (skill ios-apps, iphone.yml)" % ROUTE_LABEL)
+    if unread:
+        return WARNING_GRADE, "%s cannot be read, so whether it is the %s route is unknown" % (", ".join(unread), ROUTE_LABEL)
+    return WARNING_GRADE, add
 
 
 def newer_xcode(label):
@@ -2439,6 +2519,9 @@ def probe_ios(root):
             lines.append("  ui wait: warning - %s" % why)
         else:
             item("ui wait", grade, why)
+    # Beside the grades too: pass or warning, the item is never counted.
+    lines.append("  github route: %s - %s" % github_route(
+        {f: None if raw[f] is None else text[f] for f in flows if WORKFLOW.match(f)}))
     worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
     return finish("ios", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
