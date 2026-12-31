@@ -1,13 +1,13 @@
 {
  "id": "rule-sentences-cold-read",
- "title": "A rule sentence is read cold before it merges",
- "status": "todo",
+ "title": "Plain writing is enforced on all governing text and child repos",
+ "status": "doing",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "owner": "triage",
  "blockedBy": [],
  "why": "The same rule was misread twice; no check reads what a sentence means.",
  "source": "owner in triage chat, 2026-12-30 23:16 CST: it is a large gap that prose can be misread",
- "note": "Waits on his card.",
- "updatedAt": "2026-12-30T23:17:55-06:00"
+ "note": "Ruling own-plain-writing-mandate. Lane plain-writing-mandate builds it end to end; the owner turns ultracode on there for the large rewrite. Cards 1485 and 1486 closed into it.",
+ "updatedAt": "2026-12-30T23:20:00-06:00"
 }
