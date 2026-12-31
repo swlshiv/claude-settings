@@ -3455,6 +3455,25 @@ class ExportCommit(RecordBranch):
                 for key, was in status_stub.LIVE_DATA.items():
                     self.assertEqual(held["build"].get(key), was, "the automatic build lost the old file's build.%s" % key)
 
+    def test_an_export_tells_the_writer_of_each_waiting_step_that_no_open_item_names(self):
+        clone = self.record_with_steps("unasked-wait", "built")
+        for sid in ("s-one", "s-two"):
+            write_text(os.path.join(clone, "roadmap", "data", "steps", sid + ".json"),
+                       json.dumps({"id": sid, "title": sid, "status": "blocked",
+                                   "wait": {"who": "trial", "text": "the verdict"}}) + "\n")
+        write_text(os.path.join(clone, COPY_FOLDER, "items", "item-900.json"),
+                   json.dumps(dict(item(900), home="step s-one")) + "\n")
+        self.git(clone, "add", "-A", "roadmap", COPY_FOLDER)
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "two waiting steps", when=DAY_TWO)
+        self.push_record(clone)
+        r = self.export_in(clone, self.fetch_120(revised=(50, 51)))  # the real roadmap build, not the stub
+        self.assertEqual(r.returncode, 0, shown(r))
+        held = json.loads(self.git(clone, "show", "HEAD:" + STATUS_FILE))
+        self.assertEqual(held["build"].get("stepsTree"), self.git(clone, "rev-parse", "HEAD:roadmap/data/steps"),
+                         "scope: the status file was not rebuilt. Output:\n" + shown(r))
+        self.assertEqual([line for line in verdict_lines(r) if "waits on the owner or a trial" in line],
+                         ["step s-two waits on the owner or a trial, and no open item names it"], shown(r))
+
     def test_an_export_that_commits_only_the_status_file_names_its_commit_and_never_says_same(self):
         clone = self.record_with_steps("status-only", "built", True)
         before, log = self.head(clone), os.path.join(self.tmp.name, "status-only-builds")
