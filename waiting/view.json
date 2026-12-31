@@ -912,6 +912,37 @@
     }
   },
   "items": {
+    "archive-refused-lanes": {
+      "added": "2026-12-31T06:35:00-06:00",
+      "alone": true,
+      "context": "The record-writes lane and the stale-facts lane are finished. A guard refuses my archive of both.\nWhy yours: only you can archive them in the app or lift the guard (measured 2026-12-31, archive_session on the record-writes lane refused by lane-closes-after-records at 06:29 CST).",
+      "home": "archive-guard-blocks-finished-lanes",
+      "kind": "task",
+      "links": [
+        {
+          "label": "Record-writes lane",
+          "url": "https://claude.ai/code/session_01CTP6d3r2gfu6Vr2KpzVneX"
+        },
+        {
+          "label": "Stale-facts lane",
+          "url": "https://claude.ai/code/session_01CTP6d4a6kk4pLArPwJN4zd"
+        }
+      ],
+      "minutes": 1,
+      "n": 1495,
+      "rank": 50,
+      "rankAt": "2026-12-31T12:35:00Z",
+      "rankWhy": "Nothing is stopped; it only tidies your session list.",
+      "ref": "step archive-guard-blocks-finished-lanes (the archive guard refuses finished lanes)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Archive two lanes",
+      "status": "open",
+      "steps": [
+        "Open each link below and archive the session.",
+        "Or type this line to me: override lane-closes-after-records"
+      ],
+      "title": "Archive two finished lanes"
+    },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
       "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): The merge tool does not name a red daily run in this repo (merge/merge_host.py:1106).\nDeparts from: main reads no daily run when the page writer wakes \u2014 it reads the newest one, in place of the note you picked.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
