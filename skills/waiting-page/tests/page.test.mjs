@@ -5343,11 +5343,21 @@ async function assertChangeView(page, it, keep) {
   assert.equal(await page.locator(`#add-${it.id}`).count(), 1, `the change view of No. ${it.n} has no message box`);
   assert.equal(await page.inputValue(`#add-${it.id}`), "", `the message box of No. ${it.n} is not empty on Change`);
 }
-// The words held in a card's Reply box go from there as a new message.
-async function sendHeld(page, it, words) {
+// The words held in a card's Reply box go from there as a new message, and the card then shows them. With `refused`, the first press meets a refused
+// write: the card says why and the box keeps the words.
+const cardSays = (page, it, words) => holds(page, ([id, w]) => document.getElementById("item-" + id).innerText.includes(w), [it.id, words]);
+async function sendHeld(page, it, words, { refused = false } = {}) {
   await need(page.locator(`#add-send-${it.id}`), `the reply box of No. ${it.n} has no Send reply`);
+  if (refused) {
+    await page.evaluate(() => { window.__failAnswers = true; });
+    await page.click(`#add-send-${it.id}`);
+    assert.ok(await cardSays(page, it, "Not added (denied)"), `the card of No. ${it.n} does not say why Send reply was refused`);
+    assert.equal(await page.inputValue(`#add-${it.id}`), words, `the refused Send reply on No. ${it.n} lost the typed words`);
+    await page.evaluate(() => { window.__failAnswers = false; });
+  }
   await page.click(`#add-send-${it.id}`);
   assert.ok(await holds(page, ([id, w]) => (((window.__answers()[id] || {}).messages || []).at(-1) || {}).text === w, [it.id, words]), `Send reply on No. ${it.n} saved no message with the typed words`);
+  assert.ok(await cardSays(page, it, words), `after Send reply the card of No. ${it.n} shows the sent words nowhere`);
 }
 const inWait = (page, it) => holds(page, (id) => { const el = document.getElementById("item-" + id); const s = el && el.closest("section.tier"); return !!s && s.id === "tier-wait"; }, it.id);
 
@@ -5455,7 +5465,7 @@ for (const w of RETURNED_TYPING) {
     assert.ok(await holds(page, (id) => document.getElementById("item-" + id).textContent.includes("waits on PR #1011"), it.id), `the card of No. ${it.n} does not show its PR wait after the data push`);
     await need(page.locator(`#add-${it.id}`), `the PR wait on No. ${it.n} left no Reply box for the words typed in ${w.where}`);
     assert.equal(await page.inputValue(`#add-${it.id}`), "Half a thought", `the PR wait on No. ${it.n} lost the words typed in ${w.where}`);
-    await sendHeld(page, it, "Half a thought");
+    await sendHeld(page, it, "Half a thought", { refused: true });
   });
 }
 
