@@ -664,7 +664,7 @@ def start_fill(typed, agent, root, repo_name="", hang=None, lane=False):
             records.append(NO_RULINGS % "no repo to read the pull request of")
     elif number:
         found, failed = pr_parts(typed, number, root, repo_name, ref, bool(named), hang)
-        records += found
+        records = found + records  # the changed files go ahead of a long step, so a cut at the hook cap keeps them
         errors += failed
     notes = []
     if agent not in READ_ONLY_ROLES:

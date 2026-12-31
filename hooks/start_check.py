@@ -347,8 +347,9 @@ def fill_text(payload) -> str:
 
 
 def context_text(role, prompt, added) -> str:
-    """The role line and the fill as one additionalContext value within the hook cap. A cut keeps the role line, and its
-    last line names the command that prints the rest."""
+    """The role line and the fill as one additionalContext value within the hook cap. A cut drops quoted record lines from
+    the end, and a line after them names the command that prints the rest. It keeps the role line and the fill's lines
+    after the quoted block (role lines and notes), which that command does not print."""
     whole = "\n\n".join(part for part in (role, added) if part)
     if not added:
         return whole
@@ -360,10 +361,14 @@ def context_text(role, prompt, added) -> str:
         pointer = "~/.claude/bin/brief %s --role lane" % slug if slug else "pull request #%s on GitHub" % number
         lines = added.split("\n")
         fence = next((line for line in lines if line and set(line) == {"`"}), "")
-        cut = hook_text.fit(role, lines, "", pointer, "additionalContext", printed=fence + "\n")
+        end = 1 + max((n for n, line in enumerate(lines) if (line == fence if fence else line.startswith("> "))),
+                      default=len(lines) - 1)
+        items, tail = lines[:end], lines[end:]
+        cut = hook_text.fit(role, items, "\n".join(tail), pointer, "additionalContext", printed=fence + "\n")
         kept = cut.split("\n")
         if fence and cut != "\n".join(part for part in [role] + lines if part) and kept.count(fence) % 2:
-            kept.insert(len(kept) - 1, fence)  # close the quoted block, so the command is not read as quoted data
+            # Close the quoted block ahead of the command line, so the command is not read as quoted data.
+            kept.insert(len(kept) - 1 - len(tail), fence)
         return "\n".join(kept)
     except Exception as error:
         print("brief fill not cut: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]), file=sys.stderr)
