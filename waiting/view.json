@@ -1,5 +1,14 @@
 {
   "answers": {
+    "brief-check-tell-or-refuse": {
+      "at": "2026-12-31T00:08:11.085Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "brief-check-tell-or-refuse",
+      "label": "comment",
+      "n": 1474,
+      "note": "explain C? A+B also sounds appealing?"
+    },
     "draft-runs-reached-tests": {
       "at": "2026-12-30T23:48:48.794Z",
       "choice": "none",
@@ -19,22 +28,41 @@
       "note": "Send two refuters on this idea"
     },
     "merged-pr-closes-its-step": {
-      "at": "2026-12-30T23:48:48.794Z",
+      "at": "2026-12-31T00:07:02.243Z",
       "choice": "none",
       "commentOnly": true,
       "item": "merged-pr-closes-its-step",
       "label": "comment",
       "n": 1467,
-      "note": "Tell me more about D"
+      "note": "not good enough, more refuters and planners"
     },
     "old-facts-after-summary": {
-      "at": "2026-12-30T23:48:48.794Z",
+      "at": "2026-12-31T00:07:02.243Z",
+      "choice": [
+        "b",
+        "e"
+      ],
+      "followup": true,
+      "item": "old-facts-after-summary",
+      "label": [
+        "B: Have the audit re-read them",
+        "E: Blend all three"
+      ],
+      "n": 1471,
+      "note": "C could be more mechanized cant it ",
+      "optionId": [
+        "audit-reads-live",
+        "script-audit-text"
+      ]
+    },
+    "open-page-tool-to-agents": {
+      "at": "2026-12-31T00:08:11.085Z",
       "choice": "none",
       "commentOnly": true,
-      "item": "old-facts-after-summary",
+      "item": "open-page-tool-to-agents",
       "label": "comment",
-      "n": 1471,
-      "note": "A thourhg C are all good ideas, can i get some more refuters and blended suggestions?"
+      "n": 1475,
+      "note": "open a session out on this question/item ill address it all end to end with it \n"
     },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
@@ -873,6 +901,12 @@
       "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): your Dec 7 pick refuses hand-written briefs, and four refuters say that stops some work and misses most agents, so what should replace it?\nBased on (ruling): on Dec 7 you picked refusing any brief the shared tool did not make, and your words today describe one template that is filled out and then checked.\nBased on (notes): a refuter measured that 895 of 1,247 agents in three days started inside workflows, where a refusal cannot read the brief.\nDeparts from: main has your Dec 7 refusal, not built \u2014 one shared tool fills one template wherever a brief starts, and a plain code check reads it.\nWaiting on: the brief work; you pick here or in that session's chat.",
       "home": "step brief-pointer-from-bin-brief",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-31T00:08:11Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "explain C? A+B also sounds appealing?"
+      },
       "n": 1474,
       "options": [
         {
@@ -908,6 +942,8 @@
       "rankWhy": "A lane waits on it now.",
       "recommended": "a",
       "ref": "your Dec 7 pick on hand-written briefs; card 1470 and your note on it",
+      "replied": "2026-12-30T18:10:00-06:00",
+      "reply": "C is your Dec 7 pick: a brief is accepted only if the shared tool made it, so anything typed by hand is refused, and work with no roadmap step stops until the tool has a form for it. A plus B is what b already is: one template, the check tells you what is wrong, and it also refuses the few things that are plainly false.",
       "repo": "swlshiv/claude-settings",
       "short": "Briefs: tell or refuse?",
       "shown": [
@@ -1172,10 +1208,10 @@
       "home": "step step-state-reads-live",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-30T23:48:48.794Z",
+        "at": "2026-12-31T00:07:02.243Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "Tell me more about D"
+        "note": "not good enough, more refuters and planners"
       },
       "n": 1467,
       "options": [
@@ -1221,8 +1257,8 @@
       "rankWhy": "You asked why this is not solved by itself.",
       "recommended": "d",
       "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
-      "replied": "2026-12-30T17:50:00-06:00",
-      "reply": "D has two parts. First, the page says doing only while a session holds the step or a pull request is open; after a merge it says landed, not checked. Second, agents read each doing step once and sort it: finished ones are closed, ones waiting on you become a card, ones with work left keep that work written down. The catch: nothing closes new steps by itself. A sweep like this on Nov 19 closed 44, and the pile came back.",
+      "replied": "2026-12-30T18:08:00-06:00",
+      "reply": "Two planners are on it from opposite ends, then refuters. The new design comes back on this card.",
       "repo": "swlshiv/claude-settings",
       "short": "steps close on merge",
       "shown": [
@@ -1258,10 +1294,14 @@
       "home": "step handoff-stale-guard",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-30T23:48:48.794Z",
-        "choice": "none",
+        "at": "2026-12-31T00:07:02.243Z",
+        "choice": [
+          "b",
+          "e"
+        ],
         "commentOnly": true,
-        "note": "A thourhg C are all good ideas, can i get some more refuters and blended suggestions?"
+        "followup": true,
+        "note": "C could be more mechanized cant it "
       },
       "multi": true,
       "n": 1471,
@@ -1328,8 +1368,8 @@
         "e"
       ],
       "ref": "step handoff-stale-guard (the handoff check after a summary)",
-      "replied": "2026-12-30T17:55:00-06:00",
-      "reply": "More refuting done. A, B and C each miss most of it alone. I added two blends: e joins all three and is my pick; f is the small one.",
+      "replied": "2026-12-30T18:08:00-06:00",
+      "reply": "Recorded b and e; they build after a change to the same code that is in review. Yes, C can be mechanical: a planner is working out a check that catches a copied value when the notes are saved.",
       "repo": "swlshiv/claude-settings",
       "short": "Old facts after summary",
       "shown": [
@@ -1374,6 +1414,12 @@
       "context": "Goal: triage's agents can read and write your page, so triage can hand out work.\nProblem (rule): you agreed on Dec 26 to open the tools to agents, but the record says you make that edit and it is not made, so who should?\nBased on (ruling): decisions/agent-no-remote-tools (2026-12-26 13:48), may be stale: it says you make the edit yourself and does not say whether a session may, or whether the page tool alone would do.\nBased on (ruling): on Nov 24 you ruled that the triage session's own agents may write the page.\nDeparts from: main switches the page tool off in every named agent type \u2014 a session would switch it on, all the way or for the page only.\nWaiting on: nothing stopped; you.",
       "home": "step items-get-own-agent",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-31T00:08:11Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "open a session out on this question/item ill address it all end to end with it"
+      },
       "n": 1475,
       "options": [
         {
@@ -1409,6 +1455,8 @@
       "rankWhy": "You asked whether triage's agents can write this page.",
       "recommended": "b",
       "ref": "decision agent-no-remote-tools (which tools an agent may call)",
+      "replied": "2026-12-30T18:10:00-06:00",
+      "reply": "Opened: a session titled [cs-c] Rule: Open Tools to Agents. Take this question to its chat; it has your words and what was read, and it builds nothing before your pick there. https://claude.ai/code/session_01CTP6d3hUjRjdWfw95J9mLv",
       "repo": "swlshiv/claude-settings",
       "short": "Let agents write page?",
       "shown": [
@@ -1807,7 +1855,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T23:48:48.794Z",
+    "lastSend": "2026-12-31T00:08:11.085Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {

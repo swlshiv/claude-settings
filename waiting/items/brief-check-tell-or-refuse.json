@@ -4,6 +4,12 @@
   "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): your Dec 7 pick refuses hand-written briefs, and four refuters say that stops some work and misses most agents, so what should replace it?\nBased on (ruling): on Dec 7 you picked refusing any brief the shared tool did not make, and your words today describe one template that is filled out and then checked.\nBased on (notes): a refuter measured that 895 of 1,247 agents in three days started inside workflows, where a refusal cannot read the brief.\nDeparts from: main has your Dec 7 refusal, not built \u2014 one shared tool fills one template wherever a brief starts, and a plain code check reads it.\nWaiting on: the brief work; you pick here or in that session's chat.",
   "home": "step brief-pointer-from-bin-brief",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-31T00:08:11Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "explain C? A+B also sounds appealing?"
+  },
   "n": 1474,
   "options": [
     {
@@ -39,6 +45,8 @@
   "rankWhy": "A lane waits on it now.",
   "recommended": "a",
   "ref": "your Dec 7 pick on hand-written briefs; card 1470 and your note on it",
+  "replied": "2026-12-30T18:10:00-06:00",
+  "reply": "C is your Dec 7 pick: a brief is accepted only if the shared tool made it, so anything typed by hand is refused, and work with no roadmap step stops until the tool has a form for it. A plus B is what b already is: one template, the check tells you what is wrong, and it also refuses the few things that are plainly false.",
   "repo": "swlshiv/claude-settings",
   "short": "Briefs: tell or refuse?",
   "shown": [

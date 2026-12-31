@@ -5,10 +5,10 @@
   "home": "step step-state-reads-live",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-30T23:48:48.794Z",
+    "at": "2026-12-31T00:07:02.243Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "Tell me more about D"
+    "note": "not good enough, more refuters and planners"
   },
   "n": 1467,
   "options": [
@@ -54,8 +54,8 @@
   "rankWhy": "You asked why this is not solved by itself.",
   "recommended": "d",
   "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
-  "replied": "2026-12-30T17:50:00-06:00",
-  "reply": "D has two parts. First, the page says doing only while a session holds the step or a pull request is open; after a merge it says landed, not checked. Second, agents read each doing step once and sort it: finished ones are closed, ones waiting on you become a card, ones with work left keep that work written down. The catch: nothing closes new steps by itself. A sweep like this on Nov 19 closed 44, and the pile came back.",
+  "replied": "2026-12-30T18:08:00-06:00",
+  "reply": "Two planners are on it from opposite ends, then refuters. The new design comes back on this card.",
   "repo": "swlshiv/claude-settings",
   "short": "steps close on merge",
   "shown": [

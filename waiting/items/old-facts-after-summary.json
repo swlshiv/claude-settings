@@ -5,10 +5,14 @@
   "home": "step handoff-stale-guard",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-30T23:48:48.794Z",
-    "choice": "none",
+    "at": "2026-12-31T00:07:02.243Z",
+    "choice": [
+      "b",
+      "e"
+    ],
     "commentOnly": true,
-    "note": "A thourhg C are all good ideas, can i get some more refuters and blended suggestions?"
+    "followup": true,
+    "note": "C could be more mechanized cant it "
   },
   "multi": true,
   "n": 1471,
@@ -75,8 +79,8 @@
     "e"
   ],
   "ref": "step handoff-stale-guard (the handoff check after a summary)",
-  "replied": "2026-12-30T17:55:00-06:00",
-  "reply": "More refuting done. A, B and C each miss most of it alone. I added two blends: e joins all three and is my pick; f is the small one.",
+  "replied": "2026-12-30T18:08:00-06:00",
+  "reply": "Recorded b and e; they build after a change to the same code that is in review. Yes, C can be mechanical: a planner is working out a check that catches a copied value when the notes are saved.",
   "repo": "swlshiv/claude-settings",
   "short": "Old facts after summary",
   "shown": [
