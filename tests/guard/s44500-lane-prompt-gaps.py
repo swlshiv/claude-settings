@@ -93,7 +93,12 @@ lpg_case("an order to ask triage to merge is refused", "deny",
          lpg_brief("When your pull request is green, ask triage to merge it."), LPG_MERGE_AWAY, lacks=LPG_NOT_PRINTED)
 _LPG_TEMPLATE_MERGE = [line for line in lpg_template_lines("brief.md")
                        if line.startswith("A coordinator-started lane merges its own PR")]
+# The same fallback as the operating model writes it, wrapped over two lines, pasted as it stands.
+_LPG_MODEL = lpg_template_lines("operating-model.md")
+_LPG_WRAPPED = [at for at, line in enumerate(_LPG_MODEL) if line.endswith("refuses its confirm, a local")]
+_LPG_WRAPPED = _LPG_MODEL[_LPG_WRAPPED[0]:_LPG_WRAPPED[0] + 2] if len(_LPG_WRAPPED) == 1 else ["fixture: no wrapped line"]
 for _name, _body in (
+        ("the operating model's wrapped fallback", "\n".join(_LPG_WRAPPED)),
         ("a triage session that asks the owner",
          "Your triage session asks the owner and writes the page."),
         ("an order not to merge", "Do not merge your pull request."),
@@ -121,7 +126,7 @@ def lpg_refused_naming(prompt, rules, config, session):
 
 def lpg_incident_check():
     """Each incident prompt has no brief line and hands the merge away: it is refused and names both rules."""
-    if len(_LPG_TEMPLATE_MERGE) != 1 or LPG_ASK_SENTENCE not in LPG_INCIDENTS[0] \
+    if len(_LPG_TEMPLATE_MERGE) != 1 or len(_LPG_WRAPPED) != 2 or LPG_ASK_SENTENCE not in LPG_INCIDENTS[0] \
             or LPG_SEND_IT_SENTENCE not in LPG_INCIDENTS[1] or LPG_INCIDENT_SENTENCE not in LPG_INCIDENTS[2]:
         return False, "fixture setup failed: the template line or an incident sentence is missing"
     for at, prompt in enumerate(LPG_INCIDENTS):
