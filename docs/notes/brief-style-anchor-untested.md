@@ -1,0 +1,1 @@
+- brief-style-anchor-untested: `_is_record_name` in hooks/guard_brief.py reads rule anchors from output-styles/, at origin/main and on disk. No case in hooks/test_guard_inject.py reads an anchor from output-styles/. An earlier reviewer probe found that removing that read left all four dead-name cases green. Unmeasured at origin/main b6d9d7f. Seen: 2026-12-31 x1
