@@ -578,7 +578,7 @@ def pr_parts(typed, number, root, repo_name, ref, has_step, hang=None):
         except Exception as error:
             why = " ".join(str(error).split())[:100]
             errors.append("step %s not read: %s: %s" % (slug, type(error).__name__, why))
-            out.append(NO_RULINGS % ("step %s was not read" % slug))
+            out.append(NO_RULINGS % ("step %s was not read: %s" % (slug, why)))
     return out, errors
 
 
