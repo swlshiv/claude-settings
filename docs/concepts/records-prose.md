@@ -1,6 +1,6 @@
 # Concept: records-prose
 
-Built from commit bb2b0ef9d34254642228f4993d63441aa2276b32
+Built from commit e4165dd2cda3b0b564e4d89aff2d1dda4a4e9ff6
 
 Records and prose covers how written records and prose are shaped, placed, cited, kept true and worded: decision records, debts and notes, the ruled store, cites to code or records, claim backing, and the plain-word rules. A merge-tool or guard step that only acts on records is listed here and on its own page. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -89,9 +89,9 @@ Records and prose covers how written records and prose are shaped, placed, cited
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a3c095e2dd4db67035c57d889c354625a40225b4
+Built from store commit eabde478ef36b6966341998e3179b22bc0d0bd25
 
-Built from records commit bb2b0ef9d34254642228f4993d63441aa2276b32
+Built from records commit e4165dd2cda3b0b564e4d89aff2d1dda4a4e9ff6
 
 - owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
 - owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
@@ -137,7 +137,9 @@ Built from records commit bb2b0ef9d34254642228f4993d63441aa2276b32
 - record, 2026-12-11: "Style ask as a shared space." — restated-text-follows-home, no step
 - record, 2026-12-12: "Plain writing stays the standard." — restated-text-follows-home, no step
 - record, 2026-12-12: "Rule wording names ASD-STE100." — restated-text-follows-home, no step
-- record, 2026-12-12: "Shared home for every token spot." — restated-text-follows-home, no step
+- record, 2026-12-30: "Every writer sees the rule before it writes." — restated-text-follows-home, no step
+- record, 2026-12-30: "No grade on prose." — restated-text-follows-home, no step
+- record, 2026-12-30: "The goal." — restated-text-follows-home, no step
 - record, 2026-11-01: A PR that removes a name also fixes each prose line that names it, ruling text: `The ste-lint CI step refuses a pull request that leaves stale prose of one kind.` — stale-cites-at-merge, no step
 - record, no date: An opt-in run checks every tracked cite, not only the range, ruling text: `` `lint/stale_cites.py --tree [REV]` reads every tracked Markdown file at REV. `` — stale-cites-whole-tree, no step
 - record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
@@ -178,7 +180,7 @@ Built from records commit bb2b0ef9d34254642228f4993d63441aa2276b32
 - record, 2026-12-23: "The refuter checks where a plan puts new shared code." — guard-split-by-family, no step
 - record, no date: Open and done work move to roadmap steps, ruling text: `Owner, 18:04 CST Dec 5, 2026, relayed by the Sim Manager session.` — open-work-to-roadmap, no step
 - record, 2026-12-24: Only secrets are private, and no scrub removes anything else, ruling text: `Owner, 2026-12-24, 15:20 CST:…` — public-paths-no-scrub, no step
-- record, no date: A rule sentence reads one way on the first read, ruling text: `Write each rule sentence to read one way, so a first read needs no other context.` — speak-rule-reads-one-way, no step
+- record, 2026-12-30: A rule sentence reads one way on the first read, ruling text: `Write each rule sentence to read one way, so a first read needs no other context.` — speak-rule-reads-one-way, no step
 - record, no date: Stalled steps, ruling text: no text — stalled-steps, no step
 - record, 2026-12-06: A note counts its sightings and expires, ruling text: `A note is a finding Claude is not likely to hit in normal work.` — notes-sightings-expiry, no step
 - unknown: record fewest-words-mandate has no ruling section

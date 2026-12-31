@@ -1,6 +1,6 @@
 # Concept: building
 
-Built from commit bb2b0ef9d34254642228f4993d63441aa2276b32
+Built from commit e4165dd2cda3b0b564e4d89aff2d1dda4a4e9ff6
 
 Building covers four principles: one home per capability, a port keeps behaviour, recovery independent of state, and uniform over variants. A record or ruling is a member below if it states, scopes or excepts one of the four, if its Home line names one, or if its stated reason is to merge duplicates into one home. Each ruling or record is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -40,9 +40,9 @@ Building covers four principles: one home per capability, a port keeps behaviour
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit a3c095e2dd4db67035c57d889c354625a40225b4
+Built from store commit eabde478ef36b6966341998e3179b22bc0d0bd25
 
-Built from records commit bb2b0ef9d34254642228f4993d63441aa2276b32
+Built from records commit e4165dd2cda3b0b564e4d89aff2d1dda4a4e9ff6
 
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
@@ -70,7 +70,9 @@ Built from records commit bb2b0ef9d34254642228f4993d63441aa2276b32
 - record, 2026-12-11: "Style ask as a shared space." — restated-text-follows-home, no step
 - record, 2026-12-12: "Plain writing stays the standard." — restated-text-follows-home, no step
 - record, 2026-12-12: "Rule wording names ASD-STE100." — restated-text-follows-home, no step
-- record, 2026-12-12: "Shared home for every token spot." — restated-text-follows-home, no step
+- record, 2026-12-30: "Every writer sees the rule before it writes." — restated-text-follows-home, no step
+- record, 2026-12-30: "No grade on prose." — restated-text-follows-home, no step
+- record, 2026-12-30: "The goal." — restated-text-follows-home, no step
 - record, 2026-10-30: A waiting item names only fields the page renders, ruling text: `A field on a waiting item is for the owner to read.` — item-field-rendered, no step
 - record, 2026-08-29: Opt-in CI templates are composite actions, ruling text: `` Ten templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. `` — opt-in-ci-templates-composite, no step
 - record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step

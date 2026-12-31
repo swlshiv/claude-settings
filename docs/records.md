@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit bb2b0ef9d34254642228f4993d63441aa2276b32
+Built from commit e4165dd2cda3b0b564e4d89aff2d1dda4a4e9ff6
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -81,7 +81,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `speak-never-explain-in-paragraph` | Never explain a rule in a paragraph. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `speak-rewrite-superseded-in-place` | Rewrite superseded text in place. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `speak-rule-reads-one-way` | Write each rule sentence to read one way, so a first read needs no other context. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
-| `output-write-in-ste` | Write plainly, in the spirit of ASD-STE100: one idea per sentence, short sentences, everyday words, one term per meaning, no filler. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
+| `output-write-in-ste` | Write every text plainly, in the spirit of ASD-STE100 at about 80% intensity: one idea per sentence, short sentences, everyday words, one term per meaning, no filler, and one reading on the first read. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `output-never-paste-passing-output` | Never paste a passing run's output into a report. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `output-bring-decisions-as-question` | Bring my choices as a question with options and a recommendation. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `output-answer-has-a-home` | My answer to a question is a ruling. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
@@ -619,6 +619,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-test-map-gaps` | A strict run asks about every code file. | [`docs/debts/child-test-map-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-map-gaps.md) |
 | `child-test-retries` | The rule: An unfixable flaky test is deleted, never given a retry (test-practices P6, every test and CI run). | [`docs/debts/child-test-retries.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-test-retries.md) |
 | `child-tests-read-clock` | The rule: An assert never reads the real date or time zone. | [`docs/debts/child-tests-read-clock.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-tests-read-clock.md) |
+| `child-writing-rule-shown` | The rule: Write every text plainly (rule `output-write-in-ste`). | [`docs/debts/child-writing-rule-shown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-writing-rule-shown.md) |
 | `ci-hygiene-snippet-no-push-base` | The push snippet in `skills/ci-hygiene/snippets.md` (section 20) exports the push-skip action's `base` as a job output, but no snippet passes it to the scope step. | [`docs/debts/ci-hygiene-snippet-no-push-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-hygiene-snippet-no-push-base.md) |
 | `ci-job-pass-cache-ignores-index` | The pass cache key in the CI job runner `bin/ci-job` is `tree_key`, a `git add -A` on a temp copy of the index. | [`docs/debts/ci-job-pass-cache-ignores-index.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-pass-cache-ignores-index.md) |
 | `ci-job-writes-pip-cache` | A full run of `lint/test_ci_job.py` rewrites an entry in `~/.cache/pip/http-v2`. | [`docs/debts/ci-job-writes-pip-cache.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ci-job-writes-pip-cache.md) |
@@ -850,6 +851,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `pinoff1-freshness-flaky` | Case pinoff1 expected one freshness line and got none, on a commit that changed only the records page (run 39080117103). | [`docs/debts/pinoff1-freshness-flaky.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pinoff1-freshness-flaky.md) |
 | `pipe-later-read-refused` | `hooks/guard_stream.py` refuses a piped git write when any later command follows it, so `commit \| tail -3; echo done` is refused. | [`docs/debts/pipe-later-read-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pipe-later-read-refused.md) |
 | `playwright-rows-measure` | Unmeasured: whether the Playwright rows in the guard suite (family `kill`, `tests/guard/`) still stop a real mistake. | [`docs/debts/playwright-rows-measure.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/playwright-rows-measure.md) |
+| `pointer-edit-shell-write` | The rule: No session edits the checkout that the global rules point at (guard `pointer-edit`). | [`docs/debts/pointer-edit-shell-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pointer-edit-shell-write.md) |
 | `pr-only-step-green-in-queue` | A step with `if: github.event_name == 'pull_request'` is skipped in a merge queue run. | [`docs/debts/pr-only-step-green-in-queue.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-only-step-green-in-queue.md) |
 | `pr-opens-over-uncommitted-work` | A hook refused a whole command that staged and committed, so no part of it ran. | [`docs/debts/pr-opens-over-uncommitted-work.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-opens-over-uncommitted-work.md) |
 | `pr-ready-unguarded` | The `draft-pr` guard rule reads only the create command and the MCP create tool. | [`docs/debts/pr-ready-unguarded.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pr-ready-unguarded.md) |
