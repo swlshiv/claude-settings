@@ -60,7 +60,8 @@ record branch until the repo moved to the hosted page: it is written only when i
 (waiting/meta/page.json), fetched from origin, holds the key `hosted`, true or false (false is the way back). No flag
 lifts either refusal. The question checks add: message-time-matches-clock (an item's
 `added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit, page-item-design, and the review's
-rule name (question-judge, the past-ruling rule of hooks/question_form.py, or page-reply-in-proportion).
+rule name (question-judge, the past-ruling rule of hooks/question_form.py, consult-before-ask, or
+page-reply-in-proportion).
 
 After the push it prints `store_write: <op> <collection>/<doc id>` per write, with ` n=<n>` for a stored item: the Stop
 hooks read these lines as the page writes (lint/_transcript.py store_writes).
