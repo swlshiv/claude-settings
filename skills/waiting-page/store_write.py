@@ -577,6 +577,13 @@ def pass_on(top, commit, docs, writes):
         for line in answered + notify + undelivered + unknown:
             if line.startswith(PASSED_ON):
                 print(line)
+        # the line counts every unread noted answer of the store, and prints only when these writes saved one of them:
+        # a later write to its item does not repeat it
+        saved = {write["doc_id"] for write in writes if write["collection"] == "answers"}
+        noted = stale_pages.noted_answers(*([{"id": key, "data": docs[name][key]} for key in sorted(docs[name])]
+                                            for name in JUDGED_DOCS))
+        if saved.intersection(key for key, _ in noted):
+            print(stale_pages.fan_out_line(noted))
         if unchecked:
             print("note: the store commit holds no step file, so no step lane was checked")
     except Exception as err:  # a Refused from a git read, or a defect in the judge
