@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit b656c3b44f68921a060036e080a9d3d32a083de1
+Built from commit 7822ccb760739539ccc029e2ddb900c17b6f41bc
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -585,7 +585,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `child-hook-stubs` | A child with its own hooks in `.claude/settings.json` can delete a hook script that a running session still calls, and strict passes it. | [`docs/debts/child-hook-stubs.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-hook-stubs.md) |
 | `child-ios-mockups` | The rule: An iPhone mockup uses the system font, safe-area insets and folded-then-unfolded Duo frames (skill ios-apps). | [`docs/debts/child-ios-mockups.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-ios-mockups.md) |
 | `child-lane-caps` | The rule: A brief or plan never caps lanes by a guessed number (rule parallelism-no-guessed-lane-cap). | [`docs/debts/child-lane-caps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-lane-caps.md) |
-| `child-long-slugs` | The rule: A record slug is 32 characters or fewer, and no branch allocates a number (rule git-slug-then-claim-number). | [`docs/debts/child-long-slugs.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-long-slugs.md) |
 | `child-merge-outside-tool` | The rule: No workflow or script arms auto-merge or merges a PR outside the merge tool. | [`docs/debts/child-merge-outside-tool.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-merge-outside-tool.md) |
 | `child-model-raise` | The rule: Only the owner raises the agent model cap (rule roles-opus-override-guarded). | [`docs/debts/child-model-raise.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-model-raise.md) |
 | `child-old-comments` | The rule: A comment says what and why, never history or review rounds (building-comments-say-why). | [`docs/debts/child-old-comments.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/child-old-comments.md) |
