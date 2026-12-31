@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-28T01:22:19+00:00",
+    "builtAt": "2026-12-31T03:44:15+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -22,6 +22,9 @@
       ],
       "report-claim-from-unchecked-premise": [
         "#4680"
+      ],
+      "step-state-reads-live": [
+        "#6138"
       ]
     },
     "live": {
@@ -829,54 +832,54 @@
     },
     "panels": [
       {
-        "home": "origin/roadmap, roadmap/data",
+        "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "4c3f971799"
+        "read": "3fb9bf828c"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "a40f877438"
+        "read": "96d3b04ba2"
       },
       {
-        "home": "docs/decisions",
+        "home": null,
         "name": "Decisions",
-        "read": "d16494defb"
+        "read": "unknown (no decisions or docs/decisions in this checkout)"
       },
       {
-        "home": "docs/debts",
+        "home": null,
         "name": "Debts",
-        "read": "d16494defb"
+        "read": "unknown (no debts or docs/debts in this checkout)"
       },
       {
-        "home": "docs/debts/notes.md",
+        "home": null,
         "name": "Debt notes",
-        "read": "d16494defb"
+        "read": "empty (this checkout has no folder for it)"
       },
       {
-        "home": "docs/notes",
+        "home": null,
         "name": "Notes",
-        "read": "d16494defb"
+        "read": "empty (this checkout has no folder for it)"
       },
       {
-        "home": "docs/todo.md",
+        "home": null,
         "name": "To-do",
-        "read": "d16494defb"
+        "read": "unknown (no docs/todo.md in this checkout)"
       },
       {
-        "home": "docs/plans",
+        "home": "plans",
         "name": "Plans",
-        "read": "d16494defb"
+        "read": "3fb9bf828c"
       },
       {
-        "home": "docs/specs",
+        "home": null,
         "name": "Specs",
-        "read": "d16494defb"
+        "read": "unknown (no docs/specs in this checkout)"
       },
       {
-        "home": "project threads and GitHub",
+        "home": null,
         "name": "Live work",
-        "read": "2026-12-28T01:22:10Z"
+        "read": "unknown (no --live file: the publisher writes it from the project threads and GitHub)"
       }
     ],
     "stalled": {
@@ -886,7 +889,8 @@
       "paused": [],
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
-    }
+    },
+    "stepsTree": "9e6989988177a2454478264dc9d0038f487bb3e0"
   },
   "meta": {
     "advisor": {
@@ -1039,8 +1043,8 @@
       "timebox": "Mon Oct 19"
     },
     "page-built": {
-      "at": "2026-12-27T13:52:18-06:00",
-      "blob": "438b388b6b5bc8c3b738eace5df25bedf12e1bc2"
+      "at": "2026-12-30T21:43:08-06:00",
+      "blob": "f0704e7b8ce3441aeea998674946c5bf0a00c0d6"
     },
     "phases": {
       "design": {
@@ -1332,13 +1336,13 @@
         "platform-adapters-here"
       ],
       "id": "adapters-reach-child-repos",
-      "note": "Page item 1421: Yes. Owner, 13:46 CST Dec 27, typed in the new tool-name-translator session (session_017No8sgwST6Joh6WyQCWkWc), relayed by that session: \"My answer is YES\". One branch and one pull request in each of banchi, degen and q_max, branch lane/adapters-one-home. Handoff: handoff/tool-name-translator.md on lane/tool-name-translator, 6d7d1cb17a.",
+      "note": "Page item 1421: Yes. Owner, 13:46 CST Dec 27, typed in the new tool-name-translator session (session_017No8sgwST6Joh6WyQCWkWc), relayed by that session: \"My answer is YES\". One branch and one pull request in each of banchi, degen and q_max, branch lane/adapters-one-home. Handoff: handoff/tool-name-translator.md on lane/tool-name-translator, 6d7d1cb17a. Done, reported by that lane 23:47 CST Dec 27 (those repos are out of triage's reach, not re-read): banchi PR 1427 (582c2500c), q_max PR 44 (73b025a16), degen PR 1246 (b094ce240).",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Owner, translator lane chat, 13:16 CST Dec 26.",
-      "status": "doing",
+      "status": "done",
       "title": "Compliance-check and ci-hygiene carry the adapter pattern to the child repos",
-      "updatedAt": "2026-12-27T14:02:00-06:00",
+      "updatedAt": "2026-12-27T23:48:00-06:00",
       "why": "The child repos get the same protection."
     },
     "adblock-bot-merge-no-ci": {
@@ -2381,13 +2385,13 @@
     "archive-merged-lanes-unasked": {
       "blockedBy": [],
       "id": "archive-merged-lanes-unasked",
-      "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none.",
+      "note": "Ported once from the open-work sheet. Lane: Unowned. State: queued. PR none. Owner, page, 16:52 CST Dec 30: item 1454 a, \"Yes, archive it\": the idle-summary test session only.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 591, row id step:archive-merged-lanes-unasked",
       "status": "todo",
       "title": "A stop check refuses an owner question about archiving a session whose PRs have all merged",
-      "updatedAt": "2026-12-05T19:17:17-06:00",
+      "updatedAt": "2026-12-30T17:06:02-06:00",
       "why": "A stop check refuses an owner question about archiving a session whose PRs have all merged; archiving can be undone, so rule parallelism-keep-going says do it; incident Dec 3: the Mailaudit coordinator asked the owner"
     },
     "archive-notes-expiry-row-delete": {
@@ -2662,6 +2666,20 @@
       "title": "An answered ask on the waiting page can be dismissed",
       "updatedAt": "2026-11-07T14:16:00Z",
       "why": "Your ask, 11:22 CST Nov 6: there is no way to dismiss a completed ask. Answered asks stay on the page for good, so old ones bury new ones."
+    },
+    "ask-files-loose-flaws": {
+      "blockedBy": [],
+      "id": "ask-files-loose-flaws",
+      "note": "Flaws a to h of that mail, and one unasked design question on opening a thumbnail. Dec 30 17:33, item 1464 b: no large preview on press.",
+      "order": 2305,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mail d12f93a950e1; kept at handoffs/port-2026-12-30/old-lane-mails/.",
+      "status": "todo",
+      "title": "File the loose flaws of files on an ask",
+      "updatedAt": "2026-12-30T17:37:05-06:00",
+      "why": "The lane that built PR 6068 left flaws with no debt or note."
     },
     "ask-phase-out": {
       "blockedBy": [],
@@ -3682,6 +3700,20 @@
       "updatedAt": "2026-11-12T04:09:00-06:00",
       "why": "The batch-64 merge tool's prose judge flagged CLAUDE.md:54 (CI-wake claims with no source shown) and GLOSSARY.md:90 (stale against skills/roadmap/SKILL.md:151: a step is disqualified only when an open item homed on it has no lane)."
     },
+    "better-question-process": {
+      "blockedBy": [],
+      "id": "better-question-process",
+      "note": "Card 1478 closed: ruling own-question-process-done-ahead. Do the whole process (count real cases, refute the finished card) before he sees a question; only strong options; yes/no and combos; split complex questions.",
+      "order": 2312,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Owner, 19:10 CST Dec 30, card 1467 note; read-back agent over the subagent transcripts.",
+      "status": "doing",
+      "title": "Every question gets the parts of the rounds that helped",
+      "updatedAt": "2026-12-30T19:49:31-06:00",
+      "why": "The owner liked the card 1467 result and asked whether those rounds should be normal."
+    },
     "bg-loop-stop-check": {
       "blockedBy": [],
       "id": "bg-loop-stop-check",
@@ -3832,6 +3864,20 @@
       "title": "The load brake runs on the cloud too, with a remedy that works there",
       "updatedAt": "2026-12-06T14:48:29-06:00",
       "why": "Owner glossary ruling topic 1, 14:36 CST Nov 10."
+    },
+    "brake-waits-for-load-to-show": {
+      "blockedBy": [],
+      "id": "brake-waits-for-load-to-show",
+      "note": "Decision machine-load-brake. Owner, page, 16:52 CST Dec 30: item 1463 a, yes, a new build waits until the last build's load shows; this is his go.",
+      "order": 2309,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mail af7ad86f12d9; page card 1463.",
+      "status": "todo",
+      "title": "A new build waits for the last build's load to show",
+      "updatedAt": "2026-12-30T17:06:02-06:00",
+      "why": "Three builds 4 minutes apart took the Mac to 188.77 load on 15 CPUs on Dec 30 (Mac session's read)."
     },
     "branch-cleanup": {
       "note": "Nov 6 12:56 CST (triage): add red/install-ps1-backup and red/install-ps1-backup-mut to the Mac delete list (archive copies archive/red/* exist). Never merged: needs the owner's yes on the exact delete (step install-ps1-red-branches). Nov 5 21:38 CST (triage): the owner ran page item 170 (21:35 CST); git refused every delete as stale, because none of the 136 branches was still on origin (origin has 273 branches, checked 21:40 CST). mutation-ci-report-rec and mutation-ci-report-rec2 are still on origin: they were not in that list. Nov 5 10:21 CST (coordinator): add branches mutation-ci-report-rec and mutation-ci-report-rec2 to the deletes that wait for a session on the owner's computer. Lane branch-cleanup ([ended:lane:-branch-cleanup]), started 10:43 CST by the coordinator. Deletes need a session on the owner's Mac: the cloud proxy refuses ref deletes (HTTP 403, 06:40 CST), and no Mac folder is connected (10:42 CST). Owner task: page item 164. The lane puts the delete command in its PR. Back to todo Nov 2 13:10 CST: its lane wound down at the owner's 12:31 CST instruction; no live lane (roadmap build upkeep). The lane's branch and handoff carry its state. Slice 3a (agent-branch-push): lane [ended:lane:-agent-branch-push], started by the coordinator Nov 3 17:26 CST. Slice 3b waits on page item ... [trimmed to 200 words; full text kept in why]",
@@ -4048,13 +4094,14 @@
     "brief-pointer-from-bin-brief": {
       "blockedBy": [],
       "id": "brief-pointer-from-bin-brief",
-      "note": "Not started: no build until the owner says so. First build act then: probe whether a worktree agent can read ~/.claude/briefs. Ruled option a (ruling own-brief-pointer-a-every-subagent): bin/brief writes a hash-named file for every role, with a PR form (--task, --finding) for fixes with no step; the spawn prompt is `Brief: <path>`; one resolver in guard.py swaps in the body before any check; lane briefs stay inline; roles-brief-contents and session-tiers Delegation duties point to bin/brief first; the guard refusing other briefs lands last. Coordinator's picks (00:10 CST Dec 7, undoable, not owner words, refuter checked): Explore falls under the rule (`--role explore --task` works with no step; resolver keeps the `Audit:` first line). Refuter: printer joins parts word for word and refuses extra input, as task plus plan or question plus options plus lean. Checks: the brief names every check the change hits; the builder runs only hit rows needing no PR body; the lane keeps the full Pick 3 list; no agent-full-lint change. Plan: plans/brief-pointer-from-bin-brief.md (picks at top). Risks: a guard landed before the PR form and resolver raises false alarms; a prompt reader the resolver misses loses round and model checks. Near: step:brief-from-step, step:builder-brief-names-code-check, step:brief-write-needs-writer, step:cheap-lints-killed-reads-pass.",
+      "lane": "local_f06618bc-daf1-4c08-9509-94588f76f3b4",
+      "note": "Card 1474 option d (19:10 CST Dec 30): fill the brief in; refuse only a step or ruling that does not exist. Design: plans/brief-fill-2026-12-30.md. Owner 17:06 CST Dec 30, relayed: sessions, agents and anything that writes briefs are \"forced to use what's mechanically buitl rather than half assing it\", \"under one shared helper umbrella\". Mac lane d93bb859 builds it (19:17 CST): first pull request 6127 (printer for a task with no step, new ruling in decision lane-brief-from-step), then the fill at agent and cloud starts, then other starts after a probe, then the refusal. Near: step:brief-from-step, step:brief-write-needs-writer.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
-      "source": "Coordinator message to triage, 00:07 CST Dec 7; ruling own-brief-pointer-a-every-subagent (option a, relayed)",
-      "status": "todo",
-      "title": "Every subagent brief comes from bin/brief as a pointer file, and the spawn prompt is one line",
-      "updatedAt": "2026-12-07T00:14:24-06:00",
+      "source": "Ruling own-brief-pointer-a-every-subagent (rewritten Dec 30 to card 1474 option d).",
+      "status": "doing",
+      "title": "Every subagent brief is filled in at the start, and only a dead step or ruling is refused",
+      "updatedAt": "2026-12-30T19:20:00-06:00",
       "why": "Hand-written briefs waste tokens even when a guard later refuses them, and the templated brief tool is skipped; the owner wants it mechanised from an earlier level."
     },
     "brief-pr-branch-is-head-ref": {
@@ -4637,13 +4684,13 @@
     "c-ci-reactivate-private-repo-ci": {
       "blockedBy": [],
       "id": "c-ci-reactivate-private-repo-ci",
-      "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none.",
+      "note": "Ported once from the open-work sheet. Lane: Lane worker. State: queued. PR none. Owner, page, 16:52 CST Dec 30: item 1447 a, \"Turn on the Actions access setting\" on the ad blocker repo; his click is not yet seen.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 298, row id C-ci",
       "status": "todo",
       "title": "C-ci reactivate private-repo CI after the CI work",
-      "updatedAt": "2026-12-05T19:17:17-06:00",
+      "updatedAt": "2026-12-30T17:06:02-06:00",
       "why": "C-ci reactivate private-repo CI after the CI work; force ci-hygiene on child repos (owner 13:01 CST Nov 25); decision private-repos-no-ci may be stale: the org gives private repos 50,000 Actions minutes a month [gate: after the CI cut lanes] Owner words kept: \"otherwise tell me which repos are private that can start testing CI -- just degen?\" ; 8c20dc67) \"Owner ruling, 16:18 CST Nov 28: degen is the first private repo to get GitHub-hosted CI back. The pilot is yours to run.\" ; owner typed \"Yes \" at 16:21 CST Nov 28 in the Degen session, closing Degen page item 426 (enable Degen's CI workflows). So decision private-repos-no-ci is stale for Degen; this line's \""
     },
     "c-lag-child-repo-lag-check-q27-5": {
@@ -6723,6 +6770,18 @@
       "title": "A CI job cut at its time cap with failures so far reads red, not only cancelled",
       "updatedAt": "2026-11-09T19:42:00-06:00",
       "why": "Coordinator 19:48 CST Nov 9: in two batch-70 runs (#2470) the job cut at its time cap reported only \"cancelled\", which hid 126 failing waiting-page cases, so the batch read it as a cap problem (step shoot-job-cap)."
+    },
+    "card-answers-into-records": {
+      "blockedBy": [],
+      "id": "card-answers-into-records",
+      "note": "own-brake-reset-shows-for-saved goes into docs/decisions/usage-brake.md (replace the session pick wording; session a045c377 was mailed). own-guard-lets-cd-writes-stay goes into docs/decisions/env-file-stays-unread.md or owner-override.md, wherever frozen-path is decided. 01:19 CST: the guard already refuses writes after cd (mail bfc858bd46f3); session 1fdd9747 corrects draft PR 6058 to match. The brake half is in PR 6056.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Waiting page cards 1443 and 1444, saved 00:52 CST Dec 28",
+      "status": "todo",
+      "title": "Two card rulings are written into their decision records",
+      "updatedAt": "2026-12-28T01:21:00-06:00",
+      "why": "A ruling that lives only in the ruled store is missed by a session that reads the decision record."
     },
     "card-pass-count-unchecked": {
       "blockedBy": [],
@@ -8816,14 +8875,14 @@
       "blockedBy": [],
       "id": "cloud-mod-bands-missing",
       "lane": "",
-      "note": "R41 (owner 13:36 CST Nov 11, \"r41 yes on all\", relayed by the retrospective; plan restart-plan 0f99805, R41 item 7). Keep all 5 mods, 11 skills and shiv-stylisms; fix seven defects. Audit notes: the retrospective's scratchpad, on request. A lane reads one cloud session's debug log to find why mod bands (weather) do not draw on cloud sessions. A platform limit gets a record and an upstream report. Lane prose-unmapped started 07:29 CST Nov 12 (coordinator fan-out, Sonnet, medium). Back to ready 11:50 CST Nov 12: lane fan-prose-unmapped-1 left it unstarted. From card 1170 (closed Dec 24): Ask a refuter, then add the missed file names and ENCRYPTION_KEY to the plain-diff filter and re-measure the hidden-file rate; leave the value-shape misses as their note; name the pick under Done.",
+      "note": "R41 (owner 13:36 CST Nov 11, \"r41 yes on all\", relayed by the retrospective; plan restart-plan 0f99805, R41 item 7). Keep all 5 mods, 11 skills and shiv-stylisms; fix seven defects. Audit notes: the retrospective's scratchpad, on request. A lane reads one cloud session's debug log to find why mod bands (weather) do not draw on cloud sessions. A platform limit gets a record and an upstream report. Lane prose-unmapped started 07:29 CST Nov 12 (coordinator fan-out, Sonnet, medium). Back to ready 11:50 CST Nov 12: lane fan-prose-unmapped-1 left it unstarted. From card 1170 (closed Dec 24): Ask a refuter, then add the missed file names and ENCRYPTION_KEY to the plain-diff filter and re-measure the hidden-file rate; leave the value-shape misses as their note; name the pick under Done. Owner, page, 16:52 CST Dec 30: item 1458 a, yes, build the three leftovers; \"if these are just housekeeping / plumbing gaps then yes it didn't need to ask me\". Pull request 6121 (57195e111) added the plain-diff secret names (card 1170). The weather band cause is still open.",
       "owner": "triage",
       "phase": "next",
       "repo": "shivinate7/claude-settings",
       "source": "owner 2026-11-11 13:36 CST, relayed by the retrospective session",
       "status": "ready",
       "title": "Find why mod bands (weather) do not draw on cloud sessions",
-      "updatedAt": "2026-12-24T16:06:39-06:00",
+      "updatedAt": "2026-12-30T19:44:24-06:00",
       "why": "Mod bands draw locally but not on cloud sessions; the cause is unknown."
     },
     "cloud-mods-before-launch": {
@@ -9305,14 +9364,14 @@
       "blockedBy": [],
       "id": "compaction-audit-before-reply",
       "lane": "session_013NEJL38Umc4M71AwsveFdF",
-      "note": "Todo. Extend the handoff-unread guard so a session's first reply after a compaction is refused until an `Audit:` agent has started. Guard that would have stopped the miss. Check the guard record (building-guard-needs-incident) first: incident = the retro's skipped audit this compaction. Consultant 20:28 CST Nov 13 (20:27; asked for slug handoff-audit-ran; folded here, same family): new incident: runner 10 skipped the Audit: Explore spawn after its compaction at 20:19 CST and nothing caught it. The consultant's variant: a Stop-hook check that an Audit: Explore spawn followed each compaction before the handoff write. The lane picks the hook point (refuse the first reply, or check at Stop before the handoff write); the red case is runner 10's skip. Needs a lane. Coordinator 20:30 CST Nov 13 (20:29): lane started (Sonnet, medium; searches open PRs for a duplicate first), session_013NEJL38Umc4M71AwsveFdF. 23:15 CST Nov 14 (coordinator): stays doing; #3362 conflicts in hooks/guard.py; lane ordered to merge main and re-verify. PR class (triage 11, 22:01 CST Nov 17): unsure; candidate #3362 (merged) from the saved match run, not confirmed.",
+      "note": "Todo. Extend the handoff-unread guard so a session's first reply after a compaction is refused until an `Audit:` agent has started. Guard that would have stopped the miss. Check the guard record (building-guard-needs-incident) first: incident = the retro's skipped audit this compaction. Consultant 20:28 CST Nov 13 (20:27; asked for slug handoff-audit-ran; folded here, same family): new incident: runner 10 skipped the Audit: Explore spawn after its compaction at 20:19 CST and nothing caught it. The consultant's variant: a Stop-hook check that an Audit: Explore spawn followed each compaction before the handoff write. The lane picks the hook point (refuse the first reply, or check at Stop before the handoff write); the red case is runner 10's skip. Needs a lane. Coordinator 20:30 CST Nov 13 (20:29): lane started (Sonnet, medium; searches open PRs for a duplicate first), session_013NEJL38Umc4M71AwsveFdF. 23:15 CST Nov 14 (coordinator): stays doing; #3362 conflicts in hooks/guard.py; lane ordered to merge main and re-verify. PR class (triage 11, 22:01 CST Nov 17): unsure; candidate #3362 (merged) from the saved match run, not confirmed. Dec 30, item 1468 a closed: read-only agents pass the hold.",
       "owner": "triage",
       "phase": "next",
       "repo": "shivinate7/claude-settings",
       "source": "retrospective 12:17 CST Nov 13",
       "status": "doing",
       "title": "The handoff-unread guard refuses a reply until an Audit: agent has started after a compaction",
-      "updatedAt": "2026-11-17T22:01:56-06:00",
+      "updatedAt": "2026-12-30T17:37:05-06:00",
       "why": "Retro 12:17 CST Nov 13: it skipped the post-compaction audit (handoff Next 5, ruling audit-reads-main-every-role) and the owner caught it; no check starts it before the first reply. OWNER FEEDBACK 17:11 CST Nov 14 (process-only, no ruling; owner 17:04 CST Nov 14, relayed verbatim by the consultant): \"can you send out the sonnet agent that diffs your handoff against the transcript for potential gaps, have batch runner, triage, and coordinator do the same\". Triage ran it: one Explore Sonnet agent with the Audit: marker read the transcript from the last compaction marker (boundary line 54114) to the end against the handoff and the record. RESULT: MISSING 6 groups, STALE 6, DONE 3. Top gap: the handoff was 26.5 h stale (written 14:27 CST Nov 13) and held no Nov 14 afternoon facts; the roadmap record was current to 17:05 CST and held nearly everything. The handoff was rewritten whole. Unrecorded before this note: the owner's 16:28 CST words, the stale drafts (170 then; corrected to 541 at 17:26 CST, step stale-draft-sweep), the page size (14.0 MB of 16 MB), and the unconfirmed step matches (both now filed). The same audit is asked of the batch runner and the coordinator by the consultant. 23:12 CST Nov 14 REST read, status unchanged: #3362 is open, draft, dirty, last update 00:20 CST Nov 14 (its body says round 3 PASS; lane lint unknown)."
     },
     "compaction-carry-watch": {
@@ -9424,13 +9483,13 @@
     "compliance-probes-rerun-child": {
       "blockedBy": [],
       "id": "compliance-probes-rerun-child",
-      "note": "Ported once from docs/todo.md item 4 (owner approved the port 17:57 CST Dec 6 2026). Check at port: no step; fb-0359-2 only in todo.md.",
+      "note": "Ported once from docs/todo.md item 4 (owner approved the port 17:57 CST Dec 6 2026). Check at port: no step; fb-0359-2 only in todo.md. Dec 30: card 1451 answered a: rename q_max's 324 long record names (counted on main 9175bf876). Sent to the q_max session and the child-repo lane. Dec 30, item 1451 a closed: q_max session told to rename.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "docs/todo.md at commit bc113357de, item 4",
       "status": "todo",
       "title": "Re-run compliance probes on q_max and mailaudit main; send triage the r1 lanes still open",
-      "updatedAt": "2026-12-06T18:09:47-06:00",
+      "updatedAt": "2026-12-30T17:37:05-06:00",
       "why": "Re-run compliance probes on q_max and mailaudit main; send triage the r1 lanes still open"
     },
     "concept-index-lint": {
@@ -10433,13 +10492,13 @@
     "decision-watch-delete-leftovers": {
       "blockedBy": [],
       "id": "decision-watch-delete-leftovers",
-      "note": "After PR 5444 merges: docs/plans/restart-plan.md:794; builtin-hook-survey.md:25; align-watchers.md:120 and :165; hooks/guard_frozen.py:31 (\"allow and report\"); decisions/stop-guardrail-became-a-command-hook.md (two callers); lint/rule_mechanisms.json:442 and two unused scanners; DECISION_WATCH_MOD_ROW split mode in hooks/decision_watch.py has no caller. Step decision-watch-finds-transcript loses its subject at the same merge: close it then.",
+      "note": "After PR 5444 merges: docs/plans/restart-plan.md:794; builtin-hook-survey.md:25; align-watchers.md:120 and :165; hooks/guard_frozen.py:31 (\"allow and report\"); decisions/stop-guardrail-became-a-command-hook.md (two callers); lint/rule_mechanisms.json:442 and two unused scanners; DECISION_WATCH_MOD_ROW split mode in hooks/decision_watch.py has no caller. Step decision-watch-finds-transcript loses its subject at the same merge: close it then. Done check green on main: #6120.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Lane mods-work (local_0d731ff2), 02:21 CST Dec 23; its review read, not rechecked.",
-      "status": "todo",
+      "status": "done",
       "title": "Stale lines left after decision-watch is deleted",
-      "updatedAt": "2026-12-23T02:21:51-06:00",
+      "updatedAt": "2026-12-30T19:44:24-06:00",
       "why": "The review of PR 5444 found lines that still speak of decision-watch."
     },
     "decision-watch-finds-transcript": {
@@ -10691,13 +10750,13 @@
     "derived-data-gitignore-four-repos": {
       "blockedBy": [],
       "id": "derived-data-gitignore-four-repos",
-      "note": "Ported once from the open-work sheet. Lane: owner. State: waiting on owner. PR none.",
+      "note": "Done Dec 21-28: home, degen and mailaudit ignore DerivedData/ on main; home-live is a checkout of home (installer-spine lane, mail f6c64d4e1462; not re-read).",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 16, row id step:derived-data-gitignore-four-repos",
-      "status": "blocked",
+      "status": "done",
       "title": "PR 4054 merged (install.sh sets Xcode DerivedData to Relative)",
-      "updatedAt": "2026-12-05T19:17:17-06:00",
+      "updatedAt": "2026-12-30T15:41:12-06:00",
       "why": "PR 4054 merged (install.sh sets Xcode DerivedData to Relative); four repos must ignore `DerivedData/` or their worktrees turn dirty: home (ios/HomeApp.xcodeproj), home-live (ios/), degen (native/Degen.xcodeproj), mailaudit (native/Manifest.xcodeproj)"
     },
     "derived-partial-reap-held": {
@@ -11000,6 +11059,21 @@
       "updatedAt": "2026-12-23T13:52:57-06:00",
       "why": "The draft run left a suite to the merge queue by design; the queue then threw the change out and another pull request waited (lane report). Read the record behind the skip first: run 51355637082 logged that merge/test_merge_split_loader.py was reached, not edited, so left to the queue run. Narrow fix: a change to a merge/merge_*.py family file also runs this one suite on the draft (13 seconds on CI, run 51355966820). The miss: PR 5510, queue run 51345166497, 08:09 CST Dec 23. Doing since 11:11 Dec 23 by local_76440a96: written on branch loader-suite-on-drafts. Gap in PR 5536: the suite also imports lint/_test_temp.py and testing/merge_tool_copy.py, so a draft that edits only one of those does not run it until the merge queue."
     },
+    "draft-runs-reached-tests": {
+      "blockedBy": [],
+      "id": "draft-runs-reached-tests",
+      "lane": "session_01CTP6d4TBnt871x2EbBdcnY",
+      "note": "Waits on card 1481; nothing is built before the pick. The card says the second Linux run of an edited test on one draft is removed whichever is picked (build it with the answer). CI lane replay, mail 327f65afa588: red queue runs Dec 25-30, 36 real, 17 in a reached unedited test; touched-tests.py replayed on those and 40 merged PRs; seconds are medians of 40 green queue runs; six jobs, max(longest piece, total/6), no set-up time, so a floor. Code and docs: 14.2 and 23.7 min, 85 and 142 runner min. Code only: 11.4 and 19.7 min, 49 and 118. Draft today: 17.8 and 22.4 min (127 drafts). Draft PR 6148 covers the measuring.",
+      "order": 2303,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "CI speed lane mail 05ff0565c8be, 15:25 CST Dec 30. Debt reached-suite-red-in-queue; decision draft-until-reviewed.",
+      "status": "todo",
+      "title": "A draft also runs the tests that a change reaches but does not edit",
+      "updatedAt": "2026-12-30T20:38:00-06:00",
+      "why": "About half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft found and left out (CI speed lane, 2026-12-30)."
+    },
     "draft-skip-with-foreign-pass-row": {
       "blockedBy": [],
       "id": "draft-skip-with-foreign-pass-row",
@@ -11120,25 +11194,27 @@
     "duo-fold-broken-work-folder": {
       "blockedBy": [],
       "id": "duo-fold-broken-work-folder",
-      "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none.",
+      "lane": "session_01CTP6d6HqXP3KEaBancuFnt",
+      "note": "Ported once from the open-work sheet. Lane: Machine lane. State: queued. PR none. Dec 30 16:43 CST: duo-fold with HINGE unset failed with \"fatal: not a git repository\".",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 528, row id step:duo-fold-broken-work-folder",
-      "status": "todo",
+      "status": "doing",
       "title": "duo-fold broken work folder: bin/duo-fold refuses when $TMPDIR/duo-fold/hinge is not a git repository",
-      "updatedAt": "2026-12-05T19:17:17-06:00",
+      "updatedAt": "2026-12-30T16:46:03-06:00",
       "why": "duo-fold broken work folder: bin/duo-fold refuses when $TMPDIR/duo-fold/hinge is not a git repository; no self-repair (re-clone a broken work folder). A degen spike agent worked around it with its own DUO_FOLD_WORK"
     },
     "duo-fold-hinge-fetch-fails": {
       "blockedBy": [],
       "id": "duo-fold-hinge-fetch-fails",
+      "lane": "session_01CTP6d6HqXP3KEaBancuFnt",
       "note": "Not started; no builder. Gripe, relayed and UNVERIFIED (I read no code): about 23:20 CST Dec 7, Home lane gn-timer-fit took the lease and booted the Duo, but duo-fold folded and shot nothing; the lane worked around it with HINGE=~/.local/bin/hinge. Resource Manager read of origin/main, nothing run: in bin/duo-fold an unset HINGE means fetch the pinned hinge (repo artemnovichkov/hinge, sha afb8f0bd, v0.3.0), so preferring an installed hinge departs from current behaviour and needs the owner or decision duo-fold-tool (not read). The fetch failure itself is undiagnosed: network, or the work folder ${TMPDIR:-/tmp}/duo-fold. Possible overlap, not read: step duo-fold-broken-work-folder (todo; refuses when the work folder's hinge is not a git repository), step duo-fold-shared-tool; debts duo-fold-pin-bump-stale-clone and duo-fold-test-trips-rm-shim. First act: run bin/duo-fold with HINGE unset on the Mac, capture the fetch error, then read decision duo-fold-tool. If the cause is the work folder, fold this into duo-fold-broken-work-folder. Any default change for the installed hinge goes to the owner as a page item. Second incident, relayed by the Resource Manager: about 05:48 CST Dec 10 a Mailaudit lane's duo-fold could not fetch the hinge, and the Duo was left at 85.4 degrees portrait, not folded, for the next user. 3rd incident 16:55 CST Dec 10 (Resource Manager): hold ended at 55 s, no shots. Cause reported, unchecked: broken clone at $TMPDIR/duo-fold/hinge. Fix: detect and rebuild it.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Home Coordinator via the Resource Manager (local_cfb9b242-2890-40cf-a028-0c2c846955d9), 23:21 CST Dec 7; unverified by triage",
-      "status": "todo",
+      "status": "doing",
       "title": "duo-fold fetches its hinge tool from the network, the fetch fails, and nothing is folded or shot",
-      "updatedAt": "2026-12-10T16:57:05-06:00",
+      "updatedAt": "2026-12-30T16:46:03-06:00",
       "why": "A Duo run holds the lease and boots the Duo but folds nothing, and lanes work around it with their own copy of hinge."
     },
     "duo-fold-shared-tool": {
@@ -11262,6 +11338,18 @@
       "title": "Step records name no ended session by id",
       "updatedAt": "2026-11-12T13:58:22-06:00",
       "why": "A step note named triage 6 by session id, and a lane wrote to that ended session as triage (coordinator 08:57 CST Nov 12). An id in a record wakes a dead session; R22 point 3 names page items, briefs and handoffs, and the coordinator extends it to step records."
+    },
+    "enqueued-claim-reads-timeline": {
+      "blockedBy": [],
+      "id": "enqueued-claim-reads-timeline",
+      "note": "merge 5999 --confirm printed enqueued at 05:16 while the failed entry was still listed; GitHub removed it at 05:18 and no add followed. Queued again at 05:20.",
+      "phase": "later",
+      "repo": "swlshiv/claude-settings",
+      "source": "triage session_017No8sevQdBeDWAJ3Ggdver, 05:16 CST Dec 28",
+      "status": "todo",
+      "title": "The merge tool says enqueued only when the queue holds the new entry",
+      "updatedAt": "2026-12-28T05:22:00-06:00",
+      "why": "A session reports a re-queue that did not happen, and the pull request sits unmerged."
     },
     "env-child-followups": {
       "lane": "",
@@ -11627,6 +11715,20 @@
       "title": "A PR whose owner quotes match the feedback log word for word skips the review round",
       "updatedAt": "2026-12-06T14:48:29-06:00",
       "why": "Owner 15:22 CST Nov 10 (R7, relayed by the retrospective session): \"this is very key yes\"."
+    },
+    "extensions-reload-check": {
+      "blockedBy": [],
+      "id": "extensions-reload-check",
+      "note": "The owner reloads them (card 1461). That session then checks all 13 extensions. Dec 30 16:38: he reloaded them (card 1461 closed); the Mac session checked Dame Dayo Toggle and Interception run 2026.1228.51. Its check of all 13 is not reported yet.",
+      "order": 2307,
+      "owner": "owner",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mail cdbaf57040b3 from Mac session local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e; page card 1461.",
+      "status": "todo",
+      "title": "Reload two Chrome extensions, then check all 13",
+      "updatedAt": "2026-12-30T16:40:38-06:00",
+      "why": "Dame Dayo Toggle and Interception still ran November worker code on Dec 30."
     },
     "extras-page-urls-not-found": {
       "blockedBy": [],
@@ -12796,6 +12898,18 @@
       "updatedAt": "2026-11-10T11:20:00-06:00",
       "why": "Lane bg-tail-loses-verdict ([ended:Lane:-bg-tail-loses-verdict]), 16:49 CST Nov 8; Merge after: #2269 (frozen-crash-residuals, round 3 PASS, net value positive). (1) Test gap: no row feeds a write through a load of a capped name. The mutant \"_py_load_is_harmless returns True\" (hooks/guard_core.py about line 2634) turns 0 of 58 rows red. Suggested row 59: 60 `/ \"a\"` links, then p = v59 / \".claude\" / \"hooks\" / \"x.py\" and open(p, \"w\"), want deny. (2) Speed: _py_cap_hit_is_harmless (about lines 2610-2632) judges every load at each cap hit, which is quadratic. 2000 pairs of `p = p / \"x\"` and `print(p)` take 17.7 s against 4.7 s on the base, and reach the 60 s timeout near 4000 lines. Fix: judge each target name once per script. (3) False alarm: foo(p) on a capped name, with frozen text elsewhere, is denied; it needs a chain of 50 links or more. (4) Miss on head, base and main: _crash_parts_hit (hooks/guard_frozen.py about lines 960-990) skips slash-prefixed parts. Repro: 60 x `p += \"/.\"`, then \"/.claude\", \"/hooks\", \"/x.py\", then open(p, \"w\"), which is allowed. (5) False alarm, also on the base: an unused 10-link chain under ~/.claude/hooks plus a print is denied."
     },
+    "frozen-path-after-cd": {
+      "blockedBy": [],
+      "id": "frozen-path-after-cd",
+      "note": "Card 1446 b (16:52 CST Dec 30): \"No, keep as it is\". The guard is not widened. Pull request 6125 records it (mail dfbc5b732557); close this step when 6125 merges. 6125 merged 19:30 CST Dec 30. Done check green on main: #6125.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mac session 1fdd9747, mail 1324a6e9471a, Dec 28",
+      "status": "done",
+      "title": "The guard refuses the other commands that change live files after a cd",
+      "updatedAt": "2026-12-30T20:38:00-06:00",
+      "why": "His answer, card 1446 b, is filed in pull request 6125."
+    },
     "frozen-path-mutant-install": {
       "lane": "",
       "note": "First act: trace which reader fired, and whether the mutant writes the real installed config. The test is meant to use its own temp HOME. If it does write the real config, the guard is right and the test is the defect. Done check: a red test where that red run passes, while a run that writes the installed config is still refused. Not part of frozen-path-verdict-wrapper (#2060 fixes a quoted leading assignment; that lane declined, 08:58 CST). Filed by triage 09:00 CST Nov 8. Sent by the coordinator 09:01 CST Nov 8 to lane bg-tail-loses-verdict, which hit it. Sighting (lane revive-1042, [ended:lane:-revive-1042-coordinator-scope], 15:09 CST Nov 8): scratch folders for mutant copies need a unique name per agent, or two agents collide. The lane confirms scope. Sighting 17:52 CST Nov 8 (lane [ended:Lane:-archive-guard-windows-fixture-(-2224)], #2224 CI fix, via the coordinator): a test-author's read-only run `GUARD_UNDER_TEST=<scratchpad>/control-copy/hooks/guard.py GUARD_FAMILY=... verdict python3 hooks/test_guard.py` was refused as frozen-path while the control copy was byte-identical to hooks/guard.py; the same command with a one-line-mutated copy was allowed. Suspected cause, unverified: guard_frozen matches the copy's bytes. Same class as this step (env var points a read-only test run at a scratchpad copy), not resolve-vars-quote-split. Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was [ended:Lane:-bg-tail-loses-verdict]). Sighting, coordinator 17:01 CST Nov 12 (lane cloud-hooks-stale-copy): possible false alarm, the frozen-path guard refused one mutant proof on a scratch-copy seam; unreproduced.",
@@ -12850,13 +12964,13 @@
     "frozen-timeout-python": {
       "blockedBy": [],
       "id": "frozen-timeout-python",
-      "note": "Page item 1424: Yes, wider. Owner, in the guard lane chat (local_4d5e8286), relayed by mail 02b3260b7583: 14:13 CST Dec 27 \"Yes approved, should it just be python or further?\", 14:17 CST on every wrapper and script language \"Yes, all of them\". Ruling home: docs/decisions/env-file-stays-unread.md on branch lane/wrapped-script-reader.",
+      "note": "Page item 1424: Yes, wider. Owner, in the guard lane chat (local_4d5e8286), relayed by mail 02b3260b7583: 14:13 CST Dec 27 \"Yes approved, should it just be python or further?\", 14:17 CST on every wrapper and script language \"Yes, all of them\". Ruling home: docs/decisions/env-file-stays-unread.md on branch lane/wrapped-script-reader.\nDone check green on main: #6000 (0b3fba557)",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Helper-guardrails lane, mail 0f7c556cd133, 13:54 CST Dec 27; note frozen-timeout-python-heredoc on pull request #5930.",
-      "status": "doing",
+      "status": "done",
       "title": "A script that timeout hands to python3 is not read as shell commands",
-      "updatedAt": "2026-12-27T14:22:16-06:00",
+      "updatedAt": "2026-12-28T00:50:00-06:00",
       "why": "Sessions run scratch scripts without a false refusal."
     },
     "full-read-before-cross-branch-push": {
@@ -13687,13 +13801,13 @@
     "grants-list-rulings-dec21": {
       "blockedBy": [],
       "id": "grants-list-rulings-dec21",
-      "note": "23:36 CST Dec 21: C11 and C13 drop from the list; C15 cut the rule line to a few words (CLAUDE.md git-never-merge-failing-ci, edit not queued yet); he wants the hand-edit loosening ruling removed (record change not queued yet); C19 he asked the session to make the edit and will merge it. C17 and C18 asked back as cards round-four and net-value-judge. C12, C14, C16, C20 still open. Also walk the used-up one-time grants with the owner (the grants review session counts 21, unchecked; mail c748b1f2ffe0). 18:28: both run and helper limits stay (own-keep-both-run-limits). 14:29 CST Dec 27: the 23 deletes and 43 trims are approved, and the grants review session does them (owner, typed in its chat, relayed: \"gotcha do so\"). List: handoff/grants-review/used-up-grants.md on branch claude/exciting-faraday-grnoi9.",
+      "note": "23:36 CST Dec 21: C11 and C13 drop from the list; C15 cut the rule line to a few words (CLAUDE.md git-never-merge-failing-ci, edit not queued yet); he wants the hand-edit loosening ruling removed (record change not queued yet); C19 he asked the session to make the edit and will merge it. C17 and C18 asked back as cards round-four and net-value-judge. C12, C14, C16, C20 still open. Also walk the used-up one-time grants with the owner (the grants review session counts 21, unchecked; mail c748b1f2ffe0). 18:28: both run and helper limits stay (own-keep-both-run-limits). 14:29 CST Dec 27: the 23 deletes and 43 trims are approved, and the grants review session does them (owner, typed in its chat, relayed: \"gotcha do so\"). List: handoff/grants-review/used-up-grants.md on branch claude/exciting-faraday-grnoi9. Dec 30: PR 6070 did the deletes and trims. Checked: the hand-edit loosening ruling is superseded, and the never-merge line on main is already short. Stays open for the picks listed above.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "grants-list session message to triage, 16:45 CST Dec 21",
       "status": "doing",
       "title": "Seven grant questions from the grants-list session await the owner",
-      "updatedAt": "2026-12-27T14:30:41-06:00",
+      "updatedAt": "2026-12-30T16:29:32-06:00",
       "why": "Grants-list session, 16:45 CST Dec 21, relayed. Seven points (B1 to B7) where a file or setting disagrees with a rule or holds no owner words: the required check on main, the relayed-yes line, cloud merging, the gh pr merge allow line, python3 -c and node -e, the state-changing and Microsoft 365 read tools, and auto-mode entries with no owner words. The owner answers in that session's chat, and it passes each ruling on. It changes no record meanwhile. Its reads are its report, not checked by triage.\n\nOlder note text (moved Dec 21): Home for the grant page cards. 17:16 CST Dec 21 (grants-list session, relayed): his typed answers filed as rulings own-grant-no-prompt-tools-keep-all, -auto-mode-entries-approved, -relayed-yes-line-rewrite and -cloud-merging-allowed; cards 1221, 1222 and 1218 closed. Card 1216 (required check) not yet a pick: he wrote \"There's no reason to repeat something in prose that's been required mechanically\" and that red code is relatively allowed on main, which does not mean GitHub requires the check. Cards 1219 (\"what's the need to say this at all then?\") and 1220 (\"context on this?\") are his questions, not picks. Owner of the plan: the grants-list session local_4a1b912b.\n\nOlder note text (moved Dec 21): 19:57 CST Dec 21 (grants-list session, relayed): cards 1216, 1219, 1220 and 1224 answered and closed (rulings own-required-check-stays-text-goes, own-gh-pr-merge-allow-line-kept, own-python-node-no-prompt-kept, own-loosening-hand-edit-is-permission-settings-only). Card 1223 closed: the session says decision claude-md-shrink already covers it. Still to build: delete the required-check text, rewrite the relayed-yes line. Six more questions (B9 to B14) are cards 1231 to 1236.\n\nOlder note text (moved Dec 21, 20:37): 20:03 CST Dec 21: cards 1231, 1232, 1233, 1235, 1236 answered in the grants-list chat and closed in git (rulings filed); card 1234 (macOS runs) is open, his reply was a question. 20:04 CST: at his word the grants-list session's record writers draft PRs for the required-check text, the relayed-yes line and the cloud-merge bar text; queue no lane for those.\n\nOlder note text (moved Dec 21, 21:21): 20:36 CST Dec 21: cards 1234 and 1237 to 1242 answered in the grants-list chat; rulings filed. That session opens one PR for the records of 1234, 1237, 1238, 1240, 1241, and starts the keep-going log review. 1242 is step overloaded-start-stops. Its next batch, keep items C1 to C10 of the live list, is card 1243. Its record writers also draft PRs for the required-check text, the relayed-yes line and the cloud-merge bar; queue no lane for those.\n\nBatch 1246, asked in the grants-list chat 21:32 CST Dec 21 (keys a keep all ten, lean; b change some): C11 stable moves only on green. C12 merge alone or combined, whichever is faster. C13 a coordinator, triage or consultant merges its own small docs or rule-text PR. C14 a lane posts its review record with no ask. C15 no merge of a PR whose own run is red. C16 main moves only by PR. C17 no review round 4 without his grant. C18 a part with negative net value never lands. C19 no auto-mode entry lets a session approve or review a PR on GitHub. C20 no lane-lint merge where main has a merge queue.\n\nThat session also reports, unchecked by triage: the private-repos hold in the 'Lane Own Merge' entry of settings.json and in docs/decisions/standing-merge-grant.md lines 7, 16 and 55 is stale, and no session or PR covers it. The settings entry is not reworded without asking him.\n\n22:40 CST Dec 21: card 1250 asks who merges PR 5288 (grants-list session, slug merge-pr-5288). Its note: .claude/CLAUDE.md:29 and auto-mode-owner-acts.md:106 (on PR 5288's branch) list what the live entries still refuse as if complete; settings.json:114-115 also refuses a relayer without the named lease, and any other act. Whoever edits settings.json for it updates relayed-grant-read-from-page.md:23 and session-tiers.md:19 in the same change.\n\nOlder note text (moved Dec 21, 23:22): 21:21 CST Dec 21: card 1243 answered 'keep all 10' (own-grants-keep-c1-to-c10). Its next batch, items C11 to C20, is card 1246. That session still owes one PR for the records of cards 1234, 1237, 1238, 1240, 1241, drafts for the required-check text, relayed-yes line and cloud-merge bar, and starts the keep-going log review.\n\nOlder note text (moved Dec 21, 23:47): 23:21 CST Dec 21: he approved a session merging PR 5288 (card 1250 closed; own-session-merges-pr-5288); he called the 'Dec 11 hand edit' premise wrong. C19: lift it, his hand edit (card 1252). Card 1251 asks the net-value test. His questions, not rulings: C11 'why is this in grant/limit?'; C13 'this is so random/specific? i dont see the value of this?'; C15 'is this still accurate?'; C17 'does having this written here make sense'; C18 'does this make sense to leave soemthing so vague'. C12, C14, C16, C20 still open."
     },
     "grants-read-from-main": {
@@ -13986,6 +14100,18 @@
       "title": "The fix check on a guard or check PR runs on sonnet",
       "updatedAt": "2026-11-10T11:20:00-06:00",
       "why": "A stronger read on the riskiest fixes."
+    },
+    "guard-gap-claim-reads-whole-guard": {
+      "blockedBy": [],
+      "id": "guard-gap-claim-reads-whole-guard",
+      "note": "A session reported a gap from one check function, not the whole guard, and the owner answered two cards (1444, 1446) on wrong measures (mail dfbc5b732557).",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mac session local_4d5e8286, mail dfbc5b732557, Dec 30",
+      "status": "todo",
+      "title": "A reported guard gap is measured against the whole guard",
+      "updatedAt": "2026-12-30T19:30:33-06:00",
+      "why": "A mistake with no guard yet."
     },
     "guard-git-reset-path": {
       "lane": "session_013NEJL3ZjZdzrS8tBezxY85",
@@ -14791,14 +14917,14 @@
     "handoff-audit-prepared-list": {
       "blockedBy": [],
       "id": "handoff-audit-prepared-list",
-      "lane": "session_017No8sfgYxnk9ZcJNywbKW2",
-      "note": "Refuter verdict 04:4x CST Dec 25: fix, then one trial audit with a hand-made list before any build. Fixes: say the PR list is not complete (the scan misses gh api creates); pass flows= so running workflows are listed; the list carries its time. Owner asked 14:56 CST Dec 26 about the audit's own speed; a planning lane starts (ruling: plan and refuter first, one trial audit before a build). Dec 27 15:58 CST, page item 1398: \"Ok so make a session to tackle that first?\" Lane started: session_017No8sfgYxnk9ZcJNywbKW2. 16:05 CST (lane, relayed): planned and refuted; saving expected small (unmeasured); the trial needs a transcript on the owner's computer, so the prompt is on page item 1398. Separate gap the lane found: the opened-PR scan misses gh api creates; hooks/guard_merge.py _gh_is_create already parses them. Dec 27 18:42 CST, owner on card 1431: \"Have it fix the gaps in the audit first. Then, even if the savings are marginable IF there's a way to mechanically get the audit done marginally faster let's do it?\" So the opened-PR scan is fixed first, then the faster audit is built. Sent to the trial session d93bb859 (mail 98fe391262d5).",
+      "lane": "local_d93bb859-eb3c-4f2d-9793-09b23f7e5865",
+      "note": "Refuter 04:4x CST Dec 25: fix, then one trial audit with a hand-made list before any build. The list says its PR list is incomplete, lists running workflows (flows=) and carries its time. Owner asked 14:56 CST Dec 26 about the audit's own speed; a planning lane starts (ruling: plan and refuter first, one trial audit before a build). Dec 27 15:58 CST, page item 1398: \"Ok so make a session to tackle that first?\" Lane started: session_017No8sfgYxnk9ZcJNywbKW2. 16:05 CST (lane, relayed): saving expected small (unmeasured). The lane found the opened-PR scan misses gh api creates; hooks/guard_merge.py _gh_is_create already parses them. Dec 27 18:42 CST, owner on card 1431: \"Have it fix the gaps in the audit first. Then, even if the savings are marginable IF there's a way to mechanically get the audit done marginally faster let's do it?\" So the scan is fixed first, then the faster audit is built (mail 98fe391262d5). Dec 30 16:12: three blind refuters refused the shorter routes (card 1445 stays No). The lane builds a ready-made transcript reader for the audit. Stays open past PR 6117 (the reader, in review, relayed). Owner 17:03 CST Dec 30, relayed: \"mechanize a transcript reader dont just build it ensure that's what has to be used rather than relying on calling it by memory (ignore if ure already dooing that)\". A second PR makes its use certain. Dec 30, item 1439 b closed: audit stays high effort; he wants more ideas, and on when its preparation starts.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Owner, chat, 03:54 CST Dec 25, replying to the ideas for waiting page card 1398.",
       "status": "doing",
       "title": "A script prepares the list the handoff audit checks",
-      "updatedAt": "2026-12-27T18:46:00-06:00",
+      "updatedAt": "2026-12-30T17:37:05-06:00",
       "why": "The audit reads the transcript from scratch."
     },
     "handoff-audit-reads-since-last": {
@@ -15028,7 +15154,7 @@
     "handoff-stale-guard": {
       "blockedBy": [],
       "id": "handoff-stale-guard",
-      "note": "Doing. Lane started 11:25 CST Nov 15 by the coordinator (relayed, not read by triage); lane id not relayed. Guard or check: yes. Sonnet round 1. Filed 11:28 CST Nov 15. PR class (triage 11, 22:01 CST Nov 17): none; no PR text names this step. Dec 24: claude-settings#5619 merged 01:48 CST (78577309570) and fixes the size bucket staying at -1. Left open: the title's second part, a Stop refusal after a merge, ruling relay or role change, is not checked against that merge.",
+      "note": "Doing. Lane started 11:25 CST Nov 15 by the coordinator (relayed, not read by triage); lane id not relayed. Guard or check: yes. Sonnet round 1. Filed 11:28 CST Nov 15. PR class (triage 11, 22:01 CST Nov 17): none; no PR text names this step. Dec 24: claude-settings#5619 merged 01:48 CST (78577309570) and fixes the size bucket staying at -1. Left open: the title's second part, a Stop refusal after a merge, ruling relay or role change, is not checked against that merge. Dec 30 18:07, item 1471 b+e: the audit re-reads changeable claims, a script prints current facts, notes copy less; he asks to make \"record the lookup\" mechanical. Planning; builds after PR 6117. Dec 30 19:10: he said yes to C as a flag. Design: plans/stale-facts-2026-12-30.md.",
       "owner": "coordinator",
       "phase": "now",
       "priority": "now",
@@ -15036,7 +15162,7 @@
       "source": "Coordinator 11:25 CST Nov 15 (relayed; not read by triage)",
       "status": "doing",
       "title": "Handoff stale-guard: why the Stop nudge bucket stays -1 after a compaction, and a Stop refusal when a merge, ruling relay or role change landed after the handoff's last write (guard or check)",
-      "updatedAt": "2026-12-24T01:57:30-06:00",
+      "updatedAt": "2026-12-30T19:13:00-06:00",
       "why": "Coordinator 11:25 CST Nov 15 (relayed; not read by triage): started on the consultant's order of 11:24 CST. The owner's issue was raised through runner 10 at 11:20 CST: why the Stop nudge bucket stays -1 after a compaction, plus a Stop refusal when a merge, ruling relay or role change landed after the handoff's last write. Guard or check: yes. Sonnet, round 1. Lane id not relayed. Cause and size: unmeasured by triage. Related step: cloud-precompact-handoff-stale (not read for this filing).\n\n11:28 CST Nov 15 (coordinator, relayed; not read by triage): lane handoff-stale-guard started. The same message started `stable-refresh-local` (see step stable-refresh-mid-session)."
     },
     "handoff-to-runner-refused": {
@@ -16020,13 +16146,13 @@
     },
     "intercom-pane-direction": {
       "blockedBy": [],
-      "note": "Page card 1209 holds the pick, a (recommended) Message first or b Tally first. Not built. He picked message first at 21:08 CST Dec 21 (own-intercom-pane-message-first).",
+      "note": "Page card 1209 holds the pick, a (recommended) Message first or b Tally first. Not built. He picked message first at 21:08 CST Dec 21 (own-intercom-pane-message-first). Owner, page, 16:52 CST Dec 30: item 1459 b, no (a resumed conversation is not skipped); item 1460 a, intercom stays outside the SendMessage guards, nothing built.",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "message from lane intercom, Dec 20 2026 (relayed; branch read on origin)",
       "status": "doing",
       "title": "The /intercom pane is built message first or tally first",
-      "updatedAt": "2026-12-21T21:09:29-06:00",
+      "updatedAt": "2026-12-30T17:06:02-06:00",
       "why": "Lane intercom (local_2dd321a2-61c1-4df7-993c-e4e4aaa37549), relayed 14:14 CST Dec 20: it needs the owner's pick of the pane direction before it builds. Mockups and notes are on origin/intercom-pane at 84abe33a15d (docs/design/intercom-pane-a.html, intercom-pane-b.html, intercom-pane-notes.md). The pane is read-only because a press carries no origin."
     },
     "ios-27-2-duo-install": {
@@ -16284,6 +16410,20 @@
       "title": "item-search reads the .py cases in --in folders",
       "updatedAt": "2026-12-06T17:56:39-06:00",
       "why": "shared-job-finder waits on it."
+    },
+    "items-get-own-agent": {
+      "blockedBy": [],
+      "id": "items-get-own-agent",
+      "note": "Page card asks how to fix the habit. Nothing built. Dec 30 19:10: card 1472 a (a mod cuts the do-it-yourself lines from the agent tool text). Card 1475: \"Make the full opening\" (19:11, typed in session_01CTP6d3hUjRjdWfw95J9mLv), which is building it.",
+      "order": 2306,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Owner, 16:57 and 17:20 CST Dec 30; workflow and refuter on the session's own calls.",
+      "status": "todo",
+      "title": "Each new item that needs facts goes to its own agent",
+      "updatedAt": "2026-12-30T19:13:00-06:00",
+      "why": "Triage works comments, answers and mail one after another instead of handing them out."
     },
     "job-cap-expressions": {
       "lane": "",
@@ -17272,7 +17412,7 @@
       "blockedBy": [],
       "id": "lane-brings-main-in-when-behind",
       "lane": "session_017No8scZWiuMC217EXD3QP7",
-      "note": "Todo, consultant to size. The manual part (the coordinator asks the other sessions to update their checkouts when there is no conflict) is with the coordinator. Open: whether this is a hook that runs inside a lane that is already running, or a line in the lane brief; unmeasured. A timer is not allowed (rule outcomes-mechanize-rules). Whether #3552 already covers part of it was not read by triage 9. Dec 27 15:57 CST, page item 1108, his comment: \"Ok let's definitely execute so not B, kinda A, but Have the plan run through 2-3 refuters first and then we go from there\". Planning lane started: session_017No8scZWiuMC217EXD3QP7.",
+      "note": "Todo, consultant to size. The manual part (the coordinator asks the other sessions to update their checkouts when there is no conflict) is with the coordinator. Open: whether this is a hook that runs inside a lane that is already running, or a line in the lane brief; unmeasured. A timer is not allowed (rule outcomes-mechanize-rules). Whether #3552 already covers part of it was not read by triage 9. Dec 27 15:57 CST, page item 1108, his comment: \"Ok let's definitely execute so not B, kinda A, but Have the plan run through 2-3 refuters first and then we go from there\". Planning lane started: session_017No8scZWiuMC217EXD3QP7. Dec 28: the telling part merged (#6052, 567c11b02). Not built: a lane bringing main in itself. Dec 30, item 1455 a closed: plan bringing main in, refute it, show him before any build. Dec 30 17:48, item 1473 b: the warning also says when main now clashes; nothing else. Building.",
       "order": 244,
       "owner": "consultant",
       "phase": "next",
@@ -17280,7 +17420,7 @@
       "source": "Consultant message to triage 9, 09:54 CST Nov 17. Searched steps by words at 09:54 CST: hand-in-merges-main-first (a lane merges main before it hands a PR in; narrower, no PR), lane-lint-merges-main (#3552, lane lint merges main for the caller) and merge-main-head-check (proves a hand-off head holds main) are related; none says a lane keeps itself current while its PR waits. Filed by triage 9.",
       "status": "doing",
       "title": "A lane whose PR goes behind main or dirty brings main in itself when there is no conflict",
-      "updatedAt": "2026-12-27T16:00:16-06:00",
+      "updatedAt": "2026-12-30T17:50:17-06:00",
       "why": "Owner ask, word for word, 09:53 CST Nov 17, relayed by the consultant at 09:54 CST (not read by triage 9 in his own message): \"Those sessions should've brought in main on their own then to update no? I understand maybe it mechanically could'nt be done and that's what you're solving right now, but can you at least then message coordinator ot message the other sessions to just gently update their checkouts manually if there's no conflict? Am i making sense here\". The consultant sent the manual part to the coordinator. This step is the lasting part: a lane whose PR goes dirty or behind main brings main in itself when there is no conflict."
     },
     "lane-by-slug-fix-in-guard-cite-p": {
@@ -18284,6 +18424,18 @@
       "updatedAt": "2026-11-16T15:58:00-06:00",
       "why": "Consultant relay 15:59 CST Nov 16, from the coordinator at 15:48 CST on PR 3570: a lane's --ready call is refused when the pull request's head is a replacement branch rather than its step's lane branch. PR 3592 allows a lane's ready mark only when the head is the step's own lane branch (either head form)."
     },
+    "lane-refusal-names-the-command": {
+      "blockedBy": [],
+      "id": "lane-refusal-names-the-command",
+      "note": "hooks/guard_merge.py _step_note returns only \"For this session, no lane step is on record.\" when no step is recorded, and names `merge --role lane --step <slug>` only when another step is recorded. Lanes of #6020 and #6033 gave up on it. Triage's lane briefs also left the command out; name it in each brief. Lane started 00:26 CST Dec 28: session_017No8sdYKZaQbK36tREVHdJ.\nDone check green on main: #6053 (e033bcc4a)",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Owner, ask ask-my6otf7ds6, 20:58 CST Dec 27",
+      "status": "done",
+      "title": "A lane refused a merge is told the command that records its step",
+      "updatedAt": "2026-12-28T02:13:00-06:00",
+      "why": "Cloud lanes hand their pull requests to triage because the refusal does not say how to fix it."
+    },
     "lane-reply-past-ruling": {
       "blockedBy": [],
       "id": "lane-reply-past-ruling",
@@ -18559,14 +18711,14 @@
     "lanes-clash-same-files": {
       "blockedBy": [],
       "id": "lanes-clash-same-files",
-      "lane": "session_017No8sgtmiaXzoCUXiPVFRq",
+      "lane": "session_01CTP6d68vysd8a2SFijRV1E",
       "note": "A planning session talks with him in its own chat; nothing is built until he agrees the plan. Today merge --ready refuses an open-PR clash, which is after the work is done. Card 1413: option a (ruling own-same-files-check-stops-real-clashes); find the gap and remold. Dec 27 15:57 CST, page item 1414: \"Let's spawn a session get 2-3 planners and refuters on it and go from there. I definitely want this addressed.\" Lane started: session_017No8sgtmiaXzoCUXiPVFRq.",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "Owner, 14:41 CST Dec 26, on triage's answer: \"This needs to be mechanically addressed. Spawn a session to discuss this with me to finalize a proper plan.\"",
       "status": "doing",
       "title": "A new session is not started into files a live session is already changing",
-      "updatedAt": "2026-12-27T16:00:16-06:00",
+      "updatedAt": "2026-12-30T15:12:00-06:00",
       "why": "Two lanes changed the mail code at once; #5907 then had to wait for #5908."
     },
     "lanes-merge-own-pr-text": {
@@ -20106,6 +20258,18 @@
       "updatedAt": "2026-12-26T14:45:47-06:00",
       "why": "Mail to an old session's address is stranded when another session takes the role over."
     },
+    "mail-waiter-listens-longer": {
+      "blockedBy": [],
+      "id": "mail-waiter-listens-longer",
+      "note": "docs/decisions/session-messages.md: restart at most once after exit 3; default 6600 s under the 2 hour cap. The owner rejected a send_message doorbell, so the route stays the mail waiter.\nCard 1441, 00:53 CST Dec 28: \"ok go test D\". Test lane session_017No8scWSfmbydvut4HUNeJ (test only).\n01:00 CST Dec 28, mail eace157c5f13: CANNOT TEST, git-mail does not load in cloud sessions; the environment's setup copy predates f6a3e4378. Rebuild it as PR 5751 did (date comment on line 1 of the setup script, update_environment), then rerun: receiver runs `mail wait --max-seconds 1` twice, ends its turn, gets one mail. Dec 30 17:31, item 1441: \"ok so close the question\". Mail lane decides.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Owner, asks ask-my6p1k6ym3 and ask-my6w9w9dw2, Dec 27 and 28",
+      "status": "blocked",
+      "title": "A session waiting on the owner keeps listening past two timeouts",
+      "updatedAt": "2026-12-30T17:37:05-06:00",
+      "why": "Waits for the owner to approve a rebuild of the cloud setup copy."
+    },
     "mail-waiter-restarts-itself": {
       "blockedBy": [],
       "id": "mail-waiter-restarts-itself",
@@ -21091,8 +21255,8 @@
       "repo": "shivinate7/claude-settings",
       "source": "retrospective 09:57 CST Nov 13",
       "status": "done",
-      "title": "Each batch merge mails every live session to refresh",
-      "updatedAt": "2026-11-15T23:06:19-06:00",
+      "title": "Replaced: merges refresh sessions through PR 3487, not by a mail to each",
+      "updatedAt": "2026-12-30T15:41:12-06:00",
       "why": "Owner 09:57 CST Nov 13 (via the retrospective): \"we need to have some sort of auto update upon merge or something ... to ensure checkouts / sessions stay current\". Start and owner prompts are the only refresh points today. Coordinator 00:57 CST Nov 15 (consultant 00:58): two lanes, both doing, started 00:56 CST, rebasing the open drafts. Lane cloud-hooks-stale-copy session_013NEJKzpBdiBYXja9cj5CoP carries #3020 (step field pr; REST 00:5x: open draft, head bc0b812ec521, mergeable_state dirty). Lane fast-forward-clean-start session_013NEJL1gBhLAKfnu1hoQKiy carries #3141 (open draft, head 07d1af67675f, dirty, review round 1 FAIL, fixes and round 2 pending per its PR body); the step has one lane and one pr field, so the second is held here. Both ids checked with get_session at 00:5x CST. The earlier lane session_013NEJL1XsPHDPWTxgsd5oS5 is replaced. 01:45 CST Nov 15: lane cloud-hooks-stale-copy (#3020) pushed head 9f8d1ead after the conflicted merge of main; its first fix check on 4c40d80e FAILED (caseK14 red, fixed in 9f8d1ead), the second on 9f8d1ead PASSED and is the only one posted (review record comment 6891202935). GitHub 01:44 CST: open draft, head 9f8d1eadc103, mergeable state unstable, base db3134aba78d (main moved since). Main's pr-review-record line 131 gives a fix after a FAIL fix verifier the fresh full review; no ruling covers a PASS after an earlier unposted FAIL. The lane recommends its posted PASS stands; the coordinator (01:43 CST) recommends one fresh full review at the live head, the route given to PRs 3465 and 3472. Owner item 866 (pick-3020-unposted-fail-fix) posted; b starred as the coordinator's recommendation; nothing parked on it.\n\n02:34 CST Nov 15: the coordinator relayed \"#3141 done\" (runner 10's read). GitHub 02:34 CST: #3141 is an open draft, head e9484864e5ec, not merged (see step fast-forward-clean-start). So the #3141 part of this step has not landed; #3020 is also still open. Step stays doing.\n\n02:38 CST Nov 15 (coordinator 02:40 CST, relayed): '#3141 done' meant runner 10's `merge --reviewed` row reads \"done: round 1 FAIL, fix check passed\" at head e9484864e5ec: that is review state, not a merge. PR #3141 is an open draft (triage REST 02:34 CST: head e9484864e5ec, not merged), with no replacing PR. This step stays doing.\n\n02:49 CST Nov 15 (coordinator, relayed; triage read no code): lane cloud-hooks-stale-copy ran the fresh full review on #3020 (Sonnet, PASS at head 7f71cf292b17, no safety hole, so option b of owner item 866 was carried out). GitHub 02:49 CST: #3020 open draft, head 7f71cf292b17, mergeable clean, base ef36c765df2d, 13 files, 27 commits. Coordinator pick (undoable, not the owner's): the lane counts that full review as the tool's fix check (as #2870 did), then hands in. That reading of pr-review-record line 131 is unruled; item 866 stays open and carries a dated line saying so. Three low issues from the review: two are filed as the debt step install-record-after-warning (a failed settings merge or pointer write still writes the install record; a failed run's earlier record keeps the hook silent), one as a note there (install.sh:678-679 comment wrong for a failed first install).\n\n03:20 CST Nov 15 (coordinator 03:12 CST, relayed; triage REST 03:15 CST): lane cloud-hooks-stale-copy handed in PR #3487, which replaces #3020 (#3020 closed unmerged 02:53 CST). #3487: open draft, head b6b1d652ac26, mergeable clean, base ef36c765df2d, 13 files, same tree as #3020's head 7f71cf292b17; the review is re-recorded on #3487 (record 6892087480, lane lint 6892161869 PASS, both relayed, not read by triage); relayed to runner 10. The three low notes from the review (install.sh:1104/1107/814 exit 0 and write the record; 678-679 wrong comment; 1258 earlier record hides a half-landed copy) are already filed in step install-record-after-warning. Owner items 870 (one ls-remote per cloud prompt; coordinator and lane recommend a) and 871 (debt reinstall-no-backoff: keep or back off; no recommendation) posted; the PR is not held on either. Item 866 (unposted FAIL fix check on #3020) is likely moot: #3020 is closed and the lane ran the fresh full review; it stays open until the owner or consultant says otherwise. 03:24 CST Nov 15 (coordinator's pick, not the owner's; undoable): #3487 head e4516d12bf62 is a merge of main atop plain commits, made before the fix-check record, so the merge tool refused the record. Pick (a): one plain non-merge commit fixing a nit of its fix check (the 'Filed 03:14 CST' time), then a fresh fix check, record and lint. Basis: ruling own-draft-rebase-lanes. Triage read (GitHub, 03:24 CST): PR open draft, head e4516d12bf62, 32 commits; docs/decisions/stale-install-cost.md at that head says 'Open: is one git ls-remote of origin per cloud prompt acceptable? Not ruled', so it does not answer item 870 for the owner. The lane said the coordinator ordered the cost into the decision; the coordinator finds no such order, so that claim is unsupported.\n\n03:34 CST Nov 15 (coordinator, relayed; record and lint ids relayed, not read by triage): final hand-in of #3487 at head 74d4577825c9, record 6892306759, lane lint 6892379019 PASS, relayed to runner 10. Items 870 and 871 stay open; the lane's decision stale-install-cost writes 870 as an open call.\n\n08:25 CST Nov 15 (coordinator 08:24 CST, relayed; GitHub read by triage 08:25 CST): #3487 is open, draft, head 194397cef6e17bb6d6406ecfe3bac79e9df34cd4 (a merge of 74d4577825c9 and main 5a0940f5ad97 by its lane after the coordinator's 08:20 CST merge-main order), base main 5a0940f5ad97, mergeable_state clean. The coordinator's earlier 'dirty' read (08:19 CST) and triage's 'blocked' read (08:21 CST) differ because the head moved between reads, not because GitHub disagreed. Record 6892306759 sits at the old head 74d4577825c9; the lane owes a fix check at the new head, then runner 10 re-lints.\n\n08:41 CST Nov 15 (coordinator 08:41 CST, relayed; GitHub read by triage 08:41 CST): the lane re-handed head 194397cef6e1 (record 6895967529, lane lint 6896234728, poster of the lint unverified; both ids relayed, not read by triage). GitHub now: #3487 open, draft, head d20c104e5bed5239729a82b54db60dee287e5679, base main 426dbc5751e6 (not 5a0940f5ad97: main moved again with #3498), mergeable_state clean, 36 commits. Commit data (the PR's last three commits): 194397cef6e1 'Merge origin/main into cloud-hooks-stale-copy-v2' (docs/catalog.md: kept both rows), 14:20:25Z; 4eef15e15fa5 'Merge origin/main into cloud-hooks-stale-copy-v2', 14:34:26Z; d20c104e5bed 'Rebuild the records page' (Drops-lines: docs/records.md, a generated page), 14:34:27Z. All three commits carry author name 'Claude' with a noreply address; the commit data names no session, so who pushed d20c104e5bed is not on record in what triage read (the coordinator says it was someone other than the lane; unverified). The merge of main and the records rebuild came one second apart, which fits the merge tool's `--ready` or records step pushing (an inference, not a read). Record 6892306759 sits at the older head 74d4577825c9; the lane owes a fix check at the live head, then runner 10 re-lints. 11:35 CST Nov 15 (triage's helper; owner answers saved on the page 11:33 CST, receipts pending by the owning sessions): item 870 a (ruling own-ls-remote-per-prompt-a): accept one ls-remote per cloud prompt (hooks/stale_install.py:123); add decision text and a cost test in a follow-up lane. Item 871 b (ruling own-reinstall-backoff-b): build a reinstall backoff in a follow-up lane now. Follow-up lane starts are the coordinator's; not started at filing.\n\n11:39 CST Nov 15 (triage; owner page answer 11:34 CST read in the answers record): item 866 a, ruling own-3020-fix-pass-stands-a: PR 3020 is handed in on the posted fix-check PASS at head 9f8d1ead; the earlier FAIL is named in the PR and its note, never posted as a record. Option b (one fresh full review) was not taken. Item owner: lane cloud-hooks-stale-copy (session_013NEJKzpBdiBYXja9cj5CoP) via the coordinator. Decision pr-review-record.\n\n11:40 CST Nov 15 (coordinator 11:39, relayed, not read by triage): runner 10 told that #3020 is handed in on its posted fix-check PASS (item 866 a; owner answered 11:34; ruling own-3020-fix-pass-stands-a, already filed).\n\n[triage, runner 10 via the coordinator, 11:50 CST Nov 15, filed 11:55 CST; relayed, runner's words, not read by triage] #3487: marked ready 11:14 CST, in CI; shell-macos leg unproven; merges alone on a green run."
     },
     "merge-main-head-check": {
@@ -23191,13 +23355,13 @@
     "new-replies-row-stays-after-answer": {
       "blockedBy": [],
       "id": "new-replies-row-stays-after-answer",
-      "note": "Owner: \"i had said there's a bug where if there were \\\"new replies here\\\" and then also on the question itself if i'd progressed it further either via responding there or answering a question ergo subsequently closing it, this area still showed \\\"new replies\\\" as tho i'd never read them\". Cause read by triage in skills/waiting-page/page.html on stable: actedAt counts, for an ask row, only later asks of its thread, so answering or closing the card the ask is about does not clear it. His ruling: a row leaves once he replies or answers on its question after the reply (19:46 CST Dec 24). Lane session_017No8sekUpoR2pGRXSvhgQX, branch lane/new-replies-row-stays-after-answer.",
+      "note": "Owner: \"i had said there's a bug where if there were \\\"new replies here\\\" and then also on the question itself if i'd progressed it further either via responding there or answering a question ergo subsequently closing it, this area still showed \\\"new replies\\\" as tho i'd never read them\". Cause read by triage in skills/waiting-page/page.html on stable: actedAt counts, for an ask row, only later asks of its thread, so answering or closing the card the ask is about does not clear it. His ruling: a row leaves once he replies or answers on its question after the reply (19:46 CST Dec 24). Lane session_017No8sekUpoR2pGRXSvhgQX, branch lane/new-replies-row-stays-after-answer.\nDone check green on main: #6043 (f795e005b)",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Owner, 19:07 and 19:09 CST Dec 27",
-      "status": "doing",
+      "status": "done",
       "title": "A New replies row leaves once its question is answered or closed",
-      "updatedAt": "2026-12-27T19:20:00-06:00",
+      "updatedAt": "2026-12-28T00:50:00-06:00",
       "why": "The owner reported that answered questions still show as unread replies."
     },
     "new-step-near-match": {
@@ -23396,6 +23560,20 @@
       "title": "Folded into step time-limits-end-hangs-only: one decision states his goal on time limits and lists each surviving limit with its owner or outsider basis",
       "updatedAt": "2026-12-13T15:01:29-06:00",
       "why": "Windows Sim Manager, mail fd22ad3fe9b3: no one home states his goal on time limits. Corrected by Windows (mail bbbb06458c03, 18:46 CST Dec 6): the phrases 'no time caps anywhere' and the 16:26 and 16:34 CST wording were the compaction-settings lane's paraphrase, not his words."
+    },
+    "no-unasked-privacy-work": {
+      "blockedBy": [],
+      "id": "no-unasked-privacy-work",
+      "note": "Page cards 1476 (rule and check) and 1477 (narrow the warning) ask him. Nothing built. Done check: the line is on main, then mail repo/swlshiv-banchi. Dec 30 19:10: card 1477 a (narrow the public-repo warning to home address, email, phone; reword agents/designer.md and ci-hygiene to secrets). Card 1476 b, rule only, and probe whether an existing judge covers it. Follow-up after pull request 6139 (lane, mail 22e4de564ee8): cut \"Do not write one in an item\" in skills/waiting-page/reference/copies-and-accounts.md; add to the privacy-stance line (lint/layout.json) and decision public-paths-no-scrub the exception CLAUDE.md states (secrets, and the address, email or phone warning). Card 1476 c (20:21 CST Dec 30): add the judge sentence in hooks/privacy_stance.py, the shared helper. Ruling own-unasked-privacy-rule-and-judges. Held review nits of PR 6150 (mail 6c15c4285d55): the refusal texts in hooks/call_judge.py still name only 'something private'; a brief with no privacy word ('mask the user name in the log') reaches no judge (in the decision's Known limits).",
+      "order": 2310,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Owner, 17:43 and 18:05 CST Dec 30, relayed by banchi session 8b8a90a6 (mail 038022d9ff40).",
+      "status": "todo",
+      "title": "No session raises privacy work the owner did not ask for",
+      "updatedAt": "2026-12-30T20:50:00-06:00",
+      "why": "A banchi session called a local log a privacy gap unasked, and the owner objected."
     },
     "no-undo-brief-rule-sentence": {
       "blockedBy": [],
@@ -24951,6 +25129,20 @@
       "updatedAt": "2026-12-24T17:33:20-06:00",
       "why": "A Dec 24 audit of closed cards found ten saved owner answers that no record holds. The full saved copy is handoffs/page-answers-snapshot-2026-12-24.json."
     },
+    "old-lane-handoff-leftovers": {
+      "blockedBy": [],
+      "id": "old-lane-handoff-leftovers",
+      "note": "One note per finding on main; check each on main first. Lane draft PR grant (.claude/CLAUDE.md) says `merge N --ready`; the guard refuses that from a cloud claude-settings lane, which needs `--role lane --step` (hooks/guard_merge.py, lane_ready_hit). Fix the cloud wording only, never the local command (owner 17:02 CST Dec 30: 'gotcha just remember not to break it for local'). Card 1454 asked to archive a session already archived on Dec 29 after the owner's chat yes; the asking session did not close the question.",
+      "order": 2306,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "handoffs/port-2026-12-30/old-lane-mails/ on the record branch.",
+      "status": "todo",
+      "title": "File or close what the ended sessions left open",
+      "updatedAt": "2026-12-30T17:10:13-06:00",
+      "why": "Twelve ended sessions sent their open items by mail on Dec 30; most have no record."
+    },
     "old-owner-name-leftovers": {
       "blockedBy": [],
       "id": "old-owner-name-leftovers",
@@ -24999,6 +25191,18 @@
       "title": "home, mailaudit and banchi each get one required rollup check",
       "updatedAt": "2026-11-12T13:07:51-06:00",
       "why": "shiv, Oct 30 15:03 CDT (item 87): the same kinds of checks in every repo, judged by the same outcomes, the count scaling with size; decision same-check-kinds. q_max #994 pick a, 15:08 CDT."
+    },
+    "one-clone-per-writing-agent": {
+      "blockedBy": [],
+      "id": "one-clone-per-writing-agent",
+      "note": "Build a refusal for a brief that names one clone for two writing agents, or make the guard bound each agent's commits in a plain clone as in a worktree.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Child-repo lane, mail 01b389f028f6, Dec 30",
+      "status": "todo",
+      "title": "Two writing agents never share one plain clone",
+      "updatedAt": "2026-12-30T19:43:02-06:00",
+      "why": "A builder was refused its own commit five times (note builder-diff-plain-clone)."
     },
     "one-home-check": {
       "lane": "session_013NEJL3Xc4gKvAJRipBByFt",
@@ -25939,6 +26143,18 @@
       "updatedAt": "2026-11-06T17:53:00Z",
       "why": "Owner, Nov 1 21:34 CST: \"why would there be brake refusals when you are running on the cloud? that's specific to local sesions.\" Rule reports-batch-pace-numbers' fourth number reads only the local guard.log, and the load brake applies to local sessions only."
     },
+    "pace-brake-count-reads-text": {
+      "blockedBy": [],
+      "id": "pace-brake-count-reads-text",
+      "note": "lint/pace_numbers.py. On the merge of #6031 the line \"load-brake refusals: 28\" listed command text as readings. Whether the count is wrong is unchecked.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mail from lane helper-guardrails, 20:54 CST Dec 27",
+      "status": "todo",
+      "title": "The load-brake pace line counts readings, not command text",
+      "updatedAt": "2026-12-27T20:59:00-06:00",
+      "why": "The pace number the owner reads may be wrong."
+    },
     "pace-line-queued-merge-time": {
       "blockedBy": [],
       "id": "pace-line-queued-merge-time",
@@ -26101,6 +26317,18 @@
       "updatedAt": "2026-11-12T11:17:26-06:00",
       "why": "Owner ask ask-mw5ax2zb2j: improve the page as it grew."
     },
+    "page-ask-takes-images": {
+      "blockedBy": [],
+      "id": "page-ask-takes-images",
+      "note": "Owner: \"I should be allowed to send screenshots here in this blurb (like take images/fiels not just text).\" Start after the five-hour usage limit resets. Feasibility unchecked: how the claude.ai page stores an upload, and the hosted page (step page-moves-off-artifacts). Lane started 00:26 CST Dec 28: session_017No8sduBvoSJvcURFSUq2h. Dec 30: merged in #6068 (04e0135e3). No real file upload was tried. The hosted page has no attach control.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Owner, ask ask-my6ou1p2tb, 20:58 CST Dec 27",
+      "status": "done",
+      "title": "The Ask box on the waiting page takes screenshots and files",
+      "updatedAt": "2026-12-30T15:30:53-06:00",
+      "why": "The owner wants to show, not only type."
+    },
     "page-behind-line-false-in-cloud": {
       "blockedBy": [],
       "id": "page-behind-line-false-in-cloud",
@@ -26124,8 +26352,8 @@
       "source": "triage, 16:03 CST Dec 9",
       "status": "blocked",
       "title": "Build the waiting page's question cards from the mockup",
-      "updatedAt": "2026-12-10T17:01:27-06:00",
-      "why": "Lane waiting-page. The owner reviews a mockup (version 8, claude.ai/artifact/42moRVnFd85u8YKg8c85qH); the card layout is held until he says."
+      "updatedAt": "2026-12-30T15:41:19-06:00",
+      "why": "Lane waiting-page. The owner reviews a mockup (version 8, an old-account page; git copy under artifacts/waiting-card-final-v11/); the card layout is held until he says."
     },
     "page-chat-answer-lands": {
       "note": "Done on main da8d8073 via PR #1075 (batch 63g): hooks/feedback_guard.py with red cases c5ea6715 and f997a50b; hooks/test_feedback_inbox.py passes on da8d8073 (triage run, Nov 3 17:08 CST). Earlier note: Red first: replay the chat answer \"143 b\" with no page answer written; the check goes red until the item carries it. Related: chat-answers-reach-page (done, batch 42) did not cover this case. Items 137, 138 and 143 were closed by hand Nov 1 19:32 CST. Ready. Port: yes, shared.",
@@ -26541,14 +26769,14 @@
       "blockedBy": [],
       "id": "page-moves-off-artifacts",
       "lane": "local_93884138-3a60-4845-a0a0-ef2e64f6ef8b",
-      "note": "18:28: the missed-answer check (a save that wakes nobody) is part of this work (own-missed-answer-with-page-move; step return-path-p3). Dec 24 18:38: export commit 6259a101e7 already holds the Status data file; write it with each roadmap build and the next export commits it. Lane export-status-json fixes the batch rebuild. The move must also feed the pull request list into the status build, grouped by owner (card 964). 14:27 CST Dec 27, owner in the page-move lane chat, relayed: \"I'd say we test with a non claude-settings repo for the full handover\". Card 1425 asks degen first; card 1419 closed. Dec 27 15:46 CST, page item 1425: degen moves first (he also said \"approved\" in the page-move chat at 15:38, relayed). claude-settings' own switch waits for his word after the test. His saved-answers question for degen got no answer on the page. Item 1428 asks to lift degen's triage lease. Dec 27 15:51 CST, page item 1428 a: lift degen's triage lease. Told the page-move session; the answer is kept until it reports the lift done. 15:53 CST (lane, relayed): degen's triage lease is lifted (item 1428); he said at 15:38 the degen pages' answers should all be in git, so no export.",
+      "note": "18:28: the missed-answer check (a save that wakes nobody) is part of this work (own-missed-answer-with-page-move; step return-path-p3). Dec 24 18:38: export commit 6259a101e7 already holds the Status data file; write it with each roadmap build and the next export commits it. Lane export-status-json fixes the batch rebuild. The move must also feed the pull request list into the status build, grouped by owner (card 964). 14:27 CST Dec 27, owner in the page-move lane chat, relayed: \"I'd say we test with a non claude-settings repo for the full handover\". Card 1425 asks degen first; card 1419 closed. Dec 27 15:46 CST, page item 1425: degen moves first (he also said \"approved\" in the page-move chat at 15:38, relayed). claude-settings' own switch waits for his word after the test. His saved-answers question for degen got no answer on the page. Item 1428 asks to lift degen's triage lease. Dec 27 15:51 CST, page item 1428 a: lift degen's triage lease. Told the page-move session; the answer is kept until it reports the lift done. 15:53 CST (lane, relayed): degen's triage lease is lifted (item 1428); he said at 15:38 the degen pages' answers should all be in git, so no export. Dec 30 17:31, item 1465 a: hosted page takes files.",
       "owner": "triage",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "message from the Coordinator, 21:50 CST Dec 16 2026 (relayed; PR states read on GitHub by triage)",
       "status": "blocked",
       "title": "The waiting page moves off Claude artifacts: host and retired checks",
-      "updatedAt": "2026-12-27T15:55:28-06:00",
+      "updatedAt": "2026-12-30T17:37:05-06:00",
       "why": "Lane off-artifacts (record docs/decisions/page-moves-off-claude-artifacts.md, PR 4438) needs the owner's host yes and his word to retire two ruled checks at cutover.\n\n[21:25 CST Dec 16 triage] Older note, moved: Waits on the owner on the waiting page. Host-free work goes on. 23:59 Dec 9: page item 1079 rewritten at the lane's ask after three reviews: option c (no server, own web address) is now recommended; the Worker stays option a. 11:17 CST Dec 10 he ruled out a Face ID or passkey check (ruling own-1079-no-face-id); item 1079's pick is back to the Worker, option a. Dec 10 16:16 CST: he picked option a on page item 1079 (own-1079-a-cloudflare-worker): a Cloudflare Worker hosts the page; no Face ID check. Build and deploy stay the lane's, each under its own grant. Dec 10 16:57 CST: item 1094 a: build slice 1 only (message builder, Worker Send, tests), no deploy (own-1094-a-worker-build-slice-one). Dec 10 21:42 CST (lane report): slice 1 merged as PR 4603 (9895ca86c), not deployed: mail message builder, Worker Send route, bare form, 83 tests in CI. Page items 1097 (slice 2 grant), 1098 (deploy grant), 1099 (his hand acts) are up; also owed to him: reword of the Relayed Grant entry, retire export_check at cutover (1080), one App or a read-only second App, wrangler login. 13:27 CST Dec 11: owner picked a on 1102 (reword Relayed Grant entry after slice 2, before cutover), b on 1098 (no deploy grant yet), a on 1100 (wrangler download and whoami; he thinks he has it); comments on 1097 (ask him the slice 2 questions) and 1101 (is the mailbox moving to Cloudflare too?); rulings own-1102-a-reword-relayed-grant-before-cutover, own-1098-b-no-deploy-grant-yet, own-1100-a-wrangler-download-and-whoami."
     },
     "page-n-meaning-doc": {
@@ -26803,13 +27031,13 @@
     "page-read-entries-open": {
       "blockedBy": [],
       "id": "page-read-entries-open",
-      "note": "Owner: \"Change the page code. These shouldn't be folded/collapsed\". Lane read-asks-open, session_017No8scBj39zsQbEGQ29fQT. Republish the page after it lands.",
+      "note": "Owner: \"Change the page code. These shouldn't be folded/collapsed\". Lane read-asks-open, session_017No8scBj39zsQbEGQ29fQT. Republish the page after it lands.\nDone check green on main: #6020 (0da6d7388)",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Owner, 18:52 CST Dec 27, with a screenshot",
-      "status": "doing",
+      "status": "done",
       "title": "Read entries on the waiting page show their question and answer open",
-      "updatedAt": "2026-12-27T18:55:00-06:00",
+      "updatedAt": "2026-12-28T00:50:00-06:00",
       "why": "The owner asked for it."
     },
     "page-reads-writes-git": {
@@ -27586,6 +27814,18 @@
       "updatedAt": "2026-12-05T19:17:17-06:00",
       "why": "Permission laundering: a refused act proposed to another session is not caught"
     },
+    "phone-install-pillow-alert": {
+      "blockedBy": [],
+      "id": "phone-install-pillow-alert",
+      "note": "actions/phone-install/requirements.txt: ImageMath integer division and modulo can trigger a hardware exception.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mac session d93bb859, mail 58a9587c12fd, Dec 30",
+      "status": "todo",
+      "title": "Update Pillow in the phone install action to clear the dependency alert",
+      "updatedAt": "2026-12-30T19:39:05-06:00",
+      "why": "GitHub dependency alert 3 on main, medium."
+    },
     "pick-ack-past-ruling": {
       "lane": "session_013NEJL1Bx5gQkzUWiKgjPk3",
       "note": "Merges the coordinator's pick-ack-past-ruling and the lane's pick-checks-owner-rulings, one incident. Scope: a pick a lane takes that departs from main, and a coordinator message that agrees to one, names the decisions it checked; the check asks when none is named. Candidate homes: the brief template and hooks/agent_brief.py, or the past-ruling search that question-checks-past-rulings built; the lane picks one and calls it, no copy. Done check: a red test where an agreement to a departing pick with no decisions named is asked. Build lane. Filed by triage 08:25 CST Nov 8. Started by the coordinator 08:27 CST Nov 8 in lane [ended:lane:-pick-ack-past-ruling]. Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was [ended:lane:-pick-ack-past-ruling]). Plan R51 \"A pick reads its ruling before it is sent\" (owner approved 12:35 CST Nov 12; home decision session-tiers; restart-plan a2b2c8b). Owner 12:33 CST: \"it's weird that ure making half-baked calls\". Top of now: before the send, the check makes a coordinator pick cite a ruling or write \"no ruling found: <search>\". Joins the work of step past-ruling-on-send. Lane started by the coordinator 12:38 CST. Lane 14:27 CST Nov 12 (#2932, head 3c38ce6db): owner item 644 asks whether briefs and SendMessage are judged too. Unmeasured, not asked: whether a coordinator calls get_session again after it self-tags; the check handles both orders. Merge note: #2932 and #2740 both edit the settings.json matcher line; re-point the matcher test at merge and make PICK_SEND_TOOL SEND_TOOLS[0].",
@@ -27754,13 +27994,14 @@
     "pinned-live-folder-removed-under-running-tools": {
       "blockedBy": [],
       "id": "pinned-live-folder-removed-under-running-tools",
-      "note": "/Users/shivinate/Developer/claude-settings-live-5dcb6f862fae was removed; a compile-queue run that had waited on the load brake then printed its hang stop off (no bin/verdict there). The folder is replaced on each stable move, about every merge, and long load-brake waits make this likely again. Who removed it was not traced.",
+      "lane": "session_01CTP6d6HqXP3KEaBancuFnt",
+      "note": "/Users/shivinate/Developer/claude-settings-live-5dcb6f862fae was removed; a compile-queue run that had waited on the load brake then printed its hang stop off (no bin/verdict there). The folder is replaced on each stable move, about every merge, and long load-brake waits make this likely again. Who removed it was not traced. Dec 30 16:43 CST: a build queued at 16:33 ran with no slot, past the limit of three, after the installed tools moved. Seen again Dec 30 (mail 640e895434e0, unchecked): a queued compile-queue call waited about an hour, could not read limits.json from a removed snapshot, and ran with no slot.",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "Grants-list lane (local_4a1b912b), 06:29 CST Dec 23; lane report, not rechecked by triage.",
-      "status": "todo",
+      "status": "doing",
       "title": "A pinned live folder is removed while tools started from it still run",
-      "updatedAt": "2026-12-23T06:30:09-06:00",
+      "updatedAt": "2026-12-30T20:19:21-06:00",
       "why": "A queued run lost its hang stop because the folder it started from was gone."
     },
     "pins-vs-main-same-run": {
@@ -28006,6 +28247,18 @@
       "title": "A GitHub comment body that is a bare shell substitution is refused",
       "updatedAt": "2026-11-08T07:37:00-06:00",
       "why": "The MCP comment tool runs no shell, so a body like `$(cat file)` posts as that literal text. Hit twice at 07:34 CST Nov 8, on #1551 and #1914; both junk comments were relabelled and the real records posted below (lane notes-fix-large-3)."
+    },
+    "powershell-own-gh-login": {
+      "blockedBy": [],
+      "id": "powershell-own-gh-login",
+      "note": "The debt lists two ways back, neither built: a per-call pick in the gh shim plus a launcher, or one gh config folder per login.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Token lane question, Dec 27; debt gh-login-shared-by-sessions",
+      "status": "blocked",
+      "title": "PowerShell gets its own GitHub login back",
+      "updatedAt": "2026-12-27T23:37:00-06:00",
+      "why": "Waits for the owner's yes on the waiting page."
     },
     "powershell-pipe-refused": {
       "note": "Ready. Brief: decide whether jq and less belong on the PS_BASH_FORMS Unix-tool list (they run as jq.exe and less.exe when installed; head, tail and grep do not exist in PowerShell 5.1 as such), then fix or re-point the list with a test, red then green. Reader: the owner of question_form.py; decision question-form. Departs from: main refuses `| jq .` in a PowerShell command; the fix would allow it. Source of the claim not read by triage.",
@@ -30615,14 +30868,14 @@
       "blockedBy": [],
       "id": "qmax-ci-batch-heads",
       "lane": "session_013NEJL3c2ydrzZiY1thTQ6e",
-      "note": "Stability fix. Lane started 23:27 CST Nov 11. Related: step all-skipped-reads-green. Owner page save 11:59 CST Nov 12: item 539 pick a: batch runner 11 merges q_max #1161 once with the red-main flag on the owner's typed override (D-705). PR class (triage 11, 22:01 CST Nov 17): none; no PR text names this step.",
+      "note": "Stability fix. Lane started 23:27 CST Nov 11. Related: step all-skipped-reads-green. Owner page save 11:59 CST Nov 12: item 539 pick a: batch runner 11 merges q_max #1161 once with the red-main flag on the owner's typed override (D-705). PR class (triage 11, 22:01 CST Nov 17): none; no PR text names this step. Dec 30: card 1450 answered b (drop the limit). q_max main already dropped it on Dec 28 (ff90afbe6, ruling D-762 rewritten). Dec 30, item 1450 b closed: main already dropped the limit; q_max session told.",
       "owner": "triage",
       "phase": "now",
       "repo": "shivinate7/q_max",
       "source": "coordinator 23:27 CST Nov 11, from batch runner 11",
       "status": "todo",
       "title": "q_max CI runs its jobs on the merge tool's batch branches (batch-*), not only claude/int-batch-*",
-      "updatedAt": "2026-12-06T14:48:29-06:00",
+      "updatedAt": "2026-12-30T17:37:05-06:00",
       "why": "q_max checks.yml runs jobs only for claude/int-batch-*, so a merge-tool batch head named batch-* skips every job and reads green (batch runner 11, #1158, 23:28 CST Nov 11)."
     },
     "qmax-commands-comment-check-npx": {
@@ -31004,6 +31257,18 @@
       "updatedAt": "2026-11-01T12:30:00Z",
       "why": "shiv, Nov 1 04:26 CST, page item 110 pick a: before routing around a refusal, the agent reads the guard's record; if the record seems to allow the act, its report flags a possible false alarm. Incident: Oct 31, three sessions routed around the builder-test refusal without asking (lane merge-role-allow's report)."
     },
+    "question-workup-check": {
+      "blockedBy": [],
+      "id": "question-workup-check",
+      "note": "Candidate check in the question judge or form guard: a behaviour question carries a Based on (measured) line, and a refuter or consultant read the card before it was written. Round 3 review of PR 6143, nits in docs/decisions/plan-refuter.md: the ruled list adds 'each one able to be the pick'; step 1 limits the case count the ruled bullet does not; the read line lacks path:line and commit; 'the guard below still checks the cite' is wrong for a consultant reader; no way to reject a revise or refuted verdict, so a money question could be dropped.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Triage, pull request 6143, Dec 30",
+      "status": "todo",
+      "title": "A check that a question was worked through before he sees it",
+      "updatedAt": "2026-12-30T20:45:00-06:00",
+      "why": "Ruling own-question-process-done-ahead is rule text only; nothing reads it."
+    },
     "question-you-could-take": {
       "blockedBy": [],
       "id": "question-you-could-take",
@@ -31093,6 +31358,18 @@
       "title": "The roadmap build scores each step, and a triage agent checks the top at each batch merge",
       "updatedAt": "2026-11-12T11:37:01-06:00",
       "why": "The queue order drifts when triage forgets the c55 re-weigh; the owner wants it to fix itself."
+    },
+    "queued-claim-has-record": {
+      "blockedBy": [],
+      "id": "queued-claim-has-record",
+      "note": "Mistake: 02:10 CST Dec 28 a lane told the owner step 1 was queued and only its report held it. Report guard would refuse a queued claim with no mail, record or roadmap step.",
+      "phase": "later",
+      "repo": "swlshiv/claude-settings",
+      "source": "lane session_017No8sesbDSALRtrXK83jCo, mail f06f4c8f63e4, 04:38 CST Dec 28",
+      "status": "todo",
+      "title": "A reply that says a step is queued needs its record",
+      "updatedAt": "2026-12-28T04:39:00-06:00",
+      "why": "The owner believes a guard is coming that nobody builds."
     },
     "queued-guard-split": {
       "blockedBy": [],
@@ -31954,6 +32231,18 @@
       "updatedAt": "2026-12-19T14:02:36-06:00",
       "why": "Lane ready-rows-lockstep (local_59821ddf), relayed Dec 19; no step carried its name, so triage files one as done."
     },
+    "ready-run-wait-needs-checkin": {
+      "blockedBy": [],
+      "id": "ready-run-wait-needs-checkin",
+      "note": "Pull request 6000 waited 1 h 46 min: no check-in was set after merge --ready (mail dfbc5b732557). Step ci-wait-stop-needs-checkin is done, so find why it did not fire here.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mac session local_4d5e8286, mail dfbc5b732557, Dec 30",
+      "status": "todo",
+      "title": "A turn cannot end waiting on a ready run with no check-in",
+      "updatedAt": "2026-12-30T19:30:33-06:00",
+      "why": "A mistake with no guard yet."
+    },
     "ready-runs-check-red-run": {
       "blockedBy": [],
       "id": "ready-runs-check-red-run",
@@ -31965,6 +32254,18 @@
       "title": "`merge --ready` runs the Red-run check on the PR's commits before the ready mark",
       "updatedAt": "2026-12-11T17:51:31-06:00",
       "why": "A draft CI run skips the Red-run check, so a bad commit message showed only in the full run and cost a replay."
+    },
+    "ready-runs-code-check": {
+      "blockedBy": [],
+      "id": "ready-runs-code-check",
+      "note": "Mistake: mailaudit 516 marked ready twice, each ready run red on code-check. Merge tool is the CI speed session's area. See done step fast-checks-before-ready.",
+      "phase": "later",
+      "repo": "swlshiv/claude-settings",
+      "source": "lane session_017No8sesbDSALRtrXK83jCo, mail f06f4c8f63e4, 04:38 CST Dec 28",
+      "status": "todo",
+      "title": "Marking ready first runs the checks that only the ready run adds",
+      "updatedAt": "2026-12-28T04:39:00-06:00",
+      "why": "A ready run goes red on a check that takes seconds here, and the landing slips."
     },
     "ready-runs-merged-tree-suites": {
       "blockedBy": [],
@@ -32166,15 +32467,15 @@
     "receipt-reads-clock": {
       "blockedBy": [],
       "id": "receipt-reads-clock",
-      "note": "Done. PR 5161 merged as 8da8afecf3, 10:05 CST Dec 20 (read on GitHub): the case freezes the clock. PR 5148 can re-queue. Dec 20 14:31 (lane layout-newest-link, relayed; run read on GitHub: merge_group run 50672021211, group of PR 5028, failed, job Linux: waiting page suite): the same case failed again after PR 5161 (main 8da8afecf3): 'one more receipt made 30 layout reads, over the 24 allowed'. It is the only failing test; PR 5028 and the other queued PRs touch no page code. Cause unmeasured (the lane's guess: the paused clock does not freeze the page.waitForFunction polling or the Send's own reads on a slow runner). Reopened as doing; nobody holds it.",
+      "note": "Done. PR 5161 merged as 8da8afecf3, 10:05 CST Dec 20 (read on GitHub): the case freezes the clock. PR 5148 can re-queue. Dec 20 14:31 (lane layout-newest-link, relayed; run read on GitHub: merge_group run 50672021211, group of PR 5028, failed, job Linux: waiting page suite): the same case failed again after PR 5161 (main 8da8afecf3): 'one more receipt made 30 layout reads, over the 24 allowed'. It is the only failing test; PR 5028 and the other queued PRs touch no page code. Cause unmeasured (the lane's guess: the paused clock does not freeze the page.waitForFunction polling or the Send's own reads on a slow runner). Reopened as doing; nobody holds it. Done check green on main: #6107",
       "owner": "coordinator",
       "phase": "now",
       "pr": 5161,
       "repo": "swlshiv/claude-settings",
       "source": "Coordinator message to triage, 08:26 CST Dec 20",
-      "status": "doing",
+      "status": "done",
       "title": "The waiting-page receipts case no longer fails on a slow runner",
-      "updatedAt": "2026-12-20T14:31:46-06:00",
+      "updatedAt": "2026-12-30T16:38:39-06:00",
       "why": "The case \"six comment receipts at rest\" knocks pull requests out of the merge queue: it read 30 layout reads against a limit of 24. Cause as measured by the Coordinator on main: an 8 second Undo timer can expire inside the measured window on a slow runner.\n\nOlder note text (moved Dec 20): Dec 20 08:26 CST: the Coordinator is fixing it on branch receipt-reads-clock. Queue runs 50633615475 (5146, failed) and 50633620070 (5148, reads cancelled on GitHub) hit it; 5148 may re-queue once the fix lands."
     },
     "receipt-tightens-at-once": {
@@ -33997,13 +34298,13 @@
     "report-claim-from-unchecked-premise": {
       "blockedBy": [],
       "id": "report-claim-from-unchecked-premise",
-      "note": "Partly built (see the end). Ruled (own-1038-b-claim-check-refuses, 17:27 CST Dec 6): a report check refuses a cause sentence with neither `unchecked` nor `(measured <date>, <check>)`, once its false alarms are measured. Measured Dec 7 (lane lucidity, one agent, not re-read by triage): strict word match 2 of 15 hits real, 13 of 1607 reports; 8 of 13 false hits are required model names, 1 is the Handoff gave line. Page item 1055 asks him: ship narrowed, warn only, or do not build. First idea: match a claim to a handoff premise stamped Checked never. Owner, typed 14:31 CST Dec 7, relayed by the Windows Sim Manager (mail b257e25539ef, ruling own-judge-add-two-claim-cases): 'add this to the judge too please'. Add as judge test cases: (1) at 14:16 it said 'a Case: line can't say anything true'; but `Red-run: none: ...` with `Case: extended <path>::<case>` is true and check_red_run accepts it (lint/check_red_run.py about lines 45-52), and guard cant-claim-needs-probe did not fire. (2) at 13:34 it said 'GCM has no stored login here', an inference from its own probe. Related: rule verification-report-unknown-reads, step judge-source-not-shown-unknown. Dec 13: pull request 4680 (merge 9be3faaaa, 13:44 CST, GitHub REST) built the two judge cases (hooks/reply_judge.py STATE_CLAIM). The judge sees only the reply, so it flags a state claim with no read cited in the reply. Unbuilt: the report-guard refusal (page item 1055; his 18:36 CST Dec 11 words: it may be stale). Dec 27 15:57 CST, page item 1349: \"Merge them into one conceptual question then ?\" Merged into card 1405.",
+      "note": "Partly built. Dec 30 17:21, item 1466: the reply judge notes an unchecked cause and never blocks (built 4aac4b6fec, not merged). Ruled own-1038-b-claim-check-refuses (17:27 CST Dec 6): a report check refuses a cause sentence with neither `unchecked` nor `(measured <date>, <check>)`, once false alarms are measured. Measured Dec 7 (one lane agent, not re-read): strict word match 2 of 15 hits real, 13 of 1607 reports. Owner, 14:31 CST Dec 7, relayed (mail b257e25539ef, ruling own-judge-add-two-claim-cases): 'add this to the judge too please'; pull request 4680 (9be3faaaa) built both cases (hooks/reply_judge.py STATE_CLAIM). Related: rule verification-report-unknown-reads, step judge-source-not-shown-unknown. Unbuilt: the report-guard refusal (item 1055; his 18:36 CST Dec 11 words: it may be stale). Item 1349 merged it into card 1405.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Sim Manager message to triage, 12:3x CST Dec 6 (the Sim Manager's own mistake report).",
       "status": "todo",
       "title": "The report check flags a claim to the owner that matches a handoff premise whose stamp is \"Checked never\"",
-      "updatedAt": "2026-12-27T16:00:16-06:00",
+      "updatedAt": "2026-12-30T17:39:24-06:00",
       "why": "Sim Manager, 12:3x CST Dec 6 (relayed, not read first-hand): at 12:30 CST it told the owner \"the other repos refresh their pages at session start\". That came from a handoff premise marked \"Checked never\" (a refuter's read). The code says otherwise: the session-start hook only prints a \"page is behind main\" line (hooks/test_session_start.py, rule page-stale), and the writer must republish by hand. Harm: the owner trusts a false status. Sighting, Dec 21 21:30 CST (lane retire-gripes-file): it told the owner a rule still pointed gripe questions at the retired sheet; PR 5296 had removed it from main 45 minutes earlier, and the lane answered from its own branch. No check stops a claim about a record that was not re-read on origin/main."
     },
     "report-guard-all-spawns": {
@@ -36019,6 +36320,20 @@
       "title": "ROOT_VERBS takes the record branch in its literal",
       "updatedAt": "2026-12-19T23:47:28-06:00",
       "why": "A workaround stands in for a glossary check fault."
+    },
+    "roster-guard-reads-wrapped-list": {
+      "blockedBy": [],
+      "id": "roster-guard-reads-wrapped-list",
+      "note": "own_session.sessions_seen returns none of the ids when list_sessions output arrives inside an other-session untrusted wrapper. Make it read them; add that shape as a test case.",
+      "order": 2308,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Triage session, rule target-id-in-roster; guard-outcome false-alarm recorded.",
+      "status": "todo",
+      "title": "The send guard reads ids from a wrapped session list",
+      "updatedAt": "2026-12-30T16:29:32-06:00",
+      "why": "On Dec 30 it refused five messages to Mac chats whose ids this session had just listed."
     },
     "roster-on-record-branch": {
       "id": "roster-on-record-branch",
@@ -38373,13 +38688,14 @@
     "sim-test-help-boots-the-duo": {
       "blockedBy": [],
       "id": "sim-test-help-boots-the-duo",
-      "note": "Not started; Machine lane queue, low priority, under step sim-lease-one-home. Gap: sim-test takes the lease and boots before it reads its own flags. Fix asked: --help and any unknown flag prints usage or a refusal before any lease or boot. Mistake class: a session asking a tool for its usage. Incidents after the first, all relayed and not rechecked: (2) 00:14 CST Dec 6, a Degen design reviewer: took the lease, booted iPhone Duo 2, passed --help to xcodebuild test, then shut it down. (3) 19:37 CST Dec 7, a Home lane builder: took a Duo lease without booting; a stray lease takes one of two Duo slots until it goes (that it was the lease seen gone at 19:39 is not confirmed). (4) 00:48 CST Dec 10, a Mailaudit reviewer (Resource Manager): booted a Duo, ran xcodebuild, shut it down. The owner's temporary one-simulator limit was on, so a help call can break that limit. (5) About 05:47 CST Dec 10, a Degen builder (Resource Manager): booted the Duo with no sim turn, then shut it down, under the one-simulator limit while another lane's turn was open. 01:30 CST Dec 14: one more incident (Resource Manager, relayed): a Duo booted with no lease at 15:40 CST Dec 12, probably from `sim-test --help` (probably, not shown).",
+      "lane": "session_01CTP6d6HqXP3KEaBancuFnt",
+      "note": "Not started; Machine lane queue, low priority, under step sim-lease-one-home. Gap: sim-test takes the lease and boots before it reads its own flags. Fix asked: --help and any unknown flag prints usage or a refusal before any lease or boot. Mistake class: a session asking a tool for its usage. Incidents after the first, all relayed and not rechecked: (2) 00:14 CST Dec 6, a Degen design reviewer: took the lease, booted iPhone Duo 2, passed --help to xcodebuild test, then shut it down. (3) 19:37 CST Dec 7, a Home lane builder: took a Duo lease without booting; a stray lease takes one of two Duo slots until it goes (that it was the lease seen gone at 19:39 is not confirmed). (4) 00:48 CST Dec 10, a Mailaudit reviewer (Resource Manager): booted a Duo, ran xcodebuild, shut it down. The owner's temporary one-simulator limit was on, so a help call can break that limit. (5) About 05:47 CST Dec 10, a Degen builder (Resource Manager): booted the Duo with no sim turn, then shut it down, under the one-simulator limit while another lane's turn was open. 01:30 CST Dec 14: one more incident (Resource Manager, relayed): a Duo booted with no lease at 15:40 CST Dec 12, probably from `sim-test --help` (probably, not shown). Dec 30: being built on lane/tool-help-flag (mail 3a2bf9290e6d). Incident 15:42 CST: the Mac session ran sim-test --help; it picked an iPhone Duo and ran xcodebuild.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "open-work sheet ledger/claude-settings-open-work.md at commit fa06ae28cc, line 532, row id step:sim-test-help-boots-the-duo",
-      "status": "todo",
+      "status": "doing",
       "title": "[T4] sim-test --help boots the Duo: `sim-test --help` boots the Duo and takes the lease",
-      "updatedAt": "2026-12-14T01:30:15-06:00",
+      "updatedAt": "2026-12-30T16:41:39-06:00",
       "why": "[T4] sim-test --help boots the Duo: `sim-test --help` boots the Duo and takes the lease; overlaps N22"
     },
     "sim-tool-lease-check": {
@@ -40056,6 +40372,20 @@
       "updatedAt": "2026-12-27T14:05:00-06:00",
       "why": "The rebuild carried the Dec 26 20:38 roadmap block, so the tab is out of date."
     },
+    "status-tab-repeat-title": {
+      "blockedBy": [],
+      "id": "status-tab-repeat-title",
+      "note": "Card 1479 closed with no pick: ruling own-degen-492-a-app-screen-wording-rule covers it. Lane off-artifacts drops the repeated title in pull request 6134.",
+      "order": 2314,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Lane off-artifacts, 19:15 CST Dec 30, design review of pull request 6134 (mail 9ff10c7b384d).",
+      "status": "folded",
+      "title": "Status tab rows leave out a session title that repeats the step title",
+      "updatedAt": "2026-12-30T19:20:00-06:00",
+      "why": "Rows on a phone print the same words twice."
+    },
     "status-tab-small-limits": {
       "blockedBy": [],
       "id": "status-tab-small-limits",
@@ -40112,6 +40442,18 @@
       "title": "The ste-lint action fails closed when its git diff read fails",
       "updatedAt": "2026-12-06T17:56:39-06:00",
       "why": "Child-guard survey verdict: promote. Plan docs/plans/child-guard-promotion.md, section 'Promotion lanes', on branch child-guard-promotion (PR #1119, head ea66d8e), lane 2."
+    },
+    "ste-lint-long-file-list": {
+      "blockedBy": [],
+      "id": "ste-lint-long-file-list",
+      "note": "actions/ste-lint/run.sh passes every changed path as arguments to git diff and fails with \"Argument list too long\". Pass a file list instead.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "q_max session mail 887d824ac121, Dec 30",
+      "status": "todo",
+      "title": "The writing lint handles a large rename without an argument limit",
+      "updatedAt": "2026-12-30T20:16:54-06:00",
+      "why": "A 324 file rename had to ship as three pull requests."
     },
     "ste-lint-map-kind-extras": {
       "note": "Triage judged it a debt with an incident (roles-findings-are-debts-or-notes): a child repo's prose check is down until fixed. Fix the cause in the shared check, not in q_max: a layout extra that names a kind the base layout already has is either accepted as the same kind or refused with a remedy that names the extras file. Done check: a test with a repo whose layout extras repeat the map kind, red on main and green on the fix; q_max main passes ste-changed. Needs no answer. Lane [ended:lane:-ste-lint-map-kind-extras], started Nov 1 12:08 CST (coordinator). q_max side (coordinator, Nov 1 13:09 CST): q_max #1000 (merge 14aaafbf) carried #999, which drops map from q_max layout extras, and the ste-lint pin move; that unblocks q_max but is not the shared fix this step builds. Landed on main in batch 54, #959 (merge e88b16d1, Nov 1 13:40 CST).",
@@ -40420,14 +40762,14 @@
       "blockedBy": [],
       "id": "step-state-reads-live",
       "lane": "",
-      "note": "End state: a step reads 'doing' only while a live lane or an open PR holds it; a step whose PR closed unmerged with no successor reads 'stalled' with the date and reason; one check over roadmap/data/steps flags each doing step with no open PR or live session (read from REST and the live file). The status tab already prints stalled steps by age (build.py upkeep list); that rule does not look at a closed PR, so it missed this one. Prior-work search first (steps stale-close-hold-reads-notes, status-stall-tx-overflow-390). Incident: ci-linux-windows-once, corrected to todo at 15:20 CST. Triage lands it with its own agents; test-author first.",
+      "note": "End state: a step reads 'doing' only while a live lane or an open PR holds it; a step whose PR closed unmerged with no successor reads 'stalled' with the date and reason; one check over roadmap/data/steps flags each doing step with no open PR or live session (read from REST and the live file). The status tab already prints stalled steps by age (build.py upkeep list); that rule does not look at a closed PR, so it missed this one. Prior-work search first (steps stale-close-hold-reads-notes, status-stall-tx-overflow-390). Incident: ci-linux-windows-once, corrected to todo at 15:20 CST. Triage lands it with its own agents; test-author first. Dec 30 19:10, card 1467: owner picked e (each pull request says done or what is left). Design: plans/step-closing-2026-12-30.md. Plan: docs/plans/steps-say-what-is-left.md, in pull request 6138.",
       "owner": "triage",
       "phase": "next",
       "repo": "shivinate7/claude-settings",
       "source": "owner 15:15 CST Nov 18 via the consultant (15:15 message); REST read of PR 3042 at 15:19 CST Nov 18",
       "status": "todo",
       "title": "A step reads 'doing' only while a live lane or an open PR holds it; one check flags each doing step with neither",
-      "updatedAt": "2026-11-18T15:17:57-06:00",
+      "updatedAt": "2026-12-30T19:43:02-06:00",
       "why": "Owner 15:15 CST Nov 18 via the consultant: step ci-linux-windows-once read 'doing' while its PR 3042 had closed unmerged on Nov 14 and nothing replaced it; that is a bug twice: it should read the real state, and the false state should never have stood."
     },
     "step-status-derived": {
@@ -41061,13 +41403,13 @@
       "blockedBy": [],
       "id": "terminal-checks-main-sessions",
       "lane": "session_017No8sgCwKYHsHJVbZdbbZk",
-      "note": "Waits on the owner's page answer. Would be its own pull request on lane/helper-guardrails. Dec 27 15:46 CST, page item 1422 a: yes, add the shell checks to the terminal panel. No session is on it; queued. Dec 27 15:51 CST he added: \"definitely get that parity resolved\". Lane started 15:53 CST: session_017No8sgCwKYHsHJVbZdbbZk, branch lane/terminal-checks-main.",
+      "note": "Waits on the owner's page answer. Would be its own pull request on lane/helper-guardrails. Dec 27 15:46 CST, page item 1422 a: yes, add the shell checks to the terminal panel. No session is on it; queued. Dec 27 15:51 CST he added: \"definitely get that parity resolved\". Lane started 15:53 CST: session_017No8sgCwKYHsHJVbZdbbZk, branch lane/terminal-checks-main.\nDone check green on main: #6008 (e14121bc1)",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "helper-guardrails lane, 20:31 CST Dec 26, a question for the owner.",
-      "status": "doing",
+      "status": "done",
       "title": "The shell checks judge a main session's terminal panel commands too, if the owner says so",
-      "updatedAt": "2026-12-27T15:53:37-06:00",
+      "updatedAt": "2026-12-28T00:50:00-06:00",
       "why": "A terminal panel command skips the checks every shell command gets."
     },
     "test-author-bash-write-scope": {
@@ -41309,6 +41651,18 @@
       "title": "Two tests left by #3494 stop reading state outside their fixture: a shallow-clone object store read and the caller's GH_REPO",
       "updatedAt": "2026-11-15T16:52:00-06:00",
       "why": "05:27 CST Nov 15 (coordinator 05:27, relayed to triage; coordinator's pick, undoable, not the owner's): follow-up from the finished #3494 lane's report. Lane tests-origin-main-readers-fix started, session_013NEJKz8koxZAs5WZ5ak6yi, builder sonnet, grant own-never-idle-order-ranks 05:26 CST. Relayed facts, not read by triage: the two test lines and their classes, the brief's 'guard or check: no', the lane's session. Parent step: tests-never-read-live-origin-main (merged #3494).\n\n05:27 CST Nov 15 LOW NOTES from the #3494 lane's round 3 (coordinator, relayed; not started; notes, not debts: no real incident yet, a note becomes a debt after one): (1) the GH_REPO clause is unbounded; (2) the test-author.md:29 sentence has no subject; (3) main_tip() is a fixture helper name.\n\n[13:14 CST Nov 15, triage] Lane tests-origin-main-readers-fix (#3499) dropped the old check that every labelled rev exists in a clone, so a mistyped rev now ships green. The lane recommends a separate history-reading check lane. Filed as debt draft lane-drops-rev-exists-check in roadmap/outbox/triage.md; not started (no free lint slot). (source: coordinator 13:14 CST, relayed by triage; not owner-typed, undoable)\n\n[16:47 CST Nov 15, triage] PR #3499 merged 16:45:45 CST (merge commit efcaec208, coordinator's figure; REST by triage worker: merged=true, merged_at 22:45:45Z, base main); check reads not verified by triage. (source: coordinator 16:47 CST, relayed by triage; REST read by triage)"
+    },
+    "that-answers-it-needs-a-reply": {
+      "blockedBy": [],
+      "id": "that-answers-it-needs-a-reply",
+      "note": "Owner: \"I get \"that answers it\" option for questoins i've never heard back from you yet on\". Today the button is on every ask (skill waiting-page, the asks section, from the owner's 14:34 CST Dec 26 words), so that sentence changes too. Read as: show it only after a reply. Lane started 00:26 CST Dec 28: session_017No8sduBvoSJvcURFSUq2h. Dec 30: merged in #6068 (04e0135e3).",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Owner, chat, 21:06 CST Dec 27, with a screenshot of an unanswered ask",
+      "status": "done",
+      "title": "The waiting page shows That answers it only where a reply exists",
+      "updatedAt": "2026-12-30T15:30:53-06:00",
+      "why": "A press on an unanswered question drops it before any session answered."
     },
     "the-inbox-check-ties-an-item-to": {
       "blockedBy": [],
@@ -42220,25 +42574,25 @@
     "typed-message-lifts-handoff-stop": {
       "blockedBy": [],
       "id": "typed-message-lifts-handoff-stop",
-      "note": "Owner ruled 2026-12-16 23:13 CST to keep the stop; the lane fixes its misleading text either way. 03:54 CST Dec 25: he asked for a faster audit first; see the three handoff-audit steps. Owner 13:59 CST Dec 26: \"Let's first see how well holding less is landing then maybe audits become vastly faster\". Wait and measure before building. Dec 27 18:50 CST, owner on card 1398: pick B, keep the stop; a typed message does not lift it. The stop's misleading text is corrected by the CI speed lane.",
+      "note": "Owner ruled 2026-12-16 23:13 CST to keep the stop; the lane fixes its misleading text either way. 03:54 CST Dec 25: he asked for a faster audit first; see the three handoff-audit steps. Owner 13:59 CST Dec 26: \"Let's first see how well holding less is landing then maybe audits become vastly faster\". Wait and measure before building. Dec 27 18:50 CST, owner on card 1398: pick B, keep the stop; a typed message does not lift it. The stop's misleading text is corrected by the CI speed lane. Done: the text fix merged as PR 6042 (47aafa425), 00:20 CST Dec 28.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "CI speed lane mail 207da63cf54b, 03:44 CST Dec 25; waiting page card 1398.",
-      "status": "todo",
+      "status": "done",
       "title": "Decide whether a typed message lifts the post-compaction handoff stop",
-      "updatedAt": "2026-12-27T18:54:00-06:00",
+      "updatedAt": "2026-12-28T00:23:00-06:00",
       "why": "A typed request can wait while the handoff check runs."
     },
     "typed-override-lifts-hard-limits": {
       "blockedBy": [],
       "id": "typed-override-lifts-hard-limits",
-      "note": "Not built. The ruling says the grants-list lane does not write the change, so who builds it is the owner's own act.\nDec 24: hold the pid 0, 1 and -1 part. The owner's Oct 18 'Never pass them' meets the Dec 23 approval; the grants review is asking him. Card 1409: lift two, keep the Never ones (ruling own-override-lifts-two-never-stay). The grants review builds it. Page item 1423: Yes. Owner, 14:14 CST Dec 27, typed in the grants review session (session_017No8scLxuhdPuf1ohSEEPn), relayed by that session: \"yes approved go\". That session builds it.",
+      "note": "Not built. The ruling says the grants-list lane does not write the change, so who builds it is the owner's own act.\nDec 24: hold the pid 0, 1 and -1 part. The owner's Oct 18 'Never pass them' meets the Dec 23 approval; the grants review is asking him. Card 1409: lift two, keep the Never ones (ruling own-override-lifts-two-never-stay). The grants review builds it. Page item 1423: Yes. Owner, 14:14 CST Dec 27, typed in the grants review session (session_017No8scLxuhdPuf1ohSEEPn), relayed by that session: \"yes approved go\". That session builds it. Merged #5999 (4af257e5f) 05:54 CST Dec 28.",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "mail c748b1f2ffe0; card 1288",
-      "status": "doing",
+      "status": "done",
       "title": "The owner's typed override lifts the never-lifted hard limits",
-      "updatedAt": "2026-12-27T14:14:55-06:00",
+      "updatedAt": "2026-12-28T05:58:00-06:00",
       "why": "The owner approved it (ruling own-typed-override-lifts-hard-limits); docs/decisions/owner-override.md \"Outside every override\" still holds on main."
     },
     "unchecked-claim-refused-at-stop": {
@@ -42524,13 +42878,13 @@
     "used-up-grants-sweep": {
       "blockedBy": [],
       "id": "used-up-grants-sweep",
-      "note": "A check inside a process that already runs finds a used-up one-time grant. Lane: the grants review session (session_017No8scLxuhdPuf1ohSEEPn), planning now. Related: step prose-tending-contract, lint/check_debt_retire.py. Dec 27 15:46 CST, page item 1427, his comment: \"Fix this mechanically, keep them in one area, if we don't have an area for it, we need to set up an area.\" Told the grants session. 15:49 CST, grants session plan: the one area is roadmap/rulings/ (drops an entry once its step is done); a one-time yes only one session uses stays in its feedback log; the record checker then refuses a new one-time yes in a decision record, after a trial with no wrong refusal. Ruling own-one-time-yes-one-area. 16:11 CST, page item 1427: he picked b, move and refuse.",
+      "note": "A check inside a process that already runs finds a used-up one-time grant. Lane: the grants review session (session_017No8scLxuhdPuf1ohSEEPn), planning now. Related: step prose-tending-contract, lint/check_debt_retire.py. Dec 27 15:46 CST, page item 1427, his comment: \"Fix this mechanically, keep them in one area, if we don't have an area for it, we need to set up an area.\" Told the grants session. 15:49 CST, grants session plan: the one area is roadmap/rulings/ (drops an entry once its step is done); a one-time yes only one session uses stays in its feedback log; the record checker then refuses a new one-time yes in a decision record, after a trial with no wrong refusal. Ruling own-one-time-yes-one-area. 16:11 CST, page item 1427: he picked b, move and refuse. Done check green on main: #6073",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Grants review session mail, 14:29 CST Dec 27. Owner, typed in that chat at 14:29 CST, relayed: \"yes these shoudl be mechanically swept out as they go stale fast\".",
-      "status": "doing",
+      "status": "done",
       "title": "A used-up one-time grant leaves the records by a check",
-      "updatedAt": "2026-12-27T16:11:56-06:00",
+      "updatedAt": "2026-12-30T16:29:32-06:00",
       "why": "Used-up grants go stale fast and stay on file."
     },
     "ux-haptics-rule": {
@@ -42605,14 +42959,13 @@
       "why": "Windows lane win-lint-repair, mail ef269b1ef5b2 (06:48 CST Dec 6, relayed word for word, not read first-hand): at 06:16 to 06:44 CST its `verdict bash -c 'timeout 1500 python3 ... | while read ...'` reported PASS on a suite that `timeout` had cut (exit 124); the pipe's last status (0) won. Second sighting by the same lane, same `| tail` pattern, before the guard exists (mail 592716d01d0d, 07:01 CST)."
     },
     "verdict-claim-needs-run": {
-      "lane": "session_017No8sdFRpAp5JGsQ72Y6wL",
-      "note": "A send that claims a check or guard will refuse or allow something is refused unless the sender ran that check in the same turn or cites its run. Lane past-ruling-on-send takes it (coordinator, 17:05 CST). Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was [ended:lane:-past-ruling-on-send]). Dec 27 15:57 CST, page item 1420 a: refuse a commit whose proof line is false. Lane started: session_017No8sdFRpAp5JGsQ72Y6wL.",
+      "note": "A send that claims a check or guard will refuse or allow something is refused unless the sender ran that check in the same turn or cites its run. Lane past-ruling-on-send takes it (coordinator, 17:05 CST). Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was [ended:lane:-past-ruling-on-send]). Dec 27 15:57 CST, page item 1420 a: refuse a commit whose proof line is false. Lane started: session_017No8sdFRpAp5JGsQ72Y6wL. Dec 30: the commit half merged in #6016 and that session ended. Whether the send half is still wanted is unchecked.",
       "order": 268.5,
       "owner": "coordinator",
       "phase": "now",
-      "status": "doing",
+      "status": "todo",
       "title": "A send that claims a check's verdict needs that check's run",
-      "updatedAt": "2026-12-27T16:00:16-06:00",
+      "updatedAt": "2026-12-30T15:30:53-06:00",
       "why": "Incident, 16:31 CST Nov 7: the coordinator told a lane that #1516's check would refuse an act, without running it, and the check passed it. Rule verification-report-unknown-reads."
     },
     "verdict-cut-stream": {
@@ -42738,6 +43091,18 @@
       "title": "`verdict` reports a fail when pytest collects 0 tests",
       "updatedAt": "2026-12-06T17:56:39-06:00",
       "why": "`verdict` reports pass when pytest collects 0 tests, a false green. Found by lane held-prs-release (coordinator, 23:22 CST Nov 7)."
+    },
+    "verified-line-was-run": {
+      "blockedBy": [],
+      "id": "verified-line-was-run",
+      "note": "PR 6016 refuses a Verified line for a check that failed, was refused or still runs; a check never run still passes. Search for guards that read the transcript (red-run) before building.",
+      "phase": "later",
+      "repo": "swlshiv/claude-settings",
+      "source": "lane session_017No8sesbDSALRtrXK83jCo, mail cd7259d2a303, Dec 28: it committed 02befb8b9 on degen with a Verified line before the check ran",
+      "status": "todo",
+      "title": "A commit's Verified line names only a command that ran",
+      "updatedAt": "2026-12-28T00:56:00-06:00",
+      "why": "A reader trusts a proof that does not exist."
     },
     "verify-older-open-cards-dec21": {
       "blockedBy": [],
@@ -42996,13 +43361,13 @@
     "waiting-page-new-account-link": {
       "blockedBy": [],
       "id": "waiting-page-new-account-link",
-      "note": "Page https://claude.ai/artifact/MVCD3K3cQUZFi4g5VBAbYS. Done check green on main: #5993 (b6ec7bbe6). Page copy exported, commit a88f6a2c81.",
+      "note": "Page artifact:queue, its outlook2 link. Done check green on main: #5993 (b6ec7bbe6). Page copy exported, commit a88f6a2c81.",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "Owner, 13:50 CST Dec 27, triage takeover chat.",
       "status": "done",
       "title": "The waiting page is rebuilt on the new account and main points at it",
-      "updatedAt": "2026-12-27T15:02:08-06:00",
+      "updatedAt": "2026-12-30T15:41:19-06:00",
       "why": "The owner switched accounts and the old page is not readable there."
     },
     "waiting-page-skill-route-close-line": {
@@ -43798,6 +44163,18 @@
       "updatedAt": "2026-11-12T08:59:00-06:00",
       "why": "A builder's `sed -i` on a glob under .github/workflows (`*`, `c*`, `.github/work*/checks.yml`) is allowed, and so are rsync, `yq -i`, `dd of=` and touch into the folder, while the Edit path judges workflow content."
     },
+    "workflow-model-ask-runs-sonnet": {
+      "blockedBy": [],
+      "id": "workflow-model-ask-runs-sonnet",
+      "note": "Workflow agent() calls naming model opus for Plan and refuter ran claude-sonnet-5-5 (run wf_03d47da4-924, unchecked by triage). Read the spawn hook against decision agent-model-cap and make the text match what runs.",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "q_max session mail dae1ce4480dd, Dec 30",
+      "status": "todo",
+      "title": "A Plan or refuter asked for on Opus says what really ran",
+      "updatedAt": "2026-12-30T20:23:27-06:00",
+      "why": "Skill and style text may name a model that the hook does not run."
+    },
     "workflow-needs-owner-opt-in": {
       "blockedBy": [],
       "id": "workflow-needs-owner-opt-in",
@@ -43867,6 +44244,20 @@
       "title": "(possible false alarm) in a session moved into an existing worktree with EnterWorktree, every run_in_background wait",
       "updatedAt": "2026-12-06T17:56:39-06:00",
       "why": "(possible false alarm) in a session moved into an existing worktree with EnterWorktree, every run_in_background wait (wait-until, an until/sleep loop) is refused as too complex to verify it stays inside the worktree, even with no git in it; a coordinator cannot run the prescribed CI wait; find whether a claude-settings hook or the harness refuses it, then fix or name a passing wait form (Degen coordinator gripe 15:55 CST Dec 5 via Mac mail 7b87c33c3da7; unverified)"
+    },
+    "worktree-config-per-checkout": {
+      "blockedBy": [],
+      "id": "worktree-config-per-checkout",
+      "note": "Either a guard before an isolated agent starts creates the empty file, or find the writer that turns the extension on. The writer is unproven.",
+      "order": 2304,
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mail dd928497b33b (excel-ui-kit coordinator).",
+      "status": "todo",
+      "title": "An isolated agent starts even when a checkout lacks its worktree config file",
+      "updatedAt": "2026-12-30T15:41:12-06:00",
+      "why": "An agent start failed in excel-ui-kit at 12:32 CST Dec 28: extensions.worktreeConfig was on and the primary checkout had no config.worktree."
     },
     "worktree-git-refusal-measure": {
       "blockedBy": [],
