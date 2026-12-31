@@ -6,6 +6,7 @@ The brief of each agent role and the lane brief is built from its step and check
 
 - Blind designer briefs are excluded. They follow `skills/design-explore/blind-brief.md` and name no path, spec or keep rule (decision `blind-briefs-use-a-template`).
 - The field list is `BRIEF_FIELDS` in `hooks/shared_names.py`, the one home. This record copies no field.
+- The start line that tells an agent to fetch its parts is built: `STEP_BRIEF_LINE` in `hooks/agent_brief.py`, through `step_brief_line`. It gives each agent type the printer serves one line, in a repo whose record branch has a ref: if the task has a `Step:` line and no `## Rulings` part, print the step's brief with `bin/brief`. The hook does not read the task, so that condition is the line's own text. For the blind roles (`BLIND_ROLES`: designer, reviewer, design-reviewer), the line adds that a blind agent does not run it. The refuter has no row in the printer, so it gets no line.
 
 ## The ruling
 
@@ -41,7 +42,7 @@ Part 1, the brief tool `brief_from_step` (on main, `skills/project-ops/scripts/b
 The lines below are the build design's reading of it, not his words:
 
 - A start is never refused because a brief was typed by hand, is short, or names no step. A missing part is noted inside the brief.
-- Where a start cannot be changed, such as an agent inside a workflow, the new agent is told to fetch the parts. Built: `STEP_BRIEF_LINE` in `hooks/agent_brief.py`, through `step_brief_line`, gives each agent type the printer serves one line, in a repo whose record branch has a ref. The line says: if the task has a `Step:` line and no `## Rulings` part, print the step's brief with `bin/brief`. The hook does not read the task, so that condition is the line's own text. For the blind roles (`BLIND_ROLES`: designer, reviewer, design-reviewer), the line adds that a blind agent does not run it. The refuter has no row in the printer, so it gets no line.
+- Where a start cannot be changed, such as an agent inside a workflow, the new agent is told to fetch the parts.
 - The refusals that are live on a brief stay, such as the one on destructive git.
 - Design: `plans/brief-fill-2026-12-30.md` on the record branch. Not built yet.
 
