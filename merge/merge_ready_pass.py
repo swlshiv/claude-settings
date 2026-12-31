@@ -677,80 +677,11 @@ def add_ready_line(root, host, n, info):
     if unposted:
         raise _m.Stop(f"{unposted[0]} {READY_CHECKS_CITE}" + "".join(f"\n{line}" for line in unposted[1:]))
 
-STEP_CITE = "(decision stalled-steps, each pull request says done or what is left)"
-
-STEP_FORMS = "`Step: <id> done: <check that proves it>`, `Step: <id> left <session, owner or trial>: <what remains>` or `Step: none: <why>`"
-
-def refuse_step_lines(root, n, info):
-    """Raises Stop when the `Step:` lines of the body of pull request `n` (info["body"], read by skills/roadmap/step_line.py) break a rule of the decision: no line or a
-    malformed one, an id that names no step, `none` on a lane/ branch or where a step's `pr` is `n`, `done` on a step with an open part, or `done` on a step whose wait
-    another pull request left, without `covers #N`. The steps are those on origin's record branch, fetched first. A repo with no such branch or no step file has no check.
-    A roadmap that cannot be read prints one unknown line and refuses nothing.
-    Cost: one fetch of the record branch and the two git starts of ruled_store.step_records; a `done` line on a step with `parts` also loads the roadmap build."""
-    def unread(why):
-        _m.say(f"merge: unknown roadmap steps ({why}), so the `Step:` lines of #{n} are not checked for this and nothing is refused.")
-
-    ref, why = _m.ruled_store.store_ref(root)
-    if why:
-        return unread(why)
-    c, out = _m.git(root, "fetch", "-q", "origin", _m.branch_refspec(ref.partition("/")[2]))
-    if c:
-        if "couldn't find remote ref" in out:  # no record branch: no roadmap
-            return None
-        return unread(f"git fetch of {ref} failed: {' '.join(out.split())[:200]}")
-    steps, state, bad_files = _m.ruled_store.step_records(root)
-    if state == "absent" or state == "ok" and not steps and not bad_files:
-        return None
-    if state != "ok":
-        return unread(state)
-    spec = _m.importlib.util.spec_from_file_location("step_line", _m.IDLE_BUILD.with_name("step_line.py"))
-    step_line = _m.importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(step_line)
-    lines, malformed = step_line.parse(info.get("body") or "")
-    problems = [f"`{text}` has none of the three forms of a `Step:` line: {STEP_FORMS}." for text in malformed]
-    if not lines and not malformed:
-        problems.append(f"the body has no `Step:` line. Add one outside any code block or comment: {STEP_FORMS}.")
-    left = {line["id"] for line in lines if line["kind"] == "left"}
-    build = None
-    for line in lines:
-        sid = line["id"]
-        if line["kind"] == "none":
-            named = sorted(k for k, s in steps.items() if type(s.get("pr")) is int and s["pr"] == n)
-            if named or info["branch"].startswith("lane/"):
-                told = f"the `pr` field of step {', '.join(named)} names #{n}" if named else f"{info['branch']} is a lane branch"
-                problems.append(f"`Step: none` is refused: {told}. Write a `done` or `left` line for the step; where the roadmap has none, ask triage to file one.")
-            continue
-        if f"{sid}.json" in bad_files:
-            unread(f"the step file {sid}.json is no JSON object")
-            continue
-        if sid not in steps:
-            problems.append(f"`Step: {sid}` names no step on {ref}. Write the id of a step; where the roadmap has none, ask triage to file one.")
-            continue
-        if line["kind"] != "done" or sid in left:  # a `left` line for the step beats its `done` line, as the close reads them
-            continue
-        step = steps[sid]
-        wait = step.get("wait")
-        by = wait.get("pr") if isinstance(wait, dict) else None
-        if type(by) is int and by not in (n, line["covers"]):
-            problems.append(f"`Step: {sid} done`: step {sid} waits on what #{by} left. End the line with `covers #{by}` if this pull request finishes it, else write a `left` line.")
-        if isinstance(step.get("parts"), list):
-            try:
-                build = build or _m.load_roadmap_build()  # parts_done's one home
-            except Exception as error:
-                unread(f"the roadmap build did not load: {type(error).__name__}: {error}")
-                continue
-            if not build.parts_done(steps, step):
-                problems.append(f"`Step: {sid} done`: step {sid} has a part that is not done. Write a `left` line for it, or a line for the part this pull request finishes.")
-    if problems:
-        raise _m.Stop("\n".join([f"the `Step:` lines of #{n} are refused {STEP_CITE}:", *problems,
-                                f"#{n} stays a draft and nothing was pushed. Edit the pull request body (no push), then run this again."]))
-    return None
-
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: run the gates, then mark the pull request ready. It pushes nothing, so the branch is final at ready (decision records-index-at-merge: CI writes the records page).
     merge_main (only `merge <pr> --ready` passes it): the step merges main into no head. A head that lacks the tip but merges cleanly with it keeps its head and the green draft run stands. A conflict stops, as holds_base reads it.
     On the default base, a conflict (holds_base) or a Record-claim head stops the step. On another base the step never reads the claim, and marks the pull request ready once any readyChecks pass on the dry merge of the head into the base; a conflict stops it there only when readyChecks are declared (open_merge_worktree). A failed check leaves the pull request a draft.
-    Order of the gates: the head's checks (head_state: red or unread stops), the head's config (head_config_refusal), the body's `Step:` lines (refuse_step_lines), then draft_run_verdict, which must read pass for the head as the PR holds it. An unknown run on a head that holds no draft workflow counts as a pass; any other state stops and the pull request stays a draft.
+    Order of the gates: the head's checks (head_state: red or unread stops), the head's config (head_config_refusal), the body's `Step:` lines (refuse in skills/roadmap/step_line.py), then draft_run_verdict, which must read pass for the head as the PR holds it. An unknown run on a head that holds no draft workflow counts as a pass; any other state stops and the pull request stays a draft.
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
     A repo that declares merge.readyChecks also runs them first, before the ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, and a second for a job that lists a suite check, in one worktree; the no-suite checks run first.
     A debt close is linted here (debt_check), except on the default base when the merge queue run judges it (queue_judges_close): then no Retire test runs here, and a head that closes a debt prints READY_CLOSE_QUEUED_LINE.
@@ -775,7 +706,10 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     refused = _m.head_config_refusal(root, info["head"], base)
     if refused:
         raise _m.Stop(f"{refused} #{n} stays a draft and nothing was pushed. {_m.HEAD_CONFIG_CITE}")
-    refuse_step_lines(root, n, info)  # a body edit fixes it, so it reads before the draft run and the ready rows are waited on
+    spec = _m.importlib.util.spec_from_file_location("step_line", _m.IDLE_BUILD.with_name("step_line.py"))
+    step_line = _m.importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(step_line)
+    step_line.refuse(_m, root, n, host, info)  # a body edit fixes it, so it reads before the draft run and the ready rows are waited on
     # The draft run's test legs (Windows, macOS, Linux) must have passed on the lane's own head.
     draft, draft_lines = draft_run_verdict(root, host, info, base, info["head"], exempt=lambda value: value == "none")
     # A failed or unfinished run is a run on the head. No run at all is owed only where the head holds the draft workflow: a repo without it has no draft run to wait for.

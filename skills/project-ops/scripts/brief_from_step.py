@@ -545,7 +545,7 @@ def step_parts(typed, slug, root, ref):
 
 
 def pr_parts(typed, number, root, repo_name, ref, has_step, hang=None):
-    """(lines, errors) for `PR: <number>`: the changed files and the step its head branch
+    """(lines, errors) for `PR: <number>`: the changed files, the body's valid `Step:` lines and the step its head branch
     names when the brief names none. A GitHub read that fails says "unknown", and so does a brief with no `Step:` line
     when no ruling can be read, with the reason; gh stops on a hang (`hang`)."""
     out, errors = ["Pull request #%d" % number], []
@@ -563,6 +563,14 @@ def pr_parts(typed, number, root, repo_name, ref, has_step, hang=None):
     out += ["Head branch: " + head, "Changed files%s:" % (" (the first 100 only)" if len(files) >= 100 else "")]
     out += ["- " + f for f in files]
     out.append("Tests for them: not listed at start.")
+    try:
+        sys.path.append(os.path.join(HERE, "..", "..", "roadmap"))
+        import step_line  # the one reader of the lines (decision stalled-steps)
+        stated = step_line.valid(pull.get("body"))
+        out += ["The body's `Step:` lines:", *stated] if stated else []
+    except Exception as error:
+        errors.append("PR #%d `Step:` lines not read: %s" % (number, type(error).__name__))
+        out.append("The body's `Step:` lines: unknown")
     slug = head[len(STEP_BRANCH):] if head.startswith(STEP_BRANCH) else ""
     if has_step:
         return out, errors

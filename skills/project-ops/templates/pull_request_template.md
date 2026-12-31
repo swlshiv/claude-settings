@@ -14,6 +14,7 @@ Delete each line you do not use. Each line is for one named case:
 - Step: in a repo with a roadmap, each PR body carries one line or more, outside any comment, above the last paragraph.
   `Step: <id> done: <check that proves it>` (add `covers #N` where PR N left the step's wait),
   `Step: <id> left <session, owner or trial>: <what remains>`, `Step: none: <why>`.
+  A `lane/` branch writes `none` only as `Step: none: <id> in <owner>/<repo>`: a step of another repo, which closes by hand there.
 Keep the other lines together as the last paragraph. Put nothing after them but the Claude Code attribution line.
 A line with a real path and any reason excuses that path, so fill both parts or delete the line.
 The untouched placeholders, `<path> -- <reason>` and `<slug> -- <run URL>`, name nothing real.
