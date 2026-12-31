@@ -2481,8 +2481,10 @@ def number_scopes(node, outer=frozenset(), in_class=(frozenset(), frozenset()), 
         if isinstance(args, ast.arguments):
             rebound = {t.id for n in own_nodes(node) if isinstance(n, ast.Assign) and not holds_literal(n.value)
                        for t in n.targets if isinstance(t, ast.Name)}
+            around = (outer - in_class[1]) | in_class[0]  # a default is read in the scope around the def
             numbers |= {name for name, default in default_pairs(args)
-                        if fixed_value(default) and name not in rebound}
+                        if (fixed_value(default) or (isinstance(default, ast.Name) and default.id in around))
+                        and name not in rebound}
         if isinstance(node, ast.ClassDef):
             in_class, own = (numbers, bound), node.name
         else:
