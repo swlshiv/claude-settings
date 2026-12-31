@@ -435,13 +435,14 @@ def build_queue(root, heads):
     return queue_file(heads, [(BUILD_BATCH, "queued", [n for n, _ in heads])])
 
 
-def run_build(root, queue, shims=None):
-    """The --build --own run over the queued members of the queue file `queue`, each with this session's link and the queued head. -> run_tool's four values."""
+def run_build(root, queue, shims=None, bodies=None):
+    """The --build --own run over the queued members of the queue file `queue`, each with this session's link and the queued head. `bodies` is {number: text}, added
+    under the link in that member's body. -> run_tool's four values."""
     with open(queue, encoding="utf-8") as f:
         doc = json.load(f)
     members = [m for b in doc["batches"] if b["state"] == "queued" for m in b["members"]]
     heads = {p["number"]: p["head"] for p in doc["prs"]}
-    stub = reviewed_stub([(n, "lane lint") for n in members], heads, bodies={n: OWN_BODY for n in members})
+    stub = reviewed_stub([(n, "lane lint") for n in members], heads, bodies={n: "%s\n\n%s" % (OWN_BODY, (bodies or {}).get(n, "")) for n in members})
     return run_reviewed_build(root, stub, members, shims=shims)
 
 
@@ -1497,7 +1498,14 @@ class BlockNamesEachDrop(unittest.TestCase):
         heads = add_members(root, TWELVE[:-1]) + [(clash, add_pr(root, clash, {"shared.txt": "line b\n"}))]
         queue = build_queue(root, heads)
         advance_main(root, {"shared.txt": "line c\n"})
-        rc, out, err, _ci = run_build(root, queue)
+        first, second = TWELVE[0], TWELVE[1]
+        carried = ["Step: one done: its case is green", "Step: two left session: the rest"]
+        bodies = {first: "%s\n\n```\nStep: fenced done: an example\n```" % carried[0], second: carried[1], clash: "Step: dropped done: its case is green"}
+        rc, out, err, _ci = run_build(root, queue, bodies=bodies)
+        printed = out.partition("integration PR body")[2].partition("\n")[2]
+        self.assertEqual(sorted(line for line in printed.splitlines() if line.startswith("Step:")), carried,
+                         "the combined body does not hold each built member's `Step:` lines, and those alone: %s" % printed)
+        self.assertIsNotNone(merge.parse_freeze(printed), "control: the printed body with the `Step:` lines holds no freeze block")
         begins, ends, block = printed_block(out)
         self.assertIsNotNone(block, "the build printed no one freeze block (%d begin, %d end lines): %s" % (begins, ends, shown(out, err)))
         lanes = [line for line in block.splitlines() if line.startswith("Lane: #")]

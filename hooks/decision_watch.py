@@ -842,6 +842,15 @@ JUDGE_ALERT_ASK = ("The owner asked to be told of this in the reply to him. One 
                    "and the session that started it tells the owner.")  # what the context line asks of Claude (decision judge-fail-alert)
 
 
+DOORBELL_ALERT_HEAD = "Mail doorbell failed"  # the lead of the same alert for a mail doorbell (hooks/mail.py wait, mods/git-mail)
+
+
+def doorbell_alert(why):
+    """The alert line for a failed mail doorbell: `why`, what it costs, then the judge alert's own ask. mods/git-mail copies
+    this text, because it must show when Python is what failed; its test keeps the copy equal."""
+    return "%s: %s. No new mail wakes this session. %s" % (DOORBELL_ALERT_HEAD, " ".join(why.split()).rstrip("."), JUDGE_ALERT_ASK)
+
+
 def _label_event(log_as):
     """The hook event a call's `log_as` label names: Stop, UserPromptSubmit, or else a tool name, which means PreToolUse."""
     if not log_as:

@@ -4806,6 +4806,10 @@ async function withLoad(fn) {
   const cfg = mkdtempSync(join(tmpdir(), 'sb-load-'))
   const env = { ...process.env, CLAUDE_CONFIG_DIR: cfg }
   delete env.CLAUDE_CODE_REMOTE // a cloud session brakes no session start
+  // A start's records are read with git: no caller's git setting reaches a fixture repository.
+  delete env.GIT_DIR
+  delete env.GIT_WORK_TREE
+  Object.assign(env, { GIT_CONFIG_GLOBAL: join(cfg, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' })
   // python(patch, other): the fake host's process runner. A load check runs for real under `patch`; any other call is `other`'s.
   const said = [] // each load check's stderr
   const python = (patch, other = PYOK) => argv => {
@@ -4826,7 +4830,7 @@ async function withLoad(fn) {
     await fire(h, 'session.start', {})
     return h
   }
-  try { await fn({ host, python, log, said }) } finally { rmSync(cfg, { recursive: true, force: true }) }
+  try { await fn({ host, python, log, said, cfg, env }) } finally { rmSync(cfg, { recursive: true, force: true }) }
 }
 const expectLoadRefused = (r, why) => {
   assert.ok(r.refused, `${why}: expected a refusal, the call ran`)
@@ -4923,6 +4927,187 @@ await test('load brake: python is tried when python3 does not start or exits non
     expectRuns(await attempt(h, LOAD_TOOLS[0]), why)
     assert.ok(loadChecks(h).length >= 1, `${why}: no load check was tried`)
   }
+}))
+// ---- the start checks at a desktop session start: start_session and start_lane are refused for a lane start with no
+// `Lane brief:` line, a lane start that hands its merge away, and a Step or Ruling line that names nothing. They run in the
+// load check's own Python, on a machine that is not Full unless a case says so.
+const NO_BRIEF = 'lane-start-no-brief-line'
+const MERGE_AWAY = 'lane-start-merge-away'
+const DEAD_NAME = 'brief-dead-name'
+const AWAY = 'After the coordinator merges the fix PR, rebase your branch.'
+const BRIEF_LINE = 'Grant: none\nLane brief: prune-rows. Topic: rows.'
+const startWith = (h, tool, prompt, more = {}) => attempt(h, tool, { ...(prompt === undefined ? {} : { prompt }), ...more })
+const refusedFor = (r, rules, why) => {
+  assert.ok(r.refused, `${why}: expected a refusal, the call ran`)
+  for (const rule of rules) assert.ok(r.why.includes(rule), `${why}: the refusal does not name ${rule}: ${r.why.slice(0, 300)}`)
+}
+
+await test('start checks: a lane start with no Lane brief line is refused', () => withLoad(async ({ host, log }) => {
+  const h = await host(NOT_FULL)
+  for (const tool of LOAD_TOOLS) {
+    for (const prompt of ['You are the lane for the row sweep.\nPrune the rows.', 'Grant: none\nYou are a lane. Prune the rows.', 'Role: lane\nPrune the rows.']) {
+      const r = await startWith(h, tool, prompt)
+      refusedFor(r, [NO_BRIEF], `${tool}: ${prompt.split('\n')[0]}`)
+      assert.ok(!r.why.includes(MERGE_AWAY), `${tool}: the refusal names a rule that is not broken`)
+      assert.ok(!r.why.includes('bin/lane-start'), `${tool}: the refusal points at the cloud helper: ${r.why.slice(0, 300)}`)
+      assert.ok(r.why.includes('override ' + NO_BRIEF), `${tool}: the refusal does not offer the override: ${r.why.slice(-200)}`)
+    }
+    assert.ok(log().some(f => f[1] === tool && f[2] === 'deny' && f.includes(NO_BRIEF)), `${tool}: no deny line in guard.log`)
+  }
+}))
+
+await test('start checks: a lane start that hands its merge away is refused', () => withLoad(async ({ host }) => {
+  const h = await host(NOT_FULL)
+  for (const tool of LOAD_TOOLS) {
+    for (const [why, prompt] of [
+      ['a lane by its brief line', `${BRIEF_LINE}\nPrune the rows.\nAsk the coordinator to merge it.`],
+      ['a lane that names itself and has a brief line', `You are the lane for rows.\nLane brief: prune-rows. Topic: rows.\n${AWAY}`],
+    ]) {
+      const r = await startWith(h, tool, prompt)
+      refusedFor(r, [MERGE_AWAY], `${tool}: ${why}`)
+      assert.ok(!r.why.includes(NO_BRIEF), `${tool}: ${why}: the refusal names a rule that is not broken`)
+    }
+  }
+}))
+
+await test('start checks: both lane rules are listed at once, and each has its own override', () => withLoad(async ({ host }) => {
+  const prompt = `You are the lane for rows.\n${AWAY}`
+  const h = await host(NOT_FULL)
+  for (const tool of LOAD_TOOLS) {
+    const r = await startWith(h, tool, prompt)
+    refusedFor(r, [NO_BRIEF, MERGE_AWAY], tool)
+    // The mod cuts a refusal at 600 characters: a whole one ends before the cut.
+    const deny = JSON.parse(r.why).deny
+    assert.ok(deny.length < 600, `${tool}: the refusal reaches the 600-character cut: ${deny.slice(-120)}`)
+  }
+  const lifts = rules => `override.take = lambda sid, agent, at, rule=None, *a, **k: override.LIFTED if sid == "${ID}" and rule in ${JSON.stringify(rules)} else None`
+  const one = await host(NOT_FULL + '\n' + lifts([NO_BRIEF]))
+  refusedFor(await startWith(one, APP_START_TOOL, prompt), [MERGE_AWAY], 'the first rule lifted')
+  const two = await host(NOT_FULL + '\n' + lifts([NO_BRIEF, MERGE_AWAY]))
+  expectRuns(await startWith(two, APP_START_TOOL, prompt), 'both rules lifted')
+}))
+
+await test('start checks: one start_lane is judged once, its inner start_session not again', () => withLoad(async ({ host }) => {
+  const once = `def take(sid, agent, at, rule=None, *a, **k):
+    if rule != "${NO_BRIEF}": return None
+    try: open("spent", "x").close()
+    except FileExistsError: return None
+    return override.LIFTED
+override.take = take`
+  const prompt = 'You are the lane for rows.\nPrune the rows.'
+  const h = await host(NOT_FULL + '\n' + once, { innerStart: true })
+  expectRuns(await startWith(h, LANE_START_TOOL, prompt), 'start_lane under a one-act override')
+  same(loadChecks(h).length, 1, 'checks for one start_lane')
+  refusedFor(await startWith(h, APP_START_TOOL, prompt), [NO_BRIEF], 'a direct start_session after it')
+}))
+
+await test('start checks: a start that breaks no rule runs', () => withLoad(async ({ host }) => {
+  const h = await host(NOT_FULL)
+  const passes = [
+    ['a plain request', 'Walk me through the deferred list'],
+    ['a batch runner', 'You are the Degen batch runner (merges lane PRs). Run the batch.'],
+    ['a helper of a lane', 'You are the cloud helper of lane X. Run its tests.'],
+    ['a standing role', `Coordinator brief: run the repo.\n${AWAY}`],
+    ['a start that is no lane', `Not a lane: a side session.\nPush to: none\n${AWAY}`],
+    ['a merge order on a start that is no lane', AWAY],
+    ['a lane named on a later line only', 'Read the handoff.\nYou are the lane for rows.'],
+    ['a lane with its brief line', `${BRIEF_LINE}\nPrune the rows and merge your own pull request.`],
+    ['a lane that names itself and has a brief line', 'You are the lane for rows.\nLane brief: prune-rows. Topic: rows.\nPrune the rows.'],
+    ['no roadmap step', 'Step: none\nPrune the rows.'],
+    ['no prompt', undefined],
+  ]
+  for (const tool of LOAD_TOOLS) {
+    for (const [why, prompt] of passes) expectRuns(await startWith(h, tool, prompt), `${tool}: ${why}`)
+    expectRuns(await attempt(h, tool, { proposal_id: 'task_1' }), `${tool}: a proposal_id start`)
+  }
+}))
+
+// Two repositories with a record branch each, both fetched from a bare origin of their own: `here` is the caller's and holds
+// the step caller-step, `there` is the start's and holds other-step and the ruling own-real-ruling. The records shared by
+// every repo are the start's repository's, through the rules file's pointer, so no case reads a checkout of this machine.
+async function recordRepos(cfg, env) {
+  const { spawnSync } = await import('node:child_process')
+  const { mkdirSync, realpathSync, writeFileSync } = await import('node:fs')
+  const { dirname, join } = await import('node:path')
+  const root = realpathSync(cfg)
+  const git = (where, ...args) => {
+    const r = spawnSync('git', ['-C', where, '-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], { env, encoding: 'utf8' })
+    assert.equal(r.status, 0, `fixture setup: git ${args[0]} failed: ${r.stderr}`)
+  }
+  const put = (where, path, text) => { mkdirSync(dirname(join(where, path)), { recursive: true }); writeFileSync(join(where, path), text) }
+  const repo = (name, records) => {
+    const at = join(root, name)
+    const bare = join(root, name + '.git')
+    mkdirSync(at)
+    git(root, 'init', '-q', '--bare', bare)
+    git(at, 'init', '-q')
+    git(at, 'checkout', '-q', '-b', 'main')
+    put(at, 'README.md', name + '\n')
+    git(at, 'add', '-A')
+    git(at, 'commit', '-q', '-m', 'main')
+    git(at, 'checkout', '-q', '-b', 'roadmap')
+    for (const [path, value] of Object.entries(records)) put(at, path, JSON.stringify(value))
+    git(at, 'add', '-A')
+    git(at, 'commit', '-q', '-m', 'records')
+    git(at, 'checkout', '-q', 'main')
+    git(at, 'config', `url.${bare}.insteadOf`, `https://github.com/octo/${name}.git`)
+    git(at, 'remote', 'add', 'origin', `https://github.com/octo/${name}.git`)
+    git(at, 'push', '-q', 'origin', 'main', 'roadmap')
+    git(at, 'fetch', '-q', 'origin')
+    put(at, '.claude/layout-extras.json', JSON.stringify({ kinds: {}, roadmap: { github: 'octo/' + name } }))
+    return { at, bare }
+  }
+  const step = { title: 'A step', status: 'ready' }
+  const here = repo('here', { 'roadmap/data/steps/caller-step.json': step })
+  const there = repo('there', {
+    'roadmap/data/steps/other-step.json': step,
+    'roadmap/rulings/own-real-ruling.json': { id: 'own-real-ruling', at: '2026-12-01T10:00:00-06:00', ruling: 'keep it', source: 'owner', status: 'open' },
+  })
+  writeFileSync(join(cfg, 'CLAUDE.md'), `@${there.at}/CLAUDE.md\n`)
+  return { here, there, inHere: { cwd: here.at, repoRoot: here.at } }
+}
+
+await test('start checks: a dead Step or Ruling line is refused, judged in the folder of the start', () => withLoad(async ({ host, cfg, env }) => {
+  const { there, inHere } = await recordRepos(cfg, env)
+  const h = await host(NOT_FULL, inHere)
+  const at = { cwd: there.at }
+  expectRuns(await startWith(h, APP_START_TOOL, 'Step: other-step\nPrune the rows.', at), 'a step of the repository of the start')
+  expectRuns(await startWith(h, APP_START_TOOL, 'Ruling: own-real-ruling\nPrune the rows.', at), 'a ruling of the repository of the start')
+  for (const [line, dead, closest] of [
+    ['Step: othr-step', 'othr-step', 'other-step'],
+    ['Step: caller-step', 'caller-step', 'other-step'], // the caller's folder holds it, the start's does not
+    ['Ruling: own-real-rulin', 'own-real-rulin', 'own-real-ruling'],
+  ]) {
+    const r = await startWith(h, APP_START_TOOL, `${line}\nPrune the rows.`, at)
+    refusedFor(r, [DEAD_NAME, dead, closest], line)
+  }
+}))
+
+await test('start checks: a fetch or a read that fails lets the start run', () => withLoad(async ({ host, cfg, env }) => {
+  const { rmSync } = await import('node:fs')
+  const { there, inHere } = await recordRepos(cfg, env)
+  const h = await host(NOT_FULL, inHere)
+  expectRuns(await startWith(h, APP_START_TOOL, 'Step: no-such-step', { cwd: cfg }), 'a start folder that is no repository')
+  rmSync(there.bare, { recursive: true, force: true })
+  expectRuns(await startWith(h, APP_START_TOOL, 'Step: no-such-step', { cwd: there.at }), 'a fetch that fails')
+}))
+
+await test('start checks: a check that cannot run never silences another, and leaves a note', () => withLoad(async ({ host, cfg, env }) => {
+  const { there, inHere } = await recordRepos(cfg, env)
+  const at = { cwd: there.at }
+  const lane = 'You are the lane for rows.\nStep: no-such-step'
+  const noRecords = 'sys.path.append(HOOKS + "/../lint")\nimport ruled_store\n' + boom('ruled_store.step_slugs')
+  const noLoad = await host(boom('b.read_load'), inHere)
+  refusedFor(await startWith(noLoad, APP_START_TOOL, lane, at), [NO_BRIEF], 'the load read fails')
+  const noNames = await host(NOT_FULL + '\n' + noRecords, inHere)
+  refusedFor(await startWith(noNames, APP_START_TOOL, lane, at), [NO_BRIEF], 'the record read fails')
+  const full = await host(FULL + '\n' + noRecords, inHere)
+  expectLoadRefused(await startWith(full, APP_START_TOOL, 'Step: no-such-step', at), 'the record read fails on a Full machine')
+  const before = noNames.logs.length
+  expectRuns(await startWith(noNames, APP_START_TOOL, 'Walk me through the list', at), 'a start with no name to check')
+  same(noNames.logs.length, before, 'notes for a start with no name to check')
+  expectRuns(await startWith(noNames, APP_START_TOOL, 'Step: no-such-step', at), 'a dead name the record read cannot judge')
+  assert.ok(noNames.logs.length > before, 'the start whose name was not checked left no note')
 }))
 // ---- the /intercom pane (docs/design/intercom-pane-notes.md, direction Message first; mockup intercom-pane-a.html). The cases
 // read the words, colours and Buttons the pane draws, and name no Button key. The prompt box holds the bare text, not the

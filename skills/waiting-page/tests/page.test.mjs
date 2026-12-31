@@ -5599,16 +5599,20 @@ test("reopen: a kept pick the writer filed says Triage acted on it, with no owne
 // receipt then makes the row Filed in its home.
 test("replies strip: a kept pick's row says Goes to its owner to act on now until the filing receipt, as the card does", async (t) => {
   const shapes = [["no filing receipt", {}, /^Goes to test thread to act on now\.$/], ["a filing receipt", { [KEPT_ROW_ID]: { filed: FILED_AT_KEPT } }, /^Filed in/]];
-  for (const [label, receipts, want] of shapes) {
+  for (const [shape, receipts, want] of shapes) for (const width of [1100, 390]) {
+    const label = `${shape}, ${width} wide`;
     await t.test(label, async (st) => {
       const it = mk(KEPT_ROW_ID, 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-row-o", 2, { added: NEW_ADDED });
-      const page = await open(st, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), receipts, clock: LOAD_AT }); if (!page) return;
+      const page = await open(st, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), receipts, clock: LOAD_AT, viewport: { width, height: 900 } }); if (!page) return;
       await stripMust(page);
       const row = stripRow(page, `No. ${it.n}`);
       await need(row, `the strip has no row for the kept No. ${it.n}`);
       await headOf(row).click();
       await need(row.locator(".rs-where"), `the open row of No. ${it.n} (${label}) has no where line`);
       assert.match((await row.locator(".rs-where").first().textContent()).trim(), want, `the row of the kept No. ${it.n} (${label}) does not read as the card does`);
+      const { where, reply } = await srFoot(row, label);
+      assert.ok(where, `${label}: the open row does not draw one where line`);
+      assert.ok(where.bottom <= reply.top, `${label}: the where line is not on its own line above the buttons`);
     });
   }
 });
@@ -6436,7 +6440,7 @@ const STACK6 = [1, 2, 3, 4, 5, 6].map((n) => itemFor("a comment", n));
 const newestButtons = (page) => page.evaluate(() => {
   const box = window.__scroller().getBoundingClientRect(), rec = document.querySelector("#sentIn > .sent-one:last-child");
   const one = (el) => { const r = el ? el.getBoundingClientRect() : null; return r ? { top: r.top, bottom: r.bottom, h: r.height, inBox: r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 } : null; };
-  return { undo: one(rec && rec.querySelector(".btn.undo")), close: one(rec && rec.querySelector(".btn.quiet")) };
+  return { undo: one(rec && rec.querySelector(".btn.undo")), close: one(rec && rec.querySelector("[id^=\"sentClose\"]")) };
 });
 // The line sits in its own row above the scrolling part, so no receipt's words can lie under it at any scroll stop. The newest receipt has three
 // shapes: three or five comment receipts, or three with the newest a screen tall, so the scrolling part scrolls past it.
@@ -7638,6 +7642,7 @@ for (const width of [390, 1440]) {
     const m = await page.evaluate(() => { const f = document.querySelector("#dStage iframe").getBoundingClientRect(), h = document.querySelector(".dsh-head").getBoundingClientRect(); return { left: f.left, right: f.right, headH: h.height, close: document.querySelector("#dClose").getBoundingClientRect().right, sheetW: document.querySelector("#dsheet").scrollWidth, vw: innerWidth }; });
     assert.ok(m.headH < 70, "the viewer head is " + m.headH + "px high");
     assert.ok(m.close <= m.vw + 0.5, "Close is cut off: its right edge is " + m.close);
+    assert.equal(await srWeight(page.locator("#dClose")), "outlined", "the design viewer draws Close in another weight than the row does");
     assert.ok(m.sheetW <= m.vw, "the viewer scrolls sideways: " + m.sheetW + " in " + m.vw);
     assert.ok(m.right <= m.vw + 0.5 && m.left >= -0.5, "the mockup is cut: " + m.left + " to " + m.right);
     if (width > 900) assert.ok(Math.abs((m.left + m.right) / 2 - m.vw / 2) < 3, "the mockup is not centered");
@@ -10362,6 +10367,30 @@ const srAsks = (page) => page.evaluate(() => window.__log.filter((l) => l[1] ===
 const srBarUndo = (page) => page.getByRole("button", { name: /^Undo send \(/ });
 const srTexts = (rec) => ((rec && rec.messages) || []).map((m) => m.text);
 const srRowText = async (row) => flat((await row.innerText()) || "");
+// A press's weight as it is drawn: outlined, quiet or solid.
+const srWeight = (loc) => loc.evaluate((e) => (e.classList.contains("alt") ? "outlined" : e.classList.contains("quiet") ? "quiet" : "solid"));
+// The foot of an open row: Reply and Mark unread from the left, Close at the right edge, all on one line.
+async function srFoot(row, label) {
+  // The read mark's save rebuilds the strip, so one evaluate takes every box from one drawing. A row that was rebuilt before the read is read again.
+  const read = () => row.evaluate((li) => {
+    if (!li.isConnected) return null;
+    const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: (r.top + r.bottom) / 2 }; };
+    const one = (found) => { const drawn = [...found].filter((e) => e.getClientRects().length); return drawn.length === 1 ? box(drawn[0]) : null; };
+    const press = (words) => one([...li.querySelectorAll("button")].filter((b) => words.test(b.textContent.trim())));
+    return { reply: press(/^Reply\b/), unread: press(/^Mark unread$/), close: press(/^Close$/), full: one(li.querySelectorAll(".rs-reply")), where: one(li.querySelectorAll(".rs-where")) };
+  });
+  let got = null;
+  for (let tries = 0; !got && tries < 5; tries++) got = await read();
+  assert.ok(got, `${label}: the row was rebuilt before each of 5 reads`);
+  const { reply, unread, close, full, where } = got;
+  assert.ok(reply && unread && close && full, `${label}: the open row does not draw one each of Reply, Mark unread, Close and the reply`);
+  const near = (a, b) => Math.abs(a - b) <= 2;
+  assert.ok(near(reply.mid, unread.mid) && near(unread.mid, close.mid), `${label}: Reply, Mark unread and Close are not on one line: their middles are at ${[reply.mid, unread.mid, close.mid].map(Math.round)}`);
+  assert.ok(reply.right <= unread.left && unread.right <= close.left, `${label}: the order is not Reply, Mark unread, Close`);
+  assert.ok(near(reply.left, full.left), `${label}: Reply is not at the left edge of the row: ${Math.round(reply.left)} against ${Math.round(full.left)}`);
+  assert.ok(near(close.right, full.right), `${label}: Close is not at the right edge of the row: ${Math.round(close.right)} against ${Math.round(full.right)}`);
+  return { reply, where };
+}
 // True once the row has left the strip. Waits up to 3 s and never throws, so a row that stays fails by name.
 const srRowGone = (row) => row.waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
 
@@ -10387,6 +10416,7 @@ for (const k of SR_KINDS) {
     assert.ok(await srRowGone(row), "the row he replied to is still in the strip");
     assert.ok(flat(await page.locator("#sent").textContent()).includes(k.receipt), "the bar's receipt has other words");
     assert.equal(await srBarUndo(page).count(), 1, "the bar offers no Undo send");
+    assert.equal(await srWeight(page.locator("#sentClose")), "outlined", "the Sent receipt draws Close in another weight than the row does");
     await srBarUndo(page).click();
     assert.ok(await holds(page, ([id, was]) => JSON.stringify(window.__answers()[id] || null) === was, [SR_ITEM.id, JSON.stringify(before)]), `Undo did not put the record back: ${JSON.stringify(await srAnswer(page))}`);
   });
@@ -10621,10 +10651,19 @@ for (const [kind, start] of [["an item row", async (t) => { const page = await s
     assert.equal(await srBox(row).evaluate((e) => e === document.activeElement), true, "focus is not in the box after Reply");
     assert.equal(await row.getByRole("button", { name: "Close", exact: true }).count(), 1, "the row does not show exactly one Close beside the box");
     assert.equal(await row.getByRole("button", { name: "Mark unread" }).count(), 0, "the row's presses still show beside the box");
+    assert.equal(await srWeight(row.getByRole("button", { name: "Close", exact: true })), "outlined", "the row's reply box draws Close in another weight than the row does");
+    assert.equal(await srWeight(srSend(row)), "solid", "Send reply is not the solid press");
     assert.equal(await srSend(row).isDisabled(), true, "Send reply is on with nothing typed");
     assert.match(await srRowText(row), /Send reply turns on once you type\./, "the hint does not say why Send reply is off");
     await srBox(row).fill(SR_WORDS);
     assert.equal(await srSend(row).isDisabled(), false, "Send reply stays off once he types");
+    if (kind !== "an ask row") return;
+    // The Ask area's card draws the same reply box, so its Close has the same weight.
+    await s[0].click("#askFab");
+    await srUnfold(s[0]);
+    await s[0].click(`#reply-${SR_ASK.id}`);
+    assert.equal(await srWeight(s[0].locator("#askList form.replyform").getByRole("button", { name: "Close", exact: true })), "outlined", "the card's reply box draws Close in another weight than the row does");
+    assert.equal(await srWeight(s[0].locator("#askClose")), "outlined", "the Ask sheet draws Close in another weight than the row does");
   });
 }
 
@@ -10675,21 +10714,33 @@ for (const [kind, answers, last, earlier] of [
   });
 }
 
-test("strip reply: the presses' weights on a plain row are Reply outlined, Mark unread quiet, Close solid", async (t) => {
-  const page = await srOpen(t); if (!page) return;
-  const row = await srItemRow(page);
-  await need(srReplyPress(row), "the open row has no Reply press");
-  const weight = async (loc) => { const c = await loc.evaluate((e) => [...e.classList]); return c.includes("alt") ? "outlined" : c.includes("quiet") ? "quiet" : "solid"; };
-  assert.deepEqual([await weight(srReplyPress(row)), await weight(row.getByRole("button", { name: "Mark unread" })), await weight(row.getByRole("button", { name: "Close", exact: true }))], ["outlined", "quiet", "solid"]);
+test("strip reply: the presses' weights on a plain row are Reply outlined, Mark unread quiet, Close outlined", async (t) => {
+  for (const [label, start] of [["an item row", async (st) => { const page = await srOpen(st); return page && srItemRow(page); }],
+    ["an ask row", async (st) => { const page = await srAsk(st); return page && srRow(page, "Your ask"); }]]) {
+    await t.test(label, async (st) => {
+      const row = await start(st); if (!row) return;
+      await need(srReplyPress(row), "the open row has no Reply press");
+      assert.deepEqual([await srWeight(srReplyPress(row)), await srWeight(row.getByRole("button", { name: "Mark unread" })), await srWeight(row.getByRole("button", { name: "Close", exact: true }))], ["outlined", "quiet", "outlined"]);
+      await srFoot(row, label);
+    });
+  }
 });
 
-test("strip reply: the presses' weights on a kept pick are Reply and Go to its card outlined, Mark unread and Close quiet", async (t) => {
-  const page = await srOpen(t, { answers: SR_KEPT }); if (!page) return;
+test("strip reply: the presses' weights on a kept pick are those of a plain row, and Go to its card is a link in the You picked box that jumps to the card", async (t) => {
+  const page = await srOpen(t, { answers: SR_KEPT, items: [SR_OTHER, SR_ITEM, ...STRIP_FILL], viewport: { width: 390, height: 500 } }); if (!page) return;
   const row = await srItemRow(page);
   await need(srReplyPress(row), "the open row of the kept pick has no Reply press");
-  const got = [];
-  for (const name of [/^Reply\b/, /^Go to its card/, /^Mark unread/, /^Close$/]) got.push(await row.getByRole("button", { name }).evaluate((e) => (e.classList.contains("alt") ? "outlined" : e.classList.contains("quiet") ? "quiet" : "solid")));
-  assert.deepEqual(got, ["outlined", "outlined", "quiet", "quiet"]);
+  assert.deepEqual([await srWeight(srReplyPress(row)), await srWeight(row.getByRole("button", { name: "Mark unread" })), await srWeight(row.getByRole("button", { name: "Close", exact: true }))], ["outlined", "quiet", "outlined"]);
+  const go = row.locator(".rs-you").filter({ hasText: /You picked/ }).getByRole("button", { name: /^Go to its card/ });
+  assert.equal(await go.count(), 1, "the You picked box holds no Go to its card");
+  assert.equal(await row.getByRole("button", { name: /^Go to its card/ }).count(), 1, "Go to its card is drawn outside the You picked box too");
+  assert.equal(await go.evaluate((e) => e.classList.contains("linkbtn")), true, "Go to its card is not drawn as a link");
+  const card = page.locator(`#item-${SR_ITEM.id}`);
+  const inView = () => card.evaluate((e) => { const top = e.getBoundingClientRect().top; return top >= 0 && top < window.innerHeight / 2; });
+  assert.equal(await inView(), false, "setup: the card is in view before the press, so the jump proves nothing");
+  // A DOM click: a driver's click may scroll the page on its own.
+  await go.evaluate((e) => e.click());
+  assert.ok(await holds(page, (id) => { const top = document.getElementById(id).getBoundingClientRect().top; return top >= 0 && top < window.innerHeight / 2; }, `item-${SR_ITEM.id}`), "Go to its card did not scroll to the card");
 });
 
 test("strip reply: a blocked item's Reply is off, and the row says Cannot be sent", async (t) => {
@@ -18877,7 +18928,8 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     views, repos, reposSeen: [], reposFail: "", reposHold: null,
     // GET /live, through the Worker's own route. .live: GitHub's GraphQL answer, or null for a Worker with no /live route yet.
     // .livePages: "<list>:<cursor>" -> the answer to that follow-up, or a status GitHub fails it with. .liveSeen lists each request.
-    live: null, livePages: {}, liveSeen: [] };
+    // .liveHold: a promise the reply to each unfollowed read waits for.
+    live: null, liveHold: null, livePages: {}, liveSeen: [] };
   // POST, GET and DELETE /file, through the Worker's own route. .files: commit id -> the file's bytes, as the mailbox repo holds them. .fileSeen lists
   // each request. files: { hold, fail, code } as stubDb's assets: with hold an upload waits for .releaseUploads(), and the first `fail` uploads are
   // refused, as GitHub down (code unavailable) or with the Worker's 413 (too_large). .fileHold: a promise each GET's reply waits for.
@@ -19112,6 +19164,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     const req = r.request(), headers = await req.allHeaders(), params = new URL(req.url()).searchParams;
     const seen = { method: req.method(), addr: params.get("addr"), list: params.get("list"), after: params.get("after"), key: headers.authorization, status: 404, done: false };
     store.liveSeen.push(seen);
+    if (!seen.list) await store.liveHold;
     const answer = seen.list ? store.livePages[seen.list + ":" + seen.after] ?? 500 : store.live;
     if (answer === null) await r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not found"}' });
     // The sessions store's Worker side is not settled, so this read does not go through route().
@@ -20351,12 +20404,23 @@ async function askLive(page, store, n) {
 const sessionsReply = (rows) => ({ data: { repository: { sessions: rows && { entries: rows.map((r, i) => ({ name: (r.id || "bad" + i) + ".json",
   object: { text: typeof r === "string" ? r : JSON.stringify(r), isTruncated: false } })) } } } });
 const SESSIONS_FAIL = { "sessions:null": 500 };
-async function openLive(t, { file = { ...HOSTED_STEPS, build: HOSTED_BUILD }, live = liveReply(), pages = {}, sessions = null } = {}) {
+// hold: the page returns with its first live read unanswered, and answer() sends the reply and waits for its drawing.
+async function openLive(t, { file = { ...HOSTED_STEPS, build: HOSTED_BUILD }, live = liveReply(), pages = {}, sessions = null, hold = false } = {}) {
   const store = hostStore({ view: viewOf({ items: [DECISION] }) });
   Object.assign(store, { status: file, live, livePages: { "sessions:null": typeof sessions === "number" ? sessions : sessionsReply(sessions), ...pages } });
+  let release;
+  if (hold) store.liveHold = new Promise((r) => { release = r; });
   const page = await openHost(t, store, { timers: true, clock: LIVE_NOW }); if (!page) return {};
-  await askLive(page, store, 1);
-  return { page, store };
+  if (!hold) { await askLive(page, store, 1); return { page, store }; }
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+  assert.ok(await store.until(() => store.liveSeen.some((x) => !x.list)), "setup: the Status tab sent no GET /live");
+  const answer = async () => {
+    release();
+    assert.ok(await store.until(() => store.liveSeen.some((x) => !x.list && x.done)), "setup: the held live read never ended");
+    await page.evaluate(() => fetch("/turn").catch(() => {}));
+    await frameWait(page, 3);
+  };
+  return { page, store, answer };
 }
 const textOf = (page, sel) => page.locator(sel).textContent().then((s) => s.replace(/\s+/g, " "));
 const hasText = (page, sel, text) => holds(page, ([s, w]) => !!document.querySelector(s)?.textContent.includes(w), [sel, text]);
@@ -20628,14 +20692,64 @@ test("contract: the page reads a step lease as live exactly when hooks/lease.py 
   assert.deepEqual(got, want, "the page's lease reader differs from lease.py, by record");
 });
 
-test("hosted page: a live step tree that differs from the file's says the steps changed since the file's build, and one that is the same or unrecorded does not", async (t) => {
-  for (const [name, stepsTree, changed] of [["another tree", "b".repeat(40), true], ["the same tree", "a".repeat(40), false], ["no tree recorded", undefined, false]]) {
-    const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree } } }); if (!page) return;
-    assert.ok(await hasText(page, "#sPanel", "Live merged teal"), `setup, ${name}: the live read is not drawn`);
-    const said = await textOf(page, "#sPanel");
-    if (changed) assert.match(said, /steps changed since [^.]*(Nov 1|2026-11-01)/i, `${name}: the page does not say the steps changed`);
-    else assert.doesNotMatch(said, /steps changed since/i, `${name}: the page says the steps changed`);
-    await page.close();
+test("hosted page: a live step tree that differs from the file's says the steps changed since the file's build, one that is the same says none changed, and a tree not to compare says it is not known", async (t) => {
+  const other = "b".repeat(40), same = "a".repeat(40);
+  const unknown = (why) => `Not known if Open items is current: ${why}.`;
+  const lineAt = (page) => page.locator(".sv-head > :not(details)");
+  const lineUnder = (page) => lineAt(page).allTextContents().then((all) => all.map((x) => x.replace(/\s+/g, " ").trim()));
+  // says: the one line under the read time. warns: the line is in the warning colour.
+  const rows = [
+    { name: "no tree in the status file", says: () => unknown("the status file names no step files"), warns: true },
+    { name: "a live read with a stepsTree error", file: same, live: liveReply({ over: { stepsTree: null }, errors: [{ path: ["repository", "stepsTree"], message: "no" }] }), says: () => unknown("the live read gave no step files"), warns: true },
+    { name: "a live read with no tree", file: same, live: liveReply({ over: { stepsTree: null } }), says: () => unknown("the live read gave no step files"), warns: true },
+    { name: "a failed live read", file: same, live: 500, says: () => unknown("the live read failed"), warns: true },
+    { name: "the same tree", file: same, says: () => "No step file has changed since then." },
+    { name: "another tree", file: other, says: () => /^steps changed since [^.]*(Nov 1|2026-11-01)[^.]*: Open items is older than the step files\.$/i },
+  ];
+  for (const { name, file, live = liveReply(), says, warns = false } of rows) {
+    await t.test(name, async (t) => {
+      const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree: file } }, live }); if (!page) return;
+      if (live !== 500) assert.ok(await hasText(page, "#sPanel", "Live merged teal"), `setup, ${name}: the live read is not drawn`);
+      const lines = await lineUnder(page);
+      assert.equal(lines.length, 1, `${name}: not one line under the read time: ${JSON.stringify(lines)}`);
+      const read = (await textOf(page, ".sv-head details.readat summary")).trim();
+      assert.ok(read.startsWith("Open items read ") && read.includes("Nov 1"), `setup, ${name}: the head shows no build time: ${read}`);
+      const want = says();
+      if (want instanceof RegExp) assert.match(lines[0], want, `${name}: wrong words`);
+      else assert.equal(lines[0], want, `${name}: wrong words`);
+      if (name !== "another tree") assert.doesNotMatch(await textOf(page, "#sPanel"), /steps changed since/i, `${name}: the page says the steps changed`);
+    });
+    // Place, colour and stillness have their own subtest at each width, so wrong words do not hide them.
+    for (const width of [390, 1100]) {
+      await t.test(`${name}, ${width} px: under the read time${warns ? ", in the warning colour" : ""}, and no box moves when the live read answers`, async (t) => {
+        const { page, answer } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree: file } }, live, hold: true }); if (!page) return;
+        await page.setViewportSize({ width, height: 900 });
+        await frameWait(page, 3);
+        // The top of the highest box under the head, from the top of the document.
+        const boxTop = () => page.locator(".sv .lists > .box").evaluateAll((all) => Math.min(...all.map((el) => el.getBoundingClientRect().top + window.scrollY)));
+        assert.equal(await page.locator(".sv-head details.readat").count(), 1, "setup: the read time is not drawn");
+        const said = (await lineAt(page).allInnerTexts()).filter((x) => x.trim());
+        assert.deepEqual(said, [], "a line stands under the read time before the live read has answered");
+        const before = await boxTop();
+        assert.ok(Number.isFinite(before), "setup: no box is drawn under the head");
+        await answer();
+        const after = await boxTop();
+        const head = await page.locator(".sv-head details.readat").boundingBox(), line = await lineAt(page).boundingBox();
+        assert.ok(line.y >= head.y + head.height - 0.5, `the line is not under the read time: it starts at ${line.y}, the read time ends at ${head.y + head.height}`);
+        if (warns) {
+          const [ink, due] = await lineAt(page).evaluate((el) => {
+            const probe = document.createElement("i");
+            probe.style.color = "var(--due)";
+            el.parentElement.append(probe);
+            const got = [getComputedStyle(el).color, getComputedStyle(probe).color];
+            probe.remove();
+            return got;
+          });
+          assert.equal(ink, due, "the line is not in the warning colour");
+        }
+        assert.ok(Math.abs(after - before) <= 0.5, `the first box under the head moved ${after - before} px when the live read answered`);
+      });
+    }
   }
 });
 
@@ -23195,6 +23309,7 @@ test("device key: Close is off while a pasted key is checked, and on again after
   assert.ok(await formShown(page), "setup: Paste new key opens no form");
   const off = () => page.evaluate(() => { const b = document.getElementById("keyClose"); return b.disabled || b.getAttribute("aria-disabled") === "true"; });
   assert.equal(await off(), false, "setup: Close is off before any check");
+  assert.equal(await srWeight(page.locator("#keyClose")), "outlined", "the key form draws Close in another weight than the row does");
   const reply = store.hold("state");
   await saveKey(page, "a-wrong-key");
   await reply.seen;
@@ -23334,3 +23449,73 @@ for (const [when, start] of [
     assert.equal(await focused(page), "the selected Questions tab", "focus did not land on the selected tab after the save");
   });
 }
+
+// ---------------------------------------------------------------- fixed bars after a scroll in a Home Screen web app
+// On iOS in a Home Screen web app, WebKit can leave fixed bars mid-screen after a scroll, with the visual viewport off the layout one.
+// The page answers by scrolling 1px down and back. A desktop browser never gets into that state, so the visual viewport is faked.
+// __vv holds what the fake reads: how far it is off the top, how much shorter than the window it is, its zoom, and whether a nudge fails to mend it.
+const fakeViewport = () => {
+  window.__vv = { offsetTop: 0, short: 0, scale: 1 };
+  const vv = new EventTarget();
+  for (const [name, read] of Object.entries({ offsetTop: () => window.__vv.offsetTop, offsetLeft: () => 0, height: () => window.innerHeight - window.__vv.short, width: () => window.innerWidth, scale: () => window.__vv.scale })) Object.defineProperty(vv, name, { get: read });
+  Object.defineProperty(window, "visualViewport", { configurable: true, value: vv });
+  window.__nudges = [];
+  const scrollBy = window.scrollBy.bind(window);
+  // The nudge puts the fake viewport right, as it does the real one, so the scroll events the nudge itself raises find nothing to mend.
+  window.scrollBy = (...a) => {
+    if (a[0] === 0 && Math.abs(a[1]) === 1) { window.__nudges.push(a[1]); if (a[1] === -1 && !window.__vv.stuck) Object.assign(window.__vv, { offsetTop: 0, short: 0 }); }
+    scrollBy(...a);
+  };
+};
+const VIEWPORT_CHANGES = {
+  "a scroll": () => window.dispatchEvent(new Event("scroll")),
+  "a resize": () => window.dispatchEvent(new Event("resize")),
+  "a focus gain": () => document.getElementById("tabQ").focus(),
+  "a focus loss": () => document.activeElement.blur(),
+};
+// What a change needs on the page first, while the viewport is still normal.
+const VIEWPORT_SETUPS = { "a focus loss": () => document.getElementById("tabQ").focus() };
+// The nudges one change leads to, once the page's own wait has run out on the fake clock.
+async function nudgesAfter(page, change, state) {
+  if (VIEWPORT_SETUPS[change]) await page.evaluate(VIEWPORT_SETUPS[change]);
+  await page.clock.runFor(1000);
+  await page.evaluate((s) => { Object.assign(window.__vv, { offsetTop: 0, short: 0, scale: 1 }, s); window.__nudges.length = 0; }, state);
+  await page.evaluate(VIEWPORT_CHANGES[change]);
+  await page.clock.runFor(1000);
+  return page.evaluate(() => window.__nudges.slice());
+}
+const openViewport = (t) => open(t, { init: fakeViewport, timers: true, viewport: { width: 390, height: 500 } });
+
+for (const change of Object.keys(VIEWPORT_CHANGES)) {
+  test(`fixed bars: after ${change} that leaves the visual viewport off, the page scrolls 1px down and back once`, async (t) => {
+    for (const [label, state] of [["its top is off the window's", { offsetTop: 40 }], ["it is shorter than the window", { short: 60 }]]) {
+      await t.test(label, async (st) => {
+        const page = await openViewport(st); if (!page) return;
+        assert.deepEqual(await nudgesAfter(page, change, state), [1, -1], `after ${change}, with ${label}, the page did not scroll 1px down and back once`);
+      });
+    }
+  });
+}
+
+test("fixed bars: a viewport the nudge cannot mend is nudged once, and left alone on later scrolls", async (t) => {
+  const page = await openViewport(t); if (!page) return;
+  assert.deepEqual(await nudgesAfter(page, "a scroll", { offsetTop: 40, stuck: true }), [1, -1], "the viewport stays off after the nudge, and the page did not nudge exactly once");
+  for (const change of ["a scroll", "a scroll"]) {
+    assert.deepEqual(await nudgesAfter(page, change, { offsetTop: 40, stuck: true }), [], "a later scroll nudged again a viewport the first nudge could not mend");
+  }
+});
+
+test("fixed bars: the page does not scroll with a field in focus, when zoomed, or with the viewport normal", async (t) => {
+  const off = { offsetTop: 40, short: 60 };
+  for (const [label, state, field] of [["a field has focus", off, true], ["the page is zoomed", { ...off, scale: 2 }, false], ["the viewport is off by no more than the slack", { offsetTop: 0.5, short: 1 }, false]]) {
+    await t.test(label, async (st) => {
+      const page = await openViewport(st); if (!page) return;
+      if (field) await page.locator(`#n-${DECISION.id}`).focus();
+      // A scroll, not a focus change: that one would take the focus off the field.
+      assert.deepEqual(await nudgesAfter(page, "a scroll", state), [], `the page scrolled though ${label}`);
+      // The same page does nudge once that is gone, so the empty answer above is not a page that never nudges.
+      if (field) await page.locator(`#n-${DECISION.id}`).blur(); // scope-ok: the field is the case's own setup, not a property of the page
+      assert.deepEqual(await nudgesAfter(page, "a scroll", off), [1, -1], `control, after "${label}": the page does not scroll with the viewport off`);
+    });
+  }
+});

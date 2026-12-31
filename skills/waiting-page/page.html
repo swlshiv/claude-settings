@@ -650,7 +650,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar .sent-one { flex-wrap: nowrap; align-items: flex-start; column-gap: 8px; }
   .bar .sent-head { flex: 1 1 0; }
   .bar .sent .row { flex: none; flex-wrap: nowrap; min-width: 0; gap: 4px; }
-  .bar .sent .row .btn { padding-inline: 8px; white-space: nowrap; }
+  .bar .sent .row .btn { padding-inline: 7px; white-space: nowrap; }
   .bar .stamp { display: none; }
   .bar .sent-what { gap: 4px; line-height: 1.3; }
   .bar .sent-list { gap: 4px; }
@@ -680,7 +680,8 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
   .bar:has(> #askRcpt:not([hidden])) .sent-one { flex-wrap: nowrap; align-items: flex-start; column-gap: 8px; }
   .bar:has(> #askRcpt:not([hidden])) .sent-head { flex: 1 1 0; }
   .bar:has(> #askRcpt:not([hidden])) .sent .row { flex: none; flex-wrap: nowrap; min-width: 0; gap: 4px; }
-  .bar:has(> #askRcpt:not([hidden])) .sent .row .btn { padding-inline: 8px; white-space: nowrap; }
+  /* 7px, not 8px: the outlined Close is semibold, and at 8px its width cuts the newest headline at 320px wide in DejaVu Sans. */
+  .bar:has(> #askRcpt:not([hidden])) .sent .row .btn { padding-inline: 7px; white-space: nowrap; }
   .bar:has(> #askRcpt:not([hidden])) .stamp { display: none; }
   .bar:has(> #askRcpt:not([hidden])) .sent .in { padding-block: 4px; }
   .bar:has(> #askRcpt:not([hidden])) .sent-what { gap: 4px; line-height: 1.3; }
@@ -804,7 +805,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .dsh-head .btn { min-height: 40px; }
 .dsh-head .btn { border-color: color-mix(in srgb, var(--on-hdr) 50%, transparent); }
 .dsh-head .btn:focus-visible { outline-color: var(--on-hdr); }
-.dsh-head .btn.quiet { color: var(--on-hdr); }
+.dsh-head .btn:is(.quiet, .alt) { color: var(--on-hdr); }
 .dsh-body { position: relative; min-height: 0; overflow: auto; display: grid; justify-items: center; align-content: start; margin: 10px clamp(8px, 2vw, 20px) calc(10px + env(safe-area-inset-bottom, 0px)); }
 .dsh-body .dfitwrap { width: min(100%, 780px); }
 .dsh-body .dfitwrap.off { display: none; }
@@ -844,6 +845,10 @@ body.sheet-open { overflow: hidden; }
 .sv .id, .sv .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .sv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .readat { font-size: 14px; color: var(--muted); min-width: 0; }
+/* The line about the read time takes its own row under it at every width. It holds its rows while empty, so no box below moves
+   when the live read answers: the longest message needs two rows in a narrow column. */
+.sv-head > .asof { flex-basis: 100%; margin: 0; padding: 0; min-height: 1lh; }
+@container (max-width: 600px) { .sv-head > .asof { min-height: 2lh; } }
 .readat summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
 .readat ul { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
 .readat li { overflow-wrap: anywhere; }
@@ -924,6 +929,8 @@ body.sheet-open { overflow: hidden; }
 
 .box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .asof { font-size: 13px; color: var(--muted); padding: 0 14px 8px; }
+/* .asof comes after .unk in this sheet, so an unknown stamp would read muted; it keeps --due. */
+.asof.unk { color: var(--due); }
 .ask { display: flex; gap: 8px; align-items: flex-start; background: var(--ground); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 13px var(--mono); color: var(--ink); }
 .ask span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 12em; overflow: auto; }
 .copy { flex: none; min-height: 44px; padding: 0 12px; border-radius: var(--r); background: var(--acc); color: var(--on-acc); font: 600 14px var(--body); }
@@ -996,8 +1003,6 @@ body.sheet-open { overflow: hidden; }
 .bx-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .bx-h .ct { font: 600 13px var(--mono); color: var(--muted); }
 .bx-h .asof { margin-left: auto; padding: 0; }
-/* .asof comes after .unk in this sheet, so an unknown stamp would read muted; it keeps --due. */
-.bx-h .asof.unk { color: var(--due); }
 .bx-lead { padding: 8px 14px; font-size: 13.5px; color: var(--muted); }
 .landed .day h3 { font-size: 13.5px; padding: 6px 14px; }
 .landed ul { list-style: none; margin: 0; padding: 0; }
@@ -1541,8 +1546,16 @@ body.sheet-open { overflow: hidden; }
 .rs-reply { white-space: pre-line; }
 .rs-who { font-size: 13.5px; color: var(--muted); white-space: normal; }
 .rs-who.await { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
-.rs-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.rs-acts .rs-where { margin-inline-end: auto; font-size: 14px; color: var(--muted); }
+/* The pick names its card, so the way to the card sits with it. The link keeps its 44px target. */
+.rs-you.pick { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.rs-you.pick p { margin: 0; }
+.rs-you.pick .linkbtn { margin-block: -8px; margin-inline-end: -4px; white-space: nowrap; }
+/* Where the answer went: a line of words above the buttons. */
+.rs-where { margin: 0; font-size: 14px; color: var(--muted); }
+/* The same three buttons in every row: the next act at the left, Close at the right edge. A narrow phone puts Close on a second line, and no label breaks. */
+.rs-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rs-acts .btn { white-space: nowrap; }
+.rs-acts .shut { margin-inline-start: auto; }
 .rs-body .replyform, .rs-body .replyform textarea { scroll-margin-top: 64px; }
 .rs-line:empty { display: none; }
 .nudge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); }
@@ -1553,7 +1566,6 @@ body.sheet-open { overflow: hidden; }
   .rs-when { grid-column: 2; grid-row: 2; }
   .rs-chev { grid-column: 3; grid-row: 1; }
   .rs-body { padding-inline-start: 16px; }
-  .rs-acts:has(.rs-where) .rs-where { flex-basis: 100%; }
 }
 @media (forced-colors: active) { .rstrip { border-color: CanvasText; } }
 .askc.rline.ropen .ahead .fno { font: 600 13.5px var(--mono); color: var(--acc); }
@@ -1636,7 +1648,9 @@ body.sheet-open { overflow: hidden; }
 .keybox input[aria-invalid="true"] { border-color: var(--due); }
 .keybox .btn { min-height: 48px; white-space: nowrap; }
 .keybox .btn[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
-.keybox .kclose { position: absolute; top: 4px; right: 4px; min-height: 44px; }
+.keybox .kclose { position: absolute; top: 16px; right: 16px; min-height: 44px;
+  /* Narrow, where it floats over the words: drawn 32px tall so it ends above the line under the heading, and still pressed over 44px. */
+  @container (width < 640px) { min-height: 32px; padding-block: 0; &::after { content: ""; position: absolute; inset: -7.5px 0; } } }
 .keybox:has(.kclose:not([hidden])) h2 { padding-inline-end: 72px; }
 /* Alone on the page: one narrow column. */
 .nokey .keybox { max-width: 35rem; margin-inline: auto; }
@@ -1742,7 +1756,7 @@ button.afile[aria-busy="true"] { cursor: progress; }
   <div class="kfield"><label for="keyInput" id="keyLabel">Device key</label>
     <div class="krow"><input id="keyInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="keyIntro keyWhy"><button class="btn fixw" type="submit" id="keySave"><span id="keySaveLbl">Save key</span><span class="sz" aria-hidden="true">Checking…</span></button></div>
     <p id="keyWhy" role="status"></p></div>
-  <button class="btn quiet kclose" type="button" id="keyClose">Close</button>
+  <button class="btn alt kclose" type="button" id="keyClose">Close</button>
 </form></section>
 <p class="sr" id="keySays" role="status"></p>
 
@@ -1765,7 +1779,7 @@ button.afile[aria-busy="true"] { cursor: progress; }
 <div class="bar" id="bar">
   <button class="fab" type="button" id="askFab" aria-expanded="false" aria-controls="askSheet"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Ask <span class="fab-t" id="askFabAbout"></span></span><span class="fab-w" id="askFabWait" hidden></span></button>
   <div class="asksheet" id="askSheet" role="dialog" aria-label="Ask" hidden>
-    <div class="sh-h"><h2>Ask</h2><p class="sh-undo" id="askSentUndo" hidden><span class="g done" id="askSentMark" aria-hidden="true"></span><span class="w" id="askSentWords" role="status"></span><button class="btn alt" type="button" id="askSentUndoBtn"></button></p><button class="btn quiet" type="button" id="askClose">Close</button></div>
+    <div class="sh-h"><h2>Ask</h2><p class="sh-undo" id="askSentUndo" hidden><span class="g done" id="askSentMark" aria-hidden="true"></span><span class="w" id="askSentWords" role="status"></span><button class="btn alt" type="button" id="askSentUndoBtn"></button></p><button class="btn alt" type="button" id="askClose">Close</button></div>
     <form class="askform" id="askForm"><div class="askflow">
       <div class="askfields" id="askFields">
       <fieldset class="askabout" id="askAbout" hidden><legend>About</legend>
@@ -1798,7 +1812,7 @@ button.afile[aria-busy="true"] { cursor: progress; }
     <button class="btn quiet" type="button" id="dPrev" aria-label="Previous design"><span class="lg">Prev</span><span class="sm" aria-hidden="true">&#8249;</span></button><button class="btn quiet" type="button" id="dNext" aria-label="Next design"><span class="lg">Next</span><span class="sm" aria-hidden="true">&#8250;</span></button>
     <button class="btn quiet" type="button" id="dBack"></button>
     <button class="btn quiet" type="button" id="dFull" aria-label="Open full size"><span class="lg">Open full size</span><span class="sm" aria-hidden="true">&#10530;</span></button>
-    <button class="btn" type="button" id="dClose" aria-label="Close"><span class="lg">Close</span><span class="sm" aria-hidden="true">&#10005;</span></button>
+    <button class="btn alt" type="button" id="dClose" aria-label="Close"><span class="lg">Close</span><span class="sm" aria-hidden="true">&#10005;</span></button>
   </div></div>
   <div class="dsh-body" id="dStage"><p class="dcap" id="dCap"></p><div class="wipeline" id="dLine" hidden><span class="wtag wa" id="dTagA"></span><span class="wtag wb" id="dTagB"></span><div class="dsep" id="dSep" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Wipe line" aria-valuemin="0" aria-valuemax="100"><b aria-hidden="true">&#8596;</b></div></div></div>
   <div class="dsh-foot" id="dFoot" hidden><p id="dHint"></p><button class="btn alt" type="button" id="dWipe"></button><button class="btn alt" type="button" id="dWhole"></button></div>
@@ -3655,6 +3669,22 @@ const cards = {}, heights = {};
 // A drop waits for the scroll to go idle: a rail jump is a smooth scroll to a fixed target, and a shift mid-flight would move it.
 let lastScroll = 0;
 addEventListener("scroll", () => { lastScroll = performance.now(); }, { passive: true });
+// In an iOS Home Screen web app, WebKit can leave the fixed bars mid-screen, with the visual viewport off the layout one. A 1px scroll down
+// and back redraws them. It runs once per disagreement: the scroll events it raises find `nudged` set, so a viewport it cannot mend is left alone.
+let nudged = false, nudgeTimer = 0;
+function nudgeViewport() {
+  const vv = window.visualViewport, a = document.activeElement;
+  if (!vv || Math.abs(vv.scale - 1) > 0.01 || (a && a.matches("input, textarea, select, [contenteditable]"))) return;
+  const off = vv.offsetTop > 0.5 || innerHeight - vv.height > 1;
+  // The check queued here sees whether the nudge mended it, whether or not a scroll event follows.
+  if (off && !nudged) { window.scrollBy(0, 1); window.scrollBy(0, -1); queueNudge(); }
+  nudged = off;
+}
+const queueNudge = () => { clearTimeout(nudgeTimer); nudgeTimer = setTimeout(nudgeViewport, 150); };
+addEventListener("scroll", queueNudge, { passive: true });
+addEventListener("resize", queueNudge);
+addEventListener("focusin", queueNudge);
+addEventListener("focusout", queueNudge);
 function releaseHeld(el) {
   if (!el.isConnected || !el.style.minHeight) { heldWatch.unobserve(el); return; }
   if (performance.now() - lastScroll < 150) { setTimeout(() => releaseHeld(el), 160); return; }
@@ -4412,7 +4442,7 @@ function paintStripLines(sp = lineSpec()) {
 function replyRow(r, named) {
   const { key, it, t, l } = r, open = !!strip.open[key], by = replyFrom(r), reply = it ? replyOf(it) : askReply(l), g = strip.gone[r.coll][r.id];
   const unsent = unsentWords(r), pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
-  // A kept pick's card is back in its tier, so its row leads there and its two other presses stand back.
+  // A kept pick's card is back in its tier, so its row leads there.
   const kept = !!it && !!keptOf(it);
   // Before the filing receipt a kept pick is only on its way: the row says what the card says.
   const onWay = kept && !filedFor(it, keptOf(it));
@@ -4442,7 +4472,8 @@ function replyRow(r, named) {
           : [named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply)])),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
-      pick ? h("p", { class: "rs-you" }, pick) : null,
+      !pick ? null : !kept ? h("p", { class: "rs-you" }, pick)
+        : h("div", { class: "rs-you pick" }, h("p", {}, pick), h("button", { class: "linkbtn", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card")),
       it ? (words.last ? h("p", { class: "rs-you" }, wroteWho(words.last.at, words.who), words.last.text) : null)
         : h("p", { class: "rs-you" }, h("span", { class: "rs-who" }, "You asked" + (fmt(l.at) ? ", " + fmt(l.at) : "")), askName(l)),
       h("p", { class: "rs-reply" }, h("span", { class: "rs-who" }, by + (r.at ? ", " + fmt(it ? it.replied : l.answered) : "")), reply),
@@ -4450,11 +4481,12 @@ function replyRow(r, named) {
       h("div", { class: "rs-line", "data-end": "@" + key, "data-uid": "rsundo-" + key }),
       err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
         : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
-      boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? (moved() ? null : h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.")) : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+      boxOpen || !(off || (onWay && !moved()) || (!onWay && home)) ? null
+        : h("p", { class: "rs-where" }, off ? "Cannot be sent." : onWay ? "Goes to " + ownerName(it) + " to act on now." : ["Filed in ", homeTag(home)]),
+      boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" },
         h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, onclick: () => openStripBox(r) }, "Reply"),
-        kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
         h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
-        h("button", { class: kept ? "btn quiet" : "btn", type: "button", id: "rsx-" + key, onclick: close }, "Close")),
+        h("button", { class: "btn alt shut", type: "button", id: "rsx-" + key, onclick: close }, "Close")),
       g && g.state === "fail" ? markRowLine(g) : null) : null);
 }
 // The strip is out of view while its foot is above the header's, or its tab is hidden.
@@ -5106,7 +5138,7 @@ function sentBlock(p, i) {
     h("p", { class: "sent-line" }, h("b", {}, one ? one[0] + " " : said), one ? one[1] + " " : null, h("span", { id: "sentStatus" + sfx }, p.status),
       blk ? h("span", {}, " " + blk + " blocking " + (blk === 1 ? "item" : "items") + " can move again once read.") : null),
     one ? null : h("ul", { class: "sent-list" }, named.map((w) => { const rc = rcOf(w.it); if (w.it.park) return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, ACT_NAME[w.act] || "Parked"), h("span", { class: "pkref" }, w.it.park.ref)); return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, "No. " + w.it.n), rc.read || rc.filed ? h("span", { class: "dstate on" }, rc.filed ? "Filed" : "Read") : null); })));
-  const row = h("div", { class: "row" }, back.length && undoLeft(p) > 0 ? h("button", { class: "btn alt undo", type: "button", id: "undoBtn" + sfx, onclick: () => undoSend(p) }, (closed ? "Undo (" : back.some((w) => !w.withdrawn) ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose" + sfx, onclick: () => closeSent(p) }, "Close"));
+  const row = h("div", { class: "row" }, back.length && undoLeft(p) > 0 ? h("button", { class: "btn alt undo", type: "button", id: "undoBtn" + sfx, onclick: () => undoSend(p) }, (closed ? "Undo (" : back.some((w) => !w.withdrawn) ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn alt", type: "button", id: "sentClose" + sfx, onclick: () => closeSent(p) }, "Close"));
   const key = p.at + "|" + sent;
   // The stamp is not rebuilt while the key holds, so it does not settle again each second.
   if (p.el && p.el.firstElementChild.dataset.k === key) { p.el.firstElementChild.lastElementChild.replaceWith(what); p.el.lastElementChild.replaceWith(row); return p.el; }
@@ -5497,7 +5529,7 @@ function replyForm(t) {
   ta.value = t.state().text;
   const form = h("form", { class: "askform replyform", id: p + "f-" + k, onsubmit: (e) => e.preventDefault() }, h("label", { for: p + "t-" + k }, "Your reply"), ta,
     h("div", { class: "askrow" }, h("p", { class: "askhint", id: p + "h-" + k, "aria-live": "polite" }), h("span", { class: "slot" }),
-      h("button", { class: "btn quiet rx", type: "button", id: p + "x-" + k, onclick: () => t.close() }, "Close"),
+      h("button", { class: "btn alt rx", type: "button", id: p + "x-" + k, onclick: () => t.close() }, "Close"),
       h("button", { class: "btn askgo", type: "button", id: p + "s-" + k, onclick: () => t.send() }, "Send reply")));
   form.tgt = t;
   return form;
@@ -7621,11 +7653,22 @@ function readAt() {
   return `<details class="readat"><summary>${hosted ? "Open items read" : "Read"} ${at ? esc(fmt(at.toISOString())) : "at a time not known"}${bad ? ' <span class="rg unk" role="img" aria-label="one part not read"></span>' : ""}</summary><ul>${rows.join("")}</ul></details>`;
 }
 
-const headHtml = () => {
-  const built = when(B && B.builtAt), tree = liveGot && liveGot.tree;
-  const moved = hosted && tree && typeof B?.stepsTree === "string" && B.stepsTree !== tree;
-  return readAt() + (moved ? `<p class="asof unk">${RING} Steps changed since ${built ? esc(fmt(built.toISOString())) : "the status file's build"}: Open items is older than the step files.</p>` : "");
-};
+/* The line under the read time: is Open items as new as the step files? It needs the step tree of the file and of the live read, so
+   its row stays empty until that read answers. */
+function stepsLine() {
+  if (!hosted) return "";
+  if (!liveGot) return '<p class="asof"></p>';
+  const unk = (text) => `<p class="asof unk">${RING} ${text}</p>`;
+  const unknown = (why) => unk(`Not known if Open items is current: ${why}.`);
+  if (typeof B?.stepsTree !== "string") return unknown("the status file names no step files");
+  // A read that failed whole has no time; one that answered without the tree does.
+  if (!liveGot.at) return unknown("the live read failed");
+  if (!liveGot.tree) return unknown("the live read gave no step files");
+  if (B.stepsTree === liveGot.tree) return '<p class="asof">No step file has changed since then.</p>';
+  const built = when(B.builtAt), since = built ? esc(fmt(built.toISOString())) : "the status file's build";
+  return unk(`Steps changed since ${since}: Open items is older than the step files.`);
+}
+const headHtml = () => readAt() + stepsLine();
 
 /* ---------- sessions: each state file's row, this repo's counted and listed, other repos' in one fold ---------- */
 const SILENT_MS = 2 * 36e5, OLD_MS = 24 * 36e5, BLOCKED_OLD_MS = 7 * 24 * 36e5;

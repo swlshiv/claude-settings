@@ -2,23 +2,42 @@
 
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the brief-claim probe
 scan (rule brief-claim-has-probe), the prior-work search check on a spawn (rule spawn-searches-existing-builds), the
-destructive-git scan of a brief (rule brief-destructive-git), and the reader the brief printer shares
-(spawn_brief_hits).
+destructive-git scan of a brief (rule brief-destructive-git), the dead-name check on a start (rule brief-dead-name), and the reader the brief printer shares
+(spawn_brief_hits). `hit` refuses the dead-name rule.
 Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
 here; guard.py's header lists the earlier ones.
+
+Rule index:
+  brief-dead-name  deny. An Agent, Task or create_session brief with a whole `Step:` or `Ruling:` line of prose that
+                   names a step with no file on the record branch, or a ruling that neither the record branch nor main
+                   holds and that is no decision or rule name, after a fetch. A decision, rule or ruling of the
+                   pointer checkout or the guard's own folder passes, and so does a step on the shared home's record
+                   branch. So does any step or ruling name when the shared record cannot be read, and any ruling name
+                   when no shared home is found. A name in a fence, an indented block or an HTML comment is not judged.
+                   A failed read or fetch passes, and so do a repo with no record branch here, `Step: none`, a plan
+                   label, a bare name that ends in a period, a `Lane brief:` slug, a brief that may name another repo
+                   (a repo, checkout or worktree line, a path, a URL or an `owner/name` word), a cloud start on another
+                   repo and a blind, refuter or audit brief. An override lifts it. (decision lane-brief-from-step)
 """
 # INSTALL_ID = "uninstalled"
 
+import difflib
+import glob
+import os
 import re
+import sys
 
+from git_reads import checkout_repo, fetch_remote, silence_window
 from guard_agent_spawn import WORKFLOW_TOOL, role_key, spawn_inputs
 from guard_core import (
-    PRIOR_WORK_EXEMPT_ROLES, _segment_cd_target, _segment_git_c_target, segment_tokens, shell_abs, split_segments,
+    PRIOR_WORK_EXEMPT_ROLES, REFUTER_ROLE, _segment_cd_target, _segment_git_c_target, lint_dir, refuse,
+    segment_tokens, shell_abs, split_segments,
 )
-from guard_merge import prior_work_agent_hit, prior_work_lane_hit
+from guard_merge import prior_work_agent_hit, prior_work_lane_hit, settings_roots, spawn_role_of
+from guard_pointer import pointer_checkout
 from guard_rule9 import SPAWN_TOOLS, script_agent_calls
 from guard_shared_tree import in_any_session_scratchpad, shared_tree_match
-from shared_names import opens_fence
+from shared_names import CREATE_SESSION_TOOL, opens_fence
 
 
 # BRIEF CLAIMS NEED A PROBE (rule brief-claim-has-probe, decision brief-claim-has-probe). A brief to a builder or a
@@ -467,6 +486,236 @@ def brief_destructive_check(tool: str, tool_input):
     if not ordered:
         return None
     return BRIEF_DESTRUCTIVE_REASON, ordered
+
+
+# A BRIEF NAMES NO DEAD STEP OR RULING (rule brief-dead-name, decision lane-brief-from-step). An Agent, Task or
+# create_session brief with a whole `Step:` or `Ruling:` line (brief_from_step.named_ids) whose name the records do not
+# hold is refused. A doubt passes. Only a read that worked can say a name is dead: the record branch and main are
+# fetched once before refusing, and a failed fetch or read passes. A `Lane brief:` slug is never judged. A blind, refuter or audit brief is not judged.
+# Cost: none for a brief with no such line. Else git reads; when the step or ruling store lacks a name, a fetch of the
+# record branch, reads of the shared checkouts, a fetch of the pointer's, and then one search of the other records for a
+# ruling name. No file written, no process kept.
+BRIEF_DEAD_NAME_REASON = (
+    "This brief's `%s` line names `%s`, which %s does not hold (fetched just now). The closest real name is `%s`. "
+    "Correct the line, or drop it: work with no roadmap step writes `Step: none`. (decision lane-brief-from-step)")
+
+
+def _known_names(root, ref, steps, rulings):
+    """(step slugs, ruling ids and aliases) the records hold, each None when it was not asked for, cannot be read or
+    holds nothing."""
+    import ruled_store  # lint/, on the path once brief_from_step is loaded
+    held_steps = ruled_store.step_slugs(root, ref) if steps else None
+    held = ruled_store.ruling_names(root, ref, rulings) if rulings else None
+    return held_steps or None, held or None
+
+
+# A line whose label names a repo, a checkout or a worktree, such as `PR, head and checkout:`.
+REPO_LINE = re.compile(r"(?im)^[\s>*-]*([^:\n]{0,40}?\b(?:repo|repository|checkout|worktree)\b[^:\n]{0,40}):\s*(.*)$")
+PATH_WORD = re.compile(r"(?<![\w./-])(?:~|/|[A-Za-z]:[\\/])[^\s,;`'\"()]*")
+
+
+def _names_another_repo(prompt, root):
+    """True when a repo, checkout or worktree line of the brief may name a repo other than the one at `root`, whose
+    records cannot judge its names. A line that cannot be told apart counts."""
+    from guard_inject import _repo_root  # lazy: a later family
+    own = (checkout_repo(root) or "").lower()
+    for label, rest in REPO_LINE.findall(prompt):
+        if re.search(r"(?i)\b(?:checkout|worktree)\b", label):
+            paths = [os.path.expanduser(found.rstrip(".:")) for found in PATH_WORD.findall(rest)]
+            if not paths:
+                return True
+            for path in paths:
+                there = _repo_root(path) if os.path.isdir(path) else None
+                if not there or (there != root and (checkout_repo(there) or "").lower() != (own or None)):
+                    return True
+            continue
+        words = rest.replace("`", " ").split()
+        value = words[0].strip("\"'.,;()").lower().removesuffix(".git") if words else ""
+        if not own or value not in (own, own.rsplit("/", 1)[-1]):
+            return True
+    return False
+
+
+# A repo named outside those lines: a path, a GitHub URL, or a bare `owner/name`.
+UP_PATH_WORD = re.compile(r"(?<![\w./-])\.\./[^\s,;`'\"()]*")
+REPO_URL = re.compile(r"(?i)github\.com[:/]([\w-]+/[\w.-]+)")
+REPO_WORD = re.compile(r"(?<![\w./~\\:#@-])([A-Za-z0-9][A-Za-z0-9-]{0,38})/([\w.-]+)(?![\w/\\-])")
+NOT_OWNERS = ("origin", "lane", "claude", "archive", "refs", "feat", "feature", "fix")  # how a branch name starts
+FILE_END = re.compile(r"(?i)\.(?:py|md|json|ya?ml|toml|txt|sh|[jt]sx?|swift|html|css)$")
+
+
+def _mentions_another_repo(prompt, root):
+    """True when a path, a GitHub URL or an `owner/name` word anywhere in the brief may name a repo that is neither the
+    one at `root` nor the shared home, whose records are read anyway. A doubt counts."""
+    from guard_inject import _repo_root  # lazy: a later family
+    home = _shared_home()
+    shared = [os.path.realpath(repo) for repo in settings_roots() + ([home] if home else [])]
+    known = {(checkout_repo(repo) or "").lower() for repo in [root] + shared} - {""}
+    for found in PATH_WORD.findall(prompt) + UP_PATH_WORD.findall(prompt):
+        path = os.path.join(root, os.path.expanduser(found.rstrip(".:")))
+        there = _repo_root(path)
+        if there is None:  # a path that is not on this machine may be in a repo elsewhere
+            if len([part for part in found.split("/") if part]) > 1 and not os.path.exists(path):
+                return True
+        elif there != os.path.realpath(root) and there not in shared \
+                and (checkout_repo(there) or "").lower() not in known:
+            return True
+    words = REPO_URL.findall(prompt)
+    for owner, name in REPO_WORD.findall(prompt):
+        name = name.rstrip(".")
+        if name and owner.lower() not in NOT_OWNERS and not FILE_END.search(name) \
+                and re.search("[A-Za-z]", owner) and re.search("[A-Za-z]", name) \
+                and not os.path.exists(os.path.join(root, owner)):
+            words.append(owner + "/" + name)
+    return any(word.rstrip(".").lower().removesuffix(".git") not in known for word in words)
+
+
+def _shared_home():
+    """The claude-settings folder that holds the records every repo shares: the pointer checkout, else the folder this
+    guard runs from. None when that folder is neither a clone nor a copy of claude-settings, so it holds none."""
+    home = pointer_checkout() or os.path.dirname(lint_dir())
+    marks = (".git", os.path.join("docs", "children.txt"))
+    return home if any(os.path.exists(os.path.join(home, mark)) for mark in marks) else None
+
+
+def _record_rulings(repo, name):
+    """The ruling names the record branch of `repo` and its main hold, or None when they cannot be read or hold none."""
+    import ruled_store  # lint/, on the path once brief_from_step is loaded
+    ref, why = ruled_store.store_ref(repo)
+    return None if why else ruled_store.ruling_names(repo, ref, [name]) or None
+
+
+def _shared_holds_step(root, name):
+    """True when the shared home's record branch holds the step `name`, or its steps cannot be read, since a doubt
+    passes. False when no other shared home is found."""
+    import ruled_store  # lint/, on the path once brief_from_step is loaded
+    home = _shared_home()
+    if not home or home == root:
+        return False
+    ref, why = ruled_store.store_ref(home)
+    held = None if why else ruled_store.step_slugs(home, ref)
+    return held is None or name in held
+
+
+def _is_record_name(root, name):
+    """True when `name` is a decision, a rule or a ruling that the repo at `root`, the pointer checkout or the guard's
+    own folder holds, or a guard rule id. So does a name when no shared home is found, its rulings cannot be read, or
+    any read fails, since a doubt passes."""
+    try:
+        import layout  # lint/layout.py, the home of the record paths
+        import rule_audit
+        import ruled_store
+        own = os.path.dirname(lint_dir())
+        for repo in [root] + settings_roots():
+            for folder in layout.candidates(repo, "decisions"):
+                record = "%s/%s.md" % (folder, name)
+                if os.path.isfile(os.path.join(repo, record)) or ruled_store.ref_holds(repo, ruled_store.MAIN_REF, record):
+                    return True
+            at_main = ["CLAUDE.md", ".claude/CLAUDE.md"]
+            for folder in (".claude/rules", "output-styles"):
+                at_main += ruled_store.ref_files(repo, ruled_store.MAIN_REF, folder)
+            texts = list(ruled_store.blob_texts(repo, ruled_store.MAIN_REF, at_main, hang=silence_window()).values())
+            on_disk = [os.path.join(repo, "CLAUDE.md"), os.path.join(repo, ".claude", "CLAUDE.md")]
+            on_disk += glob.glob(os.path.join(repo, "output-styles", "*.md"))
+            on_disk += glob.glob(os.path.join(repo, ".claude", "rules", "**", "*.md"), recursive=True)
+            for path in on_disk:
+                if os.path.isfile(path):
+                    texts.append(rule_audit.read(path))
+            if any(name in rule_audit.claude_md_anchors(text) for text in texts):
+                return True
+            if name.lower() in {held.lower() for held in _record_rulings(repo, name) or ()}:
+                return True
+        if name in rule_audit.emitted_rule_ids(own):
+            return True
+        home = _shared_home()
+        return not home or _record_rulings(home, name) is None
+    except Exception:
+        return True
+
+
+def _fetch_record(repo, ref):
+    """True when one fetch brought the tracking refs of the record branch `ref` in `repo`, and of main, up to date."""
+    remote, _, branch = ref.partition("/")
+    # The refspec names the tracking ref, which a single-branch clone's own refspec would leave as it was.
+    refspec = "+refs/heads/%s:refs/remotes/%s/%s" % (branch, remote, branch)
+    # A pattern, so a remote with no main does not fail the fetch.
+    main = "+refs/heads/main*:refs/remotes/%s/main*" % remote
+    return fetch_remote(repo, remote, hang=silence_window(), branches=(branch, refspec, main))
+
+
+def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
+    """(reason, matched) when an Agent, Task or create_session brief names a step or ruling that does not exist (rule
+    brief-dead-name), else None."""
+    from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
+    prompt = tool_input.get("prompt") if isinstance(tool_input, dict) else None
+    if (tool not in SPAWN_TOOLS and tool != CREATE_SESSION_TOOL) or not isinstance(prompt, str) \
+            or ("Step:" not in prompt and "Ruling:" not in prompt):
+        return None
+    from guard_inject import _repo_root, exempt_brief, other_repo_start  # lazy: a later family
+    role = spawn_role_of(tool_input) if tool in SPAWN_TOOLS else ""
+    if exempt_brief(prompt, role, (REFUTER_ROLE,)):
+        return None
+    scripts = os.path.join(os.path.dirname(lint_dir()), "skills", "project-ops", "scripts")
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    import brief_from_step
+    steps, rulings = brief_from_step.named_ids(prompt)
+    if not steps and not rulings:
+        return None
+    root = _repo_root(cwd)
+    # The records read are this checkout's, so a start on another repo has none to judge its names by here.
+    if not root or (tool == CREATE_SESSION_TOOL and other_repo_start(tool_input, cwd)) \
+            or _names_another_repo(prompt, root):
+        return None
+    try:
+        ref = brief_from_step.default_ref(root)
+    except brief_from_step.NoStep:
+        return None
+
+    def first_dead(search=False):
+        """(line, name, place, held names) of the first dead name, or None. With `search` False a ruling the store lacks
+        counts as dead with no look through the other records: that search is the slow read (_is_record_name), so it
+        runs once, after the fetches. A record read stopped as hung gives None: a doubt passes."""
+        import ruled_store  # lint/, on the path once brief_from_step is loaded
+        try:
+            held_steps, held_rulings = _known_names(root, ref, steps, rulings)
+            if held_steps is not None:  # a step file is read by its exact name
+                for name in steps:
+                    if name not in held_steps and not _shared_holds_step(root, name):
+                        return "Step:", name, "the record of steps on " + ref, held_steps
+            if held_rulings is not None:  # a ruling id matches in any case, as the brief printer matches it
+                folded = {h.lower() for h in held_rulings}
+                for name in rulings:
+                    if name.lower() not in folded and not (search and _is_record_name(root, name)):
+                        return "Ruling:", name, "the ruling store of %s or main" % ref, held_rulings
+            return None
+        except ruled_store._nowindow.ChildHung:
+            return None
+
+    # A repo with no record branch here holds nothing to judge by, so it starts no fetch.
+    if first_dead() is None or _mentions_another_repo(prompt, root) or not _fetch_record(root, ref):
+        return None
+    if first_dead() is None:
+        return None
+    home = _shared_home()
+    if home and home != root and checkout_repo(home):  # a shared record may be newer than the home's last fetch
+        import ruled_store
+        shared, why = ruled_store.store_ref(home)
+        if why or not _fetch_record(home, shared):
+            return None
+    found = first_dead(search=True)
+    if found is None:
+        return None
+    line, name, place, held = found
+    closest = difflib.get_close_matches(name, sorted(held), n=1, cutoff=0)[0]
+    return BRIEF_DEAD_NAME_REASON % (line, name, place, closest), name
+
+
+def hit(call):
+    """Refuse a start that names a dead step or ruling (rule brief-dead-name)."""
+    dead = brief_dead_name_check(call.tool, call.tool_input, call.cwd)
+    if dead:
+        refuse(call.tool, "deny", "brief-dead-name", dead[0], dead[1][:120])
 
 
 def spawn_brief_hits(tool_input, transcript, tool: str = "Agent", session: str = "") -> list:

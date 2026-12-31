@@ -18,8 +18,8 @@ answer with a note and a `done` that is not `true`, or a follow-up: any text sen
 - Neither covers: a pick or Mark done sent with no text (until he replies to it from the strip), a park answer, a close, a closed item, an arbiter ruling or
   an item with `waits`. These stay in Answered. A filed item with a newer reply stays in Answered, unless its answer is
   marked `commentOnly` (a comment with no pick; owner, 2026-12-11 20:31 and 20:34 CST) or `followup`. A filed "None of these" with a note
-  still does. An answer saved before the mark existed stays in Answered once filed (note `old-comment-reads-none`).
-  So does an item on a lane whose `lastAnswer.at` equals the answer's `at`, except for a follow-up.
+  still stays in Answered. An answer saved before the mark existed stays in Answered once filed (note `old-comment-reads-none`).
+  An item on a lane whose `lastAnswer.at` equals the answer's `at` also stays in Answered, except for a follow-up.
 
 The owner's words, with their times:
 
@@ -105,8 +105,8 @@ text, and a follow-up, are never named.
 `stale_pages.py` reads the same test (`asks_back`) for `--unread` (`answer-needs-reply`) and for
 `--close-batch`. The close does not use that test. It refuses an answer that carries a note (not the legacy note, not a park, not a
 close) when the answer asks something back: a follow-up, a task, or a comment-only mark. The writer answers it with `--reply-batch`; only the
-owner's That answers it closes the item (owner, 22:05 CST Dec 13, "keep that press"). A decision's plain pick or "None of these" with a note,
-and no follow-up, no comment-only mark and no uncovered message, still closes with a written `--reply`, as decision `rework-leaves-page` rules
+owner's That answers it closes the item (owner, 22:05 CST Dec 13, "keep that press"). A decision's plain pick or "None of these" with a note
+still closes with a written `--reply`, when it has no follow-up, no comment-only mark and no uncovered message. Decision `rework-leaves-page` rules this
 (owner, 2026-11-01 17:44 CST). A pick saved before the follow-up mark reads this way too. An item a chat answer already closed is not refused.
 A close of a live item is also refused for a message in the answer, with or without `--reply`, in two cases. A follow-up's message is never
 answered by a close, even with a reply at or after it: a reply never closes a follow-up (owner, 20:18 CST Dec 16, `fb-2018-1`). Another
@@ -118,10 +118,10 @@ whole gripe".
 
 Layer 2, the page. `skills/waiting-page/page.html`:
 
-- `asksBack()` is true for a saved answer that is not a park or close answer, has a note (not the legacy note), and
-  is marked `followup`, or is `choice: "none"` on a decision or a task whose `done` is not `true`. A comment with no pick is
+- `asksBack()` is true for a saved answer when all of these hold. It is not a park or close answer. It has a note
+  (not the legacy note). It is marked `followup`, or it is `choice: "none"` on a decision or on a task whose `done` is not `true`. A comment with no pick is
   saved as `choice: "none"` with `commentOnly: true`, and the page draws no "None of these." for it.
-- `withTriage()` puts an item in the group: its answer asked something back, no reply is newer, it has no
+- `withTriage()` puts an item in the group when its answer asked something back, no reply is newer, it has no
   `waits` and it is not a ruling. It draws as one line. `inWait()` places that line: a linked group with an open
   member keeps the line in the group's frame in its tier, and with none open the line moves to "Waiting on triage".
 - A line opens to the owner's messages and the box "Add to your question". It has no
@@ -134,12 +134,12 @@ Layer 2, the page. `skills/waiting-page/page.html`:
 - The rail's "N of M sent" counts a pick, a done task, a kept pick and a park. A comment sent with no pick does not count, and
   its receipt reads "Comment sent. Waiting on triage." (owner, 16:09 CST Dec 10, 2026: it read as answered).
   "None of these" with a note is left uncounted for the same reason: the designer's recommendation, not yet ruled.
-- `superseded()` is true when the item is open (status not `closed`), not a ruling, has reply text, has no `waits` (a malformed
-  one counts as `waits`), is not on a lane (a lane counts only when its `lastAnswer.at` equals the saved
-  answer's `at`),
-  has no filing receipt at or after the answer (not checked for an answer marked `commentOnly` or `followup`), its
-  answer asked something back, and `replied` is later than
-  the answer's `at` (a follow-up: than its latest message too). Both times must read. A lane does not hold a follow-up.
+- `superseded()` is true when all of these hold. The item is open (status not `closed`). It is not a ruling. It has reply text. It has no `waits` (a malformed
+  one counts as `waits`). It is not on a lane (a lane counts only when its `lastAnswer.at` equals the saved
+  answer's `at`).
+  It has no filing receipt at or after the answer (not checked for an answer marked `commentOnly` or `followup`). Its
+  answer asked something back. `replied` is later than
+  the answer's `at` (for a follow-up, it is also later than its latest message). Both times must read. A lane does not hold a follow-up.
 - A superseded answer is no saved answer. The card leaves the group and sorts into the open list in its place
   (Blocking, Upcoming or Whenever), marked "New reply". Its thread still shows that answer as a "You" row. A kept
   pick shows its band and his messages oldest first instead, with no options.

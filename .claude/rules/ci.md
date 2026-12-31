@@ -26,7 +26,7 @@ claude-settings' own CI. Each step number below is a step of that skill. Step 8 
   no macOS job. Other platforms run the full suite in the daily run. Slow legs run daily (owner item 880,
   11:53 CST Nov 15). A push runs the Linux fast jobs only. The Windows and mutation jobs skip a push run.
   Windows guard shards 2 to 5 and merge shards 2 to 10 run on the daily schedule and a manual run only.
-  The Windows guard shard 1 and merge shard 1 jobs can start on a pull request, when `pr_full` is not
+  The Windows guard shard 1 and merge shard 1 jobs can start in two places: on a pull request when `pr_full` is not
   `false`, and in a merge queue run. A base with a merge queue sets `pr_full` to `false`. Not all their
   suites run there. The guard job runs the Windows slice on a pull request, and its shard 1 suite in a
   merge queue run. The merge job runs `merge/test_merge.py` as the Windows slice on both, never as its

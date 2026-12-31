@@ -950,6 +950,6 @@ shows a bare id like `checks-2`. Keep these:
   job it reads (`checks`, the rollup `all-jobs-passed`) keeps a literal name. A job that no tool reads may carry `${{ matrix.shard }}`
   in its name, as in section 5a's example.
 - Leave a name that a rule or a tool reads as it is: `all-jobs-passed`, `scope`, and the workflow name `checks`. A new name is a new
-  check name, so a rename that a ruleset requires needs the ruleset changed in the same step.
+  check name. So when a ruleset requires the check that you rename, change the ruleset in the same step.
 - Name a step in plain words too (`- name: Run the unit tests`), so the log shows what failed.
 - Say what the job does, not how: `Check the shell scripts`, not `shellcheck-job`.

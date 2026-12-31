@@ -2,7 +2,7 @@
 
 ## The ruling
 
-One lock holds each base branch while a merge run works on it. Without a merge queue, the run takes the lock before it claims record numbers, and waits on checks or merges. It releases the lock when it ends. Two runs cannot hold the lock for one base at once. Code: `confirm` in `merge/merge_confirm.py`. Under a merge queue the lock covers only the queue-entry read, the merge-trees against entries ahead and the enqueue call (see the queue bullet below). The after-merge run of a pull request the merge queue already merged takes no merge lock (see the two queue bullets below).
+One lock holds each base branch while a merge run works on it. Without a merge queue, the run takes the lock before it claims record numbers, waits on checks, or merges. It releases the lock when it ends. Two runs cannot hold the lock for one base at once. Code: `confirm` in `merge/merge_confirm.py`. Under a merge queue the lock covers only the queue-entry read, the merge-trees against entries ahead and the enqueue call (see the queue bullet below). The after-merge run of a pull request that the merge queue already merged takes no merge lock (see the two queue bullets below).
 
 - **Holder.** The lock is the ref `refs/heads/merge-lock/<base>`. Its commit message holds `expires`, an
   `owner` id, and the holder: `pr`, `branch`, `host`, `platform`, `pid`, `started`, `boot` (only when
@@ -20,8 +20,8 @@ One lock holds each base branch while a merge run works on it. Without a merge q
   the lock has expired, when the new expiry passes 6 h from the take, or when the push fails.
 - **Take over.** A live lock stops the run (`Held`). The exception is a holder whose pid is gone on the
   same host, platform and boot. On a Mac, a lock with a `machine` line is judged by that line in place of the
-  host name: its holder is dead when its pid is gone, after a reboot too, or names a process with another
-  start time. A start time that cannot be read counts as alive. Then one line says the take goes on. A holder that cannot be checked reads
+  host name: its holder is dead when its pid is gone, after a reboot too. It is also dead when its pid names a
+  process with another start time. A start time that cannot be read counts as alive. Then one line says the take goes on. A holder that cannot be checked reads
   as unknown. Its lock stops the run, and the message says to ask the owner before `merge --unlock`. A live
   lock under the old name `refs/merge-lock/<base>` always stops the run on `GitLock`. `GhLock` does not
   read the old name. Code: `holder_state`,
@@ -36,7 +36,7 @@ One lock holds each base branch while a merge run works on it. Without a merge q
   - Branch heads are fetched before the lock is taken.
   - The run takes the merge lock only around two steps: `queue_clash` and the enqueue call. `queue_clash` reads the queue entries, the merge-tree of the head against the head of each queue entry ahead, whether the head holds an entry's commits, and the guard section numbers each entry adds (decision `section-number-clash-ready`).
   - Prove and every wait run unlocked.
-  - Before the lock is taken, a live lock is waited for at most `ENQUEUE_LOCK_WAIT_SECONDS` (60 s), in tries of `ENQUEUE_LOCK_POLL_SECONDS` (5 s, through the lock's own pause). The wait ends at a monotonic deadline of 60 s from its first try, or after 12 tries (60 divided by 5), whichever comes first. Each try makes two remote reads, so tries alone would run past the minute. The tries also end a test lock whose pause sleeps nothing. A live lock still held then stops the run with `Held`, as before.
+  - Before it takes the lock, the run waits for a live lock at most `ENQUEUE_LOCK_WAIT_SECONDS` (60 s), in tries of `ENQUEUE_LOCK_POLL_SECONDS` (5 s, through the lock's own pause). The wait ends at a monotonic deadline of 60 s from its first try, or after 12 tries (60 divided by 5), whichever comes first. Each try makes two remote reads, so tries alone would run past the minute. The try limit also ends the wait on a test lock whose pause sleeps nothing. A live lock still held then stops the run with `Held`, as before.
   - A clash refuses the enqueue, and the message names the entry and its files. A conflict only in generated pages still refuses, and the message says those pages are rebuilt.
   - Every unreadable clash read refuses with `Stop`. No claim is reverted for it. An unreadable clash read is one of: the queue cannot be read; a head is missing after one fetch; a merge-tree gives no answer; a carried-entry read gives no answer (a git error or a shallow clone); a section-number read of the head or of an entry fails (a diff, a blob read, or the guard runner).
   - A refusal reverts a claim only when one was pushed.

@@ -1,0 +1,1 @@
+- time-finder-misses-array-min: `lint/find_time_pinned.py` lists no upper bound on the minimum of an array of clock times. degen `QueueLagCostTests.swift` appends each time to `took`, takes `took.min()!` and asserts it under a bound (read at degen 9d55d8964). Seen: 2026-12-31 x1

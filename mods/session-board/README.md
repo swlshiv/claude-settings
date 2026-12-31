@@ -1,6 +1,6 @@
 # session-board
 
-A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, sets either one, and opens a pane with a bar for the usage brake and a switch for the load brake. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs. `/intercom` sends one typed message to every live local session on this computer. Beyond the two panes it draws nothing. It calls no model.
+A mod. It adds four commands. `/board` shows the local sessions and agents and what each one is doing, and resumes stopped ones. `/brake` shows the usage brake and the load brake, sets either one, and opens a pane with a bar for the usage brake and a switch for the load brake. `/safe-stop` asks a session to reach a stopping point and write its handoff. It also refuses a question box while the session's own work runs, and a session start that the machine or its prompt does not allow. `/intercom` sends one typed message to every live local session on this computer. Beyond the two panes it draws nothing. It calls no model.
 
 ## /board
 
@@ -178,6 +178,16 @@ Unmeasured, and for the owner to check live after the merge:
 ## The load brake at a session start
 
 `start_session` and `start_lane` are refused when the machine is full: memory or disk, as `hooks/guard_load_brake.py` `load_hit` judges it (decision `machine-load-brake`, a session start). The refusal names rule `load-brake` and offers `override load-brake`. It runs after the usage brake. Each such call starts one python (a second with `python` when `python3` does not start, times out or fails with no Full reading), even when nothing is refused. A check that cannot read the load lets the start run. One `start_lane` is checked once, so one owner lift covers it: the `start_session` call it raises meets neither the usage brake nor the load brake again. A direct `start_session` is still checked. Not proved in the app yet (debt `start-session-load-unbraked`).
+
+## The prompt checks at a session start
+
+The same calls are refused for their prompt (decision `lane-brief-from-step`):
+
+- A lane start with no `Lane brief:` line. A start is a lane when its first line says so, such as "You are the lane for X".
+- A lane start with a sentence that hands its merge to another session.
+- A whole `Step:` or `Ruling:` line that names nothing in the records of the start's folder.
+
+The refusal names each broken rule and offers `override <rule>`. The checks run in the load brake's python start. A check that cannot run lets the start run and leaves a note.
 
 ## The usage brake
 

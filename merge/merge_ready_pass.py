@@ -491,26 +491,28 @@ def bare_row(row):
     m = READY_JOB_PREFIX.match(row)
     return m.group(2) if m else row
 
-ReadyLoad = _m.collections.namedtuple("ReadyLoad", "word per_cpu limit mode critical", defaults=(False,))
+ReadyLoad = _m.collections.namedtuple("ReadyLoad", "word per_cpu limit mode memory", defaults=("",))
 
 
 def ready_load_word():
-    """-> ReadyLoad(word, per_cpu, limit, mode, critical): the load brake's word for the ready rows, from one read of the load, one of the memory pressure and one open of the mode file (guard_load_brake.judge_cpu, caller `ready-rows`).
-    `word` is "ci" when the CPU is over the limit or the memory pressure is critical (`critical`): the rows go to the draft run on GitHub, and no wait starts here. On any other word `bin/cheap-lints --diff` runs the rows here, and `merge --ready` runs them unless the `checks` run of the head is unfinished. An unread load, a platform with no limit row and a limits file that cannot be read judge ok.
+    """-> ReadyLoad(word, per_cpu, limit, mode, memory): the load brake's word for the ready rows, from one read of the load, one of memory and one open of the mode file (guard_load_brake.judge_cpu, caller `ready-rows`).
+    `word` is "ci" when the CPU is over the limit or memory holds (`memory`, why it does): the rows go to the draft run on GitHub, and no wait starts here. On any other word `bin/cheap-lints --diff` runs the rows here, and `merge --ready` runs them unless the `checks` run of the head is unfinished. An unread load, a platform with no limit row and a limits file that cannot be read judge ok.
     `limit` is the limit in force, read only when the CPU is over. `merge --ready` and `bin/cheap-lints --diff` both ask this one helper."""
     import guard_load_brake  # here, not at the top: it loads part of the guard set (as run_ready_checks does)
-    per_cpu = guard_load_brake.read_load_per_cpu()
+    per_cpu = guard_load_brake._cpu_reader(None)()
     judged = guard_load_brake.judge_cpu(per_cpu, "ready-rows")
     limit = guard_load_brake.cpu_limit(None, judged["mode"]) if judged["cpu"] == "over" else None
-    critical = guard_load_brake._critical(guard_load_brake._read_memory_critical)
-    return ReadyLoad("ci" if critical else judged["action"], per_cpu, limit, judged["mode"], critical)
+    memory = guard_load_brake._held_by(guard_load_brake.read_memory_hold)
+    return ReadyLoad("ci" if memory else judged["action"], per_cpu, limit, judged["mode"], memory)
 
 def ready_busy_text(load):
-    """The clause that names a busy host (a Mac, or a cloud session): critical memory pressure, or the 5-minute load, the limit and the brake mode, as the brake's own lines give them."""
+    """The clause that names a busy host (a Mac, or a cloud session): critical or compressed memory, or the 5-minute load, the limit and the brake mode, as the brake's own lines give them."""
     import guard_load_brake
     host = "this cloud session" if guard_load_brake.is_cloud() else "the Mac"
-    if load.critical:
+    if load.memory == guard_load_brake.CRITICAL_TEXT:
         return f"{host} is under critical memory pressure"
+    if load.memory:
+        return f"{host} is short of memory ({load.memory})"
     return f"{host} is over the load brake's limit (5-minute load {load.per_cpu:.2f} per CPU, limit {load.limit if load.limit is not None else '?'}{guard_load_brake.mode_note(load.mode)})"
 
 def records_body_covered(host, info):
@@ -681,7 +683,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: run the gates, then mark the pull request ready. It pushes nothing, so the branch is final at ready (decision records-index-at-merge: CI writes the records page).
     merge_main (only `merge <pr> --ready` passes it): the step merges main into no head. A head that lacks the tip but merges cleanly with it keeps its head and the green draft run stands. A conflict stops, as holds_base reads it.
     On the default base, a conflict (holds_base) or a Record-claim head stops the step. On another base the step never reads the claim, and marks the pull request ready once any readyChecks pass on the dry merge of the head into the base; a conflict stops it there only when readyChecks are declared (open_merge_worktree). A failed check leaves the pull request a draft.
-    Order of the gates: the head's checks (head_state: red or unread stops), the head's config (head_config_refusal), then draft_run_verdict, which must read pass for the head as the PR holds it. An unknown run on a head that holds no draft workflow counts as a pass; any other state stops and the pull request stays a draft.
+    Order of the gates: the head's checks (head_state: red or unread stops), the head's config (head_config_refusal), the body's `Step:` lines (refuse in skills/roadmap/step_line.py), then draft_run_verdict, which must read pass for the head as the PR holds it. An unknown run on a head that holds no draft workflow counts as a pass; any other state stops and the pull request stays a draft.
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
     A repo that declares merge.readyChecks also runs them first, before the ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, and a second for a job that lists a suite check, in one worktree; the no-suite checks run first.
     A debt close is linted here (debt_check), except on the default base when the merge queue run judges it (queue_judges_close): then no Retire test runs here, and a head that closes a debt prints READY_CLOSE_QUEUED_LINE.
@@ -706,6 +708,10 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     refused = _m.head_config_refusal(root, info["head"], base)
     if refused:
         raise _m.Stop(f"{refused} #{n} stays a draft and nothing was pushed. {_m.HEAD_CONFIG_CITE}")
+    spec = _m.importlib.util.spec_from_file_location("step_line", _m.IDLE_BUILD.with_name("step_line.py"))
+    step_line = _m.importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(step_line)
+    step_line.refuse(_m, root, n, host, info)  # a body edit fixes it, so it reads before the draft run and the ready rows are waited on
     # The draft run's test legs (Windows, macOS, Linux) must have passed on the lane's own head.
     draft, draft_lines = draft_run_verdict(root, host, info, base, info["head"], exempt=lambda value: value == "none")
     # A failed or unfinished run is a run on the head. No run at all is owed only where the head holds the draft workflow: a repo without it has no draft run to wait for.

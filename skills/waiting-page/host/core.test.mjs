@@ -96,6 +96,7 @@ const sha256 = (s) => createHash("sha256").update(s).digest("hex");
 const KEY = "phone-key-7f3a";
 const OTHER_KEY = "laptop-key-91bc";
 const BAD_KEY = "guessed-key";
+const READ_KEY = "cloud-read-key-6a1e"; // on READ_KEY_HASHES only
 const HASHES = `phone:${sha256(KEY)},laptop:${sha256(OTHER_KEY)}`;
 const ADDR = "repo/swlshiv-claude-settings";
 const MAILBOX = "swlshiv/session-mailbox";
@@ -284,7 +285,8 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   /* The repos the token sees are STORE_REPO and `repos`, matched without case as GitHub does. `repoFails` is "throw" or
      the status GET /repos/{owner}/{repo} answers. `repoLocation` makes that read a 301 to the URL it holds. `moved` maps a repo's old "owner/name" to its new one. */
   // GET /live's read: `live` is GitHub's GraphQL answer, a body nothing has read (`livePulls` counts the asks); `liveFails` is "throw" or a status.
-  const state = { live: '{ "data" :{"repository":{}}}\n', liveFails: false, livePulls: 0, liveHeaders: {}, repoFails: false, repoLocation: null, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, statusPulls: 0, statusHeaders: {}, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
+  // `sessions`, `sessionsPulls` and `sessionsFails` are the same three for the mailbox's session state refs.
+  const state = { live: '{ "data" :{"repository":{}}}\n', liveFails: false, livePulls: 0, liveHeaders: {}, sessions: '{ "data" :{"repository":{"sessions":null}}}\n', sessionsFails: false, sessionsPulls: 0, repoFails: false, repoLocation: null, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, statusPulls: 0, statusHeaders: {}, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
   // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
   const cdn = new Map();
   const answer = (response) => {
@@ -307,13 +309,15 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
     if (method === "POST" && u === GRAPHQL) {
       // One macrotask, so a store read started beside this one takes its copy first.
       await new Promise(setImmediate);
-      if (/refs\/heads\/lease\//.test(init.body)) {
-        if (state.liveFails === "throw") throw new TypeError("fetch failed");
-        if (state.liveFails) return json({ message: "refused" }, state.liveFails);
+      const list = /refs\/heads\/lease\//.test(init.body) ? "live" : /refs\/heads\/state\//.test(init.body) ? "sessions" : null;
+      if (list) {
+        const fails = state[`${list}Fails`];
+        if (fails === "throw") throw new TypeError("fetch failed");
+        if (fails) return json({ message: "refused" }, fails);
         return new Response(new ReadableStream({
           pull(body) {
-            state.livePulls++;
-            body.enqueue(Buffer.from(state.live));
+            state[`${list}Pulls`]++;
+            body.enqueue(Buffer.from(state[list]));
             body.close();
           },
         }, { highWaterMark: 0 }), { status: 200, headers: state.liveHeaders });
@@ -448,6 +452,7 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   };
   const env = {
     DEVICE_KEY_HASHES: HASHES,
+    READ_KEY_HASHES: `cloud:${sha256(READ_KEY)}`,
     CHAT_KEY_HASHES: CHAT_HASHES,
     CHAT_SEND_KEY_HASHES: `writer:${sha256(SEND_KEY)}`,
     ALLOWED_ADDRS: ADDR,
@@ -520,17 +525,19 @@ test("POST /send with no key makes no upstream call (control)", async () => {
   assert.equal(w.calls.length, 0, "no key: upstream call count");
 });
 
-test("POST /send with a wrong key gets 401", async () => {
-  const w = world();
-  const res = await run(w, req({ key: BAD_KEY }));
-  assert.equal(res.status, 401, "wrong key: status");
-});
+for (const [label, key] of [["a wrong key", BAD_KEY], ["the read key", READ_KEY]]) {
+  test(`POST /send with ${label} gets 401`, async () => {
+    const w = world();
+    const res = await run(w, req({ key }));
+    assert.equal(res.status, 401, `${label}: status`);
+  });
 
-test("POST /send with a wrong key makes no upstream call (control)", async () => {
-  const w = world();
-  await run(w, req({ key: BAD_KEY }));
-  assert.equal(w.calls.length, 0, "wrong key: upstream call count");
-});
+  test(`POST /send with ${label} makes no upstream call (control)`, async () => {
+    const w = world();
+    await run(w, req({ key }));
+    assert.equal(w.calls.length, 0, `${label}: upstream call count`);
+  });
+}
 
 test("no response echoes a device key (control)", async () => {
   const w = world();
@@ -1384,19 +1391,21 @@ function designWorld(view = designView()) {
 /* The key, address and header rules hold for every GET read route; the ETag rules only for /state. */
 for (const route of [...READ_ROUTES, "/mail", "/design", "/live"]) {
   const cacheControl = route === "/design" ? "private, no-cache" : "no-store";
-  for (const [label, key] of [
+  for (const [label, key, extra = {}] of [
     ["no key", null],
     ["a wrong key", BAD_KEY],
+    ["the read key with READ_KEY_HASHES unset", READ_KEY, { READ_KEY_HASHES: undefined }],
+    ["the read key with READ_KEY_HASHES empty", READ_KEY, { READ_KEY_HASHES: "" }],
   ]) {
     test(`GET ${route} with ${label} gets 401`, async () => {
       const w = world();
-      const res = await run(w, readReq({ route, key }));
+      const res = await run(w, readReq({ route, key }), { ...w.env, ...extra });
       assert.equal(res.status, 401, `GET ${route}, ${label}: status`);
     });
 
     test(`GET ${route} with ${label} makes no upstream call or read`, async () => {
       const w = world();
-      const res = await run(w, readReq({ route, key }));
+      const res = await run(w, readReq({ route, key }), { ...w.env, ...extra });
       assert.equal(res.status, 401, `GET ${route}, ${label}: status`);
       assert.equal(subrequests(w), 0, `GET ${route}, ${label}: subrequest count`);
     });
@@ -2025,7 +2034,7 @@ test("GET /live keeps GitHub's content-encoding and bytes, as GET /status does",
   assert.deepEqual(Buffer.from(await res.arrayBuffer()), packed, "GET /live, packed: the bytes changed");
 });
 
-for (const list of ["pulls", "leases"]) {
+for (const list of ["pulls", "leases", "sessions"]) {
   test(`GET /live sends the cursor of list=${list} to GitHub`, async () => {
     const w = world();
     const res = await run(w, liveReq(`&list=${list}&after=${encodeURIComponent("Y3Vyc29yOjEwMA==")}`));
@@ -2058,6 +2067,45 @@ test("GET /live answers 502 with no token in the text when GitHub's answer is no
     const text = await res.text();
     assert.equal(res.status, 502, `GET /live, ${how}: status`);
     assert.ok(!text.includes("ghs_test_"), `GET /live, ${how}: the reply echoes the App token`);
+  }
+});
+
+// Decision `session-state-ref`: each session's state is the message of its tip commit, on a ref under refs/heads/state/
+// of the mailbox repo.
+test("GET /live?list=sessions reads the mailbox's state refs with the read App's token, and passes GitHub's answer on unread", async () => {
+  const w = withReadApp(world());
+  const message = 'state session_01Probe\n{"id":"session_01Probe","state":"waiting"}';
+  w.state.sessions = JSON.stringify({ data: { repository: { sessions: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ name: "session_01Probe", target: { message } }] } } } });
+  const res = await run(w, liveReq("&list=sessions"));
+  assert.equal(res.status, 200, "GET /live?list=sessions: status");
+  assert.equal(w.state.sessionsPulls, 0, "GET /live?list=sessions: the Worker read GitHub's body before it replied");
+  assert.equal(await res.text(), w.state.sessions, "GET /live?list=sessions: the body is not GitHub's bytes");
+  assert.equal(graphQL(w).length, 1, "GET /live?list=sessions: GraphQL calls");
+  assert.equal(upstream(w).length, 1, "GET /live?list=sessions: calls beside the token request");
+  assert.equal(w.installOf(graphQL(w)[0]), w.readInstall, "GET /live?list=sessions: not the read App's token");
+  const { query, variables } = sentQuery(w);
+  assert.match(query, /\bsessions\s*:\s*refs\(\s*refPrefix:\s*"refs\/heads\/state\/"\s*,\s*first:\s*100\b/, "GET /live?list=sessions: no `sessions` field over the first 100 state refs");
+  for (const part of [/pageInfo\s*\{[^}]*\bhasNextPage\b[^}]*\}/, /pageInfo\s*\{[^}]*\bendCursor\b[^}]*\}/]) assert.match(query, part, "GET /live?list=sessions: the query cannot follow pages");
+  assert.match(query, /nodes\s*\{\s*name\b/, "GET /live?list=sessions: the query does not ask each ref's name");
+  assert.match(query, /\.\.\.\s*on\s+Commit\s*\{[^}]*\bmessage\b/, "GET /live?list=sessions: the query does not ask the tip's message");
+  const sent = query + JSON.stringify(variables ?? {});
+  const [owner, name] = MAILBOX.split("/");
+  assert.ok(sent.includes(owner) && sent.includes(name), "GET /live?list=sessions: the query does not name the mailbox repo: " + sent);
+  assert.ok(!sent.includes("page-test"), "GET /live?list=sessions: the query names the address's store repo");
+});
+
+test("GET /live?list=sessions answers 502 when the mailbox read fails, and the other live lists still read", async () => {
+  for (const how of ["throw", 403, 500]) {
+    const w = withReadApp(world());
+    w.state.sessionsFails = how;
+    const failed = await run(w, liveReq("&list=sessions"));
+    const text = await failed.text();
+    assert.equal(failed.status, 502, `GET /live?list=sessions, ${how}: status`);
+    assert.ok(!text.includes("ghs_test_"), `GET /live?list=sessions, ${how}: the reply echoes the App token`);
+    const rest = await run(w, liveReq());
+    assert.equal(rest.status, 200, `GET /live beside a failed sessions read, ${how}: status`);
+    assert.equal(await rest.text(), w.state.live, `GET /live beside a failed sessions read, ${how}: body`);
+    assert.ok(!graphQL(w).at(-1).body.includes("refs/heads/state/"), "GET /live: the plain query reads the mailbox's state refs");
   }
 });
 
@@ -2095,7 +2143,7 @@ test("POST /undo reads the open file on branch mail, then deletes that path with
   assert.equal(reads[0].url, `${MESSAGE_PATH}?ref=mail`, "undo: read URL");
 });
 
-for (const [label, key] of [["no key", null], ["a wrong key", BAD_KEY]]) {
+for (const [label, key] of [["no key", null], ["a wrong key", BAD_KEY], ["the read key", READ_KEY]]) {
   test(`POST /undo with ${label} gets 401 and makes no upstream call`, async () => {
     const w = world({ files: OPEN });
     const res = await run(w, undo({ key }));
@@ -2455,6 +2503,7 @@ const REFUSED = [
   ["no key", null, {}],
   ["a wrong key", BAD_KEY, {}],
   ["the page key", KEY, {}],
+  ["the read key", READ_KEY, {}],
   ["the chat key with CHAT_KEY_HASHES unset", CHAT_KEY, { CHAT_KEY_HASHES: undefined }],
   ["the page key with CHAT_KEY_HASHES unset", KEY, { CHAT_KEY_HASHES: undefined }],
   ["an empty key hash list", CHAT_KEY, { CHAT_KEY_HASHES: "" }],
@@ -2691,6 +2740,7 @@ const SEND_REFUSED = [
   ["a wrong key", BAD_KEY, {}],
   ["the page key", KEY, {}],
   ["the chat read key", CHAT_KEY, {}],
+  ["the read key", READ_KEY, {}],
   ["the send key with CHAT_SEND_KEY_HASHES unset", SEND_KEY, { CHAT_SEND_KEY_HASHES: undefined }],
   ["the chat read key with CHAT_SEND_KEY_HASHES unset", CHAT_KEY, { CHAT_SEND_KEY_HASHES: undefined }],
   ["the page key with CHAT_SEND_KEY_HASHES unset", KEY, { CHAT_SEND_KEY_HASHES: undefined }],
@@ -3205,8 +3255,8 @@ test("the committed wrangler.toml lets a repo marked hosted send and undo, and n
   assert.deepEqual(named, { addr: ADDR }, "GET / with no addr: the address the page opens with");
 });
 
-test("the committed wrangler.toml sets no READ_ name as a var, and its comment lists all three as secrets", () => {
-  const names = ["READ_APP_ID", "READ_INSTALLATION_ID", "READ_APP_PRIVATE_KEY"];
+test("the committed wrangler.toml sets no READ_ name as a var, and its comment lists each as a secret", () => {
+  const names = ["READ_APP_ID", "READ_INSTALLATION_ID", "READ_APP_PRIVATE_KEY", "READ_KEY_HASHES"];
   const vars = committedVars();
   assert.deepEqual(names.filter((name) => name in vars), [], "wrangler.toml: a var that clashes with the secret of the same name");
   const comments = [...committedToml().matchAll(/^# ?(.*)$/gm)].map((m) => m[1]).join(" ");
@@ -3347,10 +3397,15 @@ function listWorld(pages = [ORG_NODES], fail = null) {
 }
 const listed = async (res) => (await res.json()).repos.slice().sort((a, b) => a.addr.localeCompare(b.addr));
 
-for (const [label, key] of [["no key", null], ["a wrong key", BAD_KEY]]) {
+for (const [label, key, extra = {}] of [
+  ["no key", null],
+  ["a wrong key", BAD_KEY],
+  ["the read key with READ_KEY_HASHES unset", READ_KEY, { READ_KEY_HASHES: undefined }],
+  ["the read key with READ_KEY_HASHES empty", READ_KEY, { READ_KEY_HASHES: "" }],
+]) {
   test(`GET /repos with ${label} gets 401 and makes no upstream call`, async () => {
     const w = listWorld();
-    const res = await run(w, reposReq({ key }));
+    const res = await run(w, reposReq({ key }), { ...w.env, ...extra });
     assert.equal(res.status, 401, `GET /repos, ${label}: status`);
     assert.equal(w.calls.length, 0, `GET /repos, ${label}: upstream call count`);
   });
@@ -3521,7 +3576,7 @@ test("file: a body that encodes a file of fileMax is passed on", async () => {
   assert.equal(res.status, 200, "POST /file of fileMax: status");
 });
 
-for (const [what, request, statuses] of [
+for (const [what, request, statuses, extra = {}] of [
   ["POST with no key", { key: null }, [401]],
   ["POST with a wrong key", { key: BAD_KEY }, [401]],
   ["POST for an address that takes no send", { addr: "repo/other-repo" }, [400]],
@@ -3537,10 +3592,14 @@ for (const [what, request, statuses] of [
   ["DELETE with no key", { method: "DELETE", id: FILE_ID, key: null }, [401]],
   ["DELETE for a refused address", { method: "DELETE", id: FILE_ID, addr: "repo/other-repo" }, [400]],
   ["DELETE with an id that climbs out", { method: "DELETE", id: "../heads/mail" }, [400]],
+  ["POST with the read key", { key: READ_KEY }, [401]],
+  ["DELETE with the read key", { method: "DELETE", id: FILE_ID, key: READ_KEY }, [401]],
+  ["GET with the read key and READ_KEY_HASHES unset", { method: "GET", id: FILE_ID, key: READ_KEY }, [401], { READ_KEY_HASHES: undefined }],
+  ["GET with the read key and READ_KEY_HASHES empty", { method: "GET", id: FILE_ID, key: READ_KEY }, [401], { READ_KEY_HASHES: "" }],
 ]) {
   test(`file: ${what} is refused with no upstream call`, async () => {
     const w = fileWorld();
-    const res = await run(w, fileReq(request));
+    const res = await run(w, fileReq(request), { ...w.env, ...extra });
     assert.ok(statuses.includes(res.status), `/file, ${what}: status ${res.status}, not ${statuses.join(" or ")}`);
     assert.equal(w.calls.length, 0, `/file, ${what}: an upstream call was made`);
   });
@@ -3592,3 +3651,20 @@ test("file: DELETE removes that file's ref and nothing else", async () => {
   assert.ok(res.ok, `DELETE /file: status ${res.status}`);
   assert.deepEqual(upstreamOf(w).filter((c) => c.method !== "GET").map((c) => [c.method, c.url]), [["DELETE", `${GIT}/refs/page-files/${FILE_ID}`]], "DELETE /file: the writes made");
 });
+
+/* [route, its world, its request under a key]. These are all the routes the read key opens. */
+const READ_KEY_OPENS = [
+  ["/state", () => world(), (key) => readReq({ route: "/state", key })],
+  ["/status", () => world(), (key) => readReq({ route: "/status", key })],
+  ["/live", () => world(), (key) => readReq({ route: "/live", key })],
+  ["/mail", () => world(), (key) => readReq({ route: "/mail", key })],
+  ["/design", () => designWorld(), (key) => designReq({ key })],
+  ["/repos", () => listWorld(), (key) => reposReq({ key })],
+  ["/file", () => fileWorld({ files: { [FILE_ID]: "png bytes" } }), (key) => fileReq({ method: "GET", id: FILE_ID, key })],
+];
+for (const [route, make, ask] of READ_KEY_OPENS) {
+  test(`GET ${route} with the read key gets 200, as with a device key`, async () => {
+    assert.equal((await run(make(), ask(KEY))).status, 200, `control, GET ${route} with a device key: status`);
+    assert.equal((await run(make(), ask(READ_KEY))).status, 200, `GET ${route} with the read key: status`);
+  });
+}

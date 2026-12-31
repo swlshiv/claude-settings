@@ -32,6 +32,12 @@ let lastDetail = '' // the detail record as last written, without its stamp
 let board = null // { rows, band, note, now, hidden }
 let view = { id: null, detail: null } // id null: all-sessions view
 const bgTasks = new Set() // background command and workflow task ids seen to start and not yet seen to end
+const START_CHECK_MS = 10_000 // the run's own stop for a start with no name to check
+// A prompt with a Step or Ruling line reads and fetches records. Each git start stops on a hang (decision hang-stop), so
+// the run takes the longest the app allows $.process.run (its mod types: 30 s when absent, ten minutes at most).
+const APP_PROCESS_MAX_MS = 600_000
+const START_PROMPT_MAX = 30_000
+const START_PROMPT_MAX_WIN = 20_000
 const lanePasses = new Set() // start_lane events that cleared the brakes and still run (takeLanePass)
 let started = 0 // sessions this one started; kept in its start record (started:<id>) across a reload or restart
 let startedFor = '' // the id whose start record holds the count now; '' makes the next write store it
@@ -194,10 +200,11 @@ export function register(on, options) {
             }
           }
         } catch { /* a brake that fails refuses nothing */ }
-        // The load brake at a session start, after the usage brake and apart from its usage test (rule load-brake).
+        // The load brake and the prompt checks at a session start, after the usage brake and apart from its usage test
+        // (rule load-brake, decision lane-brief-from-step).
         try {
           if (LOCAL_START_TOOLS.includes(e.tool)) {
-            const deny = await startLoadRefusal($, await ident($), e.agentId, e.tool)
+            const deny = await startRefusal($, await ident($), e)
             if (deny) return { deny }
           }
         } catch { /* a brake that fails refuses nothing */ }
@@ -1893,27 +1900,44 @@ async function agentMcpRefusal($, id, e) {
   return AGENT_MCP_NOT_RUN
 }
 
-// The refusal text when the machine is Full (START_LOAD_PY), else ''. `python` is tried when `python3` does not start,
-// times out or exits nonzero with no `full` marker. A printed marker refuses unless a lift exits 0; a run that times out returns no output, so it counts as no marker.
-async function startLoadRefusal($, id, agentId, tool) {
+// The refusal text of a session start on this computer (START_LOAD_PY), else ''. It refuses a Full machine and a
+// prompt that breaks a lane rule or names nothing. `python` is tried when `python3` does not start, times out or exits
+// nonzero with no `full` marker. A printed marker refuses unless a lift exits 0; a run that times out returns no output,
+// so it counts as no marker.
+async function startRefusal($, id, e) {
   const why = []
   try {
-    const { config, hooks } = await configFolder($)
+    const { config, hooks, win } = await configFolder($)
+    const text = v => (typeof v === 'string' ? v.replace(/\0/g, ' ') : '')
+    // A command line has a length limit, the shortest on Windows: a longer prompt is judged by its head.
+    const prompt = text(e.prompt).slice(0, win ? START_PROMPT_MAX_WIN : START_PROMPT_MAX)
+    let caller = ''
+    try { caller = text(await $.session.cwd()) } catch { /* no folder: no name is judged */ }
+    const timeoutMs = /(Step|Ruling):/.test(prompt) ? APP_PROCESS_MAX_MS : START_CHECK_MS
     for (const py of ['python3', 'python']) {
+      const at = await $.clock.now()
       try {
-        const args = [py, '-I', '-B', '-c', START_LOAD_PY, hooks, id, agentId || '', tool]
-        const r = await $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs: 10_000 })
-        const [marker, reason, last] = String(r.stdout).split(/\r?\n/)
-        if (marker === 'full') {
-          if (r.exitCode === 0 && last === 'override') return ''
+        const args = [py, '-I', '-B', '-c', START_LOAD_PY, hooks, id, e.agentId || '', e.tool, prompt, text(e.cwd), text(e.repository), caller]
+        const r = await $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs })
+        const lines = String(r.stdout).split(/\r?\n/)
+        const [marker, reason, last] = lines
+        if (marker === 'full' && !(r.exitCode === 0 && last === 'override')) {
           return clean([reason || 'Load brake (rule load-brake): the machine is full.', r.exitCode === 0 ? String(last || '').replace(/`/g, "'") : ''].filter(Boolean).join(' '), 600)
         }
-        if (r.exitCode === 0) return ''
+        if (r.exitCode === 0) {
+          const said = mark => { const at = lines.indexOf(mark); return at < 0 ? '' : lines[at + 1] || '' }
+          if (said('note')) note($, 'session start: ' + clean(said('note'), 200))
+          return said('deny') ? clean(said('deny'), 600) : ''
+        }
         why.push(clean(String(r.stderr).trim().split('\n').pop(), 100))
-      } catch (err) { why.push(clean(err && err.message, 100)) }
+      } catch (err) {
+        why.push(clean(err && err.message, 100))
+        // A run the app ended at its longest is not run again: a second one would hold the start as long.
+        if (timeoutMs === APP_PROCESS_MAX_MS && (await $.clock.now()) - at >= timeoutMs) break
+      }
     }
   } catch (err) { why.push(clean(err && err.message, 100)) }
-  note($, 'load brake not read: ' + why.join('; '))
+  note($, 'session start not checked: ' + why.join('; '))
   return ''
 }
 

@@ -390,6 +390,10 @@ def chat_pair(first, second):
 
 
 OPTION_VARIANTS = [
+    ("a first Gain of two sentences is judged when a second Gain follows", None,
+     chat_pair("Gain: the change lands today. It lands first. Gain: fine. Lose: nobody reads it first." + tcj.SOURCE_TAIL,
+               GAIN_LOSE_B),
+     (FORM_RULE, "gain")),
     ("an option's how with two sentences", page_pair({"how": "The coordinator merges each batch. The runner waits."}),
      chat_pair("The coordinator merges each batch. The runner waits. " + GAIN_LOSE_A, GAIN_LOSE_B), (FORM_RULE, "how")),
     ("an option's gain with two sentences", page_pair({"gain": "The change lands today. It lands first."}),
@@ -1446,6 +1450,15 @@ def case_page_reasons_are_one_table():
             table[rule] = original
         check("page reasons: the refusal for %s reads its text from the table (%s)" % (name, rule),
               "TABLEMARK" in marked, marked[:200])
+    for departs, miss in (
+            ("Departs from: lint/stamp.py:run_stamp", "no \u2014, - or -- separator"),
+            ("Departs from: lint/stamp.py:run_stamp \u2014", "with an empty side"),
+            ("Departs from: lint/stamp.py:run_stamp \u2014 unchanged", "says no change ('unchanged')"),
+            (None, "no Departs from line")):
+        said = printed_reason({"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC,
+                               "data": page_item(departs=departs)})
+        check("page reasons: the question-departs refusal of line %r says the miss" % departs,
+              miss in said, said or "not refused")
 
 
 # ------------------------------------------------------------------ the gh login switch

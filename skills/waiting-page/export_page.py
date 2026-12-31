@@ -581,11 +581,22 @@ def plain_key(key):
     return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
 
 
+def json_kinds(text):
+    """`kinds_in` for a JSON string or key. Every shape reads the raw text. Only the `email` find is dropped, when a
+    version pin such as `wrangler@4.177.0` made it. Four number groups are an IP host, not a pin."""
+    kinds = kinds_in(text)
+    if "email" in kinds:
+        unpinned = VERSION_PIN.sub(lambda pin: pin[0] if pin[0].count(".") == 3 else "@", text)
+        if "email" not in kinds_in(unpinned):
+            kinds.remove("email")
+    return kinds
+
+
 def scan(node, path, out):
     """Append (path, kind) to `out` for each string value, each key and each phone-length integer of the parsed JSON
     `node`. The path of a find in a key names that key as <redacted>, so a find's line never holds its value."""
     if isinstance(node, str):
-        out.extend((path, kind) for kind in kinds_in(node))
+        out.extend((path, kind) for kind in json_kinds(node))
     elif isinstance(node, int) and not isinstance(node, bool):
         if len(str(abs(node))) in PHONE_DIGITS:
             out.append((path, "phone"))
@@ -594,7 +605,7 @@ def scan(node, path, out):
             scan(child, "%s[%d]" % (path, number), out)
     elif isinstance(node, dict):
         for key, child in node.items():
-            hit = kinds_in(key)
+            hit = json_kinds(key)
             here = "%s.%s" % (path, "<redacted>" if hit else plain_key(key))
             out.extend((here, kind) for kind in hit)
             scan(child, here, out)
@@ -1440,22 +1451,51 @@ def keep_unread(text, held):
     return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
-def build_status(top, branch, ref, held):
+def copy_items(folder):
+    """The item docs of the page copy `folder`, or None when they cannot be read. A copy with no items folder holds none."""
+    path = os.path.join(folder, ITEMS)
+    try:
+        return list(docs_in(path, ITEMS).values()) if os.path.lexists(path) else []
+    except (Stop, OSError):
+        return None
+
+
+def forward_waits(said):
+    """Prints each line of the build's output `said` about a step that waits with no open item."""
+    try:
+        sys.path.insert(0, os.path.dirname(BUILD_SCRIPT))  # first: an installed package is named build
+        import build
+        for line in said.splitlines():
+            if build.UNASKED_WAIT in line:
+                print(line)
+    except Exception as err:  # the line never stops the write that carries the status file
+        print("unknown: the build's waiting steps were not read (%s)" % (str(err) or type(err).__name__))
+
+
+def build_status(top, branch, ref, held, items):
     """The status file `roadmap build --status-json` writes from the record at `ref`, with what keep_unread takes from
     `held`, the old file's text or None; or None after one line that says why there is none. A whole file is a success
-    whatever the build's exit code: it exits 1 on a stalled step. Stopped only on a hang (decision hang-stop)."""
+    whatever the build's exit code: it exits 1 on a stalled step. `items` is the waiting page's item docs, or None when
+    they could not be read; the build's lines about waiting steps that no open one names are printed. Stopped only on a hang (decision hang-stop)."""
     try:
         import _nowindow  # page_check put hooks/ on the path
         script = BUILD_SCRIPT
         with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryFile() as errors:
             out = os.path.join(scratch, STATUS_FILE)
-            code, _, hung = _nowindow.run_until_hang(
-                [sys.executable, script, "--repo", top, "--record-branch", branch, "--record-ref", ref, "--status-json", out],
+            extra = []
+            if items is not None:
+                extra = ["--wait-items", os.path.join(scratch, "items.json")]
+                with open(extra[1], "w", encoding="utf-8") as handle:
+                    json.dump(items, handle)
+            code, said_out, hung = _nowindow.run_until_hang(
+                [sys.executable, script, "--repo", top, "--record-branch", branch, "--record-ref", ref, "--status-json", out]
+                + extra,
                 cwd=top, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), stdin=subprocess.DEVNULL, stderr=errors)
             try:
                 with open(out, encoding="utf-8") as handle:
                     text = handle.read()
                 if isinstance(json.loads(text)["build"], dict):
+                    forward_waits(said_out)
                     return keep_unread(text, held)
             except (OSError, ValueError, KeyError, TypeError):
                 pass
@@ -1563,6 +1603,12 @@ def tree_with(top, paths):
         return step("commit-tree", step("write-tree"), "-p", "HEAD", "-m", "The settled steps, for the status build")
 
 
+EXPORT_MESSAGE = "Export the page copy: %d file(s)"
+EXPORT_DELETE_MESSAGE = "DELETE: %d file(s) from the page copy, %d changed in all"
+# The subject of each commit an export makes, which `roadmap-write push-export` reads (hooks/roadmap_write.py).
+EXPORT_SUBJECT = re.compile("|".join(re.escape(text).replace("%d", r"\d+") for text in (EXPORT_MESSAGE, EXPORT_DELETE_MESSAGE)))
+
+
 def commit_copies(folders, unchecked=False, viewed=(), note=None):
     """One commit of what is uncommitted under the copy `folders` of one checkout, of the step files and the mark that
     settle_steps writes, and of no other path. It never pushes: the push stays the session's own act, which the
@@ -1613,7 +1659,7 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
             with open(path, "wb") as handle:
                 handle.write(data)
         for status, where, held in stale:
-            text = build_status(top, record_branch_of(top), ref, held)
+            text = build_status(top, record_branch_of(top), ref, held, copy_items(os.path.dirname(status)))
             if text is not None:
                 with open(status, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(text)
@@ -1632,9 +1678,9 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
             if not staged:  # the writes put back what HEAD already holds
                 return True, None
             deleted = sorted(path for path, status in staged.items() if status == "D")
-            message = ["-m", "Export the page copy: %d file(s)" % len(staged)]
+            message = ["-m", EXPORT_MESSAGE % len(staged)]
             if deleted:
-                message = ["-m", "DELETE: %d file(s) from the page copy, %d changed in all" % (len(deleted), len(staged)),
+                message = ["-m", EXPORT_DELETE_MESSAGE % (len(deleted), len(staged)),
                            "-m", "\n".join(deleted)]
             if note:
                 message += ["-m", note]

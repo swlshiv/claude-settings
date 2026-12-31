@@ -7,6 +7,7 @@ Each group goes red on the gap it guards, and stays quiet on a repo that is fine
 folder, a vendored screenshot script, a generated token file, a cited cap and an owner-named cap.
 PROBES_UNDER_TEST names the script under test (default: the one beside this file).
 """
+import ast
 import contextlib
 import glob
 import http.server
@@ -913,7 +914,8 @@ class Ios(unittest.TestCase):
         code, out = self.gold().run("ios")
         self.assertEqual(code, 0, out)
         self.assertTrue(out.startswith("ios: in shape"), out)
-        self.assertEqual(out.count(": pass"), 11, out)
+        self.assertEqual(out.count(": pass"), 12, out)
+        self.assertIn("  github route: pass - %s: job iphone" % self.IPHONE, out)
         self.assertIn("  ui wait: pass - native/TallyUITests/UIWait.swift equals", out)
         self.assertIn(self.DIAG_PASS, out)  # the gold runs its UI tests through sim-test, which adds the flag
 
@@ -1279,6 +1281,137 @@ class Ios(unittest.TestCase):
                 found = waits(before + "let app = XCUIApplication()\n")
                 self.assertEqual([line[:19] for line in found], ["  ui wait: warning "],
                                  "the UI test after a %s is not found" % name)
+
+    # The `github route` item (decision iphone-runs-in-two-places): one job, started by the label `iphone-ci` or by hand,
+    # runs the slow tests or the pictures on a GitHub Mac through actions/sim-boot. A warning, never counted.
+    STARTED = "    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'iphone-ci'\n"
+    BY_LABEL = "  pull_request:\n    types: [labeled]\n"
+    BOOT = "        uses: swlshiv/claude-settings/actions/sim-boot@stable\n"
+    SLOW_RUN = "        run: make native-check\n"
+
+    def route(self, *swaps):
+        """The starter with each (old, new) swap made in its iphone.yml."""
+        repo = self.gold()
+        for old, new in swaps:
+            self.edit(repo, self.IPHONE, old, new)
+        return repo
+
+    # A repo's own targets that run its UI tests or take its pictures, in the shapes of degen, mailaudit and home.
+    OWN_TARGETS = {
+        "native-ui": "SIM_TEST ?= $(HOME)/.claude/bin/sim-test\nPY ?= python3\nUI_BASE ?= origin/main\n"
+                     "native-ui: native-ui-run\nnative-ui-run:\n\tscripts/native_ui_run.sh $(UI_BASE) $(SIM_TEST) $(PY)\n",
+        "ui-a": "UI_TEST ?= sim-test\nui-a: project\n"
+                "\tcd $(NATIVE) && $(UI_TEST) -project $(APP).xcodeproj -scheme $(APP)\n",
+        "screen-check": "SCREEN_CHECK ?= $(HOME)/.claude/bin/screen-check\nscreen-check:\n\t$(SCREEN_CHECK) --theme light\n",
+        "native-echo": "native-echo:\n\techo \"next: sim-test\"\n",
+    }
+    UI_SCRIPT = ('#!/bin/sh\nsim_test=$2\n'
+                 'hold() {\n  (cd native && "$sim_test" --device duo --hold -- "$@")\n}\n'
+                 'hold -project Tally.xcodeproj -scheme Tally\n')
+
+    def own_target(self, name, script=UI_SCRIPT):
+        """The starter whose iphone.yml runs `make <name>`, with that target of OWN_TARGETS in its Makefile."""
+        repo = self.route((self.SLOW_RUN, "        run: make %s\n" % name))
+        repo.write("scripts/native_ui_run.sh", script)
+        return self.edit(repo, "Makefile", "phone:\n", self.OWN_TARGETS[name] + "\nphone:\n")
+
+    def route_line(self, repo):
+        """The `github route` line. It changes neither the group's verdict nor the exit code."""
+        line = self.line(repo, "github route")
+        code, out = repo.run("ios")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.startswith("ios: in shape"), out)
+        return line
+
+    def test_a_label_or_hand_job_on_a_github_mac_through_sim_boot_is_the_github_route(self):
+        cases = (
+            ("by hand only", (("  pull_request:\n    types: [labeled]\n", ""), (self.STARTED, ""))),
+            ("by label only", (("  workflow_dispatch:\n", ""),
+                               (self.STARTED, "    if: github.event.label.name == 'iphone-ci'\n"))),
+            ("by the label list", (("  workflow_dispatch:\n", ""), (self.STARTED,
+                "    if: contains(github.event.pull_request.labels.*.name, 'iphone-ci')\n"))),
+            ("the pinned image", (("runs-on: xcode-27", "runs-on: macos-26"), ("{devices: duo}", "{devices: pro}"))),
+            ("sim-boot at a commit", (("actions/sim-boot@stable", "actions/sim-boot@" + PIN),)),
+            ("the UI target", ((self.SLOW_RUN, "        run: make ui-test\n"),)),
+            ("sim-test itself", ((self.SLOW_RUN, "        run: cd native && sim-test -scheme Tally\n"),)),
+            ("pictures", ((self.SLOW_RUN, "        run: |\n          mkdir -p \"$RUNNER_TEMP/shots\"\n"
+                                          "          TMPDIR=\"$RUNNER_TEMP/shots\" screen-check\n"),)),
+            ("a comment opener in a string before the run", (
+                (self.SLOW_RUN, "        run: |\n          echo \"/* # //\"\n          make native-check\n"),)),
+            ("a lone quote in a step name", (("      - name: Every check, UI tests included\n",
+                                              "      - name: Don't skip a check\n"),)),
+            ("make screen-check", ((self.SLOW_RUN, "        run: make screen-check\n"),)),
+            ("a needed job that runs on each start", (("jobs:\n", "jobs:\n  gate:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: echo go\n"), (self.STARTED, self.STARTED + "    needs: gate\n"))),
+        )
+        passes = "github route: pass - %s: job iphone" % self.IPHONE
+        for case, swaps in cases:
+            with self.subTest(case=case):
+                self.assertEqual(self.route_line(self.route(*swaps)), passes)
+        for name in ("native-ui", "ui-a", "screen-check"):
+            with self.subTest(case="the repo's own target " + name):
+                self.assertEqual(self.route_line(self.own_target(name)), passes)
+
+    def test_a_job_that_is_not_the_github_route_is_an_uncounted_warning(self):
+        other_label = (self.STARTED, "    if: github.event.label.name == 'ui-tests'\n")
+        cases = (
+            ("starts on a push only", (("  pull_request:\n    types: [labeled]\n  workflow_dispatch:\n", UI_PUSH),
+                                       (self.STARTED, ""))),
+            ("starts on each pull request", (("  pull_request:\n    types: [labeled]\n  workflow_dispatch:\n",
+                                              UI_PULL), (self.STARTED, ""))),
+            ("another label, no hand start", (("  workflow_dispatch:\n", ""), other_label)),
+            ("the label named in a comment only", (("  workflow_dispatch:\n", ""), (self.STARTED,
+                "    # iphone-ci\n    if: github.event.label.name == 'ui-tests'\n"))),
+            ("the if asks for a hand run that `on:` lacks", (
+                (self.BY_LABEL + "  workflow_dispatch:\n", self.BY_LABEL),
+                (self.STARTED, "    if: github.event_name == 'workflow_dispatch'\n"))),
+            ("a job that never runs", ((self.STARTED, "    if: false\n"),)),
+            ("a step that never runs", ((self.SLOW_RUN, "        if: false\n" + self.SLOW_RUN),)),
+            ("a Linux runner", (("runs-on: xcode-27", "runs-on: ubuntu-latest"),)),
+            ("a simulator of the repo's own", ((self.BOOT + "        with: {devices: duo}\n",
+                                                "        run: scripts/boot.sh\n"),)),
+            ("sim-boot in a comment only", ((self.BOOT + "        with: {devices: duo}\n",
+                "        run: echo boot  # uses: swlshiv/claude-settings/actions/sim-boot@stable\n"),)),
+            ("sim-boot and the tests in two jobs", (
+                ("      - name: Every check, UI tests included\n",
+                 "  tests:\n" + self.STARTED + "    runs-on: xcode-27\n    steps:\n      - name: Every check\n"),)),
+            ("no slow test and no picture", ((self.SLOW_RUN, "        run: make kit-test app-build\n"),)),
+            ("the target in a comment only", ((self.SLOW_RUN, "        run: make kit-test  # make native-check\n"),)),
+            ("the target in printed text", ((self.SLOW_RUN, "        run: echo \"next: make native-check\"\n"),)),
+            ("the target in a step name only", ((self.SLOW_RUN, "        run: make kit-test\n"),
+                ("name: Every check, UI tests included", "name: make native-check"))),
+            ("a tool only looked up", ((self.SLOW_RUN, "        run: command -v sim-test\n"),)),
+            ("a tool only asked for help", ((self.SLOW_RUN, "        run: sim-test --help\n"),)),
+            ("a needed job that no label or hand start runs", (
+                ("jobs:\n", "jobs:\n  gate:\n    if: github.event_name == 'push'\n    runs-on: ubuntu-latest\n"
+                             "    steps:\n      - run: echo go\n  middle:\n    needs: gate\n    runs-on: ubuntu-latest\n"
+                             "    steps:\n      - run: echo go\n"),
+                (self.STARTED, self.STARTED + "    needs: middle\n"))),
+        )
+        # These trees also hold a `slow tests` gap, so only their route line is read.
+        slow_too = ("starts on a push only", "starts on each pull request")
+        for case, swaps in cases:
+            with self.subTest(case=case):
+                repo = self.route(*swaps)
+                line = self.line(repo, "github route") if case in slow_too else self.route_line(repo)
+                self.assertTrue(line.startswith("github route: warning - "), line)
+        with self.subTest(case="a target of the repo that only names a tool"):
+            line = self.route_line(self.own_target("native-echo"))
+            self.assertTrue(line.startswith("github route: warning - "), line)
+        with self.subTest(case="a script that only echoes the tool it was given"):
+            echoed = self.UI_SCRIPT.replace('"$sim_test"', 'echo "$sim_test"')
+            line = self.route_line(self.own_target("native-ui", echoed))
+            self.assertTrue(line.startswith("github route: warning - "), line)
+        with self.subTest(case="no such workflow"):
+            line = self.route_line(self.ios_flow_only())
+            self.assertTrue(line.startswith("github route: warning - "), line)
+            self.assertIn("iphone-ci", line, "the warning does not name the label to add")
+        with self.subTest(case="a workflow that cannot be read"):
+            repo = self.gold().write(self.IPHONE, b"\xff\xfe\x00bad")
+            found = [out.strip() for out in repo.run("ios")[1].splitlines() if out.startswith("  github route:")]
+            self.assertEqual(len(found), 1, found)
+            self.assertTrue(found[0].startswith("github route: warning - "), found[0])
+            self.assertIn(self.IPHONE, found[0], "the warning does not name the unread file")
 
     def test_swift_5_mode_is_red(self):
         repo = self.edit(self.gold(), "native/project.yml", 'SWIFT_VERSION: "6.0"', "SWIFT_VERSION: 5.0")
@@ -2745,6 +2878,110 @@ class HookPaths(unittest.TestCase):
         self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py hookpaths`")
 
 
+class StartHooks(unittest.TestCase):
+    """The start-hooks group: a tracked SessionStart hook of the child that sets up beside `session-setup` needs a
+    decision record that names its script (decision worktree-setup-is-per-repo). A warning group."""
+
+    SHARED = 'if [ -f ~/.claude/bin/session-setup ]; then ~/.claude/bin/session-setup start; fi'
+    RUN = 'bash "$CLAUDE_PROJECT_DIR/tools/start.sh"'
+    PY = 'python3 "$CLAUDE_PROJECT_DIR/tools/start.py"'
+
+    def run_on(self, *commands, files=None, event="SessionStart"):
+        repo = Repo(self)
+        for path, text in (files or {}).items():
+            repo.write(path, text)
+        repo.write(".claude/settings.json", HookPaths.settings({event: commands}))
+        return repo.run("start-hooks")
+
+    def check(self, want_code, want_head, *commands, **kwargs):
+        code, out = self.run_on(*commands, **kwargs)
+        self.assertEqual(code, want_code, out)
+        self.assertTrue(head(out).startswith("start-hooks: " + want_head), out)
+        return out
+
+    def test_a_setup_hook_with_no_record_is_red(self):
+        for command, files in (
+                ("npm ci", None),
+                (self.SHARED + "; pip install -r requirements.txt", None),
+                (self.RUN, {"tools/start.sh": "#!/bin/sh\nnpm ci\n"}),
+                (self.RUN, {"tools/start.sh": "#!/bin/sh\necho port > .launch\n"}),
+                (self.PY, {"tools/start.py": "import subprocess\nsubprocess.run(['npm', 'ci'])\n"}),
+                ('"$CLAUDE_PROJECT_DIR/tools/run-hook.sh" guard.sh',
+                 {"tools/run-hook.sh": "#!/bin/sh\necho\n", "tools/guard.sh": "#!/bin/sh\ngit config core.hooksPath h\n"})):
+            with self.subTest(command=command, files=files):
+                out = self.check(1, "out - 1 ", command, files=files)
+                self.assertIn(": gap - ", out)
+
+    def test_a_record_that_names_the_script_passes(self):
+        files = {"tools/start.sh": "#!/bin/sh\nnpm ci\n",
+                 "docs/decisions/start.md": "`tools/start.sh` installs what the two shared files cannot.\n"}
+        self.check(0, "in shape", self.RUN, files=files)
+
+    def test_a_note_is_no_record(self):
+        files = {"tools/start.sh": "#!/bin/sh\nnpm ci\n", "docs/notes/start.md": "start.sh\n"}
+        self.check(1, "out - ", self.RUN, files=files)
+
+    def test_a_notice_and_the_shared_command_pass(self):
+        for command, files in (
+                (self.SHARED, None),
+                ("echo 'run make -> setup'", None),
+                ("[ -d node_modules ] || echo 'no packages; run npm ci'", None),
+                ("git status --short >&2", None),
+                (self.RUN, {"tools/start.sh": "#!/bin/sh\n# npm ci is not run here\ncat <<'END'\nRun npm ci.\nEND\n"
+                                              "if [ -z \"${X:-}\" ]; then echo unset >&2; fi\nexit 0\n"}),
+                (self.PY, {"tools/start.py": '"""Runs no npm ci."""\nimport sys\nprint("run npm ci")\n'
+                                             "sys.exit(0)\n"})):
+            with self.subTest(command=command, files=files):
+                self.check(0, "in shape", command, files=files)
+
+    def test_another_event_is_not_read(self):
+        self.check(0, "in shape", "npm ci", event="Stop")
+
+    def test_a_script_it_cannot_judge_is_unknown(self):
+        self.check(2, "unknown - ", 'node "$CLAUDE_PROJECT_DIR/tools/start.mjs"', files={"tools/start.mjs": "x()\n"})
+        self.check(2, "unknown - ", 'bash "$CLAUDE_PROJECT_DIR/tools/gone.sh"')
+
+    def test_a_setup_call_behind_a_helper_or_a_path_open_is_red(self):
+        for text in ('import subprocess\n\n\ndef run(*a):\n    subprocess.run(a, check=True)\n\n\nrun("npm", "ci")\n',
+                     'from pathlib import Path\nwith Path(".launch").open("w") as f:\n    print(3000, file=f)\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.PY, files={"tools/start.py": text})
+
+    def test_more_plain_notices_pass(self):
+        for text in ('case "$1" in\n  startup|resume) echo hi ;;\n  *) echo no ;;\nesac\n',
+                     'input=$(cat)\necho "$input" | jq -r .source\n',
+                     "ls\nsed -n 1p notes.txt\n",
+                     "n=2\n(( n > 1 )) && echo many\n[[ b > a ]] && echo after\n",
+                     "git -C sub status\n"):
+            with self.subTest(text=text):
+                self.check(0, "in shape", self.RUN, files={"tools/start.sh": text})
+        read = 'import subprocess\nprint(subprocess.run(["git", "status"], capture_output=True, text=True).stdout)\n'
+        self.check(0, "in shape", self.PY, files={"tools/start.py": read})
+
+    def test_a_write_beside_those_shapes_is_red(self):
+        for text in ('case "$1" in startup) npm ci ;; esac\n', "sed -i s/a/b/ f\n", "git -C sub config a b\n",
+                     "(( 1 > 0 )) && echo x > f\n"):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.RUN, files={"tools/start.sh": text})
+
+    def test_setup_hidden_in_a_test_a_flag_a_subshell_or_an_open_is_red(self):
+        for text in ('[[ -n $(npm ci) ]] && echo ok\n', 'if [[ "$(npm install 2>&1)" == *ERR* ]]; then echo bad; fi\n',
+                     "sed -Ei s/a/b/ f\n", "sed -ni p f\n", 'case "$1" in a) echo a ;; esac\n(make)\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.RUN, files={"tools/start.sh": text})
+        for text in ('import codecs\ncodecs.open("notes", "w")\n', 'import gzip\ngzip.open("log.gz", "wt")\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.PY, files={"tools/start.py": text})
+
+    def test_a_two_part_test_and_a_read_open_pass(self):
+        self.check(0, "in shape", self.RUN, files={"tools/start.sh": "[[ -d a || -d b ]] && echo found\n"})
+        self.check(0, "in shape", self.PY, files={"tools/start.py": 'from pathlib import Path\n'
+                                                  'print(open("a.txt").read(), Path("b").open("r").read())\n'})
+
+    def test_it_is_a_warning_group(self):
+        self.assertIn("start-hooks", load_probes().WARNING_GROUPS)
+
+
 class ReportOnly(unittest.TestCase):
     """`<group> <root> --report-only` prints the group's lines, turns a gap or an unknown into one warning, and exits 0."""
 
@@ -2809,6 +3046,114 @@ def hang_line(path="/_actions/swlshiv/claude-settings/stable/bin/hang-shell", va
     base = "os.path.dirname(os.environ['%s'])" if var == "RUNNER_WORKSPACE" else "os.environ['%s']"
     from test_workflow_steps import line  # the one home of the line's shape
     return line("import os,runpy; p=%s+'%s'; runpy.run_path(p,run_name='__main__')" % (base % var, path), shell or None)
+
+
+class MergeCheck(unittest.TestCase):
+    """`<group> <root> --merge-check` is the child CI run (card 1493, 01:29 CST Dec 31): it refuses a long name the change
+    adds and a relative hook path. An old long name, a late old-notes line and an unknown only warn."""
+
+    def merged(self, repo, group):
+        done = subprocess.run([sys.executable, PROBES, group, repo.root, "--merge-check"], capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    @staticmethod
+    def lines(out, kind):
+        return [line for line in out.split("\n") if line.startswith("::" + kind)]
+
+    def child(self, old=("b" * 33,)):
+        repo = Repo(self, origin=True)
+        folder = layout.folders(repo.root, "record")[0]
+        for slug in old:
+            repo.write("%s/%s.md" % (folder, slug), "# Record\n\nOne.\nTwo.\nThree.\n")
+        repo.write("%s/short.md" % folder, "# Short\n\nAlpha.\nBeta.\nGamma.\n")
+        return repo.publish().branch("work"), folder
+
+    def test_an_added_long_name_is_refused(self):
+        repo, folder = self.child()
+        new = "%s/%s.md" % (folder, "f" * 33)
+        note = "%s/%s.md" % (layout.path(repo.root, "notes"), "n" * 33)
+        repo.write(new).write(note).commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual(code, 1, out)
+        errors = "\n".join(self.lines(out, "error"))
+        self.assertIn(new, errors, out)
+        self.assertIn(note, errors, out)
+        self.assertNotIn("b" * 33, errors, "an old long name is refused")
+
+    def test_a_rename_to_a_long_name_is_refused(self):
+        repo, folder = self.child()
+        new = "%s/%s.md" % (folder, "r" * 33)
+        repo.git("mv", "%s/short.md" % folder, new)
+        repo.commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual(code, 1, out)
+        self.assertIn(new, "\n".join(self.lines(out, "error")), out)
+
+    def test_old_long_names_only_warn(self):
+        repo, folder = self.child()
+        repo.write("src/a.py").commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+        self.assertEqual(len(self.lines(out, "warning")), 1, out)
+
+    def test_a_touched_old_long_name_warns_to_shorten_it(self):
+        repo, folder = self.child()
+        old = "%s/%s.md" % (folder, "b" * 33)
+        repo.write(old, "# Record\n\nOne.\nTwo.\nThree.\nFour.\n").commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+        self.assertTrue([line for line in self.lines(out, "warning") if "shorten" in line and old in line], out)
+
+    def test_a_long_name_moved_to_another_folder_is_not_added(self):
+        repo, folder = self.child()
+        os.makedirs(os.path.join(repo.root, folder, "sub"))
+        repo.git("mv", "%s/%s.md" % (folder, "b" * 33), "%s/sub/%s.md" % (folder, "b" * 33))
+        repo.commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+
+    def test_an_unknown_only_warns(self):
+        repo = Repo(self)  # no origin/main: the added files are not known
+        repo.write("%s/%s.md" % (layout.folders(repo.root, "record")[0], "b" * 33)).commit("base")
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+        self.assertIn("slugs: unknown", "\n".join(self.lines(out, "warning")), out)
+
+    def test_a_relative_hook_path_is_refused(self):
+        repo = Repo(self)
+        repo.write("scripts/x.py").write(HookPaths.SETTINGS, HookPaths.settings({"PreToolUse": ["python3 scripts/x.py"]}))
+        code, out = self.merged(repo, "hookpaths")
+        self.assertEqual(code, 1, out)
+        self.assertIn("scripts/x.py", "\n".join(self.lines(out, "error")), out)
+
+    def test_a_hook_file_that_cannot_be_read_as_hooks_only_warns(self):
+        repo = Repo(self)
+        repo.write(HookPaths.SETTINGS, "not json")
+        code, out = self.merged(repo, "hookpaths")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+        self.assertIn("hookpaths: unknown", "\n".join(self.lines(out, "warning")), out)
+
+    def test_a_long_name_moved_in_from_a_folder_of_no_records_is_refused(self):
+        repo, folder = self.child()
+        name = "m" * 33 + ".md"
+        repo.write("src/" + name).publish().branch("work2")
+        repo.git("mv", "src/" + name, "%s/%s" % (folder, name))
+        repo.commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual(code, 1, out)
+
+    def test_a_module_run_with_an_anchored_pythonpath_is_not_refused(self):
+        repo = Repo(self)
+        command = 'PYTHONPATH="$CLAUDE_PROJECT_DIR" python3 -m tools.x'
+        repo.write("tools/x.py").write(HookPaths.SETTINGS, HookPaths.settings({"PreToolUse": [command]}))
+        code, out = self.merged(repo, "hookpaths")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+
+    def test_the_compliance_check_shortens_old_long_names(self):
+        with open(SKILL_MD, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertRegex(text, r"(?i)shorten[^\n]*long name|long name[^\n]*shorten")
+        self.assertIn("re-point", text)
 
 
 HANG_DEFAULTS = "defaults:\n  run:\n    shell: %s\n" % hang_line()
@@ -9645,12 +9990,14 @@ class ClaudeMdCitesAction(unittest.TestCase):
         self.assertNotIn("continue-on-error", self.step("supersede"),
                          "the supersede step has continue-on-error, so a probe exit 1 would not fail the job")
 
-    def test_the_slugs_and_hookpaths_steps_are_one_report_only_line_each(self):
+    def test_the_slugs_and_hookpaths_steps_are_one_merge_check_line_each(self):
+        # Card 1493, 01:29 CST Dec 31: an added long name and a relative hook path refuse a merge.
         for group in ("slugs", "hookpaths"):
             with self.subTest(group):
                 runs = re.findall(r"(?m)^      run:(.*)$", self.step(group))
                 self.assertEqual(len(runs), 1, "the %s step has %d run lines, not one" % (group, len(runs)))
-                self.assertRegex(runs[0].strip(), one_line_run(group, "--report-only"))
+                self.assertRegex(runs[0].strip(), one_line_run(group, "--merge-check"))
+                self.assertNotIn("continue-on-error", self.step(group))
 
     def test_an_added_files_step_runs_on_a_pull_request_from_its_base(self):
         with open(ACTION_YML, encoding="utf-8") as handle:
@@ -11436,8 +11783,8 @@ def job_routes(**changed):
 
 
 class FixedWait(StrictSteps, unittest.TestCase):
-    """The fixed-wait group: lint/find_time_pinned.py over the child's whole tree, graded on what its `--check` fails on.
-    One item per file."""
+    """The fixed-wait group: lint/find_time_pinned.py over the child's whole tree, graded on what its `--check` fails on,
+    on a `ui-wait` and on a `wait-cap` whose bound is its own written number. One item per file."""
 
     SLEEPS = "import time\n\n\ndef test_one():\n    time.sleep(6)\n    time.sleep(6)\n"
     ELAPSED = ("import time\n\n\ndef test_two():\n    start = time.monotonic()\n    work()\n"
@@ -11450,6 +11797,43 @@ class FixedWait(StrictSteps, unittest.TestCase):
     # A UI wait with its own number: `ui-wait` to the finder (owner, 16:20 CST Dec 27, 2026).
     UI = ("import XCTest\nlet app = XCUIApplication()\n"
           "wait(for: [a], timeout: 5)\nwait(for: [b], timeout: 5)\n")
+
+    # Wait-caps. A bound written in the file, as a number or a name bound to one, is a gap. A shared bound, defined
+    # elsewhere, a poll interval and a loop that ends on progress are none. Line 2 of each holds the first gap.
+    UPTIME = "ProcessInfo.processInfo.systemUptime - started"
+    REPEATS = ("let started = ProcessInfo.processInfo.systemUptime\n"
+               "repeat { step() } while !a && %(t)s < 60\n"
+               "let bound = 60.0\n"
+               "repeat { step() } while !b && %(t)s < bound\n"
+               "repeat { step() } while !c && %(t)s < UIWait.hang\n"
+               "repeat { Thread.sleep(forTimeInterval: 0.1) } while !d && %(t)s < UIWait.hang\n") % {"t": UPTIME}
+    DO_WHILES = ("const start = Date.now();\n"
+                 "do { step(); } while (!a() && Date.now() - start < 60000);\n"
+                 "const bound = 60 * 1000;\n"
+                 "do { step(); } while (!b() && Date.now() - start < bound);\n"
+                 "do { step(); } while (!c() && Date.now() - start < HANG);\n")
+    PY_CAPS = ("from shared import HANG\n"
+               "p.wait(timeout=5)\n"
+               "BOUND = 30\n"
+               "q.get(timeout=BOUND)\n"
+               "t.join(timeout=HANG)\n")
+    JS_CAPS = ('import { HANG } from "./shared";\n'
+               "await waitFor(ready, { timeout: 2000 });\n"
+               "const BOUND = 2000;\n"
+               "await waitFor(ready, { timeout: BOUND });\n"
+               "await waitFor(ready, { timeout: HANG });\n")
+    SWIFT_CAPS = ("import XCTest\n"
+                  "wait(for: [a], timeout: 5)\n"
+                  "let bound = 5.0\n"
+                  "wait(for: [b], timeout: bound)\n"
+                  "wait(for: [c], timeout: UIWait.hang)\n")
+    NO_CAP_OF_ITS_OWN = ("let started = ProcessInfo.processInfo.systemUptime\n"
+                         'let url = "http://x/*"\n'
+                         "// repeat { step() } while !a && %(t)s < 60\n"
+                         'let doc = """\nrepeat { step() } while !a && %(t)s < 60\n"""\n'
+                         'let lone = "don\'t"\n'
+                         "repeat { step() } while !done\n"
+                         "repeat { step() } while !b && %(t)s < UIWait.hang\n") % {"t": UPTIME}
 
     def tree(self, files):
         repo = Repo(self)
@@ -11486,8 +11870,14 @@ class FixedWait(StrictSteps, unittest.TestCase):
 
     def test_each_file_with_a_fixed_wait_is_one_gap_item(self):
         lines = self.graded({"t/test_a.py": self.SLEEPS, "t/test_b.py": self.ELAPSED, "t/test_kept.py": self.KEPT,
-                             "t/test_poll.py": self.POLL, "UITests/FlowTests.swift": self.UI}, 1, "out")
-        self.assertEqual(len(lines), 3, "want a line for each of the three files with a gap and no other: %r" % lines)
+                             "t/test_poll.py": self.POLL, "UITests/FlowTests.swift": self.UI,
+                             "Tests/RepeatTests.swift": self.REPEATS, "Tests/CapTests.swift": self.SWIFT_CAPS,
+                             "Tests/SharedTests.swift": self.NO_CAP_OF_ITS_OWN, "tests/loop.test.js": self.DO_WHILES,
+                             "tests/caps.test.js": self.JS_CAPS, "t/test_caps.py": self.PY_CAPS}, 1, "out")
+        self.assertEqual(len(lines), 8, "want a line for each of the eight files with a gap and no other: %r" % lines)
+        for path in ("Tests/RepeatTests.swift", "Tests/CapTests.swift", "tests/loop.test.js", "tests/caps.test.js",
+                     "t/test_caps.py"):
+            self.item(lines, path, "wait-cap", 2, 2)
         self.item(lines, "UITests/FlowTests.swift", "ui-wait", 2, 3)
         self.item(lines, "t/test_a.py", "sleep", 2, 5)
         self.item(lines, "t/test_b.py", "elapsed-assert", 1, 7)
@@ -11581,6 +11971,72 @@ class FixedWait(StrictSteps, unittest.TestCase):
             rows = [line for line in handle.read().splitlines() if "<!-- probe:fixed-wait -->" in line]
         self.assertEqual(len(rows), 1, "probes.md has no one row marked probe:fixed-wait")
         self.assertIn("compliance_probes.py fixed-wait", rows[0])
+
+
+def graded_warnings(source):
+    """(the check names of the functions of `source` that return the warning grade, how many "warning" literals it holds).
+    A function's check name is its own name with hyphens."""
+    nodes = list(ast.walk(ast.parse(source)))
+    names = {f.name.replace("_", "-") for f in nodes if isinstance(f, ast.FunctionDef)
+             for r in ast.walk(f) if isinstance(r, ast.Return) and r.value is not None
+             for n in ast.walk(r.value) if isinstance(n, ast.Name) and n.id == "WARNING_GRADE"}
+    return names, sum(isinstance(n, ast.Constant) and n.value == "warning" for n in nodes)
+
+
+def unmapped_warnings(probes, source, groups, hand):
+    """Each warning check with no entry in `probes.WARNING_STEPS`: a warning group, a `warn` hand row, or a graded one."""
+    names = set(groups) | {rid for rid, row in hand.items() if row.warn} | graded_warnings(source)[0]
+    return sorted(names - set(getattr(probes, "WARNING_STEPS", {})))
+
+
+class WarningSteps(unittest.TestCase):
+    """Every warning check has a roadmap step that waits for its verdict, or its recorded verdict."""
+
+    def real(self):
+        probes = load_probes()
+        with open(probes.__file__, encoding="utf-8") as handle:
+            source = handle.read()
+        hand = {}
+        for rel, heading, row in probes.HAND_FILES:
+            with open(os.path.join(os.path.dirname(HERE), *rel.split("/")), encoding="utf-8") as handle:
+                hand.update(probes.hand_rows(handle.read(), heading, row))
+        return probes, source, hand
+
+    def test_each_warning_check_in_the_code_names_its_trial_step_or_its_verdict(self):
+        probes, source, hand = self.real()
+        self.assertTrue([r for r in hand.values() if r.warn] and probes.WARNING_GROUPS, "scope: no warning check was read")
+        self.assertEqual(unmapped_warnings(probes, source, probes.WARNING_GROUPS, hand), [],
+                         "these warning checks have no step id in WARNING_STEPS")
+        steps = getattr(probes, "WARNING_STEPS", {})
+        # copy-of: lint/compliance_probes.py: the test pins the names as its oracle, so a dropped entry goes red
+        for name in ("fixed-wait", "ui-wait", "presses-never-wait", "save-tests", "route-trips", "screen-requests",
+                     "github-route"):
+            with self.subTest(name):
+                self.assertRegex(str(steps.get(name)), r"^(trial-%s$|verdict: )" % name)
+
+    def test_the_graded_warning_is_one_named_constant(self):
+        probes, source, _hand = self.real()
+        self.assertEqual(getattr(probes, "WARNING_GRADE", None), "warning")
+        names, literals = graded_warnings(source)
+        self.assertEqual(literals, 1, 'a "warning" literal outside WARNING_GRADE escapes the step check')
+        self.assertIn("ui-wait", names, "scope: ui_wait was not read as a graded warning")
+
+    def test_a_new_warning_check_with_no_step_is_named(self):
+        probes, source, hand = self.real()
+        planted = source + '''
+def planted_check(root):
+    return WARNING_GRADE, "why"
+
+
+def planted_reader(grade):
+    return grade == 1
+'''
+        row = probes.HandRow(False, "words", 0, (), True)
+        got = unmapped_warnings(probes, planted, probes.WARNING_GROUPS + ("planted-group",),
+                                dict(hand, **{"planted-row": row}))
+        for name in ("planted-check", "planted-group", "planted-row"):
+            self.assertIn(name, got)
+        self.assertNotIn("planted-reader", got)
 
 
 # Retired names, built from parts: lint/check_retired_names.py refuses them in this file.

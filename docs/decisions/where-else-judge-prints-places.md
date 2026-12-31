@@ -8,7 +8,7 @@ Lands means that the range adds or changes one of three things (read merge/merge
 
 - A decision record under the decisions folder that the range adds. An edit of an existing record counts only at `WHERE_ELSE_MIN_EDIT_LINES` (5) or more changed lines, added plus removed. A pure rename of a record triggers, because the diff runs with `--no-renames` and reports the new path as added, so the moved record counts whole (pinned by `test_a_pure_rename_of_a_record_triggers_one_where_else_call`).
 - A `<!-- rule:slug -->` anchor sentence in a rule file that is new or differs from the base's (read lint/rule_audit.py RULE_FILES).
-- A rule name that is new, or has a source line the base lacks. A guard module passes it to `refuse()`, `record()` or `ask_command()`, or the `diff_rule` table or the role-scope table lists it (read lint/rule_audit.py guard_rule_names).
+- A rule name that is new, or has a source line the base lacks. A rule name here is one that a guard module passes to `refuse()`, `record()` or `ask_command()`, or one that the `diff_rule` table or the role-scope table lists (read lint/rule_audit.py guard_rule_names).
 
 Why: a ruling that fixes one mistake leaves the same mistake in other places, and today nobody asks. The claim-at-merge rule (`git-slug-then-claim-number`) names records. Guard section files are numbered too, and no one asked whether they mint numbers on a branch.
 
@@ -36,9 +36,9 @@ It is not a second judge. It sits in `merge/merge_prose_judge.py` beside the pro
 
 One model call per merge that lands a ruling, rule or guard. No call otherwise. No new process, timer or log, and no file written.
 
-How often (candidate count, GitHub REST not used). A count is merges on main by first parent.
+How often (candidate count, GitHub REST not used). Each count here is a count of merges on main, by first parent.
 
-- Reproducible from git: the merge count is `git log main --first-parent --since="2026-10-14" --format=%H | wc -l`. The count of merges that touch a decision, a rule file or a guard module at all is the same command with `-m` and the paths added: `git log main --first-parent -m --since="2026-10-14" --format=%H -- docs/decisions/ CLAUDE.md output-styles/shiv-stylisms.md 'hooks/guard*.py' | wc -l`. That any-touch count is the trigger as first built, and it would have made about 8 calls a day.
+- Reproducible from git: the merge count is `git log main --first-parent --since="2026-10-14" --format=%H | wc -l`. The count of merges that touch a decision, a rule file or a guard module at all is the same command with `-m` and the paths added: `git log main --first-parent -m --since="2026-10-14" --format=%H -- docs/decisions/ CLAUDE.md output-styles/shiv-stylisms.md 'hooks/guard*.py' | wc -l`. That any-touch count matches the trigger as first built. That trigger would have made about 8 calls a day.
 - Full history, 30 days (2026-10-14 to 2026-11-13, a blobless clone made for the count on a scratch path): 321 merges, 229 touches.
 - This clone is shallow. Its first-parent history starts 2026-11-07, so with `--since="2026-11-07"` it covers 7 days: 76 merges, 58 touches.
 - Landings by the trigger above: 180 of the 321 merges in 30 days, about 6 calls a day. 46 of 78 in the 7 days (78 is the count with no `--since`). A one-time scratch script made these two counts. It is not kept in the repo, and they are not pinned. No git one-liner can count them, because a landing reads the anchor sentences and the guard source lines. Nothing in the repo measures the landing count.

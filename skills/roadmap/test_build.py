@@ -2413,6 +2413,51 @@ class StalledItem(UpkeepFixture):
         self.assertEqual(self.code, 0, "a known read with no stalled item exits 0")
 
 
+class UnaskedWait(UpkeepFixture):
+    """A step blocked on the owner or a trial, that no open waiting-page item names as its home, prints one line. The line
+    changes no exit code. Items that cannot be read give one unknown line in place of the step lines."""
+
+    LINE = "step %s waits on the owner or a trial, and no open item names it"
+
+    def wait_step(self, sid, who="owner", **more):
+        self.commit_step(sid, **dict({"status": "blocked", "wait": {"who": who, "text": "the verdict"}}, **more))
+
+    def said(self, items):
+        self.publish(sessions=[], items=items)
+        _page, out = self.build_from_main("--live", str(self.live), expect=(0,))
+        return sorted(line for line in out.splitlines() if "waits on the owner or a trial" in line)
+
+    def test_each_step_waiting_on_the_owner_or_a_trial_with_no_item_prints_one_line(self):
+        self.wait_step("w-owner")
+        self.wait_step("w-trial", who="trial", order=2)
+        self.assertEqual(self.said([]), [self.LINE % "w-owner", self.LINE % "w-trial"])
+
+    def test_only_an_open_item_that_names_the_step_silences_it(self):
+        for sid in ("w-plain", "w-keyword", "w-second", "w-closed", "w-other"):
+            self.wait_step(sid)
+        got = self.said([self.item(1, home="w-plain", status="open", lane=None),
+                         self.item(2, home="step w-keyword", status="open", lane=None),
+                         self.item(3, home="step w-none; step w-second", status="open", lane=None),
+                         self.item(4, home="step w-closed", status="closed", lane=None),
+                         self.item(5, home="step w-other-more", status="open", lane=None)])
+        self.assertEqual(got, [self.LINE % "w-closed", self.LINE % "w-other"])
+
+    def test_a_done_step_and_a_step_that_waits_on_something_else_print_nothing(self):
+        self.wait_step("w-real")  # control: the run does print the line
+        self.wait_step("w-done", status="done")
+        self.wait_step("w-folded", status="folded")
+        self.wait_step("w-session", who="session")
+        self.commit_step("w-nowait", status="blocked")
+        self.assertEqual(self.said([]), [self.LINE % "w-real"])
+
+    def test_items_that_cannot_be_read_give_one_unknown_line(self):
+        self.wait_step("w-one")
+        self.wait_step("w-two", order=2)
+        got = self.said(None)  # a live file with no items list
+        self.assertEqual(len(got), 1, "want one unknown line, not one per step: %r" % got)
+        self.assertIn("unknown", got[0])
+
+
 class ReadyFixture(UpkeepFixture):
     """The helpers of the ready view, one home for every ready class: a live read at a fixed time, todo steps committed
     at chosen ages, and the readers of the ready block and its lines. It holds no tests."""
@@ -5618,6 +5663,23 @@ class DataFileReads(Fixture):
                     return
                 at = end + 1 + size + 1
         return batch_answer(change)
+
+    def test_a_blob_read_stopped_as_hung_fails_the_build_and_writes_no_page(self):
+        # A stopped read answers no file, which is not a record branch with no steps.
+        self.out.write_text("the last page", encoding="utf-8")
+        nowindow = build.ruled_store._nowindow
+        refused, stub = fixture.git_start_stub(lambda argv: "cat-file" in argv and "--batch" in argv,
+                                               lambda argv: nowindow.ChildHung(argv, 1))
+        self.on_main()
+        with mock.patch.object(nowindow, "run", stub):
+            try:
+                code, out = run_build("--repo", str(self.repo), "--out", str(self.out))
+            except nowindow.ChildHung as hung:
+                code, out = "raised", str(hung)
+        self.assertTrue(refused, "scope: the build started no cat-file --batch read")
+        self.assertEqual(self.out.read_text(encoding="utf-8"), "the last page",
+                         "a stopped read wrote over the page:\n" + out)
+        self.assertNotIn(code, (0, None), "a stopped read did not fail the build:\n" + out)
 
     def test_one_blob_read_with_no_timeout_reads_every_data_file(self):
         # A time cap on this read would answer nothing for a slow git, and the build would write a page with no steps.

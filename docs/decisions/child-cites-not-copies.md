@@ -12,13 +12,13 @@ Incident: on 2026-11-01, from 19:19 to 21:34 CST, the owner rewrote the merge gr
 
 ## The check
 
-Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs seven steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3), `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job), then `slugs` and `hookpaths` (steps 5 and 6, report-only), then `lint/added_files.py` (step 7, on `pull_request` runs; see "An added file with no test"). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
+Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs seven steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3), `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job), then `slugs` and `hookpaths` (steps 5 and 6, see "The slug and hook path steps"), then `lint/added_files.py` (step 7, on `pull_request` runs; see "An added file with no test"). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
 
 - It reads every rule file the child keeps: `CLAUDE.md` files, `.claude/**/*.md`, `docs/rules/**/*.md`, each shared rule file (`rule_audit.RULE_FILES`), the ci-hygiene skill files (`CI_SKILL_FILES`) and the layout's rules folder, in the same paragraph and list-item units as probe group `supersede`. It never reads a fenced code block. A rule file it cannot read, or a layout it cannot read, makes the group unknown (exit 2), never clear.
 - It reads the record text from the decisions folder of the claude-settings checkout it runs from, found through `lint/layout.py`. It keeps no copy (`building-allow-list-is-the-constant`).
 - Before it compares, it removes headings, `Kind:`, `Plan:` and `Home:` lines, HTML comments, code spans, numbers and time zones, from both sides. So a ruling time counts for nothing in this test.
 - A copy in double quotes, straight or curly, is still a copy (orchestrator, 2026-11-02 11:55 CST: the ruling says never copies and names no quote exemption).
-- A unit is refused when runs of 5 or more words that it shares with records cover at least 12 of its words and at least half of its words.
+- A unit can share runs of 5 or more words with records. It is refused when those runs cover at least 12 of its words and at least half of its words.
 - Each refusal names the file, the line and the record, and gives the remedy: name the record, and keep only what applies to this repo.
 - It names the file as `CLAUDE.md` when `AGENTS.md` is a link to it.
 - Probe group supersede now names `CLAUDE.md` too, when `AGENTS.md` links to it.
@@ -34,7 +34,7 @@ Incident: found on 2026-11-15, line 38 of record `hold-unsafe-after-round-3` cha
 
 Probe group `aligned`: `python3 lint/compliance_probes.py aligned <root>`. It is the second step of `actions/claude-md-cites`, on a `pull_request` run, in claude-settings and in each child, on that repo's own decisions folder (found through `lint/layout.py`).
 
-- Env: `BASE_SHA`, the PR's base. The action sets it to `origin/<base branch>`, so the diff runs from the merge base. `HEAD_SHA`, the PR's head, is `HEAD` when unset: the checked-out commit, so the diff's lines match the files on disk, with no second git call. `PR_BODY`, the description, is read from `pull_request.body` of the event file that `GITHUB_EVENT_PATH` names when unset, never from an API call. A null body is empty. The body clears a gap only, so it is read only when a gap is found.
+- Env: `BASE_SHA`, the PR's base. The action sets it to `origin/<base branch>`, so the diff runs from the merge base. `HEAD_SHA`, the PR's head, is `HEAD` when unset: the checked-out commit, so the diff's lines match the files on disk, with no second git call. When unset, `PR_BODY`, the description, is read from `pull_request.body` of the event file that `GITHUB_EVENT_PATH` names, never from an API call. A null body is empty. The body clears a gap only, so it is read only when a gap is found.
 - A gap with no body to read (no `PR_BODY`, no readable event file) is unknown, exit 2, never a refusal and never a clear. A body that is present and empty clears nothing. A local lint run has no event file, so it still needs the PR body, a network read, to decide a gap.
 - A missing `BASE_SHA`, or a diff, a folder in the rule walk, the decisions folder or a file it cannot read, is unknown too (exit 2, with a verdict line). The walk skips `.git`, `node_modules`, `.venv`, `venv` and `site-packages` at any depth, and `.claude/worktrees`: a vendored `CLAUDE.md` is no rule file of the repo.
 - A unit is one sentence, as a rule paragraph holds them: from the end of the previous `<!-- rule:X -->` anchor, or the paragraph's start, to its own anchor. Text after the last anchor is a unit of its own. In the ci-hygiene skill files (`CI_SKILL_FILES`), which hold no anchor, a unit is one plain sentence: an end of sentence ends it too, but not one inside a code span or a comment, on the base side as on the head side. A sentence cites a record by its slug alone in a code span, or by the anchor that the record's `Home:` line names. The record is read at head or at base. So a record deleted in the PR, or whose `Home:` line the PR changed, is still cited. A code span is read as code, so a `#`, `//` or `/*` in it opens nothing, and a span that runs over lines keeps its sentence whole. Units come from the rule files above.
@@ -58,13 +58,19 @@ Step 7, `python3 lint/added_files.py <root>`, is a check on the files a pull req
 - Cost: with no added file, it reads git and starts no picker. When a file is added, it makes a temporary clone that shares the checkout's objects, asks the `test-pick` row's report about the added files alone, which also replays the child's stored red runs, and removes the clone. It starts no timer and no long-lived process.
 - Measured time for one added file, on a loaded machine of 4 cores: 2 to 3 s on ios-adblock, 2 to 6 s on mailaudit, 2 to 10 s on home and 20 to 46 s on degen. Each time, `pick_check.py` also replays the child's stored red runs and planted defects.
 
-### Report-only steps
+### The slug and hook path steps
 
-Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's checkout with `--report-only`. They check no copied text. They share this action so that a child gets them with no new pin.
+Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's checkout with `--merge-check`. They check no copied text. They share this action so that a child gets them with no new pin.
 
-- A gap or an unknown is one `::warning::` on the run that holds the probe's lines, and the step exits 0. So a gap or an unknown never fails a child's run. A hang does: the step runs under bin/hang-shell, which stops a process after 600 s of no output and no CPU and exits 124. The step has no continue-on-error, so the job goes red. An unknown says `unknown`, so it never reads as clear or as a gap. Decision `ci-unknown-is-red` covers lints, and these two steps are no gate.
+Owner, card 1493, 01:29 CST Dec 31 (ruling `own-long-names-and-hook-paths-refuse`, options a and b): an added long name and a relative hook path refuse a merge. On old names: "id prefer old ones are also corrected as they're touched upon and/or especially during. aocmpliance check run id imagine they'd get shrinked on the spot as part of full compliance?"
+
+- Step 5 fails on a record or note name over 32 characters that the change brings in: an added file, or a rename to another name. A move that keeps the name brings none. An old long name never fails it. A change that edits or moves an old long name gets a warning to shorten it.
+- Step 6 fails on a hook command of `.claude/settings.json` that runs a tracked script by a relative path.
+- Every other gap is one `::warning::` on the run that holds the probe's lines, late old-notes lines included. An unknown is a warning too, and says `unknown`, so it never reads as clear or as a gap. Decision `ci-unknown-is-red` covers lints, and these warnings are no gate.
+- A compliance check run shortens each old long name and re-points its cites (skill `compliance-check`).
+- A hang fails either step: it runs under bin/hang-shell, which stops a process after 600 s of no output and no CPU and exits 124.
 - They run last, so a failed earlier step skips them.
-- Cost: at least two python starts each per child CI run (unmeasured): the `shell:` wrapper's `python3 -I -c` and the `run:` line's `python3`. Each step's bin/hang-shell writes one temp log, removed unless a hang keeps it, and starts no timer or long-lived process.
+- Cost: at least two python starts each per child CI run (unmeasured): the `shell:` wrapper's `python3 -I -c` and the `run:` line's `python3`. Step 5 adds one `git diff`. Each step's bin/hang-shell writes one temp log, removed unless a hang keeps it, and starts no timer or long-lived process.
 
 ## Not mechanized
 

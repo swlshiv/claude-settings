@@ -734,23 +734,36 @@ export const BRAKE_PY = [
   'if not ok: print(override.offer(rule, None, agent or None))',
 ].join('\n')
 
-// Python that asks hooks/guard_load_brake.py whether the machine is Full before a session starts on this computer
-// (rule load-brake, decision machine-load-brake). load_hit judges it as a start_session call: that refuses at Full only.
-// argv: hooks folder, session id, agent id ("" for the main loop), tool. Prints nothing when not Full. When Full it prints
-// and flushes `full` and the reason before anything that can fail, then the LIFTED word, or the override offer.
+// Python for one session start on this computer. argv: hooks folder, session id, agent id ("" for the main loop), tool,
+// the start's prompt, its cwd, its repository and the caller's folder.
+// First it asks hooks/guard_load_brake.py whether the machine is Full (rule load-brake, decision machine-load-brake):
+// load_hit judges it as a start_session call, which refuses at Full only. When Full it prints and flushes `full` and the
+// reason before anything that can fail, then the LIFTED word, or the override offer.
+// Then, unless the brake refuses, hooks/guard_lane_start.py judges the prompt (decision lane-brief-from-step) and prints
+// `deny` or `note` and their line. A load read that fails leaves that check to run.
 export const START_LOAD_PY = [
   ...HOOKS_PATH_PY,
-  'import guard_core as g, guard_load_brake as b, override',
-  'sid, agent, tool = sys.argv[2:5]',
-  'reason, matched = b.load_hit(b.SESSION_TOOL, {})',
-  'if not reason: sys.exit(0)',
-  'print("full\\nLoad brake (rule %s): %s" % (b.LOAD_BRAKE_RULE, reason), flush=True)',
-  'g.set_log_session(sid)',
-  'g.set_override_context(sid, agent or None)',
-  'lifted = override.take(sid, agent or None, override.now(), b.LOAD_BRAKE_RULE)',
-  'ok = lifted in override.LIFTS',
-  'g.record(tool, lifted if ok else "deny", b.LOAD_BRAKE_RULE, matched)',
-  'print(override.LIFTED if ok else override.offer(b.LOAD_BRAKE_RULE, None, agent or None))', // one word for every lift
+  'sid, agent, tool, prompt, cwd, repository, caller = sys.argv[2:9]',
+  'full = False',
+  'try:',
+  '    import guard_core as g, guard_load_brake as b, override',
+  '    reason, matched = b.load_hit(b.SESSION_TOOL, {})',
+  '    if reason:',
+  '        full = True',
+  '        print("full\\nLoad brake (rule %s): %s" % (b.LOAD_BRAKE_RULE, reason), flush=True)',
+  '        g.set_log_session(sid)',
+  '        g.set_override_context(sid, agent or None)',
+  '        lifted = override.take(sid, agent or None, override.now(), b.LOAD_BRAKE_RULE)',
+  '        ok = lifted in override.LIFTS',
+  '        g.record(tool, lifted if ok else "deny", b.LOAD_BRAKE_RULE, matched)',
+  '        print(override.LIFTED if ok else override.offer(b.LOAD_BRAKE_RULE, None, agent or None), flush=True)', // one word for every lift
+  '        if not ok: sys.exit(0)',
+  'except Exception as error:',
+  '    if full: raise',
+  '    print("note\\nload brake not read: %s" % " ".join(str(error).split()), flush=True)',
+  'if prompt:',
+  '    import guard_lane_start',
+  '    guard_lane_start.desktop_start_check(sid, agent, tool, prompt, cwd, repository, caller)',
 ].join('\n')
 
 // Python that asks hooks/guard_agent_tools.py about an agent's MCP call (rule agent-mcp-kind). It prints the guard's

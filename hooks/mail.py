@@ -4,7 +4,8 @@ Messages are files `mail/<addr>/<id>.md` on refs/heads/mail of MAILBOX_REPO. bin
 calls turn_start_lines on each UserPromptSubmit. The cache is a bare clone (MAILBOX_CACHE, else ~/.claude/mail.git) and only
 plumbing touches it, never a working tree. No log is written.
 
-A turn start also reads the repo's page address, repo/<owner>-<repo>, on the same grep and log, and lists none of that mail:
+A turn start also reads the repo's page address, repo/<owner>-<repo>, on the same grep and log. The holder of lease/triage
+lists that mail. Any other session lists none of it:
 page mail that the previous turn start's saved listing already held, and is still open, gives one line, its count and oldest
 age (decision session-messages). First sight is silent, and no time limit is set.
 
@@ -420,6 +421,21 @@ def is_role(cwd, addr):
     return bool(head) and head == page_addr(cwd) and lease.reads_mail(name)
 
 
+def lease_hat(cwd, addr):
+    """The lease whose holder reads `addr`, an address of this checkout's repo: the hat or step of a role address, triage for
+    the page address, else None."""
+    if addr == page_addr(cwd):
+        return "triage"
+    return addr.rpartition("/")[2] if is_role(cwd, addr) else None
+
+
+def held_addrs(cwd):
+    """Every address of this checkout that a session reads only while it holds a lease: role_addrs and the page address.
+    keep_own_roles cuts their mail to the held ones. [] with no origin."""
+    page = page_addr(cwd)
+    return role_addrs(cwd) + [page] if page else []
+
+
 def judge(cwd, to):
     """(the full address `to` names, why no session reads it or None, why its reader could not be checked or None).
     A hat or `step-<slug>` alone names that role or step of this checkout's repo. An unread check is never a refusal."""
@@ -480,10 +496,13 @@ def _judge_step(cwd, slug):
 
 def _holds_role(env, session_id, cwd, hat):
     """True when this session holds `lease/<hat>` of the checkout `cwd`. Raises MailError when that cannot be read. The
-    local tracking ref answers no with no network. A yes is asked of origin too, since a lift and a later take by
-    another session leave this checkout's ref stale."""
+    local tracking ref answers no with no network, and a clone with no such ref answers no with no process. A yes is asked
+    of origin too, since a lift and a later take by another session leave this checkout's ref stale."""
+    import git_reads
     import lease
     import own_session
+    if git_reads.ref_absent(cwd, own_session.LEASE_TRACKING + hat):
+        return False
     ids = {value for value in (lease.holder_id(env, session_id), own_session.own_body_id(), lease.host_local_id()) if value}
     held = own_session.lease_held_by(cwd, hat, ids)
     if held is None:
@@ -497,21 +516,22 @@ def _holds_role(env, session_id, cwd, hat):
         raise MailError("lease %s: %s" % (hat, error))
 
 
-def keep_own_roles(env, session_id, cwd, messages):
-    """(`messages` less the role mail of a hat or step this session does not hold, the reason one could not be judged or None).
-    Mail of an unjudged one is left out, and the caller says unknown."""
+def keep_own_roles(env, session_id, cwd, messages, named=()):
+    """(`messages` less the mail of a lease this session does not hold (lease_hat), the reason one could not be judged or
+    None). Mail of an unjudged one is left out, and the caller says unknown. An address in `named` is one the caller was
+    given, so its mail stays."""
     held, kept, problem = {}, [], None
     for message in messages:
-        addr = message["addr"]
-        if not is_role(cwd, addr):
+        hat = None if message["addr"] in named else lease_hat(cwd, message["addr"])
+        if hat is None:
             kept.append(message)
             continue
-        if addr not in held:
+        if hat not in held:
             try:
-                held[addr] = _holds_role(env, session_id, cwd, addr.rpartition("/")[2])
+                held[hat] = _holds_role(env, session_id, cwd, hat)
             except MailError as error:
-                held[addr], problem = False, str(error)
-        if held[addr]:
+                held[hat], problem = False, str(error)
+        if held[hat]:
             kept.append(message)
     return kept, problem
 
@@ -708,7 +728,7 @@ def turn_start_lines(payload, env):
         if not tip:
             return []
         page = page_addr(cwd)
-        read = addrs + [page] + role_addrs(cwd) if page else addrs
+        read = addrs + held_addrs(cwd)
         path = listing_path(env, read)
         saved = read_listing(path)
         before = saved.get("messages", [])
@@ -718,10 +738,12 @@ def turn_start_lines(payload, env):
             write_json(path, saved)
         now = time.time()
         # The listing is kept by the mail tip, and a lease moves with no move of that tip: judge the holder each turn.
-        mine = [m for m in saved["messages"] if m["addr"] != page]
-        own, problem = keep_own_roles(env, (payload or {}).get("session_id"), cwd, mine)
+        own, problem = keep_own_roles(env, (payload or {}).get("session_id"), cwd, saved["messages"])
         unknown = ["mail unknown: %s" % problem] if problem else []
-        return render(own, now) + unknown + page_still_open(saved["messages"], before, page, now)
+        # The triage holder lists the page mail itself, so only another session is told to pass it on.
+        listed = any(m["addr"] == page for m in own)
+        still = [] if listed else page_still_open(saved["messages"], before, page, now)
+        return render(own, now) + unknown + still
     except Exception as error:  # a MailError, or a bug: advisory, so it never blocks the prompt
         return ["mail unknown: %s" % error]
 
@@ -918,7 +940,7 @@ def peek(env, session_id, cwd, now, known_tip=None):
     if not tip or tip == known_tip:
         return nothing
     fetch(env)
-    slug, page = repo_slug(cwd), page_addr(cwd)
+    slug = repo_slug(cwd)
     if env.get("CLAUDE_CODE_REMOTE_SESSION_ID"):
         addrs, shared = own_addrs(session_id, cwd, env), None
     else:
@@ -929,10 +951,7 @@ def peek(env, session_id, cwd, now, known_tip=None):
         if shared:
             own = "%s/%s" % (shared, session_id)
             addrs += [shared] + ([] if own in addrs else [own])
-    if slug:
-        addrs += role_addrs(cwd)
-        if _holds_role(env, session_id, cwd, "triage"):
-            addrs.append(page)
+    addrs += held_addrs(cwd)
     try:
         late, due = untaken_requests(env, session_id, tip, now)
     except MailError:
@@ -989,6 +1008,15 @@ def lacks_waiter(env, session_id, cwd, now):
     return not os.path.exists(stem + ".failed") and _lock_is_stale(_read_lock(stem + ".lock"), now, _pid_alive, _start_time)
 
 
+def _not_started(why):
+    """A waiter that failed to start: its line, then the alert of decision judge-fail-alert. Returns exit code 2. A live
+    waiter that holds the lock is no failure and does not come here."""
+    import decision_watch  # loaded on a failure alone
+    print("mail wait: not started: %s" % why)
+    print(decision_watch.doorbell_alert("mail wait did not start: %s" % why))
+    return 2
+
+
 def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=None, pid=None, ppid=None,
          interval=None, max_seconds=None, cwd=None):
     """Block until `addrs` has an open message that no waiter has named, print one line for each new message
@@ -998,8 +1026,9 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     baseline read that began after BASELINE_RETRY_SECONDS of tries still failed (bin/mail also exits 2 for a bad --interval or --max-seconds).
     3 ended at max_seconds with no mail, or the lock was deleted, or the parent died. One waiter per address, held by a
     lock file in the cache. `run_git` replaces git for every git call.
-    With `cwd`, the role mail of its repo wakes too while this session holds that hat or step. A role address has no quiet
-    baseline: what waited for a holder wakes it.
+    With `cwd`, the role mail of its repo wakes too while this session holds that hat or step, and the page mail while it
+    holds lease/triage. A role address has no quiet baseline: what waited for a holder wakes it. Neither has the page
+    address, unless `addrs` names it.
     The seen file, written only here and under that lock, holds per address the open ids already named or taken as a
     baseline. An open id missing from it wakes at the start. An address with no entry, or a file that cannot be read or
     written, takes what is open now as a quiet baseline.
@@ -1011,13 +1040,14 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     pid = os.getpid() if pid is None else pid
     ppid = os.getppid() if ppid is None else ppid
     if not env.get("MAILBOX_REPO") or not addrs:
-        print("mail wait: not started: %s" % ("MAILBOX_REPO is not set" if not env.get("MAILBOX_REPO") else "no address"))
-        return 2
+        return _not_started("MAILBOX_REPO is not set" if not env.get("MAILBOX_REPO") else "no address")
     cache = cache_path(env)
     stem = _wait_stem(env, addrs[0])
-    roles = role_addrs(cwd) if cwd else []
-    searched = addrs + [role for role in roles if role not in addrs]
-    hats = [role for role in roles if not role.endswith("*")]
+    held_only = held_addrs(cwd) if cwd else []
+    searched = addrs + [addr for addr in held_only if addr not in addrs]
+    page = page_addr(cwd) if cwd else None
+    given = [page] if page in addrs else []  # a waiter told to read the page (`--also`) needs no lease for it
+    hats = [addr for addr in held_only if not addr.endswith("*") and addr not in given]
 
     def watched_after(opened, known):
         """The addresses the seen file covers: the waiter's own, the hats, and each step with mail now or in the file. A
@@ -1031,7 +1061,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         found = open_messages(env, tip_, searched, run_git, grep_bound=None, log_bound=None)
         if not cwd:
             return found, None
-        return keep_own_roles(env, env.get("CLAUDE_CODE_SESSION_ID"), cwd, found)
+        return keep_own_roles(env, env.get("CLAUDE_CODE_SESSION_ID"), cwd, found, given)
 
     session_id = env.get("CLAUDE_CODE_SESSION_ID")
     mine = addrs[0] + UNTAKEN_KEY  # the seen file's own entry for the sent requests already told
@@ -1062,8 +1092,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         os.makedirs(cache, exist_ok=True)
         holder = _take_lock(path, record, now, pid_alive, start_time)
     except OSError as error:  # no cache folder, or a filesystem without hard links: say so, never run lockless
-        print("mail wait: not started: cannot take the lock: %s" % error)
-        return 2
+        return _not_started("cannot take the lock: %s" % error)
     if holder is not None:
         print("mail wait: not started: another waiter holds the lock (pid %s)" % holder)
         return 2
@@ -1096,12 +1125,11 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                 break
             except MailError as error:
                 if began >= give_up:
-                    print("mail wait: not started: %s" % error)
                     try:
                         open(failed_file, "w").close()
                     except OSError:  # the Stop check then asks again at each turn end
                         pass
-                    return 2
+                    return _not_started(str(error))
             sleep(interval)
             if not still_mine():
                 print("mail wait: ended, no mail")

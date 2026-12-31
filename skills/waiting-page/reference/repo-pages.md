@@ -15,9 +15,9 @@ A `swlshiv` repo runs one command in its checkout, as the holder of `lease/triag
 `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --setup`. Its page is the hosted
 one, with no artifact, deploy or key. The repo's first `store_write.py` write does the same, with 40 zeros
 as `--tip` when origin has no `roadmap` branch. Either starts a missing branch, and sets `hosted: true` and
-`identity` in `meta/page`. It refuses a live artifact page, named by the extras file of the default branch or of the
-checkout, a default branch it cannot read, a `record-branch` other than `roadmap` and a
-`shivinate7` origin, and each refusal names the fix (`skills/waiting-page/store_write.py` `setup_refusal`;
+`identity` in `meta/page`. It refuses each of these: a live artifact page that the extras file of the default branch or of the
+checkout names; a default branch it cannot read; a `record-branch` other than `roadmap`; and a
+`shivinate7` origin. Each refusal names the fix (`skills/waiting-page/store_write.py` `setup_refusal`;
 `skills/waiting-page/test_store_write.py::SetupNoBranch`). End with
 `python3 ~/.claude/lint/layout.py waiting-page <repo root>`, which prints the page's address.
 
@@ -29,8 +29,8 @@ key. It never reuses main's.
 2. Publish `page.html` from this skill folder as a new private artifact with the capabilities
    `db`, `comments` (the full form, `{comments: {}}`) and `assets`, all declared before the publish. Before you publish, set the page's
    `<title>` to "CNS: <repo>" (owner, 16:39 CST Dec 10, 2026). Change nothing else. A republish (`splice.carry`) renames an old "Queue", "Roadmap", "Cockpit" or "Queue · Status" title, bare or after a repo name, to "CNS: <repo>" (bare "CNS" when there is no repo name). A title already in the new form, and any other title, carries as is. A page
-   published with `db` only keeps working and wakes no one. Republish it with all three capabilities
-   to turn this on.
+   published with only `db` keeps working and wakes no one. Republish it with all three capabilities
+   to turn on the wake.
 3. Triage writes `meta/page` with `checked`, an empty `parked` and `identity`. Take `brand` and `icon` from
    `python3 ~/.claude/lint/repo_colour.py identity <repo root>`. It reads the repo's own extras keys
    `waiting-page-colour` (#rrggbb) and `waiting-page-icon` (an .svg or .png path in the repo) first,
@@ -109,8 +109,8 @@ else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/la
 2. Run `python3 ~/.claude/skills/waiting-page/stale_pages.py <folder>`. It names each page that is
    `behind`, `unknown` or `not-found` with its owner, and exits non-zero. An unread page is never
    current. A `not-found` page is reported with the claude-settings waiting page as the place to re-file that
-   repo's items: the URL recorded in the extras file of the claude-settings checkout that holds the script, not
-   fetched. The target reads `the claude-settings waiting page is unknown` when that checkout has no page, its
+   repo's items: the URL recorded in the extras file of the claude-settings checkout that holds the script. The
+   script does not fetch that URL. The target reads `the claude-settings waiting page is unknown` when that checkout has no page, its
    extras file cannot be read, or its page has a `.notfound` or `.unreadable` marker in the folder. The check
    never repoints a page: the owner decides.
 3. For each `behind` page, build the page to publish from the live page you fetched in step 1, never
@@ -131,7 +131,7 @@ else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/la
    reads such a page current. It does flag an empty roadmap block (`roadmap block: empty on <owner> page`, exit 1):
    bake it ("Update the roadmap block"). After the publish, re-read the republished page (`Artifact` action
    `read`) and check that its `designData` block equals the one in the page you fetched in step 1.
-4. Update one page first, then read its items: they must all still be there. That the database and
-   its saved answers survive a republish is unmeasured until this live check is run.
+4. Update one page first, then read its items: they must all still be there. Until this live check is run,
+   it is unmeasured whether the database and its saved answers survive a republish.
 5. Run the command again. The batch report lists its verdict line, with each `unknown` or `not-found` page
    and its owner.

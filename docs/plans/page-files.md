@@ -40,7 +40,7 @@ Why not the others: the Worker cannot encode 5 MB inside 10 ms (196 to 253 ms in
 
 ## Order
 
-The tests start now. The build follows the code of `status-tab-live` part 1, because both edit the same files, and shares its deploy. Test on degen first: one real screenshot, read by a session, and the CPU figure for that minute.
+The tests start now. The build follows the code of `status-tab-live` part 1, because both edit the same files. Part 1's deploy is done (00:29 CST Dec 31, 2026), so this build needs a deploy of its own. Test on degen first: one real screenshot, read by a session, and the CPU figure for that minute.
 
 ## Known limits
 

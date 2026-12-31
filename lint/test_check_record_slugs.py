@@ -1640,6 +1640,18 @@ class SectionClashTests(unittest.TestCase):
         self.assertEqual(rc, 1, "with CI set an unreadable git is UNKNOWN, and UNKNOWN is red, not a pass:\n" + out)
 
 
+class LongNamesTests(unittest.TestCase):
+    """long_names(root), which compliance_probes.py `slugs --merge-check` reads (card 1493, 01:29 CST Dec 31)."""
+
+    def test_an_added_long_name_is_new_and_an_edited_old_one_is_touched(self):
+        import check_record_slugs
+        old, new = "decisions/" + LONG, "decisions/" + VERY_LONG
+        with mock.patch.object(check_record_slugs, "changes", return_value=([new], [("M", old, old)])), \
+                mock.patch.object(check_record_slugs, "record_dirs", return_value=("decisions/",)), \
+                mock.patch.object(check_record_slugs, "note_dir", return_value="docs/notes/"):
+            self.assertEqual(check_record_slugs.long_names("."), ([new], [old]))
+
+
 class ImportTests(unittest.TestCase):
     """lint/compliance_probes.py imports the module and calls its functions on a child's root, so the command line
     runs only behind `__main__`. The command line itself stays as RecordSlugsTests pins it."""

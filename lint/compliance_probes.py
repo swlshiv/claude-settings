@@ -31,6 +31,7 @@
     python3 lint/compliance_probes.py suites <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
     python3 lint/compliance_probes.py lifts <child root>
+    python3 lint/compliance_probes.py start-hooks <child root>
     python3 lint/compliance_probes.py strict <child root>
     python3 lint/compliance_probes.py parent <claude-settings root>
 
@@ -39,8 +40,11 @@ then one verdict line. Exit 0: in shape, not rolled out, or n/a. Exit 1: a gap. 
 cannot run, so the group is unknown.
 
 `<group> <child root> --report-only` prints the same lines, then turns a gap or an unknown into one
-`::warning::` line of a CI run and exits 0. A usage error still exits 2. The claude-md-cites action
-runs `slugs` and `hookpaths` this way.
+`::warning::` line of a CI run and exits 0. A usage error still exits 2.
+
+`slugs|hookpaths <child root> --merge-check` is the child CI run of the claude-md-cites action. It exits 1 on a
+long record or note name the change brings in (slugs) and on a relative hook path (hookpaths). Every other gap
+and every unknown is a warning, exit 0.
 
 layout: lint/layout.json through lint/layout.py, plus the child's extras file. It names each
   folder that is neither a layout kind nor an extra, and each core kind the child lacks. A child
@@ -77,7 +81,8 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   per workflow, for each job that runs UI tests and can start on a push, a queue run or a pull request with no
   label; a run by hand, on a schedule or behind a named label passes), test diagnostics (each `xcodebuild test` run in a workflow, the Makefile, an action
   file or a shell script sets `-collect-test-diagnostics never`), account IDs in the repo, and `ui wait` (each tracked
-  UIWait.swift of an app with UI tests equals the skill's template but for line ends; it warns and never grades a miss). A repo with no
+  UIWait.swift of an app with UI tests equals the skill's template but for line ends; it warns and never grades a miss), and
+  `github route` (a label or hand job runs slow tests or pictures on a GitHub Mac; it warns too). A repo with no
   iOS app is n/a. Comments do not count. An item that a file which cannot be read could change is unknown, and so is
   one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
   with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
@@ -128,7 +133,8 @@ slugs: each tracked record or note file in the child's own record and notes fold
   HEAD and did not hold in the commit that brought the first one-file note (first parent of origin/main, else of
   HEAD) is one item line. A moved or deleted line is none. No old notes file, or no note file ever, has none. A
   shallow clone, or a git read of that history that fails, is unknown. With no record file, no note file and no
-  item the group is n/a. A run that judges one change takes `--report-only`, so an old name fails no pull request.
+  item the group is n/a. A run that judges one change takes `--merge-check` or `--report-only`, so an old name fails no
+  pull request.
 restates: a unit of the child's rule Markdown that copies the text of a claude-settings record (decision
   child-cites-not-copies). It reads the units of supersede's files, plus every docs/rules file, each
   rule_audit.RULE_FILES entry and the layout's rules folder, and the records of the decisions folder of this
@@ -190,6 +196,14 @@ hookpaths: a hook command of the child's tracked .claude/settings.json whose pro
   with an open quote, is unknown. Not read: a launcher such as `uv run` or `npx`, `$(...)` inside a word,
   a shell option that takes a value (`bash -o pipefail x.sh`), `perl`, `$PWD/x`, a `cd` in a subshell (it counts for
   the rest of the command), `.claude/settings.local.json` and PowerShell quoting.
+start-hooks: a SessionStart hook of the child's tracked .claude/settings.json (or settings.local.json) that
+  installs or sets up beside `session-setup` while no decision record names its script (decision
+  worktree-setup-is-per-repo). A warning group (decision strict-run). A hook that only reads or prints passes: each
+  shell command of it is in NOTICE_WORDS or a git read and writes no file, and each call of a Python script is in
+  NOTICE_CALLS, a git read, or a bare call of its own function. A record is a tracked .md in a `decisions/` folder that holds the script's file name. A
+  setup command written in the settings has no name, so it is a gap. A script in another language is unknown. Not
+  read: a script that a script runs (that run is setup), and a record that names the script for another reason
+  passes it.
 ci: a child's CI against skill ci-hygiene, from tracked files: each workflow under .github/workflows that holds an
   all-jobs-passed job, and only the jobs that job needs (their own needs are followed), for the first three items. Readers and the `if:`
   evaluator come from lint/all_jobs_passed_rules.py. An output of a step whose `if:` is false for the event, or of
@@ -328,8 +342,9 @@ fixed-wait: a warning group: `strict` and `parent` print its findings and count 
   tree with a fixed wait, one item per file with the count per category and the first line. lint/find_time_pinned.py
   chooses the files and judges them, and the group grades what its `--check` fails on (CHECK_FAILS): a `sleep`, an
   `elapsed-assert` or a `retry`; and a `ui-wait`, a UI wait whose bound is not `UIWait.hang` (the finder's docstring
-  says which waits are UI waits), which `--check` allows. A hang guard (`wait-cap`, `test-cap`) and a finding that `time-pinned-ok` keeps are
-  no gap. A file it cannot read makes the group unknown unless a gap stands. A child where it reads no file is n/a.
+  says which waits are UI waits), which `--check` allows; and a `wait-cap` whose bound is a number the file writes
+  (`own_bound`), which `--check` allows too. Another hang guard (`wait-cap`, `test-cap`) and a finding that
+  `time-pinned-ok` keeps are no gap. A file it cannot read makes the group unknown unless a gap stands. A child where it reads no file is n/a.
 stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
   one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose
   new place is known (STALE003 <cite> moved to <path>): git renamed it there, or the one tracked file of its name holds
@@ -1727,6 +1742,22 @@ def make_recipes(text):
     return out
 
 
+def make_prerequisites(text):
+    """({target: [prerequisite]}, {target of a rule line with a `/`}) of a Makefile. make_recipes reads no line of the
+    second set, so its targets' prerequisites are not read."""
+    needs, slashed = {}, set()
+    for line in uncommented(text):
+        rule = re.match(r"^([\w./ -]+?)\s*::?(?![:=])([^;]*)", line)
+        if rule and not line.startswith("\t"):
+            names = rule.group(1).split()
+            if "/" in rule.group(1):
+                slashed.update(names)
+                continue
+            for name in names:
+                needs.setdefault(name, []).extend(word for word in rule.group(2).split() if word != "|")
+    return needs, slashed
+
+
 def shell_words(line, make=False):
     """The words of one line, with COMMAND_MARKS as words of their own. A quote opens after a non-letter, as in `uncommented`:
     a quote after a letter is an apostrophe in text. A `$(` or a backtick opens a substitution, which reads its own quotes
@@ -2160,6 +2191,23 @@ def swift_code(source):
     return "".join(kept + [source[done:]])
 
 
+# The grade of a check that warns and counts nothing.
+WARNING_GRADE = "warning"
+# Each warning check (a WARNING_GROUPS group, a `warn` hand row, a function that returns WARNING_GRADE) and the roadmap
+# step that waits for its verdict, or "verdict: <the recorded one>". The one home of that mapping.
+WARNING_STEPS = {
+    "fixed-wait": "trial-fixed-wait",
+    "github-route": "trial-github-route",
+    "presses-never-wait": "trial-presses-never-wait",
+    "route-trips": "trial-route-trips",
+    "save-tests": "trial-save-tests",
+    "screen-requests": "trial-screen-requests",
+    "ui-wait": "trial-ui-wait",
+    "writing-rule-shown": "trial-writing-rule-shown",
+    "start-hooks": "trial-start-hooks",
+}
+
+
 def ui_wait(root, files):
     """(grade, why) of the `ui wait` item, or None for an app with no UI tests: a tracked Swift file whose code names
     XCUIApplication. The grade is `pass` or `warning`, never a miss."""
@@ -2167,18 +2215,164 @@ def ui_wait(root, files):
     sources = {f: read(root, f) for f in swift}
     lost = [f for f, source in sources.items() if source is None]
     if not any(source is not None and "XCUIApplication" in swift_code(source) for source in sources.values()):
-        return ("warning", "%s cannot be read, so whether the app has UI tests is unknown" % ", ".join(lost)) if lost else None
+        return (WARNING_GRADE, "%s cannot be read, so whether the app has UI tests is unknown" % ", ".join(lost)) if lost else None
     home = file_bytes(IOS_UI_WAIT)
     if home is None:
-        return "warning", "the template UIWait.swift.tmpl of skill ios-apps cannot be read, so no copy is compared"
+        return WARNING_GRADE, "the template UIWait.swift.tmpl of skill ios-apps cannot be read, so no copy is compared"
     copies = {f: file_bytes(os.path.join(root, *f.split("/"))) for f in swift if f.split("/")[-1] == "UIWait.swift"}
     if not copies:
-        return "warning", "the UI tests hold no UIWait.swift; copy the UIWait.swift.tmpl of skill ios-apps"
+        return WARNING_GRADE, "the UI tests hold no UIWait.swift; copy the UIWait.swift.tmpl of skill ios-apps"
     off = ["%s %s" % (f, "cannot be read" if data is None else "differs from the template of skill ios-apps")
            for f, data in copies.items() if data != home]
     if off:
-        return "warning", "; ".join(off)
+        return WARNING_GRADE, "; ".join(off)
     return "pass", "%s equals the template of skill ios-apps" % ", ".join(copies)
+
+
+# The `github route` item (decision iphone-runs-in-two-places): the label that starts the route, the shared action that
+# boots its phone, and the tools that run slow tests or take pictures. MAKE_UI names the make targets that do, and
+# macos_images reads the images of a GitHub Mac.
+ROUTE_LABEL = "iphone-ci"
+ROUTE_ACTION = SETTINGS_REPO + "/actions/sim-boot@"
+ROUTE_TOOLS = {"sim-test", "screen-check"}  # a make target of either name counts too
+ROUTE_INFO_FLAGS = {"--help", "-h", "--version"}  # a tool asked about itself runs nothing
+
+
+def route_test(flow, expr, event, label):
+    """ci_eval of an `if:` on a run of `event` that added `label` (None: a run by hand), with each named-label test put in."""
+    def named(found):
+        return str(found.group(0).split("'")[-2].lower() == label)
+
+    expr = ADDED_LABEL_TEST.sub(named, LABEL_TEST.sub(named, CI_FOLD_MARK.sub("", expr)))
+    return ci_eval(expr, event, actions=("labeled",))
+
+
+class RouteRepo:
+    """What the github route follows out of a `run:` script: the Makefile's targets and the tracked scripts."""
+
+    def __init__(self, root, files, makefile):
+        text = (makefile or "").replace("$(MAKE)", "make").replace("${MAKE}", "make")
+        expanded = MAKE_CONTINUATION.sub(" ", expand_make_vars(text))
+        self.root, self.files = root, files
+        self.recipes, (self.needs, _) = make_recipes(expanded), make_prerequisites(expanded)
+
+    def runs_argument(self, script, number):
+        """True when the tracked `script` runs its argument `number` as a command: as `$N` itself, or through a variable
+        that a plain assignment (`name=$N`) gave it, in a function or a subshell too."""
+        rel = posixpath.normpath(script)
+        text = read(self.root, rel) if rel in self.files else None
+        held = {"$%d" % number, "${%d}" % number}
+        asked = set(held)
+        for group in command_words("\n".join(uncommented(text or ""))):
+            at = resolve_command(group)
+            if at is not None:
+                if group[at] in asked:
+                    return True
+                continue
+            # A group with no command word only sets variables. `name=value cmd` sets none for the shell.
+            for word in group:
+                name, mark, value = word.partition("=")
+                if mark and value in held and name.isidentifier():
+                    asked |= {"$" + name, "${%s}" % name}
+        return False
+
+
+def route_goals(goals, repo, seen):
+    """True when a make goal runs the slow tests or takes the pictures: by its name, or by the recipe of the target or
+    of a prerequisite."""
+    for goal in goals:
+        if goal in ROUTE_TOOLS or MAKE_UI.fullmatch("make " + goal):
+            return True
+        if goal in seen:
+            continue
+        seen.add(goal)
+        recipe = "\n".join(line.strip().lstrip(MAKE_RECIPE_PREFIXES + " ") for line in repo.recipes.get(goal, "").split("\n"))
+        if route_goals(repo.needs.get(goal, []), repo, seen) or route_runs(recipe, repo, seen, make=True):
+            return True
+    return False
+
+
+def route_runs(script, repo, seen, make=False):
+    """True when a `run:` script, or a Make recipe with `make`, runs the slow tests or takes the pictures. A command that
+    only prints, looks a tool up or asks it for help does not."""
+    for group in command_words(strip_heredoc_bodies(script), make):
+        at = resolve_command(group)
+        if at is not None and basename(group[at]) == "compile-queue" and "--" in group[at:]:
+            group = group[group.index("--", at) + 1:]
+            at = resolve_command(group)
+        if at is None:
+            continue
+        name, args, before = basename(group[at]), group[at + 1:], group[:at]
+        if "command" in before and {"-v", "-V"} & set(before) or name in PRINTERS or ROUTE_INFO_FLAGS & set(args):
+            continue
+        if name in ROUTE_TOOLS:
+            return True
+        if name == "make":
+            if route_goals([word for word in args if not word.startswith("-") and "=" not in word], repo, seen):
+                return True
+        elif any(basename(word) in ROUTE_TOOLS and repo.runs_argument(group[at], number)
+                 for number, word in enumerate(args, 1)):
+            return True
+    return False
+
+
+def route_starts(flow, job, events):
+    """The (event, label) of each asked start that runs `job` and each job it needs."""
+    condition = flow.condition(job)
+    if condition is None:
+        return []
+    starts = []
+    if "workflow_dispatch" in events and (not condition or route_test(flow, condition, "workflow_dispatch", None)):
+        starts.append(("workflow_dispatch", None))
+    # A job that another label starts too is not started by this one.
+    if "labeled" in (events.get("pull_request") or ()) and condition \
+            and route_test(flow, condition, "pull_request", ROUTE_LABEL) is True \
+            and route_test(flow, condition, "pull_request", "another-label") is False:
+        starts.append(("pull_request", ROUTE_LABEL))
+
+    def runs(name, event, label):
+        expr = None if flow.block(name) is None else flow.condition(name)
+        return expr == "" or expr is not None and route_test(flow, expr, event, label) is True
+
+    return [start for start in starts if all(runs(name, *start) for need in flow.needs(job)
+                                             for name in (need, *flow.ancestors(need)))]
+
+
+def route_job(text, job, events, repo):
+    """True when `job` of one uncommented workflow is the GitHub route."""
+    from all_jobs_passed_rules import step_key
+    flow = CiWorkflow(text)
+    # A job ends at the next top-level key, as in slow_ui_tests.
+    if not macos_images(re.split(r"^\S", flow.block(job), maxsplit=1, flags=re.M)[0]):
+        return False
+    steps = flow.steps(job)
+    for event, label in route_starts(flow, job, events):
+        live = [step for step in steps
+                if step_key(step, "if") is None or route_test(flow, step_key(step, "if"), event, label) is not False]
+        if any(ci_scalar(step_key(step, "uses")).startswith(ROUTE_ACTION) for step in live) \
+                and any(route_runs(ci_script(step), repo, set()) for step in live):
+            return True
+    return False
+
+
+def github_route(texts, repo):
+    """(grade, why) of the `github route` item. `texts`: {workflow: its uncommented text, or None when it cannot be read}.
+    The grade is `pass` or `warning`, never a miss."""
+    unread = []
+    for rel, text in texts.items():
+        events = None if text is None else ci_triggers(text)
+        jobs = None if text is None else ci_job_names(text)
+        if events is None or jobs is None:
+            unread.append(rel)
+            continue
+        for job in jobs:
+            if route_job(text, job, events, repo):
+                return "pass", "%s: job %s" % (rel, job)
+    add = ("no job that the label %s or a hand start runs takes slow tests or pictures to a GitHub Mac through "
+           "actions/sim-boot (skill ios-apps, iphone.yml)" % ROUTE_LABEL)
+    if unread:
+        return WARNING_GRADE, "%s cannot be read, so whether it is the %s route is unknown" % (", ".join(unread), ROUTE_LABEL)
+    return WARNING_GRADE, add
 
 
 def newer_xcode(label):
@@ -2420,10 +2614,14 @@ def probe_ios(root):
     waits = ui_wait(root, files)
     if waits:
         grade, why = waits
-        if grade == "warning":  # beside the grades, so it changes neither the verdict nor the exit code
+        if grade == WARNING_GRADE:  # beside the grades, so it changes neither the verdict nor the exit code
             lines.append("  ui wait: warning - %s" % why)
         else:
             item("ui wait", grade, why)
+    # Beside the grades too: pass or warning, the item is never counted.
+    lines.append("  github route: %s - %s" % github_route(
+        {f: None if raw[f] is None else text[f] for f in flows if WORKFLOW.match(f)},
+        RouteRepo(root, files, makefile)))
     worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
     return finish("ios", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
@@ -2785,12 +2983,17 @@ def script_runs(command, moves=()):
                 yield tuple(moves), operand.rstrip(")"), after, None if module else False
 
 
+ANCHORED_PYTHONPATH = re.compile(r"\bPYTHONPATH=[\"']?[/~$`]")
+
+
 def relative_scripts(command, files, folder=""):
     """The files of `files` that shell text `command` runs by a relative path. `folder` is the folder it starts in, None
     when that is not one of the tree. A `cd` that leaves the tree for a place a relative path may be right in ends the
     read of what follows it."""
     found = []
-    for moves, script, _, _ in script_runs(command):
+    for moves, script, _, runs in script_runs(command):
+        if runs is None and ANCHORED_PYTHONPATH.search(command):  # a `-m` module found through an anchored path
+            continue
         if folder is None or any(not target or target.startswith(ANCHORED) for target in moves):
             continue
         if not script or script.startswith(ANCHORED):
@@ -4004,16 +4207,7 @@ def ci_make_weight(words, root, files, folder, seen):
     text = text.replace("$(MAKE)", "make").replace("${MAKE}", "make")
     weights = [None] if CI_UNREAD_MAKE.search("\n".join(uncommented(text))) else []
     expanded = MAKE_CONTINUATION.sub(" ", expand_make_vars(text))
-    recipes, needs, slashed_rules = make_recipes(expanded), {}, set()
-    for line in uncommented(expanded):
-        rule = re.match(r"^([\w./ -]+?)\s*::?(?![:=])([^;]*)", line)
-        if rule and not line.startswith("\t"):
-            names = rule.group(1).split()
-            if "/" in rule.group(1):  # make_recipes reads no such line, so its targets' prerequisites are not read
-                slashed_rules.update(names)
-                continue
-            for name in names:
-                needs.setdefault(name, []).extend(word for word in rule.group(2).split() if word != "|")
+    recipes, (needs, slashed_rules) = make_recipes(expanded), make_prerequisites(expanded)
     done, queue = set(), [(name, True) for name in targets]
     while queue:
         name, goal = queue.pop()
@@ -6936,9 +7130,9 @@ def probe_fixed_wait(root):
     except ValueError:
         raise CannotRun("find_time_pinned.py: %s" % one_line(out.getvalue()))
     waits = {}  # path -> the findings that the group grades
-    graded = finder.CHECK_FAILS + (finder.UI_WAIT,)
+    graded = finder.CHECK_FAILS + (finder.UI_WAIT, "wait-cap")
     for finding in found["findings"]:
-        if finding["category"] in graded:
+        if finding["category"] in graded and (finding["category"] != "wait-cap" or finding.get("own_bound")):
             waits.setdefault(finding["path"], []).append(finding)
     lines = []
     for rel, hits in sorted(waits.items()):
@@ -8754,7 +8948,7 @@ GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanec
 NOT_STRICT = ("scorecard",)
 # A new group warns until the owner has its trial numbers: `strict` and `parent` print its findings and count none
 # (decision `strict-run`).
-WARNING_GROUPS = ("fixed-wait",)
+WARNING_GROUPS = ("fixed-wait", "start-hooks")
 
 
 # The events whose hook can answer allow for a tool call.
@@ -9016,6 +9210,187 @@ def probe_lifts(root):
 
 GROUPS["lifts"] = probe_lifts
 
+# The start-hooks group. An allow list of what only reads or prints: any other command is read as setup.
+SHARED_SETUP = ("session-setup", "session_setup.py")  # decision worktree-setup-is-per-repo
+NOTICE_WORDS = {"echo", "printf", "cat", "head", "tail", "grep", "wc", "cut", "tr", "sort", "test", "[", "[[", "true",
+                "false", ":", "exit", "return", "set", "shift", "local", "export", "read", "cd", "pwd", "command",
+                "type", "which", "date", "uname", "hostname", "basename", "dirname", "ls", "jq", "sed"}
+GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree"}
+CASE_HEAD = re.compile(r"\bcase\s+(?:\"[^\"\n]*\"|\S+)\s+in\b")
+CASE_WORD = r"(?:\"[^\"\n]*\"|'[^'\n]*'|[\w*?.\[\]-]+)"
+CASE_PATTERN = re.compile(r"(;;)\s*\(?%s(?:[ \t]*\|[ \t]*%s)*\)" % (CASE_WORD, CASE_WORD))  # after a head or `;;` only
+COMPARISON = re.compile(r"\(\([^()]*\)\)|\[\[.*?\]\]")  # its `<` and `>` compare, and write nothing
+GIT_READS = {"rev-parse", "status", "log", "diff", "show", "ls-files", "symbolic-ref", "merge-base", "rev-list"}
+SHELL_KEYWORDS = {"if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "(", ")"}
+SHELL_FUNCTION = re.compile(r"(?m)^\s*(?:function\s+)?([\w-]+)\s*\(\)")
+SUBSTITUTED = re.compile(r"(?:\$\((?!\()|`)\s*([\w./-]+)")
+QUOTED_TEXT = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+WRITES_A_FILE = re.compile(r"(?<![<>=\-])>>?(?!\s*(?:/dev/null|&\d|&-))")
+# The calls of a Python hook that only reads or prints, by the last name of the call.
+NOTICE_CALLS = {"print", "str", "len", "int", "bool", "repr", "format", "sorted", "list", "dict", "set", "tuple",
+                "range", "enumerate", "isinstance", "min", "max", "any", "all", "Path", "load", "loads", "dumps",
+                "read", "readline", "readlines", "read_text", "exit", "get", "strip", "rstrip", "lstrip", "split",
+                "splitlines", "join", "startswith", "endswith", "lower", "upper", "keys", "values", "items", "append",
+                "exists", "isfile", "isdir", "is_file", "is_dir", "expanduser", "abspath", "dirname", "basename"}
+PATH_THEN_MODE = {"open", "io.open", "codecs.open", "gzip.open", "bz2.open", "lzma.open"}
+DECISION_RECORD = re.compile(r"(^|/)decisions/[^/]+\.md$")
+
+
+def unmark_comparison(match):
+    """A `(( ))` or `[[ ]]` reads as `true`, so its `<` and `>` write nothing and its `&&` joins no commands. One that
+    holds a substitution stays in view, with those two read as text."""
+    body = match.group(0)
+    if "$(" not in body and "`" not in body:
+        return " true "
+    return re.sub(r"(?<![\d&])[<>](?![&>])", "=", body)
+
+
+def git_reads_only(words):
+    """True when the words after `git` name a read subcommand."""
+    at = 0
+    while at < len(words) and words[at].startswith("-"):
+        at += 2 if words[at] in GIT_VALUE_FLAGS else 1
+    return at < len(words) and words[at] in GIT_READS
+
+
+def shell_only_notes(text, inline):
+    """True when shell `text` only reads or prints. `inline` is the hook's own command, where a script that it runs is
+    judged by itself; inside a script, a run of another script is setup. None when the text does not parse."""
+    text = "\n".join(uncommented(strip_heredoc_bodies(text)))
+    functions = set(SHELL_FUNCTION.findall(text))
+    text = COMPARISON.sub(unmark_comparison, text)
+    if CASE_HEAD.search(text):
+        text = CASE_PATTERN.sub(r"\1 ", CASE_HEAD.sub(";;", text))
+    for segment in shell_segments(text, False):
+        if WRITES_A_FILE.search(QUOTED_TEXT.sub('""', segment)):
+            return False
+        if any(basename(word) not in NOTICE_WORDS | {"git", *SHARED_SETUP} for word in SUBSTITUTED.findall(segment)):
+            return False
+        tokens = segment_tokens(strip_redirections(segment))
+        if tokens is None:
+            return None
+        while tokens and (tokens[0] in SHELL_KEYWORDS | {"esac"} or tokens[0].endswith("()")):
+            tokens = tokens[1:]
+        if not tokens or tokens[0] == "for":
+            continue
+        tokens = ci_unwrap(tokens)
+        nested = nested_script(tokens)
+        if nested:
+            if not shell_only_notes(nested, inline):
+                return False
+            continue
+        at = resolve_command(tokens)
+        if at is None:
+            continue
+        word, rest = basename(tokens[at]), tokens[at + 1:]
+        if word == "sed" and any(re.match(r"-[a-zA-Z]*i|--in-place", t) for t in rest):
+            return False
+        if word in NOTICE_WORDS or word in SHARED_SETUP or word in functions:
+            continue
+        if word == "git" and git_reads_only(rest):
+            continue
+        operand = _script_operand(tokens, at) if (
+            word in FG_INTERPRETERS | INLINE_SCRIPT_SHELLS or SCRIPT_INTERPRETER.match(word)) else None
+        if operand and basename(operand) in SHARED_SETUP:
+            continue
+        flags = INLINE_FLAGS if word in INLINE_SCRIPT_SHELLS else INLINE_FLAGS_BUT_SHELLS
+        if inline and ((operand and not flags.intersection(rest)) or word in ("source", ".")
+                       or ("/" in tokens[at] and not SYSTEM_PROGRAM.match(tokens[at]))):
+            continue
+        return False
+    return True
+
+
+def python_call_notes(node, own):
+    """True when the call `node` of a Python hook only reads or prints. `own` holds the script's function names: their
+    bodies are judged call by call, so a bare call of one adds nothing."""
+    func = node.func
+    if isinstance(func, ast.Name) and func.id in own:
+        return True
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+    dotted = ast.unparse(func)
+    if dotted in ("sys.stdout.write", "sys.stderr.write"):
+        return True
+    if name == "open":
+        if dotted == "os.open":
+            return False
+        # `open(path, mode)` takes the mode second, and `Path.open(mode)` first: each place that may hold it is read.
+        first = 1 if dotted in PATH_THEN_MODE else 0
+        modes = node.args[first:2] + [k.value for k in node.keywords if k.arg == "mode"]
+        return all(isinstance(m, ast.Constant) and not set("wax+") & set(str(m.value)) for m in modes)
+    if dotted in ("subprocess.run", "subprocess.check_output"):
+        words = node.args[0] if node.args else None
+        if any(k.arg == "shell" for k in node.keywords) or not isinstance(words, ast.List):
+            return False
+        words = [w.value if isinstance(w, ast.Constant) else "" for w in words.elts]
+        return words[:1] == ["git"] and git_reads_only(words[1:])
+    return name in NOTICE_CALLS
+
+
+def only_notes(root, rel):
+    """True when the tracked script `rel` only reads or prints, False when it does more, None when that cannot be told."""
+    text = read(root, rel)
+    if text is None:
+        return None
+    if python_script(rel, text):
+        tree = python_tree(rel, text)
+        own = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        return all(python_call_notes(node, own) for node in ast.walk(tree) if isinstance(node, ast.Call))
+    first = text.split("\n", 1)[0]
+    if rel.endswith((".sh", ".bash", ".zsh")) or first.startswith("#!") and re.search(r"\b(ba|z|da)?sh\b", first):
+        return shell_only_notes(text, False)
+    return None
+
+
+def probe_start_hooks(root):
+    files = set(tracked(root))
+    hooked = []
+    for rel in LIFT_SETTINGS:
+        if rel not in files:
+            continue
+        text = read(root, rel)
+        if text is None:
+            raise CannotRun("%s cannot be read as UTF-8" % rel)
+        hooks = hooks_of(os.path.join(root, rel), text, "child")
+        hooked += [command for _, command in hook_commands({"SessionStart": hooks.get("SessionStart", [])})]
+    records = {rel: read(root, rel) for rel in sorted(files) if DECISION_RECORD.search(rel)} if hooked else {}
+    gaps, unread = {}, {}
+    for command in hooked:
+        scripts, missing, wrapped = hook_scripts(command, files)
+        inline = shell_only_notes(command, True)
+        if inline is False:
+            shown = one_line(command)[:80]
+            gaps[shown] = ("  SessionStart: gap - the command `%s` sets up beside session-setup (move the step to "
+                           ".session-setup.json, or to a script that a decision record names)" % shown)
+        elif inline is None:
+            unread[one_line(command)[:80]] = "it does not parse as shell"
+        for word in missing:
+            if basename(word) not in SHARED_SETUP:
+                unread[word] = "no tracked file that can be read"
+        for rel in dict.fromkeys(scripts):
+            name = basename(rel)
+            if name in SHARED_SETUP or name == HOOK_WRAPPER and wrapped:
+                continue
+            notes = only_notes(root, rel)
+            named = re.compile(r"(?<![\w.-])%s(?![\w-]|\.\w)" % re.escape(name))
+            if notes is True or any(text and named.search(text) for text in records.values()):
+                continue
+            if notes is None:
+                unread[rel] = "not a shell or Python script, so whether it only prints cannot be told"
+            else:
+                gaps[rel] = ("  %s: gap - a SessionStart hook runs it, it sets up beside session-setup, and no decision "
+                             "record names it (move the step to .session-setup.json, or name the step and why in a "
+                             "record)" % rel)
+    lines = list(gaps.values()) + ["  %s: unknown - %s" % pair for pair in unread.items()]
+    if gaps:
+        return finish("start-hooks", lines, "out - %d start hook(s) set up with no record" % len(gaps), 1)
+    if unread:
+        return finish("start-hooks", lines, "unknown - %d start hook(s) cannot be judged" % len(unread), 2)
+    return finish("start-hooks", lines, "in shape", 0)
+
+
+GROUPS["start-hooks"] = probe_start_hooks
+
 # {group: why claude-settings' own tree does not take it}: the `parent` mode runs every other group of GROUPS.
 PARENT_SKIPS = {
     "words": "our GLOSSARY.md is the one that defines these names, and the checks.yml step `Glossary homes and avoided names` reads it.",
@@ -9106,8 +9481,8 @@ def main_parent(argv):
     return code
 
 
-def report_only(group, root):
-    """Run `group` and never fail the caller: a gap or an unknown is one GitHub warning that says which, and exit 0."""
+def run_warned(group, root):
+    """(exit code, printed lines) of `group` on `root`, printed. A crash or CannotRun is unknown, exit code 2."""
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
@@ -9120,10 +9495,56 @@ def report_only(group, root):
         code = 2
     text = out.getvalue()
     sys.stdout.write(text)
+    return code, text
+
+
+def command(level, title, text):
+    """Print one GitHub workflow command. It is one line: GitHub reads these three escapes back."""
+    data = text.rstrip("\n").replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print("::%s title=%s::%s" % (level, title, data))
+
+
+def report_only(group, root):
+    """Run `group` and never fail the caller: a gap or an unknown is one GitHub warning that says which, and exit 0."""
+    code, text = run_warned(group, root)
     if code:
-        # A workflow command is one line: GitHub reads these three escapes back.
-        data = text.rstrip("\n").replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-        print("::warning title=%s (report only)::%s" % (group, data))
+        command(WARNING_GRADE, "%s (report only)" % group, text)
+    return 0
+
+
+def refuse_slugs(root, code, text):
+    """The refusal text for a long name the change brings in, or "". An old long name that the change touches warns.
+    A git or layout read that fails gives "": the group's own lines already say unknown."""
+    try:
+        import check_record_slugs
+        new, touched = check_record_slugs.long_names(root)
+    except Exception:
+        return ""
+    if touched:
+        command(WARNING_GRADE, "slugs", "shorten each old long name this change touches and re-point its cites: "
+                + ", ".join(touched))
+    if not new:
+        return ""
+    return "%s: a record name is %d characters or fewer; rename it and re-point its cites" % (", ".join(new), check_record_slugs.MAX)
+
+
+def refuse_hookpaths(root, code, text):
+    """The refusal text for a gap (exit 1) of hookpaths, or "". An unknown (exit 2) is no gap."""
+    return text if code == 1 else ""
+
+
+MERGE_CHECKS = {"slugs": refuse_slugs, "hookpaths": refuse_hookpaths}
+
+
+def merge_check(group, root):
+    """The child CI run of `group`: exit 1 only for what MERGE_CHECKS refuses. Every other gap or unknown is one warning."""
+    code, text = run_warned(group, root)
+    refused = MERGE_CHECKS[group](root, code, text)
+    if refused:
+        command("error", group, refused)
+        return 1
+    if code:
+        command(WARNING_GRADE, "%s (report only)" % group, text)
     return 0
 
 
@@ -9955,18 +10376,16 @@ def main(argv):
         return main_strict(argv[1:])
     if argv and argv[0] == "parent":
         return main_parent(argv[1:])
-    warn_only = len(argv) == 3 and argv[2] == "--report-only"
-    if warn_only:
-        argv = argv[:2]
+    mode = argv.pop() if len(argv) == 3 and argv[2] in ("--report-only", "--merge-check") else None
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
-    if len(argv) != 2 or argv[0] not in GROUPS or argv[1].startswith("-") or not os.path.isdir(argv[1]):
-        print("usage: compliance_probes.py {%s} <child root> [--report-only]\n"
+    if len(argv) != 2 or argv[0] not in (MERGE_CHECKS if mode == "--merge-check" else GROUPS) or argv[1].startswith("-") or not os.path.isdir(argv[1]):
+        print("usage: compliance_probes.py {%s} <child root> [--report-only | --merge-check]\n"
               "       compliance_probes.py strict <child root>\n"
               "       compliance_probes.py parent <claude-settings root>" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
-    if warn_only:
-        return report_only(argv[0], root)
+    if mode:
+        return (merge_check if mode == "--merge-check" else report_only)(argv[0], root)
     try:
         return GROUPS[argv[0]](root)
     except CannotRun as err:

@@ -27,6 +27,11 @@ waiting page's items are read from items/<id>.json in place of the live file's `
 a missing `home` stays a bad row. A folder with no meta/page.json, which every store holds, reads
 the items unknown, as an unreadable doc does. Without --live, which every reader of the items needs, it is refused (exit 2) and nothing is written. It adds no git process and no network.
 
+A step blocked with `wait.who` owner or trial that no open item names in its `home` prints `step <id> waits on the
+owner or a trial, and no open item names it`, and the exit code is unchanged. The items are those of --wait-items FILE
+(a JSON list of item docs; the two page writers pass the store's items), else the live file's. Items that cannot be
+read give one unknown line. It adds no process and writes no file.
+
 With --status-json FILE this script also writes the same data ROADMAP_DATA holds, and under `build` the fields of
 ROADMAP_BUILD that the Status tab draws (status_build), as canonical JSON (sorted keys, a trailing newline), to FILE. Without --out or --block it writes only that file, and needs no --out.
 The folder of FILE must exist: a missing folder stops the build before anything is written.
@@ -235,6 +240,8 @@ STALE_OLDEST = 3  # time-pinned-ok: sets only how many lines a person reads
 STALE_LIVE_MINUTES = 60
 STALE_DRAFT_HOURS = 12
 PAIR_LINE = "todo step with an open PR"
+# The words of each line about a step that waits with no open item; the page writers forward the lines that hold them.
+UNASKED_WAIT = "waits on the owner or a trial"
 # Every stalled line starts with this. An unknown read prints `<STALLED_LINE>: unknown (<why>)` and exits 0.
 STALLED_LINE = "stalled step"
 # The upkeep row's label and the start of each printed drift line: `status drift: <id> (hand <x>, derived <y>)`.
@@ -1323,6 +1330,37 @@ def render_block(data, info):
 STATUS_THREADS_WHY = "unknown (the status file carries no thread list)"
 
 
+def wait_items(path):
+    """(the item rows of the --wait-items file at `path`, None), or (None, why)."""
+    try:
+        rows = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        return None, "unknown (the items file could not be read: %s)" % err
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return None, "unknown (the items file is not a list of items)"
+    return rows, None
+
+
+def unasked_lines(steps, items, why):
+    """One line per step blocked on the owner or a trial that no open item of `items` names as its home, or one unknown
+    line, from `why`, when `items` is None. No step that waits gives no line."""
+    waiting = sorted(sid for sid, step in steps.items()
+                     if step.get("status") == "blocked" and isinstance(step.get("wait"), dict)
+                     and step["wait"].get("who") in ("owner", "trial"))
+    if not waiting:
+        return []
+    if items is not None:
+        sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent / "waiting-page"))
+        try:
+            from stale_pages import home_step_names  # the one reader of an item's home
+        except ImportError as err:
+            items, why = None, "unknown (the home reader cannot be loaded: %s)" % err
+    if items is None:
+        return ["a step that %s: %s" % (UNASKED_WAIT, why)]
+    named = {name for row in items if row.get("status") != "closed" for name in home_step_names(row.get("home"))}
+    return ["step %s %s, and no open item names it" % (sid, UNASKED_WAIT) for sid in waiting if sid not in named]
+
+
 def status_build(info, slug):
     """The parts of window.ROADMAP_BUILD that the Status tab draws, for the status file's `build` key. Each field is
     taken by name, so a new one goes in only on purpose. A pull row whose URL is not under this repo's GitHub name `slug` is left out, and `skipped`
@@ -1421,6 +1459,9 @@ def main(argv=None):
     ap.add_argument("--items-from", metavar="FOLDER",
                     help="read the waiting page's items from the `waiting` folder of the record branch (items/<id>.json) in "
                          "place of the live file's `items`; a missing `lane` reads as null; a folder with no meta/page.json reads unknown; refused (exit 2) without --live")
+    ap.add_argument("--wait-items", metavar="FILE",
+                    help="a JSON list of the waiting page's items, read only for the steps that wait with no open item "
+                         "(default: the live file's items)")
     args = ap.parse_args(argv)
     status_path = pathlib.Path(args.status_json) if args.status_json is not None else None
     refusal = status_path_refusal(args.status_json) if status_path is not None else None
@@ -1514,6 +1555,13 @@ def main(argv=None):
     lines = ready_lines(info["ready"])
     if lines:
         print("\n".join(lines))
+    if args.wait_items is not None:
+        items, items_why = wait_items(args.wait_items)
+    else:
+        items = info["live"].get("pageItems")
+        items_why = info["live"].get("itemsWhy") or info["live"]["read"]
+    for line in unasked_lines(data["steps"], items, items_why):
+        print(line)
     if pairs or misses or info["stalled"]["steps"] or info["stalled"]["items"] or over_limit(info["ready"]):
         raise SystemExit(1)
 

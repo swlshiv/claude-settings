@@ -120,6 +120,30 @@ trap 'rm -rf "$work"' EXIT
 stubs=$work/stubs; mkdir -p "$stubs" "$work/home"
 calls=$work/calls; booted_file=$work/booted
 export RUN=$work PATH="$stubs:$PATH"
+# sim-lease reads the Mac's compressed memory in-process, which no PATH stub reaches. Each python child of this suite loads this
+# sitecustomize, which leaves that read of hooks/guard_load_brake.py unread, so no case judges this Mac's own memory.
+mkdir -p "$work/py"
+cat > "$work/py/sitecustomize.py" <<'PY'
+import importlib.machinery
+import sys
+
+
+class _NoCompressedRead:
+    def find_spec(self, name, path=None, target=None):
+        spec = importlib.machinery.PathFinder.find_spec(name, path) if name == "guard_load_brake" else None
+        if spec is not None:
+            load = spec.loader.exec_module
+
+            def exec_module(module):
+                load(module)
+                module._read_compressed_share = lambda: None
+            spec.loader.exec_module = exec_module
+        return spec
+
+
+sys.meta_path.insert(0, _NoCompressedRead())
+PY
+export PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}"
 OTHER=AAAAAAAA-0000-4000-8000-000000000001
 THIRD=BBBBBBBB-0000-4000-8000-000000000002
 # The fleet: the three phones a take finds by name, with fresh ids that no repo file holds. The stub's device list
@@ -363,13 +387,15 @@ fresh() {
 # tool uses its default root). Sets tool_pid and wd_pid. ARGS holds the tool's own arguments.
 # COMPILE_QUEUE_TASKPOLICY names no file, so no build is slowed: with CI unset, a Mac runs a slowed test as two xcodebuild
 # calls, the compile and then the test (hooks/compile-shims, tested in hooks/test_compile_queue_cpu.py).
+# COMPILE_QUEUE_LOAD_PER_CPU=0 stands in an idle CPU. With no 1-minute stand-in it also turns off the queue's start hold, which on
+# a Mac holds a second build until the first one's load shows (tested in hooks/test_lease.py CompileStartHoldTest).
 start_tool() {
   : > "$work/${tool_out:-run}.std"; : > "$work/${tool_out:-run}.err"
   set -m
   devices_env=(SIM_TEST_DEVICES_DIR="$devdir")
   [[ -n ${no_devices_seam:-} ]] && devices_env=(-u SIM_TEST_DEVICES_DIR)
   env -u CLAUDE_CONFIG_DIR -u CI -u GITHUB_ACTIONS -u SIM_TEST_NOISE_WAIT "${devices_env[@]}" HOME="$work/home" SIM_TEST_CRASH_DIR="$crashdir" SIM_TEST_POLL=1 \
-    SIM_TEST_LOCK_WAIT=2 SIM_LEASE_POLL=1 COMPILE_QUEUE_MEMORY_CRITICAL=0 COMPILE_QUEUE_TASKPOLICY="$work/no-taskpolicy" \
+    SIM_TEST_LOCK_WAIT=2 SIM_LEASE_POLL=1 COMPILE_QUEUE_MEMORY_CRITICAL=0 COMPILE_QUEUE_LOAD_PER_CPU=0 COMPILE_QUEUE_TASKPOLICY="$work/no-taskpolicy" \
     STUB_CRASH_UDID="$DUO1" "$@" \
     "$script" "${ARGS[@]}" > "$work/${tool_out:-run}.std" 2> "$work/${tool_out:-run}.err" &
   tool_pid=$!

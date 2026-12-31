@@ -442,7 +442,7 @@ HANDOFF_STATE_LIST = re.compile(
     re.IGNORECASE)
 HANDOFF_STATE_GAP = 6   # the most words between an id and the state word that describes it
 HANDOFF_CLAUSE_END = re.compile(r"[;|]|[.!?](?=\s|$)")
-HANDOFF_QUOTED = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`')   # the owner's words and inline code
+HANDOFF_QUOTED = shared_names.QUOTED_SPAN   # the owner's words and inline code
 HANDOFF_DATED_PREMISE = re.compile(r"^\s*(?:[-*]\s+)?P\d+\s+\[.*\bChecked\s+\d")
 
 

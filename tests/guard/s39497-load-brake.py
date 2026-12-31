@@ -1266,7 +1266,7 @@ lb_add("the decision's 'Who reads the CPU today.' line names the ready-rows call
 # comment, a docstring, a multi-line string or beside a lone quote is no caller. A caller passed as a variable is no literal.
 # The three rows session-start, agent and sim-lease are exempt from the two checks that need a literal caller in the code and
 # a line in the decision; every other row must have both.
-LB_CALLER_ARGS = {"judge_cpu": 1, "judge_reading": 1, "load_verdict": 0, "wait_for_cpu": 0}  # the index of the caller argument
+LB_CALLER_ARGS = {"busy_reading": 0, "judge_cpu": 1, "judge_reading": 1, "load_verdict": 0, "wait_for_cpu": 0}  # the index of the caller argument
 LB_CALLER_EXEMPT = ("session-start", "agent", "sim-lease")
 CPU_NO_ACTION_WORD = "none"   # the word a caller gets when the CPU is not over; session-start's word, always (CPU_ACTIONS)
 LB_WHO_READS = "Who reads the CPU today."  # the lead of the decision's line that names each reader
@@ -2571,15 +2571,15 @@ LB_CRITICAL = lb_reading(memory_critical=True)   # pressure critical, memory 40%
 LB_STOP = (re.compile(r"Stop this agent"),)
 
 
-def lb_agent_heavy_check(command, names=(), main_allowed=True, main_command=None):
-    """An agent's `command` at critical pressure alone is refused by load-brake, names the pressure and each of `names`, and gives no
+def lb_agent_heavy_check(command, names=(), main_allowed=True, main_command=None, reading=LB_CRITICAL, word=LB_PRESSURE[0]):
+    """An agent's `command` at critical pressure alone (or under `reading`, naming `word`) is refused by load-brake, names it and each of `names`, and gives no
     order to stop. With `main_allowed`, the orchestrator's same call passes, as before; `main_command` is that call where another
     rule refuses `command` itself. The read count is not judged: the agent's
     Full check and the heavy-command check may each read."""
     tool_input = {"command": command}
-    agent = lb_decision_check("Bash", LB_CRITICAL, "deny", (LB_LOAD_RULE, LB_PRESSURE[0]) + names, tool_input=tool_input,
+    agent = lb_decision_check("Bash", reading, "deny", (LB_LOAD_RULE, word) + names, tool_input=tool_input,
                               agent=LB_AGENT, lacks=LB_STOP, reads=None)
-    main = lb_decision_check("Bash", LB_CRITICAL, "allow",
+    main = lb_decision_check("Bash", reading, "allow",
                              tool_input={"command": main_command} if main_command else tool_input, reads=None)
 
     def check():
@@ -2600,6 +2600,26 @@ lb_add("an agent's 'bin/ci-job checks' at critical pressure, CPU idle: refused, 
        lb_agent_heavy_check("bin/ci-job checks", main_command="bin/ci-job checks --step x"))
 lb_add("an agent's 'npm ci' at critical pressure: refused, names compile-queue run, no order to stop",
        lb_agent_heavy_check("npm ci", names=(LB_COMPILE_QUEUE,), main_allowed=False))
+
+# COMPRESSED MEMORY AT 40% HOLDS NEW HEAVY WORK (owner, 01:02 CST Dec 31 2026, "ok let's do 40%"; decision machine-load-brake).
+# It refuses a Workflow, an explicit background agent and an agent's heavy command. It stops no running agent, and a session
+# start and an Agent call that leaves run_in_background out pass.
+LB_SQUEEZED = lb_reading(compressed_pct=40.0)
+LB_COMPRESSED = re.compile(r"compressed memory", re.I)
+lb_add("Workflow at compressed memory 40%: refused, names compressed memory and no critical pressure",
+       lb_decision_check("Workflow", LB_SQUEEZED, "deny", (LB_LOAD_RULE, LB_COMPRESSED), lacks=LB_PRESSURE))
+lb_add("Agent, run_in_background true, at compressed memory 40%: refused, names compressed memory",
+       lb_decision_check("Agent", LB_SQUEEZED, "deny", (LB_LOAD_RULE, LB_COMPRESSED), background=True, lacks=LB_PRESSURE))
+lb_add("Workflow at compressed memory 39.9%: allowed",
+       lb_decision_check("Workflow", lb_reading(compressed_pct=39.9), "allow"))
+lb_add("Agent, run_in_background left out, at compressed memory 97%: allowed",
+       lb_decision_check("Agent", lb_reading(compressed_pct=97.0), "allow"))
+lb_add("start_session at compressed memory 97%: allowed",
+       lb_decision_check("mcp__ccd_session__start_session", lb_reading(compressed_pct=97.0), "allow"))
+lb_add("an agent's shell at compressed memory 97%: allowed, a running agent goes on",
+       lb_decision_check("Bash", lb_reading(compressed_pct=97.0), "allow", tool_input={"command": "ls"}, agent=LB_AGENT, reads=None))
+lb_add("an agent's 'bin/ci-job checks' at compressed memory 40%, CPU idle: refused, names it; the orchestrator's passes",
+       lb_agent_heavy_check("bin/ci-job checks", main_command="bin/ci-job checks --step x", reading=LB_SQUEEZED, word=LB_COMPRESSED))
 
 
 def lb_spy_control_check():

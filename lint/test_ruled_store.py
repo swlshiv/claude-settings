@@ -1926,6 +1926,10 @@ INCIDENTS = (  # two readers found out of line once; each replay test checks tha
     ("82506320ffea0b7ec577949ad2196eb7352037b2", "hooks/feedback_guard.py"),  # the feedback guard's roadmap_candidates
 )
 KEPT = {
+    ("hooks/roadmap_write.py", "<module>"): "STEPS and RULINGS, the writer's two folders, from this file's home constants; stays",
+    ("hooks/roadmap_write.py", "read_step"): "reads the one step it rewrites, at the tip the write builds on; stays",
+    ("hooks/roadmap_write.py", "step_change"): "writes one step file; its read is whether `add` would overwrite; stays",
+    ("hooks/roadmap_write.py", "ruling_change"): "writes one ruling file; its read is whether it would overwrite; stays",
     ("lint/layout.py", "read_mark"): "reads the page mark, waiting/meta/page.json, which is no step or ruling; stays",
     ("skills/project-ops/scripts/scaffold.py", "<module>"): "FOLDERS, the layout a new record branch gets; it makes folders and reads none; stays",
     ("skills/project-ops/scripts/scaffold.py", "plan"): "lists the folders a new record branch gets; it makes folders and reads none; stays",

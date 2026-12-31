@@ -26,7 +26,7 @@ add(LBS_TOKEN + ": a start with a brief line and leftover tags that differ from 
     tags=list(LBS_LEFTOVER), prompt=lane_start_prompt(LANE_PROMPT), transcript=role_path("lane-start-listed"),
     env_path=LANE_START_PATH, **LBS_START)
 add(LBS_TOKEN + ": a call with a lane tag and no brief line is no lane start, so it is allowed", "allow",
-    tool=LANE_TOOL, cwd=LANE_REPO, tags=["cs-build:lane"], prompt="do the task")
+    tool=LANE_TOOL, cwd=LANE_REPO, tags=["cs-build:lane"], prompt=NOT_A_LANE)
 
 
 def lbs_step_fields():

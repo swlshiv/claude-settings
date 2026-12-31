@@ -5186,6 +5186,48 @@ class LostQuote(unittest.TestCase):
         self.reached(self.SHORT, "Keep it.")
         self.clean(self.r.verdict(), "a short quote whose surviving unit shares its date")
 
+    # A kept quote reads the same on both sides: a code span inside it is part of the quote.
+
+    SPANNED = "docs/decisions/spanned-keep.md"
+    MOVED = "docs/decisions/moved-keep.md"
+
+    def moved_case(self, quote, kept=None):
+        """A record with `quote`, renamed to MOVED; `kept` is the quote at the new name (default: unchanged)."""
+        text = record("Spanned", self.HOME, '- owner, 2026-11-20 14:46 CST: "%s"' % quote)
+        self.add_main({self.SPANNED: text}, "add a spanned record")
+        self.pr(delete=(self.SPANNED,), edits={self.MOVED: text if kept is None else text.replace(quote, kept)})
+        self.reached(self.SPANNED, quote.split("`")[0].strip())
+
+    def test_a_renamed_record_whose_quote_spans_a_code_span_passes(self):
+        self.moved_case("Merge with `merge N --confirm` and never by hand.")
+        self.clean(self.r.verdict(), "a pure rename of a quote that spans a code span")
+
+    def test_a_renamed_record_whose_quote_ends_on_a_code_span_passes(self):
+        self.moved_case("Merge only with `merge N --confirm`")
+        self.clean(self.r.verdict(), "a pure rename of a quote that ends on a code span")
+
+    def test_a_renamed_record_whose_short_quote_holds_a_code_span_passes(self):
+        self.moved_case("Use `merge` now.")
+        self.clean(self.r.verdict(), "a pure rename of a short quote that holds a code span")
+
+    def test_a_renamed_record_that_changes_the_code_span_in_a_quote_is_red(self):
+        self.moved_case("Merge with `merge N --confirm` and never by hand.", kept="Merge with `gh pr merge` and never by hand.")
+        self.flagged(self.SPANNED, self.r.verdict(), "the code span inside the quote changed")
+
+    def test_a_renamed_record_that_drops_a_quote_with_a_code_span_is_red(self):
+        self.moved_case("Merge with `merge N --confirm` and never by hand.", kept="Nothing.")
+        self.flagged(self.SPANNED, self.r.verdict(), "the quote is gone from the renamed record")
+
+    def test_a_dropped_quote_that_ends_on_a_code_span_is_red(self):
+        self.moved_case("Merge only with `merge N --confirm`", kept="Nothing.")
+        self.flagged(self.SPANNED, self.r.verdict(), "a quote that ends on a code span is gone")
+
+    def test_a_quote_mark_inside_a_code_span_opens_no_quote(self):
+        self.add_main({self.SPANNED: record("Spanned", self.HOME, '- owner, 2026-11-20 14:46 CST: run `echo "a b c"` once.')},
+                      "add a record with a mark in a code span")
+        self.pr(delete=(self.SPANNED,))
+        self.clean(self.r.verdict(), "a quoted argument inside a code span was read as an owner quote")
+
     # Guard forms the read must take, survivors wrapped over comment lines, a stray quote, an unclosed fence.
 
     def guard_form_case(self, probe, cause, *units_):
