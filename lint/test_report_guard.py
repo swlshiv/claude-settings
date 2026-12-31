@@ -4182,11 +4182,18 @@ class PickGuardTests(unittest.TestCase):
             "> **Input Needed** Is it A or B? A (my pick) keeps the hook.",
             "> **Input Needed**\n> A) fold it\n> B) add a hook",
             "> **Input Needed** Two ways: A (my pick) fold it. B add a hook.",
+            # Pick context inside numbered items still counts, as does a pick line under them.
+            "> **Input Needed**\n> 1. Fold it (recommended)\n> 2. Add a hook",
+            "> **Input Needed**\n> 1. Fold it (coordinator's pick)\n> 2. Add a hook",
+            "> **Input Needed**\n> 1. Choose the guard to fold\n> 2. Add a hook",
+            "> **Input Needed**\n> 1. Cap: A or B\n> 2. Runner: A or B",
+            "> **Input Needed**\n> 1. fold the guard\n> 2. add a hook\n> Pick one.",
         ]
         for row in rows:
             with self.subTest(row=row):
                 out = self.verdict("> **Done** OTHER read it\n" + row)
                 self.assertEqual(out["decision"], "block")
+                self.assertIn("Pick guard", out["reason"])
 
     def test_pk_red_page_write_to_another_repo_blocks(self):
         self.assert_pick_blocked(self.PICK + "\n\n" + self.OTHER, calls=[self.page_set(self.OTHER)])
@@ -4437,11 +4444,17 @@ class PickGuardTests(unittest.TestCase):
         self.assert_not_blocked(self.verdict(pick, repo=self.no_page_repo()), "a numbered pick declaring Owner-only: test was blocked")
 
     def test_cb_green_one_numbered_step_offers_no_pick(self):
-        # Control: an Input Needed item with one numbered step offers no pick, so the owner page check and the consult rule
-        # both pass it. The word "pick" makes the one step a candidate for the offer check, which it must still fail.
-        reply = "\n".join(["> **Done** OTHER read the code", "> **Input Needed** One step is left, the pick is yours:",
-                           "> 1. Run the stamp check in the lint job", "> **Next** wait"])
-        self.assertIsNone(self.verdict(reply))
+        # Numbered owner steps offer no pick, so the Pick, form and consult checks all pass them. One step: the word "pick"
+        # makes it a candidate for the offer check, which it must still fail. Two steps: "option" or "way" inside a
+        # numbered item names a thing on a screen, not a choice.
+        rows = {"one step": ["One step is left, the pick is yours:", "1. Run the stamp check in the lint job"],
+                "steps that name Options": ["Do these on your phone.", "1. Open Settings", "2. Click Options"],
+                "steps that name a way": ["Do these on your phone.", "1. Open Settings", "2. Sign in the usual way"]}
+        for name, body in rows.items():
+            with self.subTest(name):
+                reply = "\n".join(["> **Done** OTHER read the code", "> **Input Needed** " + body[0]] +
+                                  ["> " + line for line in body[1:]] + ["> **Next** wait"])
+                self.assertIsNone(self.verdict(reply))
 
     def test_cb_green_numbered_evidence_under_a_backed_lettered_pick_passes(self):
         # Control: a lettered pick backed by its Refuter cite, with numbered evidence lines under it. The numbers are evidence,
@@ -4812,8 +4825,17 @@ class PickGuardTests(unittest.TestCase):
         self.assertEqual(reads, ["input_needed_item"], "a reply with the words did not reach reply_judge")
 
     def test_fm_green_one_key_is_no_pick(self):
-        # Catches: one option key offering a pick to the form check. A control: it passes with or without the check. The key rules sit in
+        # Catches: one option key, or letters that are no option set, offering a pick to the form check. The key rules sit in
         # hooks/test_question_form.py (offers_options), since a list item with a colon is a pick by section_offers_a_pick.
+        # A colon or dash key counts only when both a and b are there, so `Q:` and `A:` lines are no pick.
+        for name, lines in (("a question that names two keys", ["Does a) or b) hold?"]),
+                            ("bracketed letters in prose", ["The flags are (a) red (b) green."]),
+                            ("Q and A lines with a colon", ["Notes.", "Q: is the cap 2x", "A: yes, since Monday"]),
+                            ("Q and A lines with a dash", ["Notes.", "Q - is the cap 2x", "A - yes, since Monday"])):
+            with self.subTest(name):
+                self.assertEqual(RG.form_problem(self.item_report(lines)), "", "%s was taken for a pick" % name)
+        self.assertIn("Question-form guard", RG.form_problem(self.item_report(["Keep the caps.", "a: about 2x", "b: under 80%"])),
+                      "`a:` and `b:` lines were not taken for a pick")
         out = self.verdict(self.item_report(["Keep the caps?", "a) about 2x"]), [self.page_set()])
         self.assertNotIn("Question-form guard", (out or {}).get("reason", ""), "one option key was taken for a pick")
 
@@ -5154,8 +5176,15 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
     def test_qm_red_lowercase_option_lines_with_no_send_block(self):
         # Catches: the chat form's lowercase `a) <label>` lines not read as options, so a reply with options and no send
         # passes with nothing on the page. The form's keys are letters (option-keys-are-letters).
-        out = self.stop([human("decide"), assistant_text(self.reply(self.form_reply()))])
-        self.assert_blocked(out, "Pick guard")
+        # The other lower-case shapes the chat form allows count too: `a.`, `**a**)` and one line `a) x; b) y`.
+        rows = {"a) lines": self.form_reply(),
+                "a. lines": PICK_FORM_LINES + ["a. fold the guard", "b. add a second hook", self.DEPARTS],
+                "bold letter lines": PICK_FORM_LINES + ["**a**) fold the guard", "**b**) add a second hook", self.DEPARTS],
+                "one line": PICK_FORM_LINES + ["a) fold the guard; b) add a second hook", self.DEPARTS]}
+        for shape, body in rows.items():
+            with self.subTest(shape=shape):
+                out = self.stop([human("decide"), assistant_text(self.reply(body))])
+                self.assert_blocked(out, "Pick guard")
 
     def test_qm_green_goal_problem_and_based_on_with_the_chat_form_pass_both_form_checks(self):
         # Catches: the chat form refused for the pick lines it carries. form_problem judges the Goal, Problem and Based on

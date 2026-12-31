@@ -2402,6 +2402,18 @@ def case_key_overlap():
           bool(fn(KEY_NOW, [KEY_EARLIER])), "an earlier overlap passed")
     check("key overlap: the same keys with no earlier reply since the last human pass", not fn(KEY_NOW, []),
           "a lone question refused")
+    reused = {
+        "inline": "> **Input Needed** Two questions.\n> Keep the apps? a) keep b) remove\n> Which cap? a) 2x b) 80%",
+        "bold": ("> **Input Needed** Two questions.\n> Keep the apps?\n> **a**) keep\n> **b**) remove\n"
+                 "> Which cap?\n> **a**) 2x\n> **b**) 80%"),
+    }
+    for shape, reply in reused.items():
+        check("key overlap: two questions that reuse %s keys refuse" % shape, bool(fn(reply, [])), reply)
+    inline = "> **Input Needed** Keep the apps? a) keep b) remove"
+    check("key overlap: an inline pick in an earlier reply clashes with a new question on a and b",
+          bool(fn(KEY_NOW, [inline])), "an earlier inline pick passed")
+    check("key overlap: an inline pick sent again as option lines does not clash",
+          not fn(KEY_EARLIER, [inline]), "a re-send as option lines was refused")
 
 
 RESEND_EARLIER = ("> **Input Needed** Should the GitHub apps keep their access to claude-settings?\n"
@@ -6133,6 +6145,15 @@ def case_offers_options_reads_keys_not_list_items():
     check("offers options: two lower-case keys offer a pick", QF.offers_options(lower), lower)
     check("offers options: one key offers no pick", not QF.offers_options(one), one)
     check("offers options: a bullet with a colon is a list item, not a key", not QF.offers_options(listed), listed)
+    for shape, section, want in (
+            ("bold-letter lines", "Keep the caps?\n**a**) about 2x\n**b**) under 80%", ["about 2x", "under 80%"]),
+            ("inline capital keys", "Pick? A) yes B) no", ["yes", "no"]),
+            ("inline lower-case keys", "Pick? a) yes b) no", ["yes", "no"]),
+            ("inline keys joined by or", "Pick? a) fold or b) add", ["fold", "add"]),
+            ("a question that only names two keys", "Does a) or b) hold?", []),
+            ("bracketed letters in prose", "The flags are (a) red (b) green.", [])):
+        got = QF.reply_option_texts(section)
+        check("option labels: %s" % shape, got == want, "%r gave %r, not %r" % (section, got, want))
 
 
 def case_reply_form_hit_reads_bulleted_form_lines():
