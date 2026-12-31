@@ -1,0 +1,13 @@
+{
+  "id": "ios-orders-schedule",
+  "title": "Order and schedule saves go in press order",
+  "status": "todo",
+  "repo": "swlshiv/home",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Order editors close at Done and save behind; the schedule Save stays live.",
+  "source": "Lane session_01CTP6d6HqXP3KEaBancuFnt, 06:43 CST Dec 31",
+  "note": "PR home#930, branch lane/ios-orders-schedule. The Mac found two test faults; fix pending.",
+  "updatedAt": "2026-12-31T12:44:24+00:00"
+}
