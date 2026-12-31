@@ -1992,7 +1992,8 @@ for _command, _files in LB_BROWSER_ALLOW:
     lb_add("control, %r at an idle CPU: allowed (queued, a queuing or exempt tool, no launch in code, or two hops away)" % _command,
            lb_required_check(_command, "allow", files=_files))
 LB_REVIEW = (
-    ("a script over 1,000,000 bytes is not read", "node big.mjs", {"big.mjs": LB_SHOT + "//" + "x" * 1000000 + "\n"}, "allow"),
+    # No size limit: a script over 1,000,000 bytes is read like any other, so its browser launch is found.
+    ("a very large script that starts a browser", "node big.mjs", {"big.mjs": LB_SHOT + "//" + "x" * 1000000 + "\n"}, "deny"),
     ("a commented-out import is not followed", "node off.mjs",
      {"off.mjs": "// import './open.mjs';\n/* import './open.mjs'; */\n", "open.mjs": LB_SHOT}, "allow"),
     ("a shell script that only calls shoot", "bash s.sh",
