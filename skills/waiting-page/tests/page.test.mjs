@@ -5610,9 +5610,9 @@ test("replies strip: a kept pick's row says Goes to its owner to act on now unti
       await headOf(row).click();
       await need(row.locator(".rs-where"), `the open row of No. ${it.n} (${label}) has no where line`);
       assert.match((await row.locator(".rs-where").first().textContent()).trim(), want, `the row of the kept No. ${it.n} (${label}) does not read as the card does`);
-      await srFoot(row, label);
-      const bottom = await row.locator(".rs-where").first().evaluate((e) => e.getBoundingClientRect().bottom);
-      assert.ok(bottom <= await srReplyPress(row).evaluate((e) => e.getBoundingClientRect().top), `${label}: the where line is not on its own line above the buttons`);
+      const { where, reply } = await srFoot(row, label);
+      assert.ok(where, `${label}: the open row does not draw one where line`);
+      assert.ok(where.bottom <= reply.top, `${label}: the where line is not on its own line above the buttons`);
     });
   }
 });
@@ -10377,18 +10377,19 @@ async function srFoot(row, label) {
     const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: (r.top + r.bottom) / 2 }; };
     const one = (found) => { const drawn = [...found].filter((e) => e.getClientRects().length); return drawn.length === 1 ? box(drawn[0]) : null; };
     const press = (words) => one([...li.querySelectorAll("button")].filter((b) => words.test(b.textContent.trim())));
-    return { reply: press(/^Reply\b/), unread: press(/^Mark unread$/), close: press(/^Close$/), full: one(li.querySelectorAll(".rs-reply")) };
+    return { reply: press(/^Reply\b/), unread: press(/^Mark unread$/), close: press(/^Close$/), full: one(li.querySelectorAll(".rs-reply")), where: one(li.querySelectorAll(".rs-where")) };
   });
   let got = null;
   for (let tries = 0; !got && tries < 5; tries++) got = await read();
   assert.ok(got, `${label}: the row was rebuilt before each of 5 reads`);
-  const { reply, unread, close, full } = got;
+  const { reply, unread, close, full, where } = got;
   assert.ok(reply && unread && close && full, `${label}: the open row does not draw one each of Reply, Mark unread, Close and the reply`);
   const near = (a, b) => Math.abs(a - b) <= 2;
   assert.ok(near(reply.mid, unread.mid) && near(unread.mid, close.mid), `${label}: Reply, Mark unread and Close are not on one line: their middles are at ${[reply.mid, unread.mid, close.mid].map(Math.round)}`);
   assert.ok(reply.right <= unread.left && unread.right <= close.left, `${label}: the order is not Reply, Mark unread, Close`);
   assert.ok(near(reply.left, full.left), `${label}: Reply is not at the left edge of the row: ${Math.round(reply.left)} against ${Math.round(full.left)}`);
   assert.ok(near(close.right, full.right), `${label}: Close is not at the right edge of the row: ${Math.round(close.right)} against ${Math.round(full.right)}`);
+  return { reply, where };
 }
 // True once the row has left the strip. Waits up to 3 s and never throws, so a row that stays fails by name.
 const srRowGone = (row) => row.waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
