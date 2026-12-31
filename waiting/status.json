@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T03:44:15+00:00",
+    "builtAt": "2026-12-31T04:23:36+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -24,7 +24,8 @@
         "#4680"
       ],
       "step-state-reads-live": [
-        "#6138"
+        "#6138",
+        "#6149"
       ]
     },
     "live": {
@@ -834,12 +835,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "3fb9bf828c"
+        "read": "e1c6a4be50"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "96d3b04ba2"
+        "read": "be96488a9c"
       },
       {
         "home": null,
@@ -869,7 +870,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "3fb9bf828c"
+        "read": "e1c6a4be50"
       },
       {
         "home": null,
@@ -890,7 +891,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "9e6989988177a2454478264dc9d0038f487bb3e0"
+    "stepsTree": "2922b393970ec097f058b114012c75484debd5e0"
   },
   "meta": {
     "advisor": {
@@ -8828,6 +8829,19 @@
       "updatedAt": "2026-11-01T12:30:00Z",
       "why": "Incident (coordinator, Nov 1 00:14 CDT): at the 00:11 resume, the session-start install (with #915's code) took /home/user/claude-settings as its source while it sat on the merged session branch claude/loving-curie-27u5bl at 7c76fc61, 102 commits behind main. It logged 'WARN ... on branch ...; left as is' and still installed settings, hooks and CLAUDE.md from that branch: 2 merge allow rules where main has 4. Every cloud session's own checkout can sit on a session branch, so any resume can install old guards. It breaks the reason of decision merge-reinstalls-from-main: links that follow a checked-out branch put unreviewed or stale hooks live."
     },
+    "cloud-lane-names-unreadable-page": {
+      "blockedBy": [],
+      "id": "cloud-lane-names-unreadable-page",
+      "note": "The outlook2 link is first in the waiting-page links of .claude/layout-extras.json. Candidate fix: pick the link of the session's own account, or put the gmail link first.",
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mail 8ca46cf0aa18, c8ac4ff96c15 and a lane message at 22:00 CST Dec 30",
+      "status": "todo",
+      "title": "A cloud lane's start check names a waiting page this login cannot read",
+      "updatedAt": "2026-12-30T22:02:00-06:00",
+      "why": "Three lanes told the page writer that MVCD3K3cQUZFi4g5VBAbYS is behind main; that page reads not found from this login, and the live one is 9MBcWz2KrcoWoiViWbumEP."
+    },
     "cloud-lane-parity": {
       "blockedBy": [],
       "id": "cloud-lane-parity",
@@ -14918,13 +14932,13 @@
       "blockedBy": [],
       "id": "handoff-audit-prepared-list",
       "lane": "local_d93bb859-eb3c-4f2d-9793-09b23f7e5865",
-      "note": "Refuter 04:4x CST Dec 25: fix, then one trial audit with a hand-made list before any build. The list says its PR list is incomplete, lists running workflows (flows=) and carries its time. Owner asked 14:56 CST Dec 26 about the audit's own speed; a planning lane starts (ruling: plan and refuter first, one trial audit before a build). Dec 27 15:58 CST, page item 1398: \"Ok so make a session to tackle that first?\" Lane started: session_017No8sfgYxnk9ZcJNywbKW2. 16:05 CST (lane, relayed): saving expected small (unmeasured). The lane found the opened-PR scan misses gh api creates; hooks/guard_merge.py _gh_is_create already parses them. Dec 27 18:42 CST, owner on card 1431: \"Have it fix the gaps in the audit first. Then, even if the savings are marginable IF there's a way to mechanically get the audit done marginally faster let's do it?\" So the scan is fixed first, then the faster audit is built (mail 98fe391262d5). Dec 30 16:12: three blind refuters refused the shorter routes (card 1445 stays No). The lane builds a ready-made transcript reader for the audit. Stays open past PR 6117 (the reader, in review, relayed). Owner 17:03 CST Dec 30, relayed: \"mechanize a transcript reader dont just build it ensure that's what has to be used rather than relying on calling it by memory (ignore if ure already dooing that)\". A second PR makes its use certain. Dec 30, item 1439 b closed: audit stays high effort; he wants more ideas, and on when its preparation starts.",
+      "note": "Refuter 04:4x CST Dec 25: fix, then one trial audit with a hand-made list before any build. The list says its PR list is incomplete, lists running workflows (flows=) and carries its time. Owner asked 14:56 CST Dec 26 about the audit's own speed; a planning lane starts (ruling: plan and refuter first, one trial audit before a build). Dec 27 15:58 CST, page item 1398: \"Ok so make a session to tackle that first?\" Lane started: session_017No8sfgYxnk9ZcJNywbKW2. 16:05 CST (lane, relayed): saving expected small (unmeasured). The lane found the opened-PR scan misses gh api creates; hooks/guard_merge.py _gh_is_create already parses them. Dec 27 18:42 CST, owner on card 1431: \"Have it fix the gaps in the audit first. Then, even if the savings are marginable IF there's a way to mechanically get the audit done marginally faster let's do it?\" So the scan is fixed first, then the faster audit is built (mail 98fe391262d5). Dec 30 16:12: three blind refuters refused the shorter routes (card 1445 stays No). The lane builds a ready-made transcript reader for the audit. Stays open past PR 6117 (the reader, in review, relayed). Owner 17:03 CST Dec 30, relayed: \"mechanize a transcript reader dont just build it ensure that's what has to be used rather than relying on calling it by memory (ignore if ure already dooing that)\". A second PR makes its use certain. Dec 30, item 1439 b closed: audit stays high effort; he wants more ideas, and on when its preparation starts. Closed on the Mac lane's mail 966ae3984813: the guard merged as #6147 (184bf62ae) after the reader in #6117. Done check green on main: #6147.",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Owner, chat, 03:54 CST Dec 25, replying to the ideas for waiting page card 1398.",
-      "status": "doing",
+      "status": "done",
       "title": "A script prepares the list the handoff audit checks",
-      "updatedAt": "2026-12-30T17:37:05-06:00",
+      "updatedAt": "2026-12-30T21:46:00-06:00",
       "why": "The audit reads the transcript from scratch."
     },
     "handoff-audit-reads-since-last": {
@@ -20222,6 +20236,19 @@
       "updatedAt": "2026-12-23T17:22:36-06:00",
       "why": "A message is lost to one busy moment."
     },
+    "mail-send-refuses-sent-body": {
+      "blockedBy": [],
+      "id": "mail-send-refuses-sent-body",
+      "note": "Candidate check: refuse `mail send --body-file` when the same bytes already went to that address, or when the file was not written in this turn.",
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "triage session, 2026-12-30",
+      "status": "todo",
+      "title": "mail send refuses a body file it already sent",
+      "updatedAt": "2026-12-30T21:45:00-06:00",
+      "why": "A failed body-file write in the same batch as the send resent an old note to a Mac session (mail bb2ef040d2a2, 21:45 CST Dec 30)."
+    },
     "mail-sent-claim-needs-receipt": {
       "blockedBy": [],
       "id": "mail-sent-claim-needs-receipt",
@@ -23564,15 +23591,15 @@
     "no-unasked-privacy-work": {
       "blockedBy": [],
       "id": "no-unasked-privacy-work",
-      "note": "Page cards 1476 (rule and check) and 1477 (narrow the warning) ask him. Nothing built. Done check: the line is on main, then mail repo/swlshiv-banchi. Dec 30 19:10: card 1477 a (narrow the public-repo warning to home address, email, phone; reword agents/designer.md and ci-hygiene to secrets). Card 1476 b, rule only, and probe whether an existing judge covers it. Follow-up after pull request 6139 (lane, mail 22e4de564ee8): cut \"Do not write one in an item\" in skills/waiting-page/reference/copies-and-accounts.md; add to the privacy-stance line (lint/layout.json) and decision public-paths-no-scrub the exception CLAUDE.md states (secrets, and the address, email or phone warning). Card 1476 c (20:21 CST Dec 30): add the judge sentence in hooks/privacy_stance.py, the shared helper. Ruling own-unasked-privacy-rule-and-judges. Held review nits of PR 6150 (mail 6c15c4285d55): the refusal texts in hooks/call_judge.py still name only 'something private'; a brief with no privacy word ('mask the user name in the log') reaches no judge (in the decision's Known limits).",
+      "note": "Page cards 1476 (rule and check) and 1477 (narrow the warning) ask him. Nothing built. Done check: the line is on main, then mail repo/swlshiv-banchi. Dec 30 19:10: card 1477 a (narrow the public-repo warning to home address, email, phone; reword agents/designer.md and ci-hygiene to secrets). Card 1476 b, rule only, and probe whether an existing judge covers it. Follow-up after pull request 6139 (lane, mail 22e4de564ee8): cut \"Do not write one in an item\" in skills/waiting-page/reference/copies-and-accounts.md; add to the privacy-stance line (lint/layout.json) and decision public-paths-no-scrub the exception CLAUDE.md states (secrets, and the address, email or phone warning). Card 1476 c (20:21 CST Dec 30): add the judge sentence in hooks/privacy_stance.py, the shared helper. Ruling own-unasked-privacy-rule-and-judges. Held review nits of PR 6150 (mail 6c15c4285d55): the refusal texts in hooks/call_judge.py still name only 'something private'; a brief with no privacy word ('mask the user name in the log') reaches no judge (in the decision's Known limits). 6139 and 6150 are on main (8ea0ce17ca). Done check green on main: #6150.",
       "order": 2310,
       "owner": "triage",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "Owner, 17:43 and 18:05 CST Dec 30, relayed by banchi session 8b8a90a6 (mail 038022d9ff40).",
-      "status": "todo",
+      "status": "done",
       "title": "No session raises privacy work the owner did not ask for",
-      "updatedAt": "2026-12-30T20:50:00-06:00",
+      "updatedAt": "2026-12-30T22:00:00-06:00",
       "why": "A banchi session called a local log a privacy gap unasked, and the owner objected."
     },
     "no-undo-brief-rule-sentence": {
@@ -32858,6 +32885,19 @@
       "updatedAt": "2026-12-05T18:34:30-06:00",
       "why": "A waiting-page item write has no accepted cite: DONE_REF_RE in the report guard does not accept page:<n>."
     },
+    "records-6147-unbacked-claims": {
+      "blockedBy": [],
+      "id": "records-6147-unbacked-claims",
+      "note": "Held as a note: mostly docs/decisions/precompact-handoff.md item 16. Advisory, 0 stale. That lane changes no more of the record.",
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mac lane d93bb859, mail d304fed01d44, 21:47 CST Dec 30",
+      "status": "todo",
+      "title": "Cite the claims the record judge marked unbacked after 6147",
+      "updatedAt": "2026-12-30T21:48:00-06:00",
+      "why": "The record judge marked 11 claims with no cite on the records 6147 merged, so a reader cannot check them."
+    },
     "records-gloss-link-sweep": {
       "lane": "session_013NEJL2sLSUxXeyk4U7PB2x",
       "note": "Page item 365 closes on this lane's done report. Closes notes cites-lack-gloss-unchecked and debt-decision-link-unchecked. Triage sweep 04:49 CST Nov 10: back to ready. Lane [ended:records-gloss-link-sweep] is archived or finished; no open PR (725 read), no cited PR merged, no cited commit and no slug on main. Coordinator started lane [ended:records-gloss-link-sweep] at 04:53 CST Nov 10. Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was [ended:records-gloss-link-sweep]). Lane prose-debts started 07:29 CST Nov 12 (coordinator fan-out, Sonnet, medium). PR class (triage 11, 22:01 CST Nov 17): unsure; candidate #1590 (closed) from the saved match run, not confirmed.",
@@ -34258,6 +34298,19 @@
       "title": "One command makes or rebuilds the correct waiting page and roadmap block in any repo, run by that repo's own triage",
       "updatedAt": "2026-12-24T19:41:42-06:00",
       "why": "Owner, 23:38 CST Dec 5, saved on the waiting page on item 1008 (ruling own-1008-per-repo-leases-mechanize-pages): each repo has its own leases, one build of one page does not matter, and what is more important is mechanizing the ability of creating the correct page in all repos (his text ends at \"all r\" as saved)."
+    },
+    "repo-pair-dot-name": {
+      "blockedBy": [],
+      "id": "repo-pair-dot-name",
+      "note": "Held as a note: left out of 6154 so its reviewed head stays.",
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "stale-facts lane, 22:04 CST Dec 30, from the fix check of 6154 at 1f2e7e0",
+      "status": "todo",
+      "title": "The handoff check reads a PR of a dotted repo name as this repo's",
+      "updatedAt": "2026-12-30T22:05:00-06:00",
+      "why": "A repo name with a dot, such as vercel/next.js PR #45, slips past _REPO_PAIR in hooks/swlshiv_precompaction.py, so #45 is read as this repo's."
     },
     "repo-protected-paths": {
       "lane": "session_013NEJKz3gxQMF8KNxLMDjwX",
