@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T07:32:02+00:00",
+    "builtAt": "2026-12-31T07:34:25+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -836,7 +836,7 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "00549edfcf"
+        "read": "56a16e7748"
       },
       {
         "home": "origin/main",
@@ -871,7 +871,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "00549edfcf"
+        "read": "56a16e7748"
       },
       {
         "home": null,
@@ -892,7 +892,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "37c00f555ff8784a0d5686d841ed542418cc781e"
+    "stepsTree": "9a2df7a992681bc726b9f2eb87a9b828f8aecf38"
   },
   "meta": {
     "advisor": {
@@ -11911,6 +11911,20 @@
       "title": "No check refuses a push after a FAIL review round when no record for that head exists on the PR",
       "updatedAt": "2026-12-13T21:08:09-06:00",
       "why": "A lane can fix and push after a FAIL round that was never recorded, so the round count and the restart rule lose it."
+    },
+    "failed-mail-doorbell-warns": {
+      "ask": "Owner, relayed: why not? don'tw e haev a loud thing that fials when for example claude -p commands start failing?",
+      "blockedBy": [],
+      "id": "failed-mail-doorbell-warns",
+      "note": "Go: his 16:52 CST Dec 30 ruling (card 1458, plumbing gaps). Same kind of warning as decision judge-fail-alert.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "lane inform-tell-back, 01:32 CST Dec 31, relaying the owner",
+      "status": "doing",
+      "title": "A failed mail doorbell warns the owner loudly",
+      "updatedAt": "2026-12-31T01:33:00-06:00",
+      "why": "Nothing warns when mail wait exits 2 or the git-mail mod's mail check fails, so a session silently stops hearing mail."
     },
     "failed-post-counts-as-record-guard": {
       "blockedBy": [],
@@ -42663,9 +42677,12 @@
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
-      "status": "todo",
+      "status": "blocked",
       "title": "Verdict on the compliance warning on fixed waits",
-      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "updatedAt": "2026-12-31T01:32:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
     "trial-presses-never-wait": {
@@ -42677,9 +42694,12 @@
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
-      "status": "todo",
+      "status": "blocked",
       "title": "Verdict on the compliance warning on presses that never wait",
-      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "updatedAt": "2026-12-31T01:32:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
     "trial-reply-judge-teeth": {
@@ -42691,9 +42711,12 @@
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
-      "status": "todo",
+      "status": "blocked",
       "title": "Verdict on whether the reply judge gets teeth (debt reply-judge-recheck-unfiled)",
-      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "updatedAt": "2026-12-31T01:32:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
     "trial-route-trips": {
@@ -42705,9 +42728,12 @@
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
-      "status": "todo",
+      "status": "blocked",
       "title": "Verdict on the compliance warning on route trips",
-      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "updatedAt": "2026-12-31T01:32:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
     "trial-save-tests": {
@@ -42719,9 +42745,12 @@
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
-      "status": "todo",
+      "status": "blocked",
       "title": "Verdict on the compliance warning on save tests",
-      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "updatedAt": "2026-12-31T01:32:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
     "trial-screen-requests": {
@@ -42733,9 +42762,12 @@
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
-      "status": "todo",
+      "status": "blocked",
       "title": "Verdict on the compliance warning on screen requests",
-      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "updatedAt": "2026-12-31T01:32:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
     "trial-stale005": {
@@ -42747,9 +42779,12 @@
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
-      "status": "todo",
+      "status": "blocked",
       "title": "Verdict on the STALE005 exit test (decision claims-carry-backing)",
-      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "updatedAt": "2026-12-31T01:32:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
     "trial-ui-wait": {
@@ -42761,9 +42796,12 @@
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
-      "status": "todo",
+      "status": "blocked",
       "title": "Verdict on the compliance warning on screen-test waits",
-      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "updatedAt": "2026-12-31T01:32:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
     "trial-warn-two-refuse": {
