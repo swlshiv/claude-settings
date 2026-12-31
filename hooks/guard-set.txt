@@ -31,6 +31,7 @@ limits.py
 local_time.py
 mail.py
 merge_options.py
+option_shapes.py
 override.py
 own_session.py
 precompact_handoff.py
