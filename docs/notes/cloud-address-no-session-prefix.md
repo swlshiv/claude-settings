@@ -1,0 +1,1 @@
+- cloud-address-no-session-prefix: a send to `cloud/<id>` with no `session_` prefix is accepted. The cloud branch of the address check in `hooks/mail.py` refuses only a `cse_` id or more than one part after `cloud/`, and `hooks/test_mail.py` sends to `cloud/sess-b` (origin/main). Seen: 2026-12-30 x1

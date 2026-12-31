@@ -15,14 +15,18 @@ the score. The failure classes under test:
 - a file the engine cannot run (parse error, missing suite, red baseline) reads UNKNOWN, never green;
 - a suite that stays green on a wholly broken copy of the target never loaded it, so it is listed as unloaded.
 """
+import ast
+import io
 import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HOOKS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HOOKS)
 import mutate_shared  # noqa: E402
+from test_mutate_js import python_sites  # noqa: E402  the one home of the wanted-tree helper
 
 SUBJECT = '''\
 def is_big(n):
@@ -86,6 +90,30 @@ RED_BASELINE = '''\
 import sys
 print("FAIL: red before any mutation")
 sys.exit(1)
+'''
+
+
+# A comment, and a key in double quotes that a suite reads as text. No mutation touches the key.
+PAGE = '''\
+def first(payload):
+    # the caller's page
+    if payload.get("offset") == 0:
+        return True
+    return False
+'''
+READS_TEXT = '''\
+import sys
+if 'payload.get("offset")' not in open("subject.py", encoding="utf-8").read():
+    print("FAIL: the key is not read")
+    sys.exit(1)
+'''
+PAGE_VALUE = '''\
+import sys
+sys.path.insert(0, ".")
+import subject
+if subject.first({"offset": 0}) is not True or subject.first({"offset": 1}) is not False:
+    print("FAIL: first page")
+    sys.exit(1)
 '''
 
 
@@ -184,6 +212,56 @@ class ScoreTests(unittest.TestCase):
     def test_a_missing_target_reads_unknown(self):
         row = score({"test_a.py": ASSERTING}, ["test_a.py"])
         self.assertEqual(row["status"], "UNKNOWN", row)
+
+
+    def test_a_suite_that_reads_the_source_as_text_is_usable_and_kills_nothing_it_should_not(self):
+        row = score({"subject.py": PAGE, "test_t.py": READS_TEXT, "test_v.py": PAGE_VALUE}, ["test_t.py", "test_v.py"])
+        self.assertEqual(row["unusable"], {}, "a suite that reads the source text is red on the clean run")
+        self.assertEqual(row["killers"]["test_t.py"], 0, "a mutant that keeps the key was counted as a kill by the text")
+        self.assertGreater(row["killers"]["test_v.py"], 0)
+
+    def test_a_site_whose_edit_is_wrong_is_reprinted_alone_and_the_rest_still_score(self):
+        """`_edit(source, kind, node, index)` gives one site's text. Here it gives a text with the wrong tree for the
+        compare site, and one that does not parse for the `if` site."""
+        real = getattr(mutate_shared, "_edit", None)
+        asked = []
+
+        def edit(source, kind, node, index):
+            asked.append(kind)
+            if kind == "compare":
+                return source
+            if kind == "negate":
+                return "("
+            return real(source, kind, node, index)
+
+        with mock.patch.object(mutate_shared, "_edit", edit, create=True):
+            made = mutate_shared.ast_mutants(PAGE)
+            row = score({"subject.py": PAGE, "test_v.py": PAGE_VALUE}, ["test_v.py"])
+        sites = python_sites(PAGE)
+        self.assertEqual([ast.dump(ast.parse(text)) for _label, text in made], [tree for _l, _s, tree in sites])
+        for label, text in made:
+            if "compare" not in label and "negated" not in label:
+                self.assertIn("# the caller's page", text, "%s lost the file's comment" % label)
+        self.assertIn("compare", asked, "no mutant was made through _edit")
+        self.assertEqual((row["status"], row["made"], row["killed"]), ("OK", len(sites), len(sites)), row)
+
+        reprint = mutate_shared._reprint_site
+
+        def wrong_reprint(source, position):
+            if mutate_shared._sites(ast.parse(source))[position][0] == "compare":
+                return source
+            return reprint(source, position)
+
+        with mock.patch.object(mutate_shared, "_edit", edit), \
+                mock.patch.object(mutate_shared, "_reprint_site", wrong_reprint), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as said:
+            made = mutate_shared.ast_mutants(PAGE)
+        self.assertEqual([ast.dump(ast.parse(text)) for _label, text in made],
+                         [tree for label, _s, tree in sites if "compare" not in label],
+                         "a reprint with the wrong tree was given as a mutant")
+        for label, _span, _tree in sites:
+            if "compare" in label:
+                self.assertIn("SITE LEFT OUT %s" % label, said.getvalue(), "the site left out is not named")
 
 
 class PartsTests(unittest.TestCase):

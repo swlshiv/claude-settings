@@ -73,7 +73,7 @@ The ten lane PRs are listed in PR 5122's body, the one home for the list. All te
 - Its body names three old PRs it carries: #3137 (mail status read receipt), #2890 (cloud to cloud by mail send) and #3211 (feedback guard counts a mail send).
 - The lane reads PR 4607 as the mailbox core. Triage has not checked that reading. The lane later called that narrowing an over-read (roadmap step `messaging-via-git-goes-to-the-ro`).
 - The lane's HOLD reading came from the parent lane's relayed ask of 12:08 CST Dec 17.
-- It is rebuilt for main by PR 6017 (short names and step mail), PR 6010 (a mailed send counts as a send) and lane `questions-by-mail` (the cloud route text). The held draft #5082 closes when that lane merges, and its branch `msg-mailbox-core-hold` goes to `archive/msg-mailbox-core-hold`.
+- It is rebuilt for main by PR 6017 (short names and step mail), PR 6010 (a mailed send counts as a send) and lane `questions-by-mail` (the cloud route text). The held draft #5082 was closed at 04:37 CST Dec 28, 2026. Its head, 54077d35b9, is at `archive/msg-mailbox-core-hold`, and its source branch is gone from origin (checked 2026-12-30 CST).
 - owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits until all else lands. Messaging work that is not specific to the git mailbox may fetch main and resume from main. Ruling record: `own-messaging-split-mailbox-waits`. Decision `mailbox-core-waits`, which came with PR 5122, holds what the owner ruled. It is on main now.
 
 ## Revive: messaging
@@ -557,6 +557,6 @@ Open draft PRs, read from the GitHub REST API on 2026-12-23. Dates are the creat
 
 | PR | Date | Title | Verdict reason |
 |---|---|---|---|
-| #5082 | 2026-12-19 | HOLD: git mailbox core: mail status and the cloud route by mail send (do not ready or enqueue) | Rebuilt by PRs 6017 and 6010 and lane `questions-by-mail`. See Status. |
+| #5082 | 2026-12-19 | HOLD: git mailbox core: mail status and the cloud route by mail send (do not ready or enqueue) | Closed 04:37 CST Dec 28, 2026. Rebuilt by PRs 6017 and 6010 and lane `questions-by-mail`. See Status. |
 | #5588 | 2026-12-23 | The records say what is proven about cloud sessions | No verdict yet. Carries #5580's ready mark, CI wake and closed debt. |
 
