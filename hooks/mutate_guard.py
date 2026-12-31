@@ -64,6 +64,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import mutate_shared
@@ -4747,9 +4748,30 @@ def stop_on_signals():
             saved[number] = signal.signal(number, stop)
     except ValueError:  # not the main thread: no handler, the default stays
         pass
+    # A signal that a side thread takes, or that lands just before the main thread blocks, does not interrupt that wait,
+    # so `stop` cannot run until the wait ends. The C handler writes the number to this pipe at once: the thread below
+    # kills the suite groups, the wait ends, and `stop` runs.
+    waker = None
+    if saved and os.name == "posix":
+        reader, writer = os.pipe()
+        os.set_blocking(writer, False)
+        earlier = signal.set_wakeup_fd(writer)
+
+        def watch():
+            while got := os.read(reader, 1):
+                if got[0] in stops:
+                    mutate_shared.request_stop()
+
+        waker = threading.Thread(target=watch, daemon=True)
+        waker.start()
     try:
         yield
     finally:
+        if waker is not None:
+            signal.set_wakeup_fd(earlier)
+            os.close(writer)  # ends `watch`
+            waker.join()
+            os.close(reader)
         for number, handler in saved.items():
             signal.signal(number, handler)
         mutate_shared.clear_stop()
