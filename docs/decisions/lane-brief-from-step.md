@@ -31,12 +31,14 @@ Part 1, the brief tool `brief_from_step` (on main, `skills/project-ops/scripts/b
 
 **A task with no step.** Owner, 17:06 CST Dec 30, 2026, typed in the lane that holds step brief-pointer-from-bin-brief (every brief comes from the tool): "if you can ensure this is also done for when sessions/agents/anything writes briefs for new sessions [...] they're forced to use what's mechanically buitl rather than half assing it ( this may already be done) thatd be welcome. and if this can all be under one shared helper umbrella even better !"
 
-- `--task "<words>"` prints a brief with no step, for each agent role the printer serves. The spawner types the task, and the flags `--files`, `--done`, `--push`, `--fences`, `--finding`, `--pr`, `--head` and `--old-sha` for what only the spawner knows. `--screens`, `--mockup` and `--blind` fill a design reviewer's slots.
+- `--task "<words>"` prints a brief with no step, for each agent role the printer serves. The spawner types the task, and the flags `--files`, `--done`, `--push`, `--fences`, `--finding`, `--pr`, `--head`, `--old-sha` and `--checkout` for what only the spawner knows. `--screens`, `--mockup` and `--blind` fill a design reviewer's slots.
 - Such a brief holds no `<coordinator ...>` marker. A part that the role needs and nobody gave is left out, and one stderr line names it: `brief: not given: <parts>`. The exit is still 0.
 - With no step, the Rulings part says that no step was named.
 - How a start is made to use the printer is the ruling below.
 
 **Fill it in, refuse only a dead name.** Owner, 19:10 CST Dec 30, 2026, page card 1474, option d. It reads: "The session writes only the step, the task, the limits and the check, the machinery adds your rulings and the rest at the start, and only a step or ruling that does not exist is refused." It replaces his ruling of 00:07 CST Dec 7, 2026, under which a brief that the printer did not make was refused.
+
+The lines below are the build design's reading of it, not his words:
 
 - A start is never refused because a brief was typed by hand, is short, or names no step. A missing part is noted inside the brief.
 - Where a start cannot be changed, such as an agent inside a workflow, the new agent is told to fetch the parts.
