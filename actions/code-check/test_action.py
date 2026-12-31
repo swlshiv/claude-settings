@@ -234,6 +234,16 @@ class CodeCheck(unittest.TestCase):
                 self.assertIn("jinja %s: skipped, no template linter adopted" % layer, out)
         self.assertEqual(rc, 0, out)
 
+    def test_excel_macro_files_have_rows_and_skip_to_excel_checks(self):
+        files = {"vba/Module1.bas": "Option Explicit\n", "vba/Sheet.cls": "Option Explicit\n",
+                 "vba/Form.frm": "Option Explicit\n", "vba/Form.frx": "x", "vba/OLD.BAS": "Option Explicit\n"}
+        rc, out = check({".code-check.json": config([]), **files})
+        self.assertNotIn("no row", out, out)
+        for layer in ("typecheck", "lint", "format"):
+            with self.subTest(layer=layer):
+                self.assertTrue(one_line_with(out, "vba %s: skipped" % layer, "actions/excel-checks"), out)
+        self.assertEqual(rc, 0, out)
+
     def test_unknown_shebang_with_no_row_is_red(self):
         rc, out = check({".code-check.json": config([]), "bin/tool": "#!/usr/bin/env ruby\nputs 1\n"})
         self.assertNotEqual(rc, 0, out)
