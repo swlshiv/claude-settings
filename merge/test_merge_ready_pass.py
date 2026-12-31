@@ -1964,7 +1964,29 @@ class DraftReadyStepLine(tm.DraftReady):
     def test_none_on_a_lane_branch_is_refused_and_asks_triage_for_a_step(self):
         self.steps_on_origin()
         self.draft(lane_branch="lane/some-work")
-        self.assert_step_refusal("Step: none: a small fix", "triage")
+        other = "Step: none: fix-it in other-owner/other-repo"
+        for body in ("Step: none: a small fix", "Step: none: fix-it in %s" % tm.FAKE_REPO,
+                     "Step: none: fix-it in %s" % tm.FAKE_REPO.upper(), other + "\nStep: none: a small fix"):
+            with self.subTest(body=body):
+                self.assert_step_refusal(body, "triage", "Step: none: <id> in <owner>/<repo>")
+        with self.subTest(control="a step of another repo"):
+            self.assert_marked(other)
+
+    def test_a_step_line_behind_a_bullet_bold_or_backtick_is_refused_with_how_it_must_start(self):
+        self.steps_on_origin()
+        self.draft()
+        for case, body in (("bullet", "- " + self.DONE),
+                           ("bold", "**Step:** s-open done: the case is green"),
+                           ("backtick", "`%s`" % self.DONE),
+                           ("bullet beside a valid line", self.DONE + "\n\n- Step: parent-open left session: the rest")):
+            with self.subTest(case=case):
+                rc, out = self.ready(body)
+                self.assert_refused_ready(rc, out, "the body %r" % body)
+                self.assertRegex(out, r"(?i)must start with `?Step:", "the refusal of the body %r does not say how the line must start: %s" % (body, out))
+                for word in ("bullet", "bold", "backtick"):
+                    self.assertRegex(out, r"(?i)" + word, "the refusal of the body %r does not name %r: %s" % (body, word, out))
+        with self.subTest(control="the forms inside a fence, and `Step:` inside a sentence"):
+            self.assert_marked("Write the `Step:` line.\n\n```\n- " + self.DONE + "\n```\n\n" + self.DONE)
 
     def test_none_where_a_step_names_the_pull_request_is_refused(self):
         self.steps_on_origin(**{"s-owns": {"status": "doing", "pr": 101}})
@@ -1997,8 +2019,23 @@ class DraftReadyStepLine(tm.DraftReady):
         self.steps_on_origin()
         self.draft()
         put(os.path.join(self.co, ".claude", "layout-extras.json"), json.dumps({"record-branch": "no..branch", "kinds": {}}))  # no branch name: no store ref
+        unknown = r"(?i)unknown[^\n]*(step|roadmap)|(step|roadmap)[^\n]*unknown"
         out = self.assert_marked("Why this change.")
-        self.assertRegex(out, r"(?i)unknown[^\n]*(step|roadmap)|(step|roadmap)[^\n]*unknown", "the unread roadmap is not reported as unknown: %s" % out)
+        self.assertRegex(out, unknown, "the unread roadmap is not reported as unknown: %s" % out)
+        with self.subTest(case="the fetch of the record branch fails"):
+            os.remove(os.path.join(self.co, ".claude", "layout-extras.json"))
+            real, failed = tm.merge.git, []
+
+            def git(cwd, *args, **kwargs):
+                if args[:1] == ("fetch",) and any("roadmap" in str(a) for a in args):
+                    failed.append(args)
+                    return 1, "fatal: unable to access the remote"
+                return real(cwd, *args, **kwargs)
+
+            with unittest.mock.patch.object(tm.merge, "git", git):
+                out = self.assert_marked("Why this change.")
+            self.assertTrue(failed, "control: the run did not fetch the record branch: %s" % out)
+            self.assertRegex(out, unknown, "the failed fetch is not reported as unknown: %s" % out)
 
     def test_a_repo_with_no_roadmap_has_no_step_check(self):  # control: green on the old code
         self.draft()
