@@ -1,0 +1,13 @@
+{
+  "id": "sim-suite-sees-mac-paths",
+  "title": "The simulator test suite runs before merge when the load brake changes",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Its macOS jobs skip pull request and merge queue runs, so PR 6136 turned main's daily run red unseen.",
+  "source": "Lane session_01CTP6d68vysd8a2SFijRV1E, 06:01 CST Dec 31",
+  "note": "Idea: run that suite on a Mac, or with COMPILE_QUEUE_PLATFORM=darwin, before merge when compile-queue or the load brake changes.",
+  "updatedAt": "2026-12-31T12:01:29+00:00"
+}
