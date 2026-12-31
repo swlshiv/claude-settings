@@ -1,0 +1,50 @@
+# Mutant rows for the agent-answer-write rule (decision agent-no-remote-tools): the call in `hit` of hooks/guard_pages.py
+# and each test of agent_answer_write in hooks/question_form.py.
+# Row shape: (label, old text, new text, target, required case name), read by hooks/mutate_shared.py folder_files.
+
+ROWS = [
+    ("agent-answer-write: the refusal is off",
+     "        if answer:\n",
+     "        if False:\n",
+     "guard", "an agent's ArtifactData set of an answer is refused"),
+    ("agent-answer-write: the session's own write is judged too",
+     'if tool == DATA_TOOL and payload.get("agent_id"):',
+     'if tool == DATA_TOOL:',
+     "guard", "the page writer's own delete of an answer is allowed"),
+    ("agent-answer-write: a delete of an answer is not judged",
+     "if op in WRITER_OPS and WAITING_ANSWERS in",
+     "if op in ITEM_OPS and WAITING_ANSWERS in",
+     "questionform", "an agent's ArtifactData delete of an answer is refused"),
+    ("agent-answer-write: a read of an answer is judged as a write",
+     "if op in WRITER_OPS and WAITING_ANSWERS in",
+     "if WAITING_ANSWERS in",
+     "questionform", "an agent's ArtifactData get of an answer is allowed"),
+    ("agent-answer-write: a write of any collection is judged",
+     "WAITING_ANSWERS in _transcript._named_collections(e)]",
+     "True]",
+     "questionform", "an agent's db_write to another collection of the page is allowed"),
+    ("agent-answer-write: a collection named in the doc_id alone is not read",
+     "WAITING_ANSWERS in _transcript._named_collections(e)]",
+     'e.get("collection") == WAITING_ANSWERS]',
+     "questionform", "an agent's answer set that names the collection in its doc_id alone is refused"),
+    ("agent-answer-write: another registered artifact does not pass",
+     "isinstance(url, str) and layout.names_a_registered_artifact(root, url)",
+     "False and layout.names_a_registered_artifact(root, url)",
+     "questionform", "an agent's ArtifactData set of answers on another registered artifact is allowed"),
+    ("agent-answer-write: an artifact the repo does not register passes",
+     "isinstance(url, str) and layout.names_a_registered_artifact(root, url)",
+     "isinstance(url, str)",
+     "questionform", "an agent's answer set on an artifact the repo does not register is refused"),
+    ("agent-answer-write: the page passes as a registered artifact",
+     "                    and not layout.is_waiting_page_url(root, url, any_form=True)):",  # glossary-ok: the product's own function name
+     "                    ):",
+     "questionform", "an agent's ArtifactData set of an answer is refused"),
+    ("agent-answer-write: the page is known by its claude.ai link shape alone",
+     "not layout.is_waiting_page_url(root, url, any_form=True)",  # glossary-ok: the product's own function name
+     "not layout.is_waiting_page_url(root, url)",  # glossary-ok: the product's own function name
+     "questionform", "an agent's answer set on the page named by an http link is refused"),
+    ("agent-answer-write: a cwd in no checkout is judged",
+     "if not root or (isinstance(url, str)",
+     "if (isinstance(url, str)",
+     "questionform", "an agent's answer set from a folder in no checkout is allowed"),
+]

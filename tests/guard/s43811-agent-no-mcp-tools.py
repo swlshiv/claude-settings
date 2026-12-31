@@ -1,16 +1,8 @@
 # section 43811
 FAMILY = "agent-no-mcp-tools"
-AGENT_NO_MCP = "agent-no-mcp-tools"  # the rule id the refusal names
-# The refusal says why: an agent cannot answer a permission prompt, so a call that would ask waits on no one.
-MCP_REFUSAL = "answer a permission prompt"
-# The refusal leads with its rule id, the label before the reason's first ": ". A case asserts the rule by that label (rule=,
-# and the label in carries), never by the absence of a sibling's slug, because the refusal may cite the record that holds it.
-MCP_LABEL = AGENT_NO_MCP + ": "
-MCP_REFUSAL_CARRIES = (MCP_LABEL, MCP_REFUSAL)
-# The decision that holds this rule (decision agent-no-remote-tools). Its slug equals the sibling rule's name, so it is
-# named here by its own constant and never by AGENT_NO_REMOTE. OLD_CITE is the record the refusal cited before, which it must drop.
-HOME_CITE = "decision agent-no-remote-tools"
-OLD_CITE = "lanes-start-as-agents"
+AGENT_NO_MCP = "agent-no-mcp-tools"  # the rule id of the PermissionRequest refusal; no PreToolUse rule carries it
+# The PreToolUse guard refuses no MCP call for being off the allow list (decision agent-no-remote-tools, "The opening
+# change"). The PermissionRequest entry keeps the name and its refusal text (hooks/test_rm_prompt_answer.py).
 # MCP tools the settings.json allow list does not cover: a computer-use tool and a rea tool.
 UNLISTED_MCP_CALLS = (
     ("mcp__computer-use__app_click", {}),
@@ -32,25 +24,12 @@ def mcp_call(name, tool_input, agent_id=None, agent_type=None):
     return json.dumps(body)
 
 
-# An agent's call to an unlisted MCP tool is refused, from either agent shape. The reason leads with this rule's label and carries the phrase.
+# An agent's call to an unlisted MCP tool that is a read or a listed act passes, from either agent shape.
 for _name, _input in UNLISTED_MCP_CALLS:
     for _shape, _id, _type in AGENT_SHAPES:
-        add("agent-no-mcp-tools: %s from %s is refused" % (_name, _shape), "deny",
-            raw=mcp_call(_name, _input, _id, _type), rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
-    # The same call from the session itself, with no agent_id, passes: the rule judges an agent's calls only.
+        add("agent-no-mcp-tools: %s from %s is allowed, though no allow entry covers it" % (_name, _shape), "allow",
+            raw=mcp_call(_name, _input, _id, _type))
     add("agent-no-mcp-tools: %s from the session itself is allowed" % _name, "allow", raw=mcp_call(_name, _input))
-# The refusal cites the record that holds this rule, and not the record the sibling agent rule's refusal is copied from.
-add("agent-no-mcp-tools: an agent's MCP refusal cites decision agent-no-remote-tools, not lanes-start-as-agents", "deny",
-    raw=mcp_call(UNLISTED_MCP_CALLS[0][0], UNLISTED_MCP_CALLS[0][1], AGENT_ID_VALUE, "general-purpose"),
-    rule=AGENT_NO_MCP, carries=HOME_CITE, lacks=OLD_CITE)
-
-# The refusal says what the spawner does next: it reads the source itself with its own tools, writes what the agent needs to a
-# file, and passes that file's path in the brief. "file" alone is already on main ("shell and file tools"), so the case asserts
-# "to a file", which only the new next step adds.
-MCP_NEXT_STEP = ("reads the source", "to a file")
-add("agent-no-mcp-tools: a refused MCP call from a general-purpose agent tells the spawner to read the source and write the file",
-    "deny", raw=mcp_call(UNLISTED_MCP_CALLS[0][0], UNLISTED_MCP_CALLS[0][1], AGENT_ID_VALUE, "general-purpose"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES + MCP_NEXT_STEP)
 
 # An agent's call to an MCP tool the allow list covers passes, from either agent shape.
 for _shape, _id, _type in AGENT_SHAPES:
@@ -79,13 +58,13 @@ add("agent-mcp-kind: an agent's page write on an unlisted server is judged by th
 add("agent-no-mcp-tools: the session's own page write on an unlisted server is allowed", "allow",
     raw=mcp_call(*UNLISTED_PAGE_WRITE))
 
-# A remote-server tool that the allow list names is still refused by agent-no-remote-tools, which judges it before this rule.
+# A remote-server tool that the allow list names is still refused by agent-no-remote-tools.
 add("agent-no-mcp-tools: send_message from a general-purpose agent is still refused by agent-no-remote-tools", "deny",
     raw=remote_call("send_message", {"session_id": "session_AGENTSEND01", "message": "x"}, AGENT_ID_VALUE, "general-purpose"),
     rule=AGENT_NO_REMOTE, lacks=AGENT_NO_MCP)
 
-# A lookalike server is another server: an allow entry covers the server named in full and its `__` tools, so the lookalike
-# below, which starts with that name, is refused for an agent and gets no verdict from the session's own call.
+# A lookalike server is another server, so the act list's built-in browser does not cover the lookalike below, which starts
+# with that name: it is refused for an agent and gets no verdict from the session's own call.
 LOOKALIKE_MCP_CALL = ("mcp__Claude_Browser_evil__navigate", {"url": "about:blank"})
 add("agent-mcp-kind: %s from a designer agent is refused, a lookalike server is not the built-in browser"
     % LOOKALIKE_MCP_CALL[0], "deny",
@@ -94,10 +73,8 @@ add("agent-mcp-kind: %s from a designer agent is refused, a lookalike server is 
 add("agent-no-mcp-tools: %s from the session itself gets no verdict from this rule" % LOOKALIKE_MCP_CALL[0],
     "allow", raw=mcp_call(LOOKALIKE_MCP_CALL[0], LOOKALIKE_MCP_CALL[1]), silent=True)
 
-# settings.json that yields no allow list covers nothing (hooks/guard_rule9.py mcp_allow_entries). Each guard copy below is a whole
-# guard family in its own folder, with its settings.json beside its hooks folder. The config folder's settings.json is "{}"
-# (s00442-misc), so the second read finds no list either. The control copy reads the same call as allowed, so the refusal
-# comes from the file and not from the copy.
+# No allow list is read at PreToolUse, so a settings.json that yields none refuses nothing. Each guard copy below is a whole
+# guard family in its own folder, with its settings.json beside its hooks folder.
 COPY_ALLOW_TEXT = '{"permissions": {"allow": ["mcp__Claude_Browser"]}}\n'
 MCP_COPY_ROOT = os.path.join(ROOT, "agent-mcp-copies")
 MCP_COPY_TEXT = {
@@ -122,58 +99,40 @@ def build_mcp_copies():
 
 
 lazy_fixture([mcp_copy_guard(_name) for _name in MCP_COPY_TEXT], build_mcp_copies)
-add("agent-no-mcp-tools: %s from a designer agent is refused when settings.json has no permissions key" % LISTED_MCP_CALL[0],
-    "deny", raw=mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1], AGENT_ID_VALUE, "designer"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES, guard=mcp_copy_guard("nokey"))
-add("agent-no-mcp-tools: %s from a designer agent is refused when settings.json does not parse" % LISTED_MCP_CALL[0],
-    "deny", raw=mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1], AGENT_ID_VALUE, "designer"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES, guard=mcp_copy_guard("badjson"))
-add("agent-no-mcp-tools: %s from a designer agent is allowed by the control copy whose settings.json lists the server"
-    % LISTED_MCP_CALL[0], "allow", raw=mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1], AGENT_ID_VALUE, "designer"),
-    guard=mcp_copy_guard("allowed"), silent=True)
-add("agent-no-mcp-tools: %s from the session itself is not judged when settings.json has no permissions key"
-    % LISTED_MCP_CALL[0], "allow", raw=mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1]),
-    guard=mcp_copy_guard("nokey"), silent=True)
+for _copy, _what in (("nokey", "has no permissions key"), ("badjson", "does not parse")):
+    add("agent-no-mcp-tools: %s from a designer agent is allowed when settings.json %s" % (LISTED_MCP_CALL[0], _what),
+        "allow", raw=mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1], AGENT_ID_VALUE, "designer"),
+        guard=mcp_copy_guard(_copy), silent=True)
 # A session's call to an mcp__ tool that is not a claude-artifacts db write, in a guard copy with no lint/ beside it. judge() loads
 # the transcript helper for every mcp__ call, and only a db write maps through it, so this call must pass with no guard-crash row.
 # The repo's own guard judges the same call allowed (the control, in the loop above).
 add("agent-no-mcp-tools: mcp__rea__list_names from the session is allowed by a guard copy with no lint/, with no crash row",
     "allow", raw=mcp_call("mcp__rea__list_names", {}), guard=mcp_copy_guard("allowed"), silent=True)
 
-# The check of a page call by the name as sent sits behind rule agent-mcp-kind, which refuses the same call first. Only a guard
-# whose agent-mcp-kind refuses nothing reaches it, so these two copies are that guard. Each has lint/ beside it, which maps a
-# db_write to ArtifactData. They differ only in their settings.json: the control's lists the write's server.
+# A guard whose agent-mcp-kind refuses nothing shows what stands behind it. This copy is that guard. It has lint/ beside it,
+# which maps a db_write to ArtifactData, and its settings.json lists no page server.
 NOKIND_JUDGMENT = "\n\ndef judgment(tool, tool_input):\n    return ''\n"  # appended, so it is the judgment early_hit reads
-NOKIND_COPIES = {
-    "nokind": COPY_ALLOW_TEXT,
-    "nokind-listed": json.dumps({"permissions": {"allow": [UNLISTED_PAGE_WRITE[0].rpartition("__")[0]]}}) + "\n",
-}
 
 
-def build_nokind_copies():
-    """Every NOKIND_COPIES folder, built the first time a case names one of its guard copies."""
-    for name, text in sorted(NOKIND_COPIES.items()):
-        folder = os.path.join(MCP_COPY_ROOT, name)
-        os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
-        copy_guard_family(os.path.join(folder, "hooks"))
-        with open(os.path.join(folder, "hooks", "guard_agent_tools.py"), "a", encoding="utf-8") as handle:
-            handle.write(NOKIND_JUDGMENT)
-        shutil.copytree(os.path.join(REPO, "lint"), os.path.join(folder, "lint"), dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("test_*", "__pycache__"))
-        write(os.path.join(folder, "settings.json"), text)
+def build_nokind_copy():
+    """The "nokind" guard copy, built the first time a case names it."""
+    folder = os.path.join(MCP_COPY_ROOT, "nokind")
+    os.makedirs(os.path.join(folder, "hooks"), exist_ok=True)
+    copy_guard_family(os.path.join(folder, "hooks"))
+    with open(os.path.join(folder, "hooks", "guard_agent_tools.py"), "a", encoding="utf-8") as handle:
+        handle.write(NOKIND_JUDGMENT)
+    shutil.copytree(os.path.join(REPO, "lint"), os.path.join(folder, "lint"), dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+    write(os.path.join(folder, "settings.json"), COPY_ALLOW_TEXT)
 
 
-lazy_fixture([mcp_copy_guard(_name) for _name in NOKIND_COPIES], build_nokind_copies)
-add("agent-no-mcp-tools: with agent-mcp-kind off, an agent's page write on an unlisted server is refused by the name sent",
-    "deny", raw=mcp_call(UNLISTED_PAGE_WRITE[0], UNLISTED_PAGE_WRITE[1], AGENT_ID_VALUE, "general-purpose"),
-    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES, guard=mcp_copy_guard("nokind"))
-add("agent-no-mcp-tools: with agent-mcp-kind off, an agent's page write is allowed when settings.json lists the server",
+lazy_fixture([mcp_copy_guard("nokind")], build_nokind_copy)
+add("agent-no-mcp-tools: with agent-mcp-kind off, an agent's page write on an unlisted server is allowed",
     "allow", raw=mcp_call(UNLISTED_PAGE_WRITE[0], UNLISTED_PAGE_WRITE[1], AGENT_ID_VALUE, "general-purpose"),
-    guard=mcp_copy_guard("nokind-listed"), silent=True)
+    guard=mcp_copy_guard("nokind"), silent=True)
 
-# The cost a watcher states for this rule (decision agent-no-remote-tools, Cost): one settings.json read per agent MCP call,
-# a second only when the first copy cannot be read, one guard.log line on a refusal, and no write on an allowed call. The
-# probe runs the guard in its own process under an audit hook, which records each open the run makes. Its config folder is a
+# The cost of an allowed agent MCP call (decision agent-no-remote-tools, Cost): no settings.json read and no write. The
+# refusal's one guard.log line is amk_cost_case's (s44350). The probe runs the guard in its own process under an audit hook, which records each open the run makes. Its config folder is a
 # fresh one under ROOT, never the real ~/.claude.
 COST_ROOT = os.path.join(ROOT, "agent-mcp-cost")
 WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
@@ -248,53 +207,26 @@ def settings_reads(opens):
 
 
 def agent_mcp_cost_case():
-    """One agent MCP call costs one settings.json read, and a second only when the first copy cannot be read. An allowed
-    call writes nothing; a refusal appends one guard.log line. Returns (ok, reason)."""
-    materialize(mcp_copy_guard("badjson"))  # a log check runs outside any case, so it builds the copy it names
-    faults = []
-    allowed = probe_run("allowed", GUARD, mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1], AGENT_ID_VALUE, "general-purpose"))
-    refused = probe_run("refused", GUARD, mcp_call(UNLISTED_MCP_CALLS[0][0], UNLISTED_MCP_CALLS[0][1], AGENT_ID_VALUE, "designer"))
-    unreadable = probe_run("unreadable", mcp_copy_guard("badjson"),
-                           mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1], AGENT_ID_VALUE, "designer"))
-    for name, probe in (("allowed", allowed), ("refused", refused), ("unreadable", unreadable)):
-        if probe is None:
-            faults.append("%s: the probe did not finish" % name)
-    if faults:
-        return False, "; ".join(faults)
-    allowed_out, allowed_opens, _ = allowed
-    refused_out, refused_opens, refused_log = refused
-    unreadable_out, unreadable_opens, _ = unreadable
-    if allowed_out.strip():
-        faults.append("an allowed call printed %r, not nothing" % allowed_out.strip()[:80])
-    if [event for event in allowed_opens if is_write_open(event)]:
-        faults.append("an allowed call wrote a file")
-    if len(settings_reads(allowed_opens)) != 1:
-        faults.append("an allowed call read settings.json %d times, not once" % len(settings_reads(allowed_opens)))
-    if '"permissionDecision": "deny"' not in refused_out:
-        faults.append("the unlisted call was not refused")
-    if len(settings_reads(refused_opens)) != 1:
-        faults.append("a refused call read settings.json %d times, not once" % len(settings_reads(refused_opens)))
-    if len(refused_log) != 1:
-        faults.append("a refused call left %d guard.log line(s), not one" % len(refused_log))
-    if len([event for event in refused_opens if is_write_open(event)]) != 1:
-        faults.append("a refused call opened more than guard.log for writing")
-    if '"permissionDecision": "deny"' not in unreadable_out:
-        faults.append("the call through the unreadable copy was not refused")
-    if len(settings_reads(unreadable_opens)) != 2:
-        faults.append("a call whose first settings.json cannot be read read it %d times, not twice"
-                      % len(settings_reads(unreadable_opens)))
-    if faults:
-        return False, "; ".join(faults)
-    return True, ("one settings.json read per agent MCP call, two when the first copy cannot be read, no write on an allowed "
-                  "call, one guard.log line on a refusal")
+    """An agent's MCP call that no allow entry covers reads no settings.json and writes nothing. Returns (ok, reason)."""
+    probe = probe_run("allowed", GUARD, mcp_call(UNLISTED_MCP_CALLS[1][0], UNLISTED_MCP_CALLS[1][1], AGENT_ID_VALUE,
+                                                 "general-purpose"))
+    if probe is None:
+        return False, "the probe did not finish"
+    out, opens, _ = probe
+    if out.strip():
+        return False, "an allowed call printed %r, not nothing" % out.strip()[:80]
+    if [event for event in opens if is_write_open(event)]:
+        return False, "an allowed call wrote a file"
+    if settings_reads(opens):
+        return False, "an allowed call read settings.json %d times, not zero" % len(settings_reads(opens))
+    return True, "no settings.json read and no write on an allowed agent MCP call"
 
 
 # LOG_CHECKS_EXTRA joined LOG_CHECKS in section 40805, so this check joins LOG_CHECKS directly, with its family set here.
-COST_CHECK_LABEL = ("agent-no-mcp-tools: one agent MCP call reads settings.json once, reads it again only when the first "
-                    "copy cannot be read, writes nothing when allowed, and appends one guard.log line when refused")
+COST_CHECK_LABEL = "agent-no-mcp-tools: an allowed agent MCP call reads no settings.json and writes nothing"
 LOG_FAMILY[COST_CHECK_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((COST_CHECK_LABEL, agent_mcp_cost_case),)
-FIXTURELESS_CHECKS.add(agent_mcp_cost_case)  # it builds only the bad-JSON copy it names, not every fixture of the run
+FIXTURELESS_CHECKS.add(agent_mcp_cost_case)  # it builds no fixture
 
 # A claude-artifacts db_write is the mcp__ call that still loads the transcript helper. In a copy with no lint/ beside it, that
 # load fails and the guard logs a guard-crash row naming the import. A fix that skipped the load for every mcp__ call would log no

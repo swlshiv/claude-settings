@@ -9,6 +9,9 @@ owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits un
 
 The receipt part is on main: `mail status` and the claim check (owner, 13:26 CST Dec 26, 2026; decision `session-messages`, "Receipt").
 
+Ruling `own-request-mail-answered` (decision `session-messages`, "An owed answer") lifts the hold for one more check: a
+taken request is answered before its taker stops.
+
 The hold is lifted for three parts: a mailed send counting as a send, the cloud route text, and short names with step mail. All three are built:
 
 - A mailed send counting as a send: PR 6010.

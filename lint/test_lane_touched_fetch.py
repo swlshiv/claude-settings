@@ -66,10 +66,11 @@ WIN_CMD = "python"  # the interpreter a Windows test runs under, in the selector
 MAC_CMD = "python3"  # the interpreter a macOS test runs under, in the selector's map
 LINUX_FIVE = ["lint/test_lin_%02d.py" % i for i in range(5)]  # a Linux pick of five, already in path order
 LINUX_CMD = "python3"  # the interpreter a Linux test runs under, in the selector's map
-LINUX_SHARD_1 = "ubuntu-latest, shard 1 of 3"  # the name of a Linux shard's matrix entry: the run job's check run carries it
-LINUX_SHARD_2 = "ubuntu-latest, shard 2 of 3"
-LINUX_SHARD_3 = "ubuntu-latest, shard 3 of 3"
-LINUX_SHARD_1_FILES = [LINUX_FIVE[i] for i in (0, 3)]  # shard i mod 3 over the sorted pick: shard 1 takes positions 0 and 3
+LINUX_SEVEN = ["lint/test_lin_%02d.py" % i for i in range(7)]  # one file more than the Linux leg has shards, so one shard holds two
+# The names of the Linux shards' matrix entries, which the run job's check runs carry. A pick of five fills five of the six shards.
+LINUX_FIVE_SHARDS = ["ubuntu-latest, shard %d of 5" % n for n in range(1, 6)]
+LINUX_SHARD_1 = "ubuntu-latest, shard 1 of 6"
+LINUX_SHARD_1_FILES = [LINUX_SEVEN[i] for i in (0, 6)]  # equal seconds, dealt in path order: shard 1 takes the first and the seventh
 REACHED_SUITE = "hooks/test_checks_never_raise.py"  # a reached suite: its Linux command names the changed modules after `--modules`
 EDITED_HOOK = "hooks/test_lease.py"  # an edited hook test that checks.yml runs on Linux and Windows
 EDITED_LONG_LINUX = "hooks/test_ci_wake.py"  # a long Linux file (listed in suite-seconds.json), edited
@@ -761,7 +762,7 @@ class LegsMatrix(unittest.TestCase):
         kept = sorted({e.get("os") for e in entries_of(out.get("matrix"))})
         self.assertEqual(kept, ["macos-latest", "ubuntu-latest", "windows-latest"], "the legs step drops a leg the selector lists: %r" % kept)
         shards = sorted(e.get("name") for e in entries_of(out.get("matrix")) if e.get("os") == "ubuntu-latest")
-        self.assertEqual(shards, [LINUX_SHARD_1, LINUX_SHARD_2, LINUX_SHARD_3],
+        self.assertEqual(shards, LINUX_FIVE_SHARDS,
                          "the legs step does not keep each Linux shard of the pick: %r" % shards)
 
     def test_windows_files_alone_start_a_leg(self):
@@ -924,9 +925,9 @@ class RunStepBinding(unittest.TestCase):
         bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]
         self.assertTrue(bound, "no step of the run job reads matrix.commands, so a Linux shard has no command map of its own")
         with self.subTest(arm="shard"):
-            sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
+            sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_SEVEN)
             entry = next((e for e in entries_of(sel["matrix"]) if e.get("name") == LINUX_SHARD_1), None)
-            self.assertIsNotNone(entry, f"the selector wrote no {LINUX_SHARD_1!r} entry for a Linux pick of five: {sel['matrix']}")
+            self.assertIsNotNone(entry, f"the selector wrote no {LINUX_SHARD_1!r} entry for a Linux pick of seven: {sel['matrix']}")
             outputs = job_outputs(job_block(read_lane(), "touched"))
             env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
             proc, recorded, calls = run_step(bound[0], env_values, "Linux")

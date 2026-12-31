@@ -228,7 +228,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   the text as `note`, and `followup: true` (owner, Dec 13 CST). The pick is made. Only the question stays open.
   Act on it as "Route and close" says for a kept pick.
   That answers it writes `act: "close"` with a new `at` on that record: the owner closes the item. Its pick stands. It sends no comment.
-  It is on every open card that carries a `reply`, a task card and a card with no pick included (owner, 19:26 CST Dec 27, 2026). On a card that waits on
+  It is on every open card that carries a `reply`, a task card and a card with no pick included (owner, 19:26 CST Dec 27, 2026). The exception is the change view of a kept pick (decision `answered-returns-waiting`). On a card that waits on
   triage it shows once the line is open. With no record the answer is `item`, `n`, `at` and `act` alone. A pick or a park that no session has filed or
   copied to `lastAnswer` adds `unacted: "pick"` or `"park"`.
   The owner may add to a question that waits on triage: the record then holds `messages`, a list of `{text, at}` whose first
@@ -377,7 +377,10 @@ Before he sees a question, in the box or on the page, work it up as decision `pl
    answer, and two writers clash on the design republish (see "Add a design").
 1. Only the writer does this step. Read the open items with `ArtifactData list items`. Take the next free `n`. Never reuse an `n`
    while its item is open.
-2. Write it with `ArtifactData set items/<id>`. Make the key a slug of the question, 32 characters
+2. For a pick, first spawn a refuter whose brief is the finished card, word for word (its Problem sentence, its options and
+   your lean), and cite it in `context` on a `Refuter: <agent id>` line. A write of options with no such run is refused
+   (decision `plan-refuter`, "A question gets a refuter"). A re-ask with new options needs a new run and sends `context`.
+   Write it with `ArtifactData set items/<id>`. Make the key a slug of the question, 32 characters
    or fewer. Never reuse a key. If a slug is taken, add a suffix, and send the final id back to the sender, which cites it in its chat reply. After the `set`, read the item back (`ArtifactData get
    items/<id>`). Check `n`, `kind` and, on a decision, `options`: at least one, each keyed
    `a`, `b`, `c` in order, and no key `none`. Give each option a unique `id` that is never a lone letter. Write `shown`, the options as first shown, each as `{key, id, label}`. When the item is new, `shown` equals `options` in length and in content.

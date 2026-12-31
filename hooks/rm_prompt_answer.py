@@ -7,7 +7,7 @@ owner something on purpose. This step reads only the input, so it holds when gua
 
 An MCP tool (`tool_name` starting `mcp__`) is judged first, before any read of the command. A call by an agent (a
 non-empty `agent_id`) gets a deny decision with AGENT_NO_MCP_REASON, with no allow-list read: a prompt only appears when no allow
-entry covers the call, and an agent cannot answer it (rule agent-no-mcp-tools in hooks/guard.py, decision
+entry covers the call, and an agent cannot answer it (rule agent-no-mcp-tools, which this hook alone enforces; decision
 agent-no-remote-tools). A main session's call, an empty `agent_id`, or a call that an active override for that rule
 lifts is not answered here, so the normal prompt shows (in auto mode, the refusal).
 
@@ -129,7 +129,15 @@ def answer(data: dict):
         # Refuse only an agent's MCP call, which cannot answer its own prompt; no other call is judged here.
         return refuse(FALLBACK_MCP_REASON) if is_mcp and data.get("agent_id") else None
     if is_mcp:
-        return refuse(AGENT_NO_MCP_REASON) if mcp_refused(data) else None
+        if not mcp_refused(data):
+            return None
+        try:
+            from guard_rule9 import record_mcp_refusal
+            guard.set_log_session(data.get("session_id"))
+            record_mcp_refusal(tool)
+        except Exception:
+            pass  # a log that cannot be written never turns a refusal into a prompt
+        return refuse(AGENT_NO_MCP_REASON)
     if tool != "Bash" or data.get("permission_mode") != "bypassPermissions":   # bash-only: reads bash's rm
         return None
     command, cwd = data["tool_input"]["command"], data["cwd"]

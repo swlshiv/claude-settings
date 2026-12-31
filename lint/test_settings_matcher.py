@@ -7,7 +7,7 @@ the guard's agent-model-floor never sees those calls.
 It also pins the page-tool names in settings.json's permissions.allow: cloud page writes must not ask,
 and ArtifactComments posts visible text, so it stays asking.
 """
-import ast, fnmatch, glob, io, json, os, re, sys, tokenize, unittest
+import ast, glob, io, json, os, re, sys, tokenize, unittest
 from unittest import mock
 from _transcript import SEND_TOOLS  # the one list of send tools (lint/_transcript.py), read, never copied
 
@@ -1302,7 +1302,8 @@ ACTING_MCP_TOOLS = tuple("mcp__" + name for name in (
     "scheduled-tasks__create_scheduled_task", "scheduled-tasks__update_scheduled_task",
     "scheduled-tasks__delete_scheduled_task", "claude-artifacts__delete_artifact",
     "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
-    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
+    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "57f4a2ec-9bbf-45cf-a0da-f5b6e6ef52d2__execute",
+    "ccd_settings__set_setting", "ccd_sidebar__delete_group",
     "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
     "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab"))
 # The acting tools a rule of the session's own judges too.
@@ -1899,30 +1900,17 @@ class GuardCodeNamesListed(unittest.TestCase):
         self.assertEqual(mcp_names_in_source(""), set())
 
 
-# The outward MCP servers a design agent withholds in disallowedTools. The designer draws with the built-in browser
-# pane, so the browser server is the one MCP server a design agent keeps.
-OUTWARD_MCP = (
-    "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
-    "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
-    "mcp__start-lane__*", "mcp__Cloudflare__*",
-)
-# The built-in browser pane, and the cloud browser pane a linked cloud session reaches on the owner's computer
-# (mcp__remote-devices__Claude_Browser__*). The bare server name counts too, so a deny of the whole server is seen.
-BROWSER_SAMPLES = ("mcp__Claude_Browser", "mcp__Claude_Browser__navigate", "mcp__remote-devices",
-                   "mcp__remote-devices__Claude_Browser__navigate")
+# What each agent file withholds of MCP, for every role (decision agent-no-remote-tools, "The opening change"; owner, 19:11
+# CST Dec 30 2026, "Make the full opening"): the two session servers and the remote desktop's computer tools, and no more.
+MCP_WITHHELD = ["mcp__ccd_session__*", "mcp__remote-devices__computer_*", "mcp__start-lane__*"]
 AGENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agents")
-DESIGN_AGENTS = ("designer.md", "design-reviewer.md")
-
-
-def withheld_by(denied, pattern):
-    """True when the disallowedTools tokens withhold the server that a `mcp__<server>__*` pattern names, by the glob
-    or by the bare server name."""
-    return pattern in denied or pattern[: -len("__*")] in denied
-
-
-def browser_withheld(denied):
-    """The tokens that withhold the built-in browser pane: a glob that matches its tool name or its bare server name."""
-    return sorted({token for token in denied for sample in BROWSER_SAMPLES if fnmatch.fnmatchcase(sample, token)})
+READ_ONLY_WITHHELD = ["Edit", "NotebookEdit", "Write"]
+# The other withholds of each agent file, which the opening keeps.
+OTHER_WITHHELD = {
+    "builder": [], "claude": [], "claude-code-guide": [], "design-reviewer": READ_ONLY_WITHHELD, "designer": [],
+    "explore": READ_ONLY_WITHHELD, "general-purpose": [], "plan": READ_ONLY_WITHHELD, "record-writer": [],
+    "refuter": READ_ONLY_WITHHELD, "reviewer": READ_ONLY_WITHHELD, "test-author": [],
+}
 
 
 def agent_reader():
@@ -1934,139 +1922,34 @@ def agent_reader():
     return check_agent_models, load_hook("guard_frontmatter", GUARD_SOURCE)
 
 
-class AgentWithholds:
-    """The reader the agent classes share. A mixin, so unittest runs no case from it. It reads each agent file's
-    disallowedTools, never a copy of it."""
+class AgentWithholds(unittest.TestCase):
+    """Each list is read from its file's disallowedTools, never a copy of it."""
 
-    def denied(self, agent):
+    def denied(self, role):
         agents, guard = agent_reader()
-        # Scope first: the file is there, it is the role it names, it has the list, and the list sits on its key's line.
-        self.assertTrue(os.path.isfile(os.path.join(AGENTS_DIR, agent)), "agents/%s is missing" % agent)
-        with open(os.path.join(AGENTS_DIR, agent), encoding="utf-8") as f:
+        # Scope first: the file is the role it names, it has the list, and the list sits on its key's line.
+        with open(os.path.join(AGENTS_DIR, role + ".md"), encoding="utf-8") as f:
             keys = guard.frontmatter_keys(agents.frontmatter(f.read()) or [])
-        self.assertEqual(agents.scalar(keys.get("name", "")), agent[: -len(".md")], "%s: its name is not its file" % agent)
-        self.assertIn("disallowedTools", keys, "%s has no disallowedTools key in its frontmatter" % agent)
-        self.assertIsNone(agents.unread_list(keys), "%s: its disallowedTools list sits below its key" % agent)
-        return agents.tokens(agents.scalar(keys["disallowedTools"]))
+        self.assertEqual(agents.scalar(keys.get("name", "")).lower(), role, "%s.md: its name is not its file" % role)
+        self.assertIsNone(agents.unread_list(keys), "%s.md: its disallowedTools list sits below its key" % role)
+        return agents.tokens(agents.scalar(keys.get("disallowedTools", "")))
 
+    def roles(self):
+        found = sorted(name[:-len(".md")] for name in os.listdir(AGENTS_DIR) if name.endswith(".md"))
+        self.assertEqual(found, sorted(OTHER_WITHHELD), "agents/ does not hold the twelve agent files this class reads")
+        return found
 
-class DesignAgentsWithholdOutward(AgentWithholds, unittest.TestCase):
-    """Each design agent file withholds the outward MCP servers and keeps the browser pane. The list is read from each
-    file's disallowedTools, never copied from it."""
-
-    def test_each_design_agent_withholds_each_outward_server(self):
-        for agent in DESIGN_AGENTS:
-            denied = self.denied(agent)
-            for pattern in OUTWARD_MCP:
-                with self.subTest(agent=agent, server=pattern):
-                    self.assertTrue(withheld_by(denied, pattern),
-                                    "%s does not withhold %s in disallowedTools" % (agent, pattern))
-
-    def test_no_design_agent_withholds_the_browser_pane(self):
-        for agent in DESIGN_AGENTS:
-            with self.subTest(agent=agent):
-                self.assertEqual(browser_withheld(self.denied(agent)), [],
-                                 "%s withholds the built-in browser pane in disallowedTools" % agent)
-
-    def test_the_withheld_checks_take_synthetic_lists(self):
-        # Controls on the two checks, so neither passes on nothing: no token withholds a server from an empty list,
-        # every outward pattern is withheld by its own list, a bare server name withholds it, and a glob withholds
-        # the browser pane while a glob for another server does not.
-        self.assertFalse(any(withheld_by([], pattern) for pattern in OUTWARD_MCP))
-        self.assertTrue(all(withheld_by(list(OUTWARD_MCP), pattern) for pattern in OUTWARD_MCP))
-        self.assertTrue(withheld_by(["mcp__github"], "mcp__github__*"))
-        self.assertEqual(browser_withheld(["mcp__*"]), ["mcp__*"])
-        self.assertEqual(browser_withheld(["mcp__github__*"]), [])
-        self.assertEqual(browser_withheld([]), [])
-
-
-# The guide withholds every MCP tool. The two catch-all agents draw on the built-in browser pane, so they withhold the
-# outward servers and the remote server, and keep the pane.
-GUIDE_AGENT = "claude-code-guide.md"
-CATCH_ALL_AGENTS = ("general-purpose.md", "claude.md")
-
-
-class GuideAndCatchAllAgents(AgentWithholds, unittest.TestCase):
-    """The guide withholds every MCP tool. Each catch-all agent withholds the outward servers and the remote server, and
-    keeps the browser pane. Each list is read from its file's disallowedTools, never copied from it."""
-
-    def test_claude_code_guide_withholds_every_mcp_tool(self):
-        agents, _ = agent_reader()
-        self.assertIn(agents.MCP_GLOB, self.denied(GUIDE_AGENT),
-                      "%s does not withhold %s in disallowedTools" % (GUIDE_AGENT, agents.MCP_GLOB))
-
-    def test_catch_all_agents_withhold_each_outward_server_and_the_remote_server(self):
-        agents, _ = agent_reader()
-        for agent in CATCH_ALL_AGENTS:
-            denied = self.denied(agent)
-            for pattern in OUTWARD_MCP + (agents.REMOTE_SERVER + "__*",):
-                with self.subTest(agent=agent, server=pattern):
-                    self.assertTrue(withheld_by(denied, pattern),
-                                    "%s does not withhold %s in disallowedTools" % (agent, pattern))
-
-    def test_catch_all_agents_keep_the_browser_pane(self):
-        for agent in CATCH_ALL_AGENTS:
-            with self.subTest(agent=agent):
-                self.assertEqual(browser_withheld(self.denied(agent)), [],
-                                 "%s withholds the built-in browser pane in disallowedTools" % agent)
-
-    def test_the_guide_and_catch_all_checks_take_synthetic_lists(self):
-        # Controls on the three checks, so none passes on nothing: the MCP glob is withheld only by a list that names it,
-        # the remote server is withheld by its glob or its bare name and by no outward server, and the browser check
-        # catches a glob for the pane and passes a list of the outward servers.
-        agents, _ = agent_reader()
-        remote = agents.REMOTE_SERVER + "__*"
-        self.assertNotIn(agents.MCP_GLOB, [])
-        self.assertNotIn(agents.MCP_GLOB, list(OUTWARD_MCP) + [remote])
-        self.assertIn(agents.MCP_GLOB, ["mcp__*"])
-        self.assertFalse(withheld_by(list(OUTWARD_MCP), remote))
-        self.assertTrue(withheld_by(list(OUTWARD_MCP) + [remote], remote))
-        self.assertTrue(withheld_by([agents.REMOTE_SERVER], remote))
-        self.assertEqual(browser_withheld(["mcp__Claude_Browser__*"]), ["mcp__Claude_Browser__*"])
-        self.assertEqual(browser_withheld(list(OUTWARD_MCP) + [remote]), [])
-
-
-# The four keep roles keep the browser panes, and each withholds the remote desktop's computer tools, which drive the
-# owner's desktop. The roles come from the lint's MCP_KEEPING_ROLES, never a copy.
-REMOTE_DESKTOP_SAMPLES = ("mcp__remote-devices__computer_batch", "mcp__remote-devices__computer_screenshot")
-
-
-def samples_withheld(denied, samples):
-    """The samples that some disallowedTools token withholds, as the harness matches a token: a glob matches a name it covers."""
-    return [sample for sample in samples if any(fnmatch.fnmatchcase(sample, token) for token in denied)]
-
-
-class KeepRolesWithholdRemoteDesktop(AgentWithholds, unittest.TestCase):
-    """Each keep role withholds the remote desktop's computer tools and keeps the rest of the remote server, the cloud
-    browser pane. Each list is read from its file's disallowedTools, never copied from it."""
-
-    def test_each_keep_role_withholds_each_remote_desktop_computer_tool(self):
-        agents, _ = agent_reader()
-        for role in agents.MCP_KEEPING_ROLES:
+    def test_each_agent_file_withholds_exactly_the_session_and_desktop_tools(self):
+        for role in self.roles():
             with self.subTest(role=role):
-                self.assertEqual(samples_withheld(self.denied(role + ".md"), REMOTE_DESKTOP_SAMPLES),
-                                 list(REMOTE_DESKTOP_SAMPLES),
-                                 "%s.md does not withhold mcp__remote-devices__computer_* in disallowedTools" % role)
+                self.assertEqual(sorted(t for t in self.denied(role) if t.startswith("mcp__")), MCP_WITHHELD,
+                                 "%s.md: the MCP part of disallowedTools is not the three patterns" % role)
 
-    def test_each_keep_role_keeps_the_remote_browser_pane(self):
-        agents, _ = agent_reader()
-        for role in agents.MCP_KEEPING_ROLES:
+    def test_each_agent_file_keeps_its_other_withholds(self):
+        for role in self.roles():
             with self.subTest(role=role):
-                self.assertEqual(browser_withheld(self.denied(role + ".md")), [],
-                                 "%s.md withholds the remote browser pane in disallowedTools" % role)
-
-    def test_the_remote_desktop_and_pane_checks_take_synthetic_lists(self):
-        # Controls on the two checks, so neither passes on nothing: an empty list withholds no computer tool, a glob for them
-        # withholds each one and not the pane, a partial name withholds none, and a deny of the whole remote server withholds
-        # the pane, which fails the keep check.
-        self.assertEqual(samples_withheld([], REMOTE_DESKTOP_SAMPLES), [])
-        self.assertEqual(samples_withheld(["mcp__remote-devices__computer_*"], REMOTE_DESKTOP_SAMPLES),
-                         list(REMOTE_DESKTOP_SAMPLES))
-        self.assertEqual(samples_withheld(["mcp__remote-devices__*"], REMOTE_DESKTOP_SAMPLES), list(REMOTE_DESKTOP_SAMPLES))
-        self.assertEqual(samples_withheld(["mcp__remote-devices__compute"], REMOTE_DESKTOP_SAMPLES), [])
-        self.assertEqual(browser_withheld(["mcp__remote-devices__computer_*"]), [])
-        self.assertEqual(browser_withheld(["mcp__remote-devices__*"]), ["mcp__remote-devices__*"])
-        self.assertEqual(browser_withheld(["mcp__remote-devices"]), ["mcp__remote-devices"])
+                self.assertEqual(sorted(t for t in self.denied(role) if not t.startswith("mcp__")), OTHER_WITHHELD[role],
+                                 "%s.md: its non-MCP disallowedTools entries changed" % role)
 
 
 # The PermissionRequest entries (hooks/rm_prompt_answer.py). Together the two take the prompt of every tool, so in auto mode no tool's

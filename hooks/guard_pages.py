@@ -10,6 +10,13 @@ Rule index:
   page-call-unread  deny. A page database call (shared_names.is_page_call) whose method or input shape the checks cannot
                     read (lint/_transcript.py page_call_problem). Judged before the other page rules. An override
                     lifts it. (decision page-call-one-form)
+  agent-answer-write
+                    deny. A call by an agent (the payload carries a non-empty agent_id) that sets, updates, str_replaces
+                    or deletes a doc of the `answers` collection, alone or in a batch: a row there reads as the owner's
+                    own answer. From a git checkout every artifact counts as a waiting page, save one that cwd's repo
+                    registers as something else; a cwd in no checkout passes. The session's own write and every read
+                    pass. An override lifts it.
+                    (decision agent-no-remote-tools)
 """
 import importlib
 import json
@@ -24,6 +31,11 @@ PAGE_CALL_UNREAD = (
     "This page database call has a method or an input that the checks cannot read (%s), so it is refused. Send the "
     "write with db_write: `slug`, and `ops` as a list of {op, path, data}, each path `collection/doc_id` and each data "
     "an object. If the method only reads, use db_get, db_list or db_query. (decision page-call-one-form)")
+
+AGENT_ANSWER_REASON = (
+    "An agent never writes the `answers` collection of a page: a row there reads as the owner's own answer. "
+    "Put the write you need in your report, and the session that spawned you decides. "
+    "(decision agent-no-remote-tools, an agent writes no answer)")
 
 # INSTALL_ID = "uninstalled"
 
@@ -414,6 +426,10 @@ def hit(call):
             problem = ""
         if problem:
             refuse(tool, "deny", "page-call-unread", PAGE_CALL_UNREAD % problem, problem)
+    if tool == DATA_TOOL and payload.get("agent_id"):
+        answer = _question_form_module().agent_answer_write(tool_input, cwd)
+        if answer:
+            refuse(tool, "deny", "agent-answer-write", AGENT_ANSWER_REASON, cap_safe(answer, 60))
     if tool == DATA_TOOL:
         import override  # the writer's record id (cse_<x> read as session_<x>); the payload's id is a local UUID
         (rule, matched), item_writes = data_tool_judge(tool_input, cwd, override.remote_session_id())

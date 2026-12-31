@@ -58,6 +58,9 @@ def send(env, args, addrs, unchecked=None):
             print("sent %s to %s" % (mid, args.to))
             # A push is no receipt: only a take moves the message (decision session-messages, "Receipt").
             print("not received until taken: `mail status %s`" % mid)
+            if args.kind == "inform":
+                print("an inform is answered only if its taker acts on it: to need an answer either way, send "
+                      "`--kind request`")
             if unchecked:
                 print("reader not checked: %s" % unchecked)
             return 0
@@ -168,6 +171,25 @@ def capture(text, mid, branch, addr, session_id):
     return True
 
 
+def tell_back(env, text, mid, taker):
+    """After another session's mail: what its sender is owed (decision session-messages). The request line's first words
+    are what the report guard reads (mail_answer_problem, lint/report_guard.py)."""
+    header = mail.HEADER.match(text)
+    if not header or header.group(4) not in ("inform", "request"):
+        return
+    sender = header.group(2)
+    session = env.get("CLAUDE_CODE_SESSION_ID")
+    if (sender == taker or (session and sender.endswith("/" + session))
+            or sender in mail.own_addrs(session, os.getcwd(), env)):
+        return
+    command = "`mail send --to %s --kind reply --re %s --body-file -`" % (sender, mid)
+    if header.group(4) == "request":
+        print('request %s is owed an answer before this turn ends: %s ("not done yet, waiting on X" counts)'
+              % (mid, command))
+    else:
+        print("if you act on this, its sender is owed what became of it, after the act: " + command)
+
+
 def take(env, addrs, mid, store_branch=None, named=False, taker=None):
     captured = False
     taker = taker or addrs[0]
@@ -196,6 +218,7 @@ def take(env, addrs, mid, store_branch=None, named=False, taker=None):
         text = text.rstrip("\n") + "\nTaken-by: %s %s %s\n" % (taker, stamp(), secrets.token_hex(4))
         if mail.push(env, mail.commit_tree(env, tip, {moved: text}, [left[0]], "take %s" % mid)):
             print("taken %s" % mid)
+            tell_back(env, text, mid, taker)
             return 0
     print("not taken: the mail ref kept moving, %d tries" % TRIES, file=sys.stderr)
     return 1

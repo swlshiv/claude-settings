@@ -704,7 +704,7 @@ def start_fill(typed, agent, root, repo_name="", hang=None, lane=False):
             records.append(NO_RULINGS % "no repo to read the pull request of")
     elif number:
         found, failed = pr_parts(typed, number, root, repo_name, ref, bool(named), hang)
-        records += found
+        records = found + records  # the changed files go ahead of a long step, so a cut at the hook cap keeps them
         errors += failed
     notes = []
     if agent not in READ_ONLY_ROLES:
@@ -718,13 +718,20 @@ def start_fill(typed, agent, root, repo_name="", hang=None, lane=False):
     return "\n".join([ADDED] + out) if out else "", errors
 
 
+def step_of(added, slug):
+    """The step a fill was made for: the brief's `Step:` slug, else the step of the pull request's head branch as `added`
+    names it, else None."""
+    if slug and slug.lower() != "none":
+        return slug
+    found = re.search(r"(?m)^(?:> )?Step ([\w.-]+)$", added)
+    return found.group(1) if found else None
+
+
 def withheld_note(added, slug):
     """The text that stands in for a fill that a brief check would refuse. It says what was left out and how to read the
     step. `slug` is the brief's `Step:` slug, or None; the step of a pull request's head branch is read from `added`. The
     command names the lane role, the one the printer does not run that check on, so it prints for any step."""
-    if not slug or slug.lower() == "none":
-        found = re.search(r"(?m)^(?:> )?Step ([\w.-]+)$", added)
-        slug = found.group(1) if found else None
+    slug = step_of(added, slug)
     text = ("%s\nThe parts the brief lacks were not added: their text would fail a check on briefs. The role lines, the "
             "push note, the other notes and the pull request details were left out too." % ADDED)
     if slug:

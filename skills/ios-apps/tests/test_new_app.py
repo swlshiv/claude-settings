@@ -35,6 +35,7 @@ from test_compliance_probes import git_bash_path, snippet_blocks  # noqa: E402
 ARGS = ["--name", "Tally", "--bundle-id", "dev.example.tally", "--repo-url", "https://github.com/example/tally.git"]
 EXPECTED = [
     ".github/workflows/ios.yml",
+    ".github/workflows/iphone.yml",
     ".gitignore",
     "Makefile",
     "native/Tally/Assets.xcassets/AppIcon.appiconset/Contents.json",
@@ -52,6 +53,7 @@ EXPECTED = [
     "tools/gen-tokens.py",
     "tools/ios-ship.json",
 ]
+IPHONE = ".github/workflows/iphone.yml"
 PLACEHOLDER = r"__[A-Z][A-Z_]*__"
 # The account values bin/ios-ship reads from the account file. None may sit in a repo.
 ACCOUNT_KEYS = {"team_id", "device_udid", "asc_key_path", "asc_key_id", "asc_issuer_id"}
@@ -73,6 +75,30 @@ def tree(root):
             with open(path, encoding="utf-8") as f:
                 found[os.path.relpath(path, root).replace(os.sep, "/")] = f.read()
     return found
+
+
+def runs_when(condition, event, label, on_pr=()):
+    """Whether a job's `if:` is true for this event, added label and labels on the pull request. Reads ==, !=, !, &&,
+    || and parentheses over github.event_name, github.event.label.name, quoted words and
+    contains(github.event.pull_request.labels.*.name, 'x'), the label test the compliance probe reads. Anything else
+    fails the case."""
+    values = {"github.event_name": event, "github.event.label.name": label}
+    text = re.sub(r"^\$\{\{(.*)\}\}$", r"\1", condition.strip()).strip()
+    text = re.sub(r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'([^']*)'\s*\)",
+                  lambda m: "('y' == 'y')" if m.group(1) in on_pr else "('y' == 'n')", text)
+    words = re.findall(r"'[^']*'|==|!=|&&|\|\||[!()]|[\w.-]+|\S", text)
+    ops = {"&&": "and", "||": "or", "!": "not", "==": "==", "!=": "!=", "(": "(", ")": ")"}
+    code = []
+    for word in words:
+        if word in values:
+            code.append(repr(values[word]))
+        elif word in ops:
+            code.append(ops[word])
+        elif word.startswith("'"):
+            code.append(word)
+        else:
+            raise AssertionError("the job's if: holds %r, which this case cannot read: %s" % (word, condition))
+    return bool(eval(" ".join(code), {"__builtins__": {}}))
 
 
 def targets(makefile):
@@ -160,6 +186,15 @@ class Starter(unittest.TestCase):
             self.assertIn(step, ci)
         self.assertNotIn("ui-test", ci)
         self.assertIn("github.event.pull_request.draft", ci)
+        files = tree(self.dest)
+        self.assertIn(IPHONE, sorted(files), "the starter writes no iphone.yml")
+        for rel in (".github/workflows/ios.yml", IPHONE):
+            with self.subTest(workflow=rel):
+                self.assert_pinned(files[rel])
+        self.assertEqual(len(re.findall(r"uses: \S+/actions/all-jobs-passed@", ci)), 1,
+                         "the workflow does not use the all-jobs-passed action exactly once")
+
+    def assert_pinned(self, ci):
         # Each claude-settings action is pinned to @stable (ruling 68b, owner, 12:27 CST Dec 3 2026: the lint accepts
         # @stable only; a full commit id is not approved). Every other action stays pinned to a full commit id.
         uses = re.findall(r"uses: (\S+)", ci)
@@ -167,8 +202,6 @@ class Starter(unittest.TestCase):
         self.assertTrue(shared, "the workflow has no claude-settings action to check the pin of")
         for use in shared:
             self.assertRegex(use, r"@stable$", "%s is not pinned to @stable" % use)
-        self.assertEqual(len([use for use in shared if "/actions/all-jobs-passed@" in use]), 1,
-                         "the workflow does not use the all-jobs-passed action exactly once")
         others = [use for use in uses if use not in shared]
         self.assertTrue(others, "the workflow has no other action to check the pin of")
         for use in others:
@@ -183,11 +216,14 @@ class Starter(unittest.TestCase):
         return done.stdout.strip()
 
     def test_ci_stops_a_hang_and_sets_no_time_cap(self):
-        ci = self.made()[".github/workflows/ios.yml"]
-        self.assertNotIn("timeout-minutes", ci, "a time cap is left (decision hang-stop)")
+        files = self.made()
+        self.assertIn(IPHONE, sorted(files), "the starter writes no iphone.yml")
         defaults, download = snippet_blocks("## Hang stop in a child repo")
-        self.assertIn(defaults, ci, "the workflow lacks the published hang-shell defaults block")
-        self.assertIn(download, ci, "the workflow lacks the published 'Download hang-shell' step")
+        for rel in (".github/workflows/ios.yml", IPHONE):
+            ci = files[rel]
+            self.assertNotIn("timeout-minutes", ci, "%s: a time cap is left (decision hang-stop)" % rel)
+            self.assertIn(defaults, ci, "%s lacks the published hang-shell defaults block" % rel)
+            self.assertIn(download, ci, "%s lacks the published 'Download hang-shell' step" % rel)
         self.git("init", "-q")
         self.git("add", "-A")
         out = subprocess.run([sys.executable, compliance_probes.__file__, "ci", self.dest],
@@ -197,6 +233,78 @@ class Starter(unittest.TestCase):
         # A new app starts with its rollup wired: each needed job is checked on a change (debt child-rollup-wiring).
         rollup = [line.split(" - ")[0] for line in out.splitlines() if line.startswith("  rollup: ")]
         self.assertEqual(rollup, ["  rollup: pass"], out)
+        # The new app is in shape for iOS too: a newer runner label has its SDK reason, and UI tests stay behind a label.
+        ios = subprocess.run([sys.executable, compliance_probes.__file__, "ios", self.dest],
+                             capture_output=True, text=True).stdout
+        self.assertEqual(ios.splitlines()[0], "ios: in shape", ios)
+
+    def iphone(self):
+        files = self.made()
+        self.assertIn(IPHONE, sorted(files), "the starter writes no iphone.yml")
+        return files[IPHONE]
+
+    def test_the_iphone_job_runs_only_for_its_label_or_by_hand(self):
+        ci = self.iphone()
+        on = re.search(r"^on:\n((?:[ \t][^\n]*\n|\n)+)", ci, re.M)
+        self.assertIsNotNone(on, "iphone.yml has no `on:` block")
+        events = re.findall(r"^  (\w+):", on.group(1), re.M)
+        self.assertEqual(sorted(events), ["pull_request", "workflow_dispatch"], "a push or a schedule starts it")
+        self.assertRegex(on.group(1), r"(?m)^    types: \[labeled\]$", "another pull request act starts it")
+        jobs = ci.split("\njobs:\n", 1)[-1]
+        self.assertEqual(re.findall(r"^  ([\w-]+):$", jobs, re.M), ["iphone"])
+        condition = re.search(r"^    if: (.+)$", jobs, re.M)
+        self.assertIsNotNone(condition, "job iphone has no one-line `if:`, so another label runs it")
+        for event, label, on_pr, want in (
+                ("workflow_dispatch", None, (), True),
+                ("pull_request", "iphone-ci", ("iphone-ci",), True),
+                ("pull_request", "bug", ("bug",), False),
+                ("pull_request", "bug", ("bug", "iphone-ci"), False),
+                ("pull_request", "iphone-ci-later", ("iphone-ci-later",), False)):
+            with self.subTest(event=event, label=label, on_pr=on_pr):
+                self.assertIs(runs_when(condition.group(1), event, label, on_pr), want)
+        # A workflow-level cancel runs before the job's `if:`, so another label must not share a group that cancels.
+        if re.search(r"cancel-in-progress: (?!false)", ci):
+            self.assertRegex(ci, r"group:.*(github\.event\.label\.name|github\.run_id)",
+                             "adding another label cancels a running iphone job")
+
+    def test_the_iphone_job_boots_a_duo_and_runs_native_check(self):
+        ci = self.iphone()
+        boot = re.search(r"uses: swlshiv/claude-settings/actions/sim-boot@stable[^\n]*\n\s+with:\s*\{?\s*devices: ([^}\n#]+)", ci)
+        self.assertIsNotNone(boot, "the job does not boot through actions/sim-boot with `devices:`")
+        devices = boot.group(1).strip().strip("\"'").split()
+        self.assertLessEqual(set(devices), {"duo", "pro"})
+        # `make ui-test` calls sim-test with no --device, which is the Duo.
+        self.assertIn("duo", devices)
+        self.assertEqual(re.findall(r"runs-on: (\S+)", ci), ["xcode-27"], "the Duo's runtime is on the xcode-27 image")
+        self.assertIn("xcodegen", ci[:boot.end()] + ci[boot.end():].split("make native-check")[0], "no XcodeGen step")
+        self.assertIn("make native-check", ci[boot.end():], "native-check does not run after the boot")
+        uploads = [step for step in re.split(r"(?m)^      - ", ci) if "actions/upload-artifact@" in step]
+        self.assertEqual(len(uploads), 1, "no one step uploads the result bundles")
+        self.assertRegex(uploads[0], r"if:.*(failure|always)\(\)", "the upload does not run when the check fails")
+        self.assertIn("native/build", uploads[0])
+        # It proves nothing to a merge: it writes no status and holds no write right.
+        self.assertNotRegex(ci, r":\s*write\b|write-all|/statuses", "the job can post a status")
+        self.assertRegex(ci, r"permissions: \{contents: read\}|permissions: \{\}")
+
+    def test_the_screenshot_recipe_puts_the_pictures_in_the_uploaded_folder(self):
+        with open(os.path.join(SKILL, "ci.md"), encoding="utf-8") as f:
+            section = f.read().split("## Screenshots on a GitHub Mac", 1)[-1].split("\n## ", 1)[0]
+        commands = [span for span in re.findall(r"`([^`\n]+)`", section) if "RUNNER_TEMP/shots" in span and " " in span]
+        self.assertTrue([c for c in commands if "screen-check" in c], "the section names no screen-check command")
+        temp = self.dest.replace(os.sep, "/")
+        # A stand-in that picks its folder the way bin/screen-check does: tempfile, which passes over a TMPDIR
+        # that does not exist and says nothing.
+        stand_in = ("screen-check() { '%s' -c 'import os,tempfile; "
+                    "open(os.path.join(tempfile.mkdtemp(prefix=\"screen-check-\"), \"shot.png\"), \"w\")'; }\n"
+                    % sys.executable.replace(os.sep, "/"))
+        fallback = os.path.join(self.dest, "fallback")  # where this run lands with no usable TMPDIR
+        os.mkdir(fallback)
+        done = subprocess.run([git_bash_path(), "-e", "-c", stand_in + "\n".join(commands)], cwd=self.dest,
+                              capture_output=True, text=True,
+                              env=dict(os.environ, RUNNER_TEMP=temp, TMPDIR=fallback.replace(os.sep, "/")))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        shots = [name for _, _, names in os.walk(os.path.join(self.dest, "shots")) for name in names]
+        self.assertEqual(shots, ["shot.png"], "the recipe's pictures are not in the folder it uploads")
 
     def scope_says(self, script, **env):
         """The `macos=` output of the scope step's script, run in the fixture repo at self.dest."""

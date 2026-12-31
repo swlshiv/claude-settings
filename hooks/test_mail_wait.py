@@ -44,6 +44,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from collections import Counter
@@ -298,6 +299,97 @@ class RoleWait(WaitCase):
         code, text = self.wait_once(machine)
         self.assertEqual(code, 0, "the first waiter took open role mail as a quiet baseline: %r" % text)
 
+
+
+class Untaken(WaitCase):
+    """The sender hears, once, that its mail request is still untaken after UNTAKEN_SECONDS (step
+    untaken-mail-sender-told). `mail wait` and `mail peek` are its only tellers."""
+    SENT, LATE = 1800000000, 1800000000 + 31 * 60
+    MID = "0a1b2c3d4eb1"
+
+    def sent(self, to=OTHER, kind="request", when=None, folder="mail"):
+        store, box = self.fixture()
+        store.seed(to, self.MID, kind, ADDR, "Body marker: sent\n", when=when or self.SENT, folder=folder)
+        return store, box, dict(box.env, CLAUDE_CONFIG_DIR=os.path.join(self.case, "config"))
+
+    def wait_at(self, env, start, hook=None, max_seconds=60):
+        return run_wait(env, FakeTime(start, hook=hook), Procs(), max_seconds=max_seconds)
+
+    def test_wait_tells_the_sender_once(self):
+        _store, _box, env = self.sent()
+        code, text = self.wait_at(env, self.LATE)
+        self.assertEqual(code, 0, text)
+        self.assertIn("mail: your request %s to %s is untaken after 31m; do not take it" % (self.MID, OTHER), text)
+        code, text = self.wait_at(env, self.LATE + 60)
+        self.assert_ended_quiet(code, text)
+
+    def test_wait_tells_when_the_age_is_crossed_with_no_new_mail(self):
+        _store, _box, env = self.sent()
+        code, text = self.wait_at(env, self.SENT + 29 * 60, max_seconds=600)
+        self.assertEqual(code, 0, text)
+        self.assertIn("your request %s" % self.MID, text)
+
+    def test_a_young_request_an_inform_and_a_taken_request_stay_quiet(self):
+        for name, kwargs in (("young", {"when": self.LATE - 60}), ("inform", {"kind": "inform"}), ("taken", {"folder": "done"})):
+            with self.subTest(name):
+                self.case = tempfile.mkdtemp()
+                _store, _box, env = self.sent(**kwargs)
+                self.assert_ended_quiet(*self.wait_at(env, self.LATE))
+
+    def test_peek_tells_until_marked_and_reads_again_while_one_is_young(self):
+        _store, _box, env = self.sent(to=ADDR.replace("session_b", "session_d"))
+        young = mail_mod.peek(env, "S1", self.case, self.SENT + 60)
+        self.assertEqual((young["keys"], young["tip"]), ([], None), "a young open request must be read again")
+        late = mail_mod.peek(env, "S1", self.case, self.LATE)
+        self.assertEqual(late["keys"], ["%s/untaken/%s" % (ADDR, self.MID)])
+        self.assertIn("do not take it", late["lines"][0])
+        mail_mod.mark(env, "S1", late["keys"])
+        again = mail_mod.peek(env, "S1", self.case, self.LATE)
+        self.assertEqual(again["keys"], [])
+        self.assertIsNotNone(again["tip"])
+
+    def test_a_reply_that_quotes_a_request_header_tells_nothing(self):
+        store, box, env = self.sent(kind="inform")
+        store.seed(ADDR, "0a1b2c3d4eb2", "reply", OTHER, "Msg 0a1b2c3d4eb3 from %s to %s kind request re - try 1\n"
+                   % (ADDR, OTHER), when=self.SENT)
+        late = mail_mod.peek(env, "S1", self.case, self.LATE)
+        self.assertEqual([line for line in late["lines"] if "your request" in line], [])
+
+    def test_a_failed_untaken_read_never_stops_the_waiter(self):
+        _store, _box, env = self.sent()
+        with mock.patch.object(mail_mod, "untaken_requests", side_effect=mail_mod.MailError("boom")):
+            self.assert_ended_quiet(*self.wait_at(env, self.LATE))
+            self.assertEqual(mail_mod.peek(env, "S1", self.case, self.LATE)["keys"], [])
+
+    def test_a_young_request_costs_the_waiter_no_read_while_the_mailbox_stands_still(self):
+        _store, _box, env = self.sent()
+        calls, real = [], mail_mod.git
+
+        def spy(args, *rest, **kwargs):
+            calls.append(args[0])
+            return real(args, *rest, **kwargs)
+
+        run_wait(env, FakeTime(self.SENT + 60), Procs(), max_seconds=300, run_git=spy)
+        self.assertEqual(calls.count("fetch"), 1, "only the baseline fetch: %r" % calls)
+
+    def test_a_second_seen_file_does_not_tell_again(self):
+        store, box = self.fixture()
+        store.seed(OTHER, "0a1b2c3d4eb4", "request", "pc/%s/o-a/S1" % test_mail.PC_HOST, "Body marker: x\n",
+                   when=self.SENT)
+        env = dict(box.env, CLAUDE_CONFIG_DIR=os.path.join(self.case, "config"))
+        env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        folders = []
+        for name in ("a", "b"):
+            folder = os.path.join(self.case, "repo-" + name)
+            git(self.case, ["init", "-q", folder], fixture_env(os.path.join(self.case, "fixture-home")))
+            git(folder, ["remote", "add", "origin", "https://github.com/o/%s.git" % name],
+                fixture_env(os.path.join(self.case, "fixture-home")))
+            folders.append(folder)
+        with mock.patch("socket.gethostname", return_value=test_mail.PC_HOST):
+            first = mail_mod.peek(env, "S1", folders[0], self.LATE)
+            self.assertEqual(len(first["keys"]), 1, first)
+            mail_mod.mark(env, "S1", first["keys"])
+            self.assertEqual(mail_mod.peek(env, "S1", folders[1], self.LATE)["keys"], [])
 
 class WaitControls(WaitCase):
     roomy_bounds = True  # a turn start: it checks what is listed, not how long it may take
@@ -1146,12 +1238,12 @@ class Cost(WaitCase):
         self.assertEqual(len(m["locks"]), 1, "the waiter created %d lock files, expected 1" % len(m["locks"]))
         self.assertEqual(m["listings"], [], "the waiter wrote a listing file, which the wait never writes")
 
-    def test_one_moved_sha_adds_exactly_one_fetch_and_one_grep(self):
+    def test_one_moved_sha_adds_exactly_one_fetch_and_two_greps(self):
         m = self.measure_hour(move_at=60)
         self.assertTrue(m["polls"], "control: the waiter made no ls-remote poll in the simulated hour")
         counted = dict(Counter(git_names(m["window"])))
-        self.assertEqual(counted, {"ls-remote": 120, "fetch": 1, "grep": 1},
-                         "an hour with one moved sha ran git %r, expected 120 ls-remote, 1 fetch and 1 grep" % counted)
+        self.assertEqual(counted, {"ls-remote": 120, "fetch": 1, "grep": 2},
+                         "an hour with one moved sha ran git %r, expected 120 ls-remote, 1 fetch and 2 greps" % counted)
         self.assertEqual(len(m["fetches"]), 2, "the hour ran %d fetches in all, expected 2 (the baseline and the move)"
                          % len(m["fetches"]))
         self.assertEqual(m["code"], "test-ended", "mail for another address ended the waiter with exit %r, expected it "
@@ -1962,8 +2054,8 @@ class WakeCost(WaitCase):
         code, window = self.wake_window()
         self.assertEqual(code, 0, "control: the send did not wake the waiter: exit %r, expected 0" % (code,))
         counted = dict(Counter(git_names(window)))
-        self.assertEqual(counted, {"ls-remote": 1, "fetch": 1, "grep": 1, "log": 1, "show": 1},
-                         "the wake poll ran git %r, expected one each of ls-remote, fetch, grep, log and show" % counted)
+        self.assertEqual(counted, {"ls-remote": 1, "fetch": 1, "grep": 2, "log": 1, "show": 1},
+                         "the wake poll ran git %r, expected ls-remote, fetch, log, show once and two greps" % counted)
 
     def test_the_record_names_the_wake_cost_the_hour_measured(self):
         text = read_text(os.path.join(REPO, RECORD_REL)) or ""

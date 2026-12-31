@@ -4071,8 +4071,9 @@ CITED_FORM_LINES = [line.replace(PICK_BASED, CITED_BASED) for line in PICK_FORM_
 
 
 def refuter_run_records():
-    """The finished refuter run that CITED_BASED names: its records, for the turn's transcript."""
-    return tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, tcj.CB_POINTER)
+    """The finished refuter run that CITED_BASED names: its records, for the turn's transcript. Its brief holds the pick's
+    Problem sentence, so it read the pick (question_form.read_by)."""
+    return tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, PICK_FORM_LINES[1] + "\nfold the guard, or add a second hook. Also: ask, or deny.")
 
 # Once the page holds the question, a session that is not the writer cites the item by the id it sent (see
 # "Chat first" in the waiting-page skill). A reply with options holds the cite and its `a) <label>` lines; the form
@@ -4412,7 +4413,8 @@ class PickGuardTests(unittest.TestCase):
 
     def test_cb_green_numbered_pick_brief_with_both_labels_passes(self):
         # Control: a finished refuter run whose brief holds both option labels backs the numbered pick.
-        run = tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, "Refute this pick: fold the guard, or add a second hook.")
+        run = tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT,
+                                  PICK_FORM_LINES[1] + "\nRefute this pick: fold the guard, or add a second hook.")
         self.assert_not_blocked(self.verdict(self.numbered_pick(), extra=run, repo=self.no_page_repo()),
                                 "a numbered pick whose refuter brief holds both labels was blocked")
 
@@ -10505,6 +10507,61 @@ class MailClaimNeedsTake(unittest.TestCase):
             done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "report_guard.py")],
                                   input=json.dumps(payload), capture_output=True, text=True, timeout=60)
             self.assertIn("Mail receipt guard", done.stdout, done.stderr)
+
+
+class MailRequestNeedsAnswer(unittest.TestCase):
+    """A turn that took a mail request and sent no reply to it is stopped once (RG.mail_answer_problem, ruling
+    own-request-mail-answered). An inform is not held: its take prints no owed line."""
+
+    TAKE = "~/.claude/bin/mail take " + MAIL_ID
+    OWED = "taken %s\nrequest %s is owed an answer before this turn ends: `mail send ...`" % (MAIL_ID, MAIL_ID)
+
+    def records(self, *more, out=OWED, command=TAKE, error=False):
+        return [human("take it")] + bash_call(command, out, OWNER_AT, "tu_take", error) + list(more)
+
+    def problem(self, records):
+        return RG.mail_answer_problem(records)
+
+    def reply(self, re_id=MAIL_ID, out="sent 0123456789ab to cloud/session_abc", error=False):
+        return bash_call("~/.claude/bin/mail send --to cloud/session_abc --kind reply --re %s --body-file a.md" % re_id,
+                         out, OWNER_AT, "tu_reply", error)
+
+    def test_a_taken_request_with_no_reply_is_named(self):
+        self.assertIn(MAIL_ID, self.problem(self.records()))
+
+    def test_a_sent_reply_that_names_it_answers_it(self):
+        self.assertEqual(self.problem(self.records(*self.reply())), "")
+
+    def test_a_reply_that_failed_or_names_another_mail_does_not(self):
+        for more in (self.reply(error=True), self.reply(re_id="ffffffffffff"), self.reply(out="not sent: offline")):
+            self.assertIn(MAIL_ID, self.problem(self.records(*more)))
+
+    def test_no_owed_line_from_a_take_passes(self):
+        for records in (self.records(out="taken " + MAIL_ID), self.records(command="cat notes.txt"),
+                        self.records(error=True)):
+            self.assertEqual(self.problem(records), "")
+
+    def test_only_the_turns_takes_are_judged(self):
+        self.assertEqual(self.problem(self.records(assistant_text("Done."), human("next"))), "")
+
+    def test_a_skill_text_or_a_peer_note_after_the_take_keeps_it_held(self):
+        skill = {"type": "user", "isSidechain": False, "isMeta": True,
+                 "message": {"role": "user", "content": "a skill's text"}}
+        for more in (skill, peer_msg("a note")):
+            with self.subTest(record=more["message"]["content"][:20]):
+                self.assertIn(MAIL_ID, self.problem(self.records(more)))
+
+    def test_the_check_starts_no_process(self):
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("a process started")):
+            self.assertIn(MAIL_ID, self.problem(self.records()))
+
+    def test_the_stop_hook_blocks_the_stop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            records = self.records(assistant_text("Working on it."))
+            payload = {"hook_event_name": "Stop", "transcript_path": write_transcript(records, tmp), "cwd": tmp}
+            done = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "report_guard.py")],
+                                  input=json.dumps(payload), capture_output=True, text=True, timeout=60)
+            self.assertIn("Mail answer guard", done.stdout, done.stderr)
 
 
 class ShardWiring(unittest.TestCase):
