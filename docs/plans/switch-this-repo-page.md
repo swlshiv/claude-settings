@@ -21,7 +21,7 @@ This plan's own aim, not a ruling: no answer he saved on the old page is lost, a
 
 ## Premises
 
-- The deployed program (Worker version f9dedf1e-2100-4b07-8de2-22c2cceb580e, deployed 15:04 CST Dec 30, 2026, files of commit 144fc8dd3b) has the mark-based sends (`takesSends`), `SEND_ONLY_ADDRS`, `/repos` and the streamed `GET /status`. Its three `READ_` names are set. Before it, the program of commit 5c46078c (deployed 16:12 CST Dec 27, 2026) did not stream `GET /status`. Read. Its CPU figures are under "Live test" below. Measured.
+- The deployed program (Worker version f7305fbc-480e-4a71-9789-ad1237690e9d, deployed by the owner 00:29 CST Dec 31, 2026, files of commit 65b4569739cfdd26d817197bc35e6fe356c178cd) has the mark-based sends (`takesSends`), `SEND_ONLY_ADDRS`, `/repos`, the streamed `GET /status` and `GET /live`. Its three `READ_` names are set. Before it, the program of commit 5c46078c (deployed 16:12 CST Dec 27, 2026) did not stream `GET /status`. Read. The CPU figures of the Dec 30 program are under "Live test" below. The first minute of the Dec 31 program is in docs/plans/status-tab-live.md, "Risks". Measured.
 - With `SEND_ONLY_ADDRS = "*"`, a repo sends only when its record-branch mark is `hosted: true` (`takesSends`, `skills/waiting-page/host/core.mjs`, line 281). A deploy with `*` opens no Send. Read.
 - The old page's `noSends()` reads only `feed.takesSends` (`skills/waiting-page/page.html`, line 1932). It does not read the page's own mark. Build step A1 changes that. Read.
 - Setting `hosted: true` in the old page's `meta/page` freezes the old Send. The export then carries the answers, the mark and the view in one commit. Its push opens the new Send. Read.
