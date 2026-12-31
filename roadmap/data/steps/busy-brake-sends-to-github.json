@@ -1,14 +1,14 @@
 {
- "id": "busy-brake-sends-to-github",
- "title": "Under load, the brake sends what GitHub can run to GitHub",
- "status": "doing",
- "repo": "swlshiv/claude-settings",
- "phase": "now",
- "owner": "triage",
- "blockedBy": [],
- "why": "Your Mac lagged while agents ran checks that GitHub could run.",
- "source": "ruling own-busy-load-sends-work-to-github; waiting page card 1492",
- "note": "Lane started 00:4x CST Dec 31.",
- "ask": "Owner, 00:41 CST Dec 31: anything that can be pushed onto github in times of load should somehow be tied to the brake to auto send it to github mechanically.",
- "updatedAt": "2026-12-31T00:41:30-06:00"
+  "id": "busy-brake-sends-to-github",
+  "title": "Under load, the brake sends what GitHub can run to GitHub",
+  "status": "done",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Your Mac lagged while agents ran checks that GitHub could run.",
+  "source": "ruling own-busy-load-sends-work-to-github; waiting page card 1492",
+  "note": "Lane started 00:4x CST Dec 31. Done: PR #6194 and #6237",
+  "ask": "Owner, 00:41 CST Dec 31: anything that can be pushed onto github in times of load should somehow be tied to the brake to auto send it to github mechanically.",
+  "updatedAt": "2026-12-31T13:28:54+00:00"
 }
