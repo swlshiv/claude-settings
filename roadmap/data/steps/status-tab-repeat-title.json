@@ -1,0 +1,14 @@
+{
+  "id": "status-tab-repeat-title",
+  "title": "Status tab rows leave out a session title that repeats the step title",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Rows on a phone print the same words twice.",
+  "source": "Lane off-artifacts, 19:15 CST Dec 30, design review of pull request 6134 (mail 9ff10c7b384d).",
+  "note": "Page card 1479 asks him. Lane off-artifacts builds it on a yes.",
+  "order": 2314,
+  "updatedAt": "2026-12-30T19:16:00-06:00"
+}
