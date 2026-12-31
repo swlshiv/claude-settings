@@ -17,10 +17,11 @@ Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carrie
 | Line | The step after the merge reads |
 |---|---|
 | `Step: <id> done: <check that proves it>` | `done` |
+| `Step: <id> done: <check> covers #N` | `done`, the wait that pull request N left included |
 | `Step: <id> left: <what remains, who holds it>` | `blocked`, with that text |
 | `Step: none: <why>` | no step changes |
 
-A wait for a device trial or for the owner is a `left` line.
+A wait for a device trial or for the owner is a `left` line. These body lines replace the `Step:` commit trailer when the close is built.
 
 **The refusal.** `merge N --ready` refuses:
 
@@ -38,11 +39,11 @@ A roadmap that cannot be read prints unknown and refuses nothing. A repo with no
 
 **The backlog.** Agents judge each `doing` step once into done or what is left, after the close is built. A second agent tries to refute each `done`. After that, the record branch refuses a typed `doing`.
 
-### Until that is built
+### Stalled steps and items
 
-- Nobody types a step's `doing` status. It comes from open pull requests. GitHub Issues play no part. Ruling: owner 2026-11-11 16:44 CST, "agreed on p". p′ is the refuter's revised plan, in restart plan commit 69fb75f.
+- Nobody types a step's `doing` status. It comes from open pull requests (not yet built, see Mechanisms). GitHub Issues play no part. Ruling: owner 2026-11-11 16:44 CST, "agreed on p". p′ is the refuter's revised plan, in restart plan commit 69fb75f.
 - Triage closes the stale drafts on build.py's upkeep list (the row "draft PRs over STALE_DRAFT_HOURS h with no live lane") once, then again at each batch.
-- A `doing` or `active` step with no live lane is a **stalled step**. A live lane is a live step lease `step-<id>`, or an open PR on branch `<id>` or `lane/<id>`. The build also still holds a parked read of old session tags (skill `roadmap`). Rulings: owner 2026-11-07 12:22 CST; coordinator 2026-11-07 12:33 CST and 14:40 CST.
+- Until no `doing` status is typed, a `doing` or `active` step with no live lane is a **stalled step**. A live lane is a live step lease `step-<id>`, or an open PR on branch `<id>` or `lane/<id>`. The build also still holds a parked read of old session tags (skill `roadmap`). Rulings: owner 2026-11-07 12:22 CST; coordinator 2026-11-07 12:33 CST and 14:40 CST.
 - An answered waiting-page item whose lane is gone is stalled too.
 - Each stalled step needs a disposition:
   - **resume**: a lane goes live.
