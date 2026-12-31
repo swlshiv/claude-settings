@@ -10,9 +10,9 @@
 
 - **Rule wording names ASD-STE100.** owner, 2026-12-12 14:39 CST: answered yes to switching the rule's wording to "in the spirit of ASD-STE100".
 
-- **Every writer sees the rule before it writes.** owner, 2026-12-30 23:20 CST, typed in the triage chat: "not a single area of text should be left ungoverned by this rule every single area that text exists anywhere needs this". This replaces the 2026-12-12 14:49 CST ruling, which accepted that a few areas may not be possible.
+- **Every writer sees the rule before it writes.** owner, 2026-12-30 23:20 CST, typed in the triage chat: "not a single area of text should be left ungoverned by this rule every single area that text exists anywhere needs this". This replaces the 2026-12-12 14:49 CST ruling, which accepted that a few areas may not be possible. Ruling own-plain-writing-mandate.
 - **No grade on prose.** owner, 2026-12-30 23:21 CST, typed in the triage chat: "there won't be no \"grade\" afterwards like there would be on something more binary". A judge or hook after writing is for a place that cannot show the rule first.
-- **The goal.** owner, 2026-12-30 23:27 CST: "every word ever written anywhwere should have at some point either by the writer (or worst case by a judge) have gone through a touch of my prose rules". Ruling own-plain-writing-mandate.
+- **The goal.** owner, 2026-12-30 23:27 CST: "every word ever written anywhwere should have at some point either by the writer (or worst case by a judge) have gone through a touch of my prose rules". He typed it in this lane's chat.
 
 The answer is a pointer, not a copy: text that restates a rule names the rule's id, and a check or a judge reads the live rule. Built: the agent-file deletion (see Agents) and the delivery of the writing rule (see Coverage). The rest is not built yet.
 
@@ -58,9 +58,9 @@ Not reached:
 - A cloud environment with no setup script: only the owner can add the script.
 - Writers inside the harness, such as the WebFetch summarizer and automatic titles: no hook reaches them.
 
-No judge and no grade was added for prose.
+No judge and no grade was added for prose. The two fixed pointers gloss the rule in fewer words and name its id. A test holds the id on the time line.
 
-The live sentence has one reader, `home_sentence` in `hooks/guard_pointer.py`. Cost: each agent start and each judge call reads `CLAUDE.md` once. A prompt turn reads no file. No process starts.
+The live sentence has one reader, `home_sentence` in `hooks/guard_pointer.py`. Cost: a writing line reads `CLAUDE.md` and starts no process (`hooks/test_agent_brief.py` pins the read of `CLAUDE.md`). An agent start adds that read to the read for its principle line. Each judge attempt adds it, so a key failover reads again. A prompt turn adds no file read.
 
 ## The five habits and their anchors
 

@@ -2049,6 +2049,22 @@ def writing_line_check():
 
 
 add("writing rule: every type gets the rule's live sentence", "custom", fn=writing_line_check)
+
+
+def writing_cost_check():
+    """The writing line reads CLAUDE.md once, starts no process and writes no file (decision restated-text-follows-home)."""
+    code = ("import subprocess, sys; sys.path[:0] = [%r, %r]; import guard_pointer, rule_audit\n"
+            "seen, real = [], rule_audit.read\n"
+            "def read(path): seen.append(path); return real(path)\n"
+            "def no(*a, **k): raise AssertionError('a process started')\n"
+            "rule_audit.read, subprocess.Popen = read, no\n"
+            "guard_pointer.writing_line('test')\n"
+            "print(len(seen), seen[0].endswith('CLAUDE.md'))") % (os.path.dirname(os.path.abspath(__file__)), LINT_DIR)
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True)
+    return None if done.stdout.strip() == "1 True" else "want one CLAUDE.md read: %r %r" % (done.stdout, done.stderr[-300:])
+
+
+add("writing rule: its line costs one CLAUDE.md read and no process", "custom", fn=writing_cost_check)
 LONG_PRINCIPLE = CHANGED_PRINCIPLE + " word" * 60  # past anchor_sentences' default word limit
 add("principles: a changed home text changes the printed line, however long", "custom", fn=principle_home_check(
     principle_home(LONG_PRINCIPLE), LONG_PRINCIPLE))
