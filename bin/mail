@@ -58,6 +58,9 @@ def send(env, args, addrs, unchecked=None):
             print("sent %s to %s" % (mid, args.to))
             # A push is no receipt: only a take moves the message (decision session-messages, "Receipt").
             print("not received until taken: `mail status %s`" % mid)
+            if args.kind == "inform":
+                print("an inform is answered only if its taker acts on it: to need an answer either way, send "
+                      "`--kind request`")
             if unchecked:
                 print("reader not checked: %s" % unchecked)
             return 0
@@ -168,6 +171,14 @@ def capture(text, mid, branch, addr, session_id):
     return True
 
 
+def tell_back(text, mid, taker):
+    """After another session's inform: its sender hears what became of it (decision session-messages)."""
+    header = mail.HEADER.match(text)
+    if header and header.group(4) == "inform" and header.group(2) != taker:
+        print("if you act on this, its sender is owed what became of it, after the act: "
+              "`mail send --to %s --kind reply --re %s --body-file -`" % (header.group(2), mid))
+
+
 def take(env, addrs, mid, store_branch=None, named=False, taker=None):
     captured = False
     taker = taker or addrs[0]
@@ -196,6 +207,7 @@ def take(env, addrs, mid, store_branch=None, named=False, taker=None):
         text = text.rstrip("\n") + "\nTaken-by: %s %s %s\n" % (taker, stamp(), secrets.token_hex(4))
         if mail.push(env, mail.commit_tree(env, tip, {moved: text}, [left[0]], "take %s" % mid)):
             print("taken %s" % mid)
+            tell_back(text, mid, taker)
             return 0
     print("not taken: the mail ref kept moving, %d tries" % TRIES, file=sys.stderr)
     return 1
