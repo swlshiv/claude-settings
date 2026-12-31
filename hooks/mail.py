@@ -285,10 +285,12 @@ def verify_tree(env, cache, tree, adds, removes):
         raise MailError("message file missing from the commit")
 
 
-def push(env, commit):
+def push(env, commit, ref=REF, expect=None):
     """True when the push landed, False when another writer moved the ref first: a non-fast-forward or a lost ref lock (the
-    caller syncs and rebuilds). Any other refusal raises."""
-    code, _, err = git(["push", "--quiet", env["MAILBOX_REPO"], "%s:%s" % (commit, REF)], env, cache_path(env))
+    caller syncs and rebuilds). Any other refusal raises. `expect`, when given, is the sha `ref` must still hold ("": no ref):
+    a ref that was deleted since is then refused too. The caller's commit is a child of it, so nothing is overwritten."""
+    lease = [] if expect is None else ["--force-with-lease=%s:%s" % (ref, expect)]
+    code, _, err = git(["push", "--quiet", *lease, env["MAILBOX_REPO"], "%s:%s" % (commit, ref)], env, cache_path(env))
     if not code:
         return True
     if REF_RACE in err or (NOT_FF in err and "[remote rejected]" not in err):

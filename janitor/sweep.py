@@ -83,6 +83,7 @@ REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import git_reads  # noqa: E402  (the preview cache patches the reads where they live; no guard module loads)
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
+import shared_names  # noqa: E402  the one home of the cloud test (hooks/shared_names.py)
 import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.py)
 try:
     import proc_env  # the one home of the exec-environment tag read (hooks/proc_env.py)
@@ -5998,6 +5999,62 @@ def main(argv=None) -> int:
 
 
 
+STATE_WAITING_DAYS = 30  # time-pinned-ok: triage's pick (decision session-state-ref, "Expiry")
+STATE_DAYS = 7  # time-pinned-ok: the age of any other state ref (the same section)
+STATE_PUSH_REFS = 50  # deletes in one push, so the argv stays under Windows' limit
+
+
+def state_ref_pass(confirm):
+    """Deletes the old session-state refs of MAILBOX_REPO (decision session-state-ref, "Expiry"): a `waiting` ref
+    STATE_WAITING_DAYS days after its record's `at`, any other ref STATE_DAYS days after it, and a ref with no readable
+    record as another ref, by its commit date. Never in the cloud, whose git proxy refuses a ref delete. Each delete
+    names the sha that was read (--force-with-lease), so a ref that moved stays. A preview (no CONFIRM) deletes
+    nothing. A failure prints its own unknown line and never changes the sweep's exit code. Cost: one fetch into the
+    mailbox cache, one for-each-ref, and one push for each STATE_PUSH_REFS old refs; no file outside the cache."""
+    import mail  # here: only the full run reads the mailbox
+    import session_state
+    env = dict(os.environ)
+    remote = env.get("MAILBOX_REPO")
+    if shared_names.is_cloud() or not remote:
+        return
+    mine = "refs/sweep/state/"  # apart from the refs the writer of this machine keeps in the same cache
+    old = []
+    try:
+        cache = mail.cache_path(env)
+        mail.ensure_cache(cache)
+        mail.must(["fetch", "--quiet", "--no-tags", "--prune", remote,
+                   "+%s*:%s*" % (session_state.REF_PREFIX, mine)], env, cache)
+        rows = mail.must(["for-each-ref",
+                          "--format=%(refname)%00%(objectname)%00%(committerdate:unix)%00%(contents)%00", mine],
+                         env, cache).split("\0")
+        now = datetime.now(timezone.utc)
+        for name, sha, committed, message in zip(*[iter(rows)] * 4):
+            record = session_state.parse(message) or {}
+            written = session_state.instant(record.get("at")) or datetime.fromtimestamp(int(committed), timezone.utc)
+            days = STATE_WAITING_DAYS if record.get("state") == "waiting" else STATE_DAYS
+            if (now - written).total_seconds() > days * 86400:
+                old.append((session_state.REF_PREFIX + name.strip()[len(mine):], sha))
+        if not old:
+            return
+        print("")
+        print("== old session-state refs ==")
+        for start in range(0, len(old), STATE_PUSH_REFS):
+            batch = old[start:start + STATE_PUSH_REFS]
+            if not confirm:
+                for ref, _ in batch:
+                    print("  WOULD delete %s" % ref)
+                continue
+            args = ["push", "--porcelain"] + ["--force-with-lease=%s:%s" % row for row in batch] + [remote]
+            code, out, err = mail.git(args + [":" + ref for ref, _ in batch], env, cache)
+            for line in out.splitlines():
+                if line.startswith(("-", "!")):
+                    print("  %s" % line.replace("\t", " "))
+            if code and not any(line.startswith("!") for line in out.splitlines()):
+                print("  unknown: %s" % mail.reason(err))
+    except (mail.MailError, OSError, ValueError) as error:
+        print("\njanitor: session-state refs unknown (%s)" % error)
+
+
 def github_origin(root):
     """True when the origin of the checkout at `root` is on github.com. Any other origin, and a read that fails, is False: the idle red pass runs only where `gh` can answer."""
     done = git_reads._git(root, "remote", "get-url", "origin")
@@ -6099,6 +6156,8 @@ def _sweep_roots(args, roots, restore_log_path, mode):
         failed += temp_pass(args.confirm)
     if not session_end and not _past_deadline():  # the daily job and a person's run, not the SessionEnd hook
         draft_idle_pass(results, args.confirm)
+    if not session_end and not _past_deadline():
+        state_ref_pass(args.confirm)
     return 1 if failed else 0
 
 
