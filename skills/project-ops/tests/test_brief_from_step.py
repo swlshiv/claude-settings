@@ -123,6 +123,8 @@ PR_NUMBER = "4912"
 HEAD_SHA = "0a1b2c3d4e5f"
 FENCE_WORDS = "leave the toast colours as they are"
 OLD_SHA = "f6e5d4c3b2a1"
+CHECKOUT = "/srv/checkouts/toast-review"
+NEVER_WRITE_ROLES = ("reviewer", "fix-verifier", "plan", "explore", "design-reviewer")
 NOT_GIVEN = "brief: not given: "  # the one stderr line that names each part nobody gave
 UNFILLED = ("<coordinator", "<topic-slug>")  # the markers a brief made with --task never prints
 NO_FAILURE_ROLES = ("designer", "design-reviewer", "record-writer")  # they use no failure classes or test lines
@@ -784,6 +786,27 @@ class Cli(BriefCase):
         self.assertEqual(done.returncode, 2, "--role lane --round 2 did not exit 2 (exit %d)" % done.returncode)
         named = done.stderr.count("--round")
         self.assertEqual(named, 1, "the refusal names --round %d times, not once: %s" % (named, done.stderr.strip()))
+        step = (SLUG, "--repo", repo, "--ref", REF)
+        typed = ("--task", TASK_WORDS)
+        cases = [("no --task", flag, (*step, "--role", role, flag, value)) for flag, value, role in (
+            ("--done", DONE_WORDS, "builder"), ("--push", PUSH_BRANCH, "builder"),
+            ("--finding", FINDING_WORDS, "fix-verifier"), ("--fences", FENCE_WORDS, "builder"),
+            ("--pr", PR_NUMBER, "reviewer"), ("--head", HEAD_SHA, "reviewer"), ("--old-sha", OLD_SHA, "test-author"))]
+        cases += [("wrong role", flag, (*typed, "--role", role, flag, value)) for flag, value, role in (
+            ("--done", DONE_WORDS, "explore"), ("--finding", FINDING_WORDS, "builder"),
+            ("--fences", FENCE_WORDS, "reviewer"), ("--old-sha", OLD_SHA, "builder"), ("--pr", PR_NUMBER, "builder"),
+            ("--head", HEAD_SHA, "builder"), ("--screens", "home", "builder"))]
+        cases += [("blank value", flag, (*typed, "--role", "builder", flag, "  ")) for flag in ("--done", "--push")]
+        cases += [("blank value", "--task", ("--task", " ", "--role", "builder")),
+                  ("--repo with no slug", "--repo", (*typed, "--role", "builder", "--repo", repo))]
+        for why, flag, args in cases:
+            with self.subTest(why=why, flag=flag):
+                refusal = cli(*args, cwd=repo)
+                self.assertEqual(refusal.returncode, 2, "%s %s did not exit 2 (exit %d): %s"
+                                 % (why, flag, refusal.returncode, refusal.stderr.strip()))
+                self.assertNotIn("unrecognized", refusal.stderr, "the printer does not take %s" % flag)
+                self.assertIn(flag, refusal.stderr, "the refusal (%s) does not name %s" % (why, flag))
+                self.assertEqual(refusal.stdout, "", "%s %s printed a brief" % (why, flag))
 
     def test_plan_role_prints_the_premise_form_and_exits_0(self):
         # A plan's brief prints the premise form of decision premise-format: a line with its Source: and its Checked.
@@ -844,6 +867,13 @@ class TaskBriefs(BriefCase):
                                  "the %s brief's Rulings does not say that no step was named" % role)
                 self.assertNotIn("no rulings", rulings.lower(), "a task with no step reads as no rulings")
                 self.assertNotIn("in the store", rulings, "a task with no step reads as a store that was searched")
+                lines = [line.strip() for line in (section(done.stdout, "Task") or "").splitlines()]
+                named = [part.strip() for part in self.not_given(done).split(",")]
+                writes = role not in NEVER_WRITE_ROLES
+                self.assertEqual("Push to: none" in lines, not writes,
+                                 "the %s brief's `Push to: none` line is wrong for a role that %s"
+                                 % (role, "writes" if writes else "never writes"))
+                self.assertEqual("push" in named, writes, "the %s brief is wrong on whether push is not given" % role)
                 for marker in UNFILLED:
                     self.assertNotIn(marker, done.stdout, "the %s brief prints the unfilled marker %s" % (role, marker))
 
@@ -856,6 +886,20 @@ class TaskBriefs(BriefCase):
                 named = self.not_given(self.typed(role))
                 for part in parts:
                     self.assertRegex(named, "(?i)%s" % part, "the %s brief does not name a part nobody gave" % role)
+
+        lists = {"designer": {"files", "done-check", "push", "fences"},
+                 "record-writer": {"files", "done-check", "push", "fences"},
+                 "design-reviewer": {"files", "done-check", "screens", "mockup", "blind list"},
+                 "plan": {"files", "done-check"}, "explore": {"files"}}
+        for role, parts in lists.items():
+            with self.subTest(listed=role):
+                named = {part.strip() for part in self.not_given(self.typed(role)).split(",")}
+                self.assertEqual(named, parts, "the %s brief's not-given list is wrong" % role)
+        # A Workflow agent() call passes --json, and it needs the Prior work line that no hook adds.
+        self.assertIn("prior work", self.not_given(self.typed("builder", "--json")),
+                      "a --json brief with no --prior-work does not name prior work")
+        self.assertNotIn("prior work", self.not_given(self.typed("builder", "--json", "--prior-work", PRIOR)),
+                         "a given prior work is named as not given")
 
     def test_each_given_part_lands_in_its_place(self):
         done = self.typed("builder", "--files", PLAIN_FILE, "--done", DONE_WORDS, "--push", PUSH_BRANCH,
@@ -894,6 +938,17 @@ class TaskBriefs(BriefCase):
                 if extra:
                     self.assertIn("Finding: %s" % FINDING_WORDS, done.stdout.splitlines(),
                                   "--finding does not fill the finding line")
+                self.assertRegex(self.not_given(done), r"(?i)checkout",
+                                 "the %s brief does not name the checkout nobody gave" % role)
+                placed = self.typed(role, "--checkout", CHECKOUT, *extra)
+                self.assertIn(CHECKOUT, section(placed.stdout, "Task") or "",
+                              "--checkout is not in the %s brief's Task" % role)
+                self.assertNotRegex(self.not_given(placed), r"(?i)checkout", "a given checkout is named as not given")
+        for flag, value, other in (("--pr", PR_NUMBER, "head"), ("--head", HEAD_SHA, "pr")):
+            with self.subTest(only=flag):
+                named = [part.strip() for part in self.not_given(self.typed("reviewer", flag, value)).split(",")]
+                self.assertIn(other, named, "a reviewer brief with only %s does not name %s" % (flag, other))
+                self.assertNotIn(flag[2:], named, "the given %s is named as not given" % flag)
 
     def test_design_reviewer_has_a_labelled_slot_for_each_screen_input(self):
         values = {"screens": "settings-and-home", "mockup": "docs/design/step-9/toast.html",
@@ -902,6 +957,15 @@ class TaskBriefs(BriefCase):
         for label, value in values.items():
             self.assertRegex(done.stdout, r"(?i)\b%s[^\n:]*:\s*(?:[-*]\s*)?%s" % (label, re.escape(value)),
                              "the design-reviewer brief has no slot labelled %s that holds its value" % label)
+        repo = fixture.init_repo(os.path.join(self.root, "stepped"))
+        fixture.point_ref(repo, "refs/heads/" + REF, {STEP_PATH: json.dumps(step_doc())}, self.root)
+        stepped = cli(*role_args(repo, "design-reviewer", *[a for flag, value in values.items()
+                                                            for a in ("--" + flag, value)]))
+        self.assertEqual(stepped.returncode, 0, "a step's design-reviewer brief with its slots did not exit 0: %s"
+                         % stepped.stderr.strip())
+        for label, value in values.items():
+            self.assertRegex(stepped.stdout, r"(?i)\b%s[^\n:]*:\s*(?:[-*]\s*)?%s" % (label, re.escape(value)),
+                             "the step's design-reviewer brief has no slot labelled %s that holds its value" % label)
 
     def test_typed_task_replaces_the_step_title_and_why_and_keeps_its_rulings(self):
         repo = self.make_repo(step=step_doc(), rulings=two_rulings())
