@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The checks a started session runs on itself: the load flag at its startup, the model check on its first prompt, and the role-word line on any prompt.
+"""The checks a started session runs on itself: the load flag at its startup, the model check and the brief fill on its first prompt, and the role-word line on any prompt.
 
 One hook file for two events (decision start-checks-after-call: this file is the one home of the checks run in a started
 session; a start_session call cannot be checked before it, the app card, anthropics/claude-code#103832).
@@ -43,8 +43,14 @@ surround it. A line with any other word matches nothing, so talk about roles ("a
 nothing. Lane and arbiter have no hat, so they match nothing. A first-prompt block comes first and prints no line. The match is one regex over
 the prompt, inside the process already running.
 
+UserPromptSubmit, brief fill (decision lane-brief-from-step). A started session's first prompt that passes, with a whole
+`Step:` or `PR:` line, gets the parts it lacks (brief_from_step.start_fill) as additionalContext, in one value with the
+role line. "First" is the state file standing before first_prompt_block reads it, so a start that recorded no model gets
+no fill. Only a prompt with such a line starts a process (git, and gh for `PR:`). A fill that fails leaves one stderr
+line and keeps the role line.
+
 Fail-open: a failed import of guard, bad JSON, a payload that is not an object, or any error prints nothing and exits 0. It
-never exits 2 and starts no process. It writes one file at a started session's start and deletes it when its first prompt
+never exits 2, and starts a process only for the brief fill. It writes one file at a started session's start and deletes it when its first prompt
 passes.
 """
 import json
@@ -293,6 +299,32 @@ def first_prompt_block(payload):
     return BLOCK_REASON % (family, family)
 
 
+def fill_text(payload) -> str:
+    """The parts the started session's first prompt lacks, or "" (brief_from_step.start_fill). A failed fill, and a step
+    that cannot be read, give "" and one stderr line."""
+    prompt, cwd = payload.get("prompt"), payload.get("cwd")
+    if not isinstance(prompt, str):
+        return ""
+    try:
+        scripts = os.path.join(HERE, "..", "skills", "project-ops", "scripts")
+        if scripts not in sys.path:
+            sys.path.append(scripts)
+        import brief_from_step
+        import git_reads
+        import question_form  # its root walk
+        from shared_names import LANE_BRIEF_MARKER_LINE
+        root = question_form._git_root_of(cwd) if isinstance(cwd, str) and cwd else None
+        lane = any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())
+        added, errors = brief_from_step.start_fill(prompt, "", root, hang=git_reads.silence_window(), lane=lane)
+        for error in errors:
+            print("brief fill: " + error, file=sys.stderr)
+        return added
+    except Exception as error:
+        print("brief fill not added: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)
+        return ""
+
+
 def quiet_note_reason(prompt) -> str:
     """The one-line reason to drop `prompt`, or "". It is the app's side-session note, in which every quoted report opens
     with the quiet mark (a report a blocked turn made, HOOK_BLOCK_PREFIX then the mark, counts). Anything else is left
@@ -352,6 +384,8 @@ def main() -> int:
         if not isinstance(payload, dict):
             return 0
         if payload.get("hook_event_name") == "UserPromptSubmit":
+            path = state_path(payload.get("session_id"))
+            first = path is not None and os.path.isfile(path)  # read before first_prompt_block deletes it
             reason = first_prompt_block(payload)
             if reason:
                 print(json.dumps({"decision": "block", "reason": reason}))
@@ -360,7 +394,8 @@ def main() -> int:
             if quiet:
                 print(json.dumps({"decision": "block", "reason": quiet, "suppressOriginalPrompt": True}))
                 return 0
-            text = role_word_text(payload.get("prompt"))
+            parts = [role_word_text(payload.get("prompt")), fill_text(payload) if first else ""]
+            text = "\n\n".join(part for part in parts if part)
             if text:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
             return 0
