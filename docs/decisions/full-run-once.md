@@ -22,7 +22,7 @@ banchi, 2026-12-29 to 2026-12-30: 21 full runs by hand on a throwaway commit (a 
 
 ## Cost
 
-One job step on a run by hand: a full checkout, one runs read, one jobs read per run whose tree matches, and for a join one `git merge-tree` per default-branch commit the head lacks. Other events run no checkout and no read. No file kept, no process left.
+A run by hand adds a full checkout, a read of the earlier runs, a read of the jobs of each run whose files match, and for a join a `git merge-tree` for each default-branch commit the head lacks. Other events run no checkout and no read. No file kept, no process left.
 
 ## Limits
 
