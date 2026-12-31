@@ -602,7 +602,7 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
 def busy_reading(caller) -> str:
     """"" unless the table says `ci` for `caller` at this load, else the clause that names the reading. One load read and one mode-file
     open. An unread load and a platform with no row give ""."""
-    per_cpu = read_load_per_cpu()
+    per_cpu = _cpu_reader(None)()  # the wait's own read: the load average, or on Windows the run queue
     judged = judge_cpu(per_cpu, caller)
     if judged["action"] != "ci":
         return ""

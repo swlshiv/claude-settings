@@ -1685,7 +1685,7 @@ def script_args(words):
 
 def test_file_run(cmd):
     """The one test file CMD runs, whole or some of its cases, after the wrappers of `unwrapped`, else None. Read: `python3 FILE`
-    with case names, `-v` or `-k x` after it, `python3 -m unittest|pytest` naming one file or case, `bash FILE` and
+    with case names, unittest's `-v -q -f -b` or `-k x` after it (and `-u` or `-B` before it), `python3 -m unittest|pytest` naming one file or case, `bash FILE` and
     `node [--test] [--test-x=y] FILE`. Any other word, a second file, `-c` text, `red-run` and every other program are not this."""
     import guard_core
     words = unwrapped(cmd)
@@ -1700,6 +1700,8 @@ def test_file_run(cmd):
     if guard_core.basename(words[0]).startswith("node"):
         while args[1:] and args[0].startswith("--test-") and "=" in args[0]:
             args = args[1:]
+    while args[1:] and args[0] in ("-u", "-B"):
+        args = args[1:]
     name, rest = args[0], args[1:]
     if name.startswith("-"):
         return None
@@ -1710,7 +1712,7 @@ def test_file_run(cmd):
         if rest[at] == "-k":
             at += 2
             continue
-        if rest[at] != "-v":
+        if rest[at] not in ("-v", "-q", "-f", "-b"):
             names.append(rest[at])
         at += 1
     if names:
@@ -1823,7 +1825,8 @@ def draft_run_takes(root, path):
                            hang=_nowindow.hang_seconds_default()).returncode == 1
     selector = load_selector(root)
     if not edited:
-        return (reached_by_change(root, selector, path) and selector.is_test(path)
+        return (path != selector.GUARD_FUZZ_SUITE and reached_by_change(root, selector, path) and selector.is_test(path)  # that leg runs changed modules only
+               
                 and selector.linux_command(path, root_npm=True)[0] is not None)
     heavy = selector.reason(path, selector.HEAVY)
     if not selector.is_test(path) or selector.reason(path, selector.NEEDS_SETUP) or (heavy and path not in selector.PLAIN_HEAVY):
