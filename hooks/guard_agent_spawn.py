@@ -206,8 +206,9 @@ ROLE_MODEL_REASON = (
     "(decision agent-model-cap)"
 )
 ROLE_ABOVE_FILLED_REMEDY = "drop the model field"
-# A call the hook does not fill (a Workflow agent(), a call with no subagent_type) may still need its model named.
-ROLE_ABOVE_UNFILLED_REMEDY = "drop the model field, or name the role's model"
+# A call the hook does not fill (a Workflow agent(), a call with no subagent_type) names the row's model: dropping the
+# field can draw the no-model refusal.
+ROLE_ABOVE_UNFILLED_REMEDY = "set the model field to {model}"
 # A reviewer has a second way past its row, so only its refusal names it. Rounds come from the constant at call time.
 ROLE_REVIEWER_ROUND_REMEDY = ", or, when this brief is for review round %s, open its first line with a `Round N of 3` marker (%s)"
 ROLE_REVIEWER_FIX_VERIFIER_REMEDY = (", or, when this brief is a fix verifier, open its first line with the `%s` marker, "  # glossary-ok: names the literal round form below
@@ -224,7 +225,7 @@ ROLE_BELOW_REASON = (
     "(decision agent-model-cap)"
 )
 ROLE_BELOW_FILLED_REMEDY = "drop the model field, and the spawn hook fills it"
-ROLE_BELOW_UNFILLED_REMEDY = "name the role's model"  # a call the hook does not fill
+ROLE_BELOW_UNFILLED_REMEDY = "name the role's model: set the model field to {model}"  # a call the hook does not fill
 ROLE_NO_MODEL_REASON = (
     "Rule (configuration): this spawn names no model, its role has no model of its own, and no default "
     "model is set, so it would run on its parent's model. Remedy: name the role's model%s, or name an "
@@ -793,7 +794,7 @@ def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
             if (want and role_model_rank(want) > named and not owner_holds(hold, role, named)
                     and not (granted and granted(model, role))):
                 remedy = ROLE_BELOW_FILLED_REMEDY if filled else ROLE_BELOW_UNFILLED_REMEDY
-                return ROLE_BELOW_REASON % (want, remedy), model, False
+                return ROLE_BELOW_REASON % (want, remedy.format(model=want)), model, False
         if role == EXPLORE_ROLE and named < top and ("audit", None) in marker_hits(tool_input.get("prompt")):
             return "", "", False
         if role == "reviewer" and any(role_model_rank(word) >= named
@@ -813,7 +814,7 @@ def role_model_one(tool_input, hold=None, agent_call=False, granted=None):
             if role == "reviewer":
                 extra += ROLE_TEST_AUTHOR_NOTE if "1" in free else ROLE_REVIEWER_FIRST_ROUND_NOTE
             remedy = ROLE_ABOVE_FILLED_REMEDY if filled else ROLE_ABOVE_UNFILLED_REMEDY
-            return ROLE_MODEL_REASON % (remedy, extra), model, False
+            return ROLE_MODEL_REASON % (remedy.format(model=row), extra), model, False
         return "", "", False
     if tool_input.get(WORKFLOW_NO_MODEL):
         if role not in table:

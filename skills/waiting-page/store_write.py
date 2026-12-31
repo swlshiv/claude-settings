@@ -9,6 +9,10 @@ Give --writes, --status or both, or --setup alone. --status <file> is the hosted
 object, committed as waiting/status.json in the same commit as the writes. A file that differs from the branch's only in
 `build.builtAt` is not committed; with no writes then, no commit is made and nothing is pushed.
 
+With no --status, a write builds that file itself, into the same commit, when the branch's roadmap/data/steps changed since
+the file's own build (`build.stepsTree`; no file counts as changed). What that build cannot read it keeps from the old file
+(export_page.keep_unread). A build that writes no whole file prints one line, and the writes commit with the old file. A
+captured mail builds nothing.
 Setup: a checkout of a HOSTED_OWNER repo whose `roadmap` branch holds no page mark gets its hosted page by --setup, or by
 its first write. The same commit sets `hosted: true` and `identity` in meta/page and, when origin has no `roadmap`
 branch, starts it. A caller that read no record branch gives 40 zeros as --tip. --setup on a set up repo commits nothing.
@@ -67,8 +71,11 @@ read at the pushed commit. `unknown:` says what was not judged, `note:` that the
 
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A write or a capture to the record branch adds one fetch and one `git show` of the page mark, and --status adds one
-cat-file. A record branch that does not fetch adds one ls-remote. Setup adds the reads of the extras file, the git config
-and the icon, and one ls-remote, one fetch of the default branch, one ls-tree and at most one cat-file. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
+cat-file. A session's write with no --status adds one cat-file and one ls-tree, and when the steps changed
+one roadmap build (about 11 s) and one more commit. A record branch that does not fetch adds one ls-remote. Setup adds
+the reads of the extras file, the git config and the icon, and one ls-remote, one fetch of the default branch, one
+ls-tree and at most one cat-file. A push that loses to another writer repeats the fetch, the reads, the node start and
+the push, three pushes at
 most. A capture adds one git log over the branch for the mail id; one whose answer, ask or withdraw the store already says
 pushes an empty commit. An uncapture, run only by a take of a mail that is not there, is one fetch and one git log, and,
 when a capture is found, a second git log, the doc reads, one git process per open mail and one push. No timer, no process left running, no file left behind.
@@ -327,6 +334,17 @@ def new_status(top, tip, status):
         return None
     code, held, _ = run_git(top, ["cat-file", "blob", "%s:%s" % (tip, STATUS_PATH)])
     return None if code == 0 and unbuilt(held) == unbuilt(status) else status
+
+
+def built_status(top, branch, tip):
+    """The status data built from `tip` of the store branch `branch`, when its step files changed since the status file's
+    own build; else None."""
+    code, held, _ = run_git(top, ["cat-file", "blob", "%s:%s" % (tip, STATUS_PATH)])
+    if code != 0:
+        held = None
+    if not export_page.status_stale(top, tip, held):
+        return None
+    return export_page.build_status(top, branch, tip, held)
 
 
 def doc_path(write):
@@ -1075,9 +1093,19 @@ def main(argv):
                 built[tip] = batch_commit(top, args.branch, args.tip, writes, tip, lines, docs_of, status, identity)
             return built[tip]
 
+        def push_build(tip):
+            """build(tip), with the status file built again when it is stale and no --status was passed. Only the push
+            builds it: the check before the review must not spend the review's time on a build. --setup builds none, and
+            a branch origin does not have holds no step file."""
+            new = build(tip)
+            fresh = None if status is not None or args.setup or tip is None else built_status(top, args.branch, tip)
+            if fresh is None:
+                return new
+            return batch_commit(top, args.branch, args.tip, writes, tip, lines, docs_of, fresh, identity)
+
         judge_questions(top, args.branch, args.tip, writes, started, build, setting)
         try:
-            new = write_store(top, args.branch, build, setting)
+            new = write_store(top, args.branch, push_build, setting)
         except Refused:
             override.give_back()  # the write did not land, so the grant its review spent lifts the next try
             raise

@@ -1,0 +1,1 @@
+- revert-reopens-no-step: Decision `stalled-steps` closes a step on a merged `done` line. A later revert of that pull request reopens nothing. No incident yet. Seen: 2026-12-30 x1
