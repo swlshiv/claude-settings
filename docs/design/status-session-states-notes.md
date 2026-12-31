@@ -3,13 +3,17 @@
 Mockup: `status-session-states.html`. Screen: the hosted waiting page's Status tab, the Work in progress card.
 Designer kind: informed (the brief names no kind). Owner's words: "the statuses will actually load the live litems".
 
-Today's code is the default: `skills/waiting-page/page.html`, `sessionPart`, `sessionRow`, `sessionAge` and `liveWork`, read at
-f3dcc74992. The record drawn is decision `session-state-ref` on branch `lane/session-state-writer` (4218596a56). It is newer than the
-"blocked" and "state file" words in the plan's first draft.
+The code the mockup started from is `skills/waiting-page/page.html` at f3dcc74992: `sessionPart`, `sessionRow`, `sessionAge` and
+`liveWork`. The record drawn is decision `session-state-ref`, which is on main. It is newer than the "blocked" and "state file" words
+in the plan's first draft.
 
-**Today's page already draws a first version of every state in the brief.** It shows "Sessions not read" on the live page only because
-the Worker does not serve the list yet. So this mockup changes only what reads wrong with the writer's real records. The control
-Screen, Today shows the current page with the same records. The frame is a copy of what the real page drew in a browser.
+**The page at f3dcc74992 already drew a first version of every state in the brief.** It showed "Sessions not read" only because the
+Worker did not serve the list yet. The Worker serves it now (commit 6b120ae4f2, on main), and the page on lane/session-list-page
+(PR 6235) reads it. So this mockup changed only what read wrong with the writer's real records. The control screen, Today, shows the
+page at f3dcc74992 with the same records. The frame is a copy of what that page drew in a browser.
+
+Status: the picks of items 1 to 9 are in `skills/waiting-page/page.html` on lane/session-list-page (PR 6235). Item 10 is unchanged.
+Each pick's pixels are unchecked here. In the items, "today" means the page at f3dcc74992.
 
 Sizes: 390 and 1100, the brief's sizes. This repo's device list reads "unknown". Themes: light and dark.
 Deep links: `#s=full|unread|none|loading`, `&v=new|today`, `&p=fold|open|all`, `&f=list|view`, `&k=page|saved`, `&a=top|live`,
@@ -83,9 +87,9 @@ No item changes the spec or a ruling.
 ## For the builder
 
 - New CSS is the block `newcss` in the mockup. It adds no token.
-- `sessionRows` reads the refs' commit messages, not files. The plan's part 3, step 6 holds that work.
-- Tests that need new words in `tests/page.test.mjs`: the "reported no state" line. "No word since" and "Sessions not read" keep theirs.
-- "Usage or rate limit reached" is a guess at what `rate_limit` means here. Probe 3 has not run, so check it against a real failure.
+- The page reads the refs' commit messages, not files: `sessionRecord` and `liveSessions` in `page.html`. The plan's part 3, step 6 holds that work, and lane/session-list-page builds it.
+- Test words: the line reads "have no saved state" (test "one line counts the sessions that a live lease or an open pull names and that have no saved state" in `tests/page.test.mjs`). "No word since" and "Sessions not read" keep their tests.
+- "Usage or rate limit reached" is a guess at what `rate_limit` means here. Probe 3's result is not recorded in the plan, so check it against a real failure.
 
 ## Seen, not drawn
 

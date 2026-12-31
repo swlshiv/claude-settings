@@ -1,6 +1,6 @@
 # Plan: the hosted Status tab reads live work
 
-Status: part 1 built and deployed 00:29 CST Dec 31, 2026 (its Worker version and commit: `skills/waiting-page/host/README.md`, "The live program is"). Part 2 is built. Part 3: its records are built; the page's session reader reads a file tree, not refs (step 6 changes it); the writer, the sweep and the Worker's `list=sessions` are not built. Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
+Status: part 1 built and deployed 00:29 CST Dec 31, 2026 (its Worker version and commit: `skills/waiting-page/host/README.md`, "The live program is"). Part 2 is built. Part 3: its records are built, and the Worker's `list=sessions` is on main (commit 6b120ae4f2). Main's page reads one page of refs and names the state `blocked`. lane/session-list-page (PR 6235) makes the page read every page of refs, name the state `waiting`, and draw the rows and folds of step 6. The writer (`hooks/session_state.py`) and the sweep are not built on main; lane/session-state-save holds them. Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
 
 Refuter: refuter, 2026-12-30, revise (run a49581ac769f85256), on an earlier draft.
 
@@ -70,7 +70,7 @@ The scope follows triage's reading of the owner's ruling of 2026-12-30 22:48 CST
 2. In a cloud container, does a detached push finish after the turn ends? If not, the Stop save runs inline, with a bound.
 3. Does `StopFailure` fire at a usage limit? The docs list `rate_limit` but no usage value. Does `Interrupt` fire in the desktop app and in the cloud?
 4. What is `CLAUDE_CODE_ENTRYPOINT` in a cloud session, and in a judge's `claude -p` child? The child may inherit the session id and overwrite its parent's state.
-5. Does the GraphQL refs query return messages with the mail App's token on this private repo, and at what CPU cost? The Worker's median is 1.9 ms, but four measured minutes held a request over the 10 ms limit.
+5. Does the GraphQL refs query return messages with the read App's token on this private repo, and at what CPU cost? The Worker reads with the read App: `readApp` in `skills/waiting-page/host/core.mjs`, used by `/live` since commit 6c73821fba2. Only when no read App is set does `readApp` fall back to the mail App. The Worker's median is 1.9 ms, but four measured minutes held a request over the 10 ms limit.
 6. Does the mail cache survive when a cloud container is reclaimed? The design works either way. This probe only sets how often the fetch runs.
 7. On `UserPromptSubmit`, which input tells a typed prompt from a mail wake or a notice? The build reuses the feedback capture's test in `hooks/local_time.py`. This probe checks that the test tells them apart.
 8. Does `title_status.newest_title` in `hooks/title_status.py` (origin/main 04e856b4bf) return the current title in a cloud session and in the desktop app? The record's `code` comes from `title_status.code_of` on that title. Every `waiting` row depends on `code`.
@@ -89,8 +89,8 @@ A question box makes no save in this design, so its event is not probed.
    - Skip agents (`agent_id`), headless `claude -p` runs and an unset `MAILBOX_REPO`.
    - No save at `mail wait`. A new cloud lane's first save can fail. The Stop save repairs it.
 4. **Sweep.** In `janitor/sweep.py`, full run of the daily janitor run. Not in `hooks/daily_note.py`. Never in the cloud.
-5. **Worker.** `skills/waiting-page/host/core.mjs`, `core.test.mjs`, `host/README.md`. `list=sessions[&after=]` sends one GraphQL query to `MAILBOX_REPO` with the read App's token: `sessions: refs(refPrefix:"refs/heads/state/", first:100, after:…)`, with `pageInfo`, `name` and the commit `message`. The body passes on unread through `passOn`. Cost: one subrequest per page of 100, plus one token request when cold. Until the page reads these refs, it says "Sessions not read". This step needs the owner's deploy.
-6. **Page.** `skills/waiting-page/page.html`, `page.test.mjs`. `sessionRows` reads refs, and `liveSessions` follows every page through `liveList`. `leaseOf` reads the `local:` line, since the desktop app's session id differs from the CLI's uuid (`hooks/own_session.py` `local_session_id`). The page's `BLOCKED_OLD_MS` (line 7579) is 7 days. It becomes the waiting fold, counted from `since`. The page's state name `blocked` becomes `waiting`. Re-point `sessionsReply` in the tests, the one helper that knows the shape. Run skill `design-review`: a verdict at each size and theme.
+5. **Worker.** Built on main (commit 6b120ae4f2): `skills/waiting-page/host/core.mjs`, `core.test.mjs`, `host/README.md`. `list=sessions[&after=]` sends one GraphQL query to `MAILBOX_REPO` with the read App's token: `sessions: refs(refPrefix:"refs/heads/state/", first:100, after:…)`, with `pageInfo`, `name` and the commit `message`. The body passes on unread through `passOn`. Cost: one subrequest per page of 100, plus one token request when cold. Its deploy is not recorded in this plan.
+6. **Page.** Built on lane/session-list-page (PR 6235): `skills/waiting-page/page.html`, `page.test.mjs`. `sessionRecord` reads each ref's commit message, and `liveSessions` follows every page through `liveList`, up to `LIVE_PAGES` (20 pages of 100). `leaseOf` reads the `local:` line, since the desktop app's session id differs from the CLI's uuid (`hooks/own_session.py` `local_session_id`). The page's state name is `waiting`, and `sessionRow` counts a question's age from `since`. The fold of questions older than 7 days is `ASKED_LONG_MS` (7 days), counted from `since`, and it sits above the steps. The name `BLOCKED_OLD_MS` is gone. The design-review verdict is not recorded in this plan.
 7. **Merge and deploy.** Each PR on its own green run and review. The owner runs the deploy. After it, compare the tab with the live refs, and read Cloudflare's CPU figure for that minute.
 
 **Test cases.**
@@ -119,16 +119,11 @@ A question box makes no save in this design, so its event is not probed.
   - The cloud never sweeps.
 - Worker:
   - No key gets 401.
-  - The query goes to the mailbox repo with the mail token.
+  - The query goes to the mailbox repo with the read App's token.
   - The cursor is passed.
   - The body is unread.
   - A non-200 answer gets 502, with no token in the text.
   - Plain `/live` is unchanged.
-- Page, on a synthetic clock (`test-practices` P5):
-  - A `waiting` row whose `since` is 8 days old sits in its own named fold, with a count.
-  - A silent `working` row reads "no word since" after 2 hours, and leaves the count.
-  - 101 refs are all read. A failed second page reads "not read".
-  - A desktop lease joins through `local:`.
 
 **Unknown until probed:** all eight probes. The limits of the design are in decision `session-state-ref`.
 
