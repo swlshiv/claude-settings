@@ -3,10 +3,7 @@
 for the option lines of a question that is already on the waiting page. lint/report_guard.py and
 hooks/question_form.py read from here.
 
-A pick's numbered rule: inside numbered items, the words "option" and "way" count only in a closing question clause.
-That is the text that ends the last item with "?", after its last . ! ; : , or " - ". An indented closing question
-under the list counts too. Nothing else in a numbered item counts. Standard library only, so it still loads when question_form cannot import,
-and the pick is still refused."""
+Standard library only, so it still loads when question_form cannot import, and the pick is still refused."""
 
 import collections
 import re
@@ -112,46 +109,12 @@ _BARE_LINE_KEY = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*)?([A-F](?=[).]|\s*\()|[a-
 _TAGGED = re.compile(r"(?<![\w'])([A-F])\s*(?i:%s)" % LEAN_TAG)
 _BARE = re.compile(r"(?<![\w'(])([A-F])(?![\w'.])")
 _OR = re.compile(r"(?<![\w'])[A-F] or [A-F](?![\w'])")
+# A capital before `)` or `:` that opens a numbered item is a key too, as in "1. A) keep".
+_ITEM_KEY = re.compile(r"(?<!\S)(?:\*\*)?\d{1,2}[.)](?:\*\*)?\s+(?:\*\*)?(?:[Oo]ption\s+)?([A-F])(?=[):])")
 # Numbered items are often separate asks, and "A or B" is often plain text, so both count only with pick context: a
 # tag, a lettered key, or one of the pick words in the same item.
-_NUMBER = re.compile(r"(?:^|(?<=\s))(?:[-*+]\s+)?(\d{1,2})[.)](?=\s)")
+_NUMBER = re.compile(r"(?:^|(?<=\s))(?:[-*+]\s+)?(\d{1,2})[.)](?=\s)", re.M)
 _PICK_WORD = re.compile(r"\b(?:pick|options?|ways?|choose|recommended)\b", re.I)
-# Inside a numbered step these name a thing on a screen ("Click Options"), not a choice.
-_STEP_WORD = re.compile(r"\b(?:options?|ways?)\b", re.I)
-# What starts a new clause. The mark needs a space after it, so "v1.2" and "a:b" are not split.
-_CLAUSE_END = re.compile(r"[.!;:,](?=\s)| - ")
-
-
-def _outside_steps(lines):
-    """`lines` with the step words taken out of each numbered item. An item starts at a number at a line start, or at
-    a number inside a line that is 1 or follows the item before, so "PR 5. Two ways" starts none. A line indented
-    under an item is part of it. The step words count in one place only: a closing question clause. That is the text
-    that ends the last item with "?", after its last . ! ; : , or " - ". An indented question that closes the list is
-    part of the last item."""
-    kept, last, indent = list(lines), 0, None
-    final = []  # the text of each line of the last item
-    for row, line in enumerate(lines):
-        depth = len(line) - len(line.lstrip(" \t>"))
-        starts = []
-        for mark in _NUMBER.finditer(line):
-            number = int(mark.group(1))
-            if not line[:mark.start()].strip(" \t>") or number in (1, last + 1):
-                starts.append(mark)
-                last = number
-        if starts:
-            indent, begin = depth, starts[0].start()
-            final = [line[starts[-1].end():]]
-        elif indent is not None and depth > indent:
-            begin = 0
-            final.append(line[depth:])
-        else:
-            indent = None
-            continue
-        kept[row] = line[:begin] + _STEP_WORD.sub(" ", line[begin:])
-    closing = " ".join(final).rstrip(" \t*_")
-    if closing.endswith("?"):
-        kept.append(_CLAUSE_END.split(closing)[-1])
-    return "\n".join(kept)
 
 
 def offers_pick(section):
@@ -162,15 +125,15 @@ def offers_pick(section):
     lines = [TAG_AFTER_KEY.sub(r"\1", line) for line in section.splitlines()]
     letters = {o.key.upper() for o in options(lines, listed=True) if o.key.lower() in "abcdef"}
     letters |= {key.upper() for key in _BARE_LINE_KEY.findall(section)}
+    letters |= set(_ITEM_KEY.findall(section))
     tagged = set(_TAGGED.findall(section))
     letters |= tagged
     if tagged:
         letters |= set(_BARE.findall(section))
     if len(letters) >= 2:
         return True
-    numbers = {number for line in section.splitlines() for number in _NUMBER.findall(line)}
-    words = _outside_steps(section.splitlines()) if len(numbers) >= 2 else section
-    context = bool(tagged or letters or _PICK_WORD.search(words))
+    numbers = set(_NUMBER.findall(section))
+    context = bool(tagged or letters or _PICK_WORD.search(section))
     if _OR.search(section) and (context or numbers):
         return True
     return len(numbers) >= 2 and context

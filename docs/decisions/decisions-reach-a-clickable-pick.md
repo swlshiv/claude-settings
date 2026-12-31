@@ -14,13 +14,11 @@ Incident, named: on 2026-10-27 a degen session put "Two ways: A (my pick) ... B 
 
 **What counts as a pick with options.** `offers_pick` in `hooks/pick_options.py` holds it, and `section_offers_a_pick` in `lint/report_guard.py` reads it. It reads the Input Needed item only. `options` in the same file gives the keys and texts of a reply's options. The option lines of a question already on the waiting page are read by `CHAT_OPTION_LINE`, a separate reader in the same file with its own rules.
 
-- Two or more distinct letters A to F. A letter is a key at a line start (`A)`, `a)`, `a.`, `**a**)`, `A:`, `a - x`, `Option A:`, `A (my pick):`), a key in a run inside a line (`a) x b) y`), or a letter with a "(my pick)", "(recommended)" or "(pick)" tag. After a tagged letter, another bare capital letter A to F counts too.
+- Two or more distinct letters A to F. A letter is a key at a line start (`A)`, `a)`, `a.`, `**a**)`, `A:`, `a - x`, `Option A:`, `A (my pick):`), a key in a run inside a line (`a) x b) y`), a capital before `)` or `:` that opens a numbered item (`1. A) x`), or a letter with a "(my pick)", "(recommended)" or "(pick)" tag. After a tagged letter, another bare capital letter A to F counts too.
 - A colon or dash key counts only when keys a and b are both there, so lone `Q:` and `A:` lines are no pick.
 - A run inside a line starts at a, goes on to b and so on, and each key has its own text. So "a) or b)" is no pick. A `)` that closes a bracket, as in "(option a)", is no key.
 - Lowercase letters need no pick context: two `a)` and `b)` lines are a pick.
-- Two numbered items (`1.`, `2)`) count only with pick context: a tag, a lettered key, or one of the words pick, option, way, choose or recommended. Inside numbered items, the words option and way count only in a closing question clause. That is the text that ends the last item with "?", after its last `.` `!` `;` `:` `,` or " - ". An indented closing question under the list counts too. Nothing else in a numbered item counts, so numbered steps such as "Click Save. Then check the Options tab." pass. The phrase "A or B" (letters A to F) counts only with pick context or a numbered item, so "Does Q or A mode apply?" passes.
-
-Limit: numbered steps under a lead that says "option" or "way" still read as a pick.
+- Two numbered items (`1.`, `2)`) count only with pick context: a tag, a lettered key, or one of the words pick, option, way, choose or recommended. So "1. Approve the cap raise. 2. Confirm the date." (separate asks) passes. The phrase "A or B" (letters A to F) counts only with pick context or a numbered item, so "Does Q or A mode apply?" passes.
 
 One marker alone is not a pick. "You picked A on Oct 26; I went with it" quotes an earlier answer and passes. A plain ask with no options passes. A report with no Input Needed label passes.
 

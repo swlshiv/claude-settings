@@ -1,0 +1,1 @@
+- pick-guard-way-word: a plain ask with an inline numbered list and the word "way", "option" or "choose", such as "Is there a way to run 1. tests 2. lint?", reads as a pick (hooks/pick_options.py `offers_pick`). Decision: decisions-reach-a-clickable-pick. Fix: none — rare and harmless. Seen: 2026-12-31 x1
