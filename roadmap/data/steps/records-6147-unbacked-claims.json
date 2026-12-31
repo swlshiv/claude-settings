@@ -1,0 +1,13 @@
+{
+ "id": "records-6147-unbacked-claims",
+ "title": "Cite the claims the record judge marked unbacked after 6147",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "The record judge marked 11 claims with no cite on the records 6147 merged, so a reader cannot check them.",
+ "source": "Mac lane d93bb859, mail d304fed01d44, 21:47 CST Dec 30",
+ "note": "Held as a note: mostly docs/decisions/precompact-handoff.md item 16. Advisory, 0 stale. That lane changes no more of the record.",
+ "updatedAt": "2026-12-30T21:48:00-06:00"
+}
