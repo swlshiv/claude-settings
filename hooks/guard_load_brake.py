@@ -439,7 +439,9 @@ class StartHold:
     the record of the last build start: `began` (epoch seconds as text), `prog`, `pid` and `start`. While it is younger than
     LOAD_SHOWS_ROW, its process lives and it does not only wait for a simulator, the next build waits. Until it is LOAD_SETTLES_ROW old
     the larger of the 1-minute and 5-minute loads is judged by the Busy row, after that the 5-minute load. A reading, a limit or a
-    `began` that cannot be read holds nothing. `alive(last)` and `waits(pid)` are the queue's own reads."""
+    `began` that cannot be read holds nothing. `alive(last)` and `waits(pid)` are the queue's own reads. While it holds, `why` says
+    why, `until` ends the first wait line and `waited` ends a timeout: a hold for the build's load names the build, a hold for a
+    high load names the load."""
 
     def __init__(self, caller, alive, waits, read=None, read_new=None, say=_say_stderr, lift=None):
         self.caller, self.alive, self.waits, self.say = caller, alive, waits, say
@@ -447,7 +449,7 @@ class StartHold:
         self.read_new = read_new or read_new_load_per_cpu
         self.lift = lift or _owner_lift
         self.start = self.said = None
-        self.build = self.why = ""  # the build waited for, and the words that say why
+        self.why = self.until = self.waited = ""
         self.mode, self.cpu = MODE_NORMAL, False
 
     def stops(self, last):
@@ -460,10 +462,11 @@ class StartHold:
             new = self.read_new() if age < settles else None
             if age < 0 or per_cpu is None or (age < settles and new is None):
                 return False
-            self.build = "the build %s (pid %s)" % (last.get("prog") or "-", last.get("pid"))
-            ago = "%s started %.0f s ago" % (self.build, age)
+            build = "the build %s (pid %s)" % (last.get("prog") or "-", last.get("pid"))
             if age < shows and self.alive(last) and not self.waits(last.get("pid")):
-                self.why, self.mode, self.cpu = ago + " and its load does not show yet", MODE_NORMAL, False
+                self.why = "%s started %.0f s ago and its load does not show yet" % (build, age)
+                self.until, self.waited = "it", build + " to show its load"
+                self.mode, self.cpu = MODE_NORMAL, False
                 return True
             if new is not None and new > per_cpu:
                 per_cpu, span = new, "1-minute"
@@ -471,8 +474,11 @@ class StartHold:
             if verdict["action"] != "wait":
                 return False
             self.mode, self.cpu = verdict["mode"], True
-            self.why = "%s, and the CPU is over the load brake's limit (%s%s)" % (
-                ago, _cpu_text(per_cpu, "darwin", span), mode_note(self.mode))
+            self.why = "the CPU is over the load brake's limit (%s%s)" % (
+                _cpu_text(per_cpu, "darwin", span), mode_note(self.mode))
+            if age < settles:  # the build is still too young for the 5-minute load to show it, so it is named
+                self.why += " %.0f s after %s started" % (age, build)
+            self.until = self.waited = "the load to fall"
             return True
         except Exception:  # the brake's rule: a reading that fails holds nothing
             return False
@@ -482,7 +488,7 @@ class StartHold:
         now = time.monotonic()
         if self.said is None:
             self.start = self.said = now
-            text = "waiting: %s, %s waits for it" % (self.why, self.caller)
+            text = "waiting: %s, %s waits for %s" % (self.why, self.caller, self.until)
         elif now - self.said >= CPU_SAY_EVERY_S:
             self.said = now
             text = "still waiting: %s, %s has waited %.0f s so far" % (self.why, self.caller, now - self.start)

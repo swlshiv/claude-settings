@@ -199,7 +199,7 @@ def sim_lease_holds(session: str, udids: list) -> bool:
     keep = sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = True
-        lease = _nowindow.load_sim_lease()
+        lease = _nowindow.load_sim_lease(_HERE)
         held = {e["udid"].casefold() for e in lease.live_leases()
                 if session == e.get("session") and isinstance(e.get("udid"), str)}
     except Exception:

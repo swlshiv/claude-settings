@@ -865,12 +865,14 @@ def nested_start(args, cmd, held, wait_s):
     try:
         store = (GitStore(args.repo_dir or os.getcwd(), args.remote or "origin") if (args.repo_dir or args.remote)
                  else default_store())
-        host, entry = host_hash(), run_entry(host_hash())
+        host = host_hash()
+        entry = run_entry(host)
         while True:
             cells = store.read(host)
             outer = cells.get(held)
-            own = {entry["holder"], outer.entry.get("holder") if outer and outer.entry else None}
-            name, token, last = last_start(cells, host, own)
+            if outer and outer.entry:  # the start is the outer run's: it holds none of that run's later simulator builds
+                entry["holder"] = outer.entry.get("holder")
+            name, token, last = last_start(cells, host, {entry["holder"]})
             stopped = not lifted and last is not None and start.stops(last)
             if stopped:
                 lifted = start.lift()
@@ -879,7 +881,7 @@ def nested_start(args, cmd, held, wait_s):
             elif claim_start(store, name, token, entry, cmd):
                 return
             if time.monotonic() >= deadline:
-                raise Timeout(start.why or "another run is writing its start")
+                raise Timeout(start.why if stopped else "another run was writing its build start")
             time.sleep(max(0.0, min(store.poll_s, deadline - time.monotonic())))
     except (StoreUnread, Refused) as err:
         say("the store cannot be read (%s); starting with no hold" % " ".join(str(err).split()))
@@ -899,7 +901,7 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
     deadline = time.monotonic() + wait_s
     slot_names = [cell_name(host, str(n)) for n in range(1, nslots + 1)]
     waiter_names = [cell_name(host, "w%d" % k) for k in range(1, WAITER_CELLS + 1)]
-    ticket, my_key, told, marked = None, None, False, {}
+    ticket, my_key, told, marked = None, None, set(), {}
     hold, start = memory_hold(lifted or booted), start_hold()
     try:
         while True:
@@ -936,6 +938,7 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
                 if (my_key is None or theirs < my_key) and alive(cell.entry):
                     ahead = True
                     break
+            raced = False  # another run holds the start cell or wrote it first
             if not ahead and not held and not waiting_start:
                 claimed = False
                 for name in slot_names:
@@ -946,6 +949,7 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
                     if start and not claimed:
                         claimed = claim_start(store, start_name, start_token, entry, cmd)
                         if not claimed:
+                            raced = True
                             break  # another run is starting: judge its start at the next read
                     if store.take(name, {k: v for k, v in entry.items() if k != "seq"}, cell.token):
                         return Grant(name, "takeover" if dead else "taken")
@@ -954,8 +958,8 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
             if time.monotonic() >= deadline:
                 why = "memory pressure is critical; " if held else ""
                 if waiting_start:
-                    why += "waited for %s to show its load; " % start.build
-                raise Timeout(why + holders_text(cells, slot_names))
+                    why += "waited for %s; " % start.waited
+                raise Timeout(why + ("another run was writing its build start" if raced else holders_text(cells, slot_names)))
             if ticket is None:
                 seq = time.time_ns()
                 for name in waiter_names:
@@ -964,10 +968,12 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
                     if (cell.entry is None or not alive(cell.entry)) and store.take(name, mine, cell.token):
                         ticket, my_key, marked = name, (seq, entry["holder"]), flags
                         break
-            if not told and not held and not waiting_start:  # a held run has said its own line
-                told = True
+            line = "start" if raced else "slot"
+            if line not in told and not held and not waiting_start:  # a held run has said its own line
+                told.add(line)
                 unheld = [n for n in slot_names if cells.get(n, Cell(None, None)).entry is None or not alive(cells[n].entry)]
-                why = ("every slot is held (%s)" % holders_text(cells, slot_names) if not unheld else
+                why = ("another run is writing its build start, which is read again" if raced else
+                       "every slot is held (%s)" % holders_text(cells, slot_names) if not unheld else
                        "an earlier waiter takes the next free slot first (%d of %d slots free; %s)" % (
                            len(unheld), len(slot_names), holders_text(cells, slot_names)))
                 print("waiting: %s%s%s" % (why, "" if ticket else "; no ticket free, waiting unqueued", push_offer()), file=sys.stderr, flush=True)

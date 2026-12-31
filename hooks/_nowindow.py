@@ -164,9 +164,11 @@ def load_verdict():
     return _load_script("verdict", VERDICT_PATH)
 
 
-def load_sim_lease():
-    """bin/sim-lease as a module: the one loader for the guard (hooks/guard_simulator.py) and the compile queue."""
-    return _load_script("sim_lease", os.path.join(os.path.dirname(VERDICT_PATH), "sim-lease"))
+def load_sim_lease(hooks=None):
+    """bin/sim-lease as a module: the one loader for the guard (hooks/guard_simulator.py) and the compile queue. `hooks` is the
+    folder bin/ sits beside (guard_core.HOOKS_HOME), for a caller that may load this file from hooks/guard.d/<id>/."""
+    bin_dir = os.path.join(hooks, "..", "bin") if hooks else os.path.dirname(VERDICT_PATH)
+    return _load_script("sim_lease", os.path.join(bin_dir, "sim-lease"))
 
 
 # The disk stop's one home (decision machine-load-brake, a running job stops on a full disk): the words of the DISK line, the pattern
