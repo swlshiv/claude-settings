@@ -1,6 +1,6 @@
 # Concept: shared savings
 
-Built from commit 227d0a581043cb5d75a1fbb98e527047bd002cca
+Built from commit 2728b33beda161cb023dde8b7fea6b3f78f4073f
 
 Shared savings covers the owner's core idea: one shared home for each job, and a lesson learned in one place reaching every place it applies. Each member is a record that sets the idea, the prior-work search, or the three reads every check surface uses (prior work by depth, a ruling with a home, the concept index). Also see: `docs/map/homes.md` (the list of capability homes), roadmap step `shared-job-finder` (the cross-repo copy finder), roadmap step `culture-as-concepts-not-patterns` (the owner's culture item, needs an owner session), and the practice records `test-practices` and `merge-practices`, which hold the lessons the closed shivpedia plan would have collected (see `shared-savings-every-surface`). The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -20,7 +20,7 @@ Shared savings covers the owner's core idea: one shared home for each job, and a
 <!-- concept-rulings:begin -->
 Built from store commit d4592b5e9eeb74283333ddc5e0a4df59ed93a7a1
 
-Built from records commit 227d0a581043cb5d75a1fbb98e527047bd002cca
+Built from records commit 2728b33beda161cb023dde8b7fea6b3f78f4073f
 
 - record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner confirmed the summary this outline comes from.` — shared-savings-mandate, no step
 - record, no date: Every check surface uses the same three savings reads, ruling text: `Lane's design, kept by the owner (item 1131): Every check surface calls the same three reads at its own moment: prior work by depth, a ruling with a home record…` — shared-savings-every-surface, no step
