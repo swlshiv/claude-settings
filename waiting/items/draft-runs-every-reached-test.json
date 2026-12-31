@@ -1,7 +1,7 @@
 {
   "added": "2026-12-30T20:30:00-06:00",
   "alone": true,
-  "context": "Goal: fewer pull requests thrown out of the merge queue, with no test dropped.\nProblem (rule): in 17 of 36 real queue breaks the draft had found the failing test and skipped it, so should drafts run it, which your Dec 13 ruling leaves to the queue?\nBased on (notes): debt reached-suite-red-in-queue counts 17 of 36 real breaks from Dec 25 to 30.\nBased on (ruling): decisions/draft-until-reviewed (2026-12-13) keeps reached tests that are not edited off drafts.\nDeparts from: main leaves a reached, unedited test to the merge queue \u2014 a draft runs it too, on Linux.\nWaiting on: the wider draft run; the CI speed lane acts next.\nDoes something come out elsewhere? Yes, from drafts: an edited test can now run twice on Linux in one draft (128 of the last 400 merges), and the second run is removed whichever you pick.\nThe merge queue keeps its full run, because other changes land in between. Nothing here runs on your computer.\nThe old 4 minute line is gone, because it was a fixed limit: long tests are split over more jobs instead.",
+  "context": "Goal: fewer pull requests thrown out of the merge queue, with no test dropped.\nProblem (rule): in 17 of 36 real queue breaks the draft had found the failing test and skipped it, so should drafts run it, which your Dec 13 ruling leaves to the queue?\nBased on (notes): debt reached-suite-red-in-queue counts 17 of 36 real breaks from Dec 25 to 30.\nBased on (ruling): decisions/draft-until-reviewed (2026-12-13) keeps reached tests that are not edited off drafts.\nDeparts from: main leaves a reached, unedited test to the merge queue \u2014 a draft runs it too, on Linux.\nWaiting on: the wider draft run; the CI speed lane acts next.\nDoes something come out elsewhere? Yes, from drafts: an edited test can now run twice on Linux in one draft (128 of the last 400 merges), and the second run is removed whichever you pick.\nThe merge queue keeps its full run, because other changes land in between. Nothing here runs on your computer.\nThe old 4 minute line is gone, because it was a fixed limit: long tests are split over more jobs instead.\nFigures from the CI speed lane, Dec 30, long tests split: with tests reached by changed code and docs, the new jobs end at 14.2 minutes in the middle case and 23.7 for the slowest fifth, at 85 and 142 runner minutes. With code alone: 11.4 and 19.7 minutes, 49 and 118 runner minutes. A whole draft waits 17.8 and 22.4 minutes today (127 drafts). The job times are a floor: they assume even jobs and no set-up time.",
   "home": "step draft-runs-reached-tests",
   "kind": "decision",
   "n": 1481,
@@ -12,8 +12,8 @@
       "id": "yes",
       "key": "a",
       "label": "Yes",
-      "lose": "GitHub uses more runner time and some drafts finish later, by an amount not yet measured well.",
-      "source": "unmeasured: checked the lane's replay; it is not filed and a second replay disagreed"
+      "lose": "Each draft uses about 85 more runner minutes in the middle case, and the slowest fifth wait at least 24 minutes against 22 today.",
+      "source": "(measured 2026-12-30, CI speed lane replay: new jobs end 14.2 and 23.7 min; a whole draft today 17.8 and 22.4 min)"
     },
     {
       "gain": "Drafts stay as light as now.",
