@@ -1454,7 +1454,7 @@ def record_origin(c, tip=fixture.STORE_REF, reachable=True):
     c.git("remote", "add", "origin", url)
     os.makedirs(os.path.join(c.repo, ".claude"), exist_ok=True)
     with open(os.path.join(c.repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
-        json.dump({"roadmap": {"github": LANE_REPO}}, handle)
+        json.dump({"kinds": {}, "roadmap": {"github": LANE_REPO}}, handle)
 
 
 def fill_case(c, rulings=None, why=STEP_WHY):
