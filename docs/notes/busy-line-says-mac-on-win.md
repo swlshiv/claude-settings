@@ -1,1 +1,1 @@
-- busy-line-says-mac-on-win: 01:23 CST Dec 31, review of PR 6194: `ready_busy_text` (`merge/merge_ready_pass.py`) says "the Mac" and "5-minute load" on a busy Windows machine, where the number is the run queue per CPU.
+- busy-line-says-mac-on-win: 01:23 CST Dec 31, review of PR 6194: `ready_busy_text` (`merge/merge_ready_pass.py`) says "the Mac" and "5-minute load" on a busy Windows machine, where the number is the run queue per CPU. Seen: 2026-12-31 x1
