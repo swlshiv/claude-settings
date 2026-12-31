@@ -195,7 +195,7 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
     page.requested.push(url);
     if (url === ORIGIN || (host && host.served && url.startsWith(ORIGIN + "?"))) return host && host.served ? host.page(r) : r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
     if (host && host.served && /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) return host.font(r);
-    if (host && /^(state|status|send|undo|mail|design|repos)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
+    if (host && /^(state|status|send|undo|mail|design|repos|live)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
     return r.abort();
   });
   await page.addInitScript(() => { new MutationObserver(() => { const w = document.querySelector(".dfitwrap"); if (w && window.__firstFit === undefined) window.__firstFit = w.getBoundingClientRect().height; }).observe(document, { childList: true, subtree: true }); });
