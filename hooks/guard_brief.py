@@ -15,9 +15,9 @@ Rule index:
                    branch. So does any step or ruling name when the shared record cannot be read, and any ruling name
                    when no shared home is found. A name in a fence, an indented block or an HTML comment is not judged.
                    A failed read or fetch passes, and so do a repo with no record branch here, `Step: none`, a plan
-                   label, a line that ends in a period, a `Lane brief:` slug, a brief that may name another repo (a repo,
-                   checkout or worktree line, a path, a URL or an `owner/name` word), a cloud start on another repo and
-                   a blind, refuter or audit brief. An override lifts it. (decision lane-brief-from-step)
+                   label, a bare name that ends in a period, a `Lane brief:` slug, a brief that may name another repo
+                   (a repo, checkout or worktree line, a path, a URL or an `owner/name` word), a cloud start on another
+                   repo and a blind, refuter or audit brief. An override lifts it. (decision lane-brief-from-step)
 """
 # INSTALL_ID = "uninstalled"
 
@@ -610,8 +610,9 @@ def _is_record_name(root, name):
                 record = "%s/%s.md" % (folder, name)
                 if os.path.isfile(os.path.join(repo, record)) or ruled_store.ref_holds(repo, ruled_store.MAIN_REF, record):
                     return True
-            at_main = ["CLAUDE.md", ".claude/CLAUDE.md"] + ruled_store.ref_files(repo, ruled_store.MAIN_REF,
-                                                                                  ".claude/rules")
+            at_main = ["CLAUDE.md", ".claude/CLAUDE.md"]
+            for folder in (".claude/rules", "output-styles"):
+                at_main += ruled_store.ref_files(repo, ruled_store.MAIN_REF, folder)
             texts = list(ruled_store.blob_texts(repo, ruled_store.MAIN_REF, at_main).values())
             on_disk = [os.path.join(repo, "CLAUDE.md"), os.path.join(repo, ".claude", "CLAUDE.md")]
             on_disk += glob.glob(os.path.join(repo, "output-styles", "*.md"))
