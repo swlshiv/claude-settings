@@ -625,7 +625,7 @@ def checkin_wait_minutes(inp, when, default_tz=None):
 
 def checkin_delay(use, when):
     """The seconds a check-in call set at epoch seconds `when` waits before it fires, from its own input (checkin_wait_minutes:
-    delaySeconds, delay_minutes as a number or a string of digits, an `at` time), never below 0; else None. A check-in whose
+    delaySeconds, delay_minutes as a number or a string of digits, an `at` or `run_once_at` time), never below 0; else None. A check-in whose
     input gives none of these (a cron expression, say) has no readable fire time here; queued_send_cleared reads a one-time
     CronCreate's fire time from its result (cron_fire_time)."""
     inp = use.get("input")

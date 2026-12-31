@@ -1,0 +1,1 @@
+- status-build-reads-open-pulls: the automatic status build reads GitHub's open pulls when GH_TOKEN or GITHUB_TOKEN is set (`open_pulls_rest` in `skills/roadmap/build.py`, called from `upkeep`). It costs N // 100 + 1 calls per run and keeps none of the list beyond one upkeep row (branch lane/status-file-build). Seen: 2026-12-30 x1

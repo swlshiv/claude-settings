@@ -1,0 +1,1 @@
+- wait-assert-names-it-ambiguous: `skills/ios-apps/SKILL.md` line 189 says the assert around a wait has a message that names it. The word can mean the wait or the assert, so a writer may name the wrong one in that message. Seen: 2026-12-30 x1

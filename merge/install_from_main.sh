@@ -11,8 +11,9 @@
 #
 # The move never exposes a mix (merge-reinstalls-from-main). The new pin commit is checked out
 # in a fresh worktree <clone>-live-<commit>, and <clone>-live becomes a link to it by one rename of
-# the link. A reader that loads through the ~/.claude links sees the old tree or the new one. The
-# old worktree stays until the next move. The first move from a plain <clone>-live directory (as
+# the link. A reader that loads through the ~/.claude links sees the old tree or the new one. A tool
+# fixes its folder when it starts and can wait for hours, so an old worktree stays while a process that
+# started from it is alive (record_holds, prune_trees). The first move from a plain <clone>-live directory (as
 # install.sh makes it) renames that directory to <clone>-live-<its commit> first; between the two
 # renames the path is absent for a moment, and a guard load retries through that.
 # Without symlink rights the pinned checkout is switched in place (git switch --detach), which
@@ -195,7 +196,42 @@ switch_in_place() {
     || fail "cannot move the pinned checkout $pin to main: $err; fix that (git -C \"$pin\" status), then run merge/install_from_main.sh"
 }
 
-# Removes the <clone>-live-<12 hex> worktrees except $1 (the new one) and $2 (the one before it).
+# The running processes, one line each: pid, start time (five words), command. Returns 1 when ps cannot say. The text
+# holds other processes' arguments, so it is matched and never printed or stored.
+list_processes() {
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) echo windows ;;   # Git Bash ps lists no native process and takes no -o: nothing is held there
+    *) TZ=UTC0 LC_ALL=C ps -axww -o pid=,lstart=,command= 2>/dev/null ;;
+  esac
+}
+
+# Reads list_processes lines and prints "pid start" for each tool started through a link: the pin link, or a tool
+# folder of the config dir. Such a command does not name the sha folder it runs from.
+link_starts() {
+  while read -r pid d1 d2 d3 d4 d5 cmd; do
+    case "$cmd" in
+      *"$pin/"*|*"$CLAUDE_DIR/bin/"*|*"$CLAUDE_DIR/hooks/"*|*"$CLAUDE_DIR/janitor/"*|*"$CLAUDE_DIR/lint/"*|*"$CLAUDE_DIR/skills/"*)
+        printf '%s %s %s %s %s %s\n' "$pid" "$d1" "$d2" "$d3" "$d4" "$d5" ;;
+    esac
+  done
+}
+
+# Records in $HOLDS/<12 hex> the processes that can run from the worktree $1, which the link has just left: the tools
+# running now ($AFTER), less those that ran before the switch that made $1 live ($HOLDS/before), which started from an
+# older tree. $HOLDS/before then takes this switch's list ($BEFORE). Sets TOOLS. Returns 1 when it cannot be written.
+HOLDS="$CLAUDE_DIR/state/pin-holds"
+record_holds() {
+  mkdir -p "$HOLDS" 2>/dev/null || return 1
+  TOOLS=$(link_starts <<<"$AFTER")
+  new="$TOOLS"
+  [ ! -f "$HOLDS/before" ] || new=$(grep -vxF -f "$HOLDS/before" <<<"$TOOLS")
+  # Real lines only: an empty line would match an empty $TOOLS in prune_trees and keep the tree for good.
+  [ -z "$new" ] || printf '%s\n' "$new" >> "$HOLDS/${1##*-}" || return 1
+  [ -z "$BEFORE" ] || link_starts <<<"$BEFORE" > "$HOLDS/before"
+}
+
+# Removes the <clone>-live-<12 hex> worktrees except $1 (the new one), $2 (the one before it), one a running command
+# names ($AFTER) and one whose recorded process is still running ($HOLDS, $TOOLS).
 # One that cannot be removed stays; the next move tries again.
 prune_trees() {
   git worktree list --porcelain | sed -n 's/^worktree //p' | while IFS= read -r w; do
@@ -204,9 +240,11 @@ prune_trees() {
     [ "${#s}" = 12 ] && [ -z "${s//[0-9a-f]/}" ] || continue
     [ "$(canon "$w")" = "$(canon "$1")" ] && continue
     [ -n "$2" ] && [ "$(canon "$w")" = "$(canon "$2")" ] && continue
+    case "$AFTER" in *"$w/"*) continue ;; esac
+    ! grep -qxF -f "$HOLDS/$s" <<<"$TOOLS" 2>/dev/null || continue
     restore_reordered_settings "$w"
     [ -z "$(git -C "$w" status --porcelain --untracked-files=no 2>/dev/null)" ] || continue   # never drop a tree with tracked changes
-    git worktree remove -f -f "$w" >/dev/null 2>&1
+    git worktree remove -f -f "$w" >/dev/null 2>&1 && rm -f "$HOLDS/$s"
   done
 }
 
@@ -249,12 +287,13 @@ move_pin() {
       fi
     fi
   fi
+  BEFORE=$(list_processes) || BEFORE=""   # before the rename
   if [ -e "$pin" ] && [ ! -L "$pin" ]; then
     switch_in_place   # could not rename it
   elif ! point_at "$tree"; then
     [ -e "$pin" ] || fail "cannot link $pin to $tree; make $pin by hand (git worktree add --detach $pin main), then run merge/install_from_main.sh"
     switch_in_place
-  else
+  elif AFTER=$(list_processes) && record_holds "$prev"; then   # with no process list, no tree is removed
     prune_trees "$tree" "$prev"
   fi
 }

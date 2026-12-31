@@ -530,11 +530,14 @@ await test('R2-2 isSecretPath flags more secret file names', () => {
   for (const p of [
     '.envrc', 'prod.env', '.git-credentials', '_netrc', '.pypirc', 'terraform.tfvars', '.htpasswd',
     'application_default_credentials.json', 'key.ppk', 'signing.asc',
+    'terraform.tfstate', 'infra/Prod.TFSTATE', 'terraform.tfstate.backup', 'x.tfstate.1700000000.backup',
+    '.kube/config', 'home/u/.kube/config', 'C:\\u\\.kube\\config', 'kubeconfig', 'deploy/kubeconfig',
+    'wp-config.php', 'site/wp-config.php', 'AuthKey_ABC123DEFG.p8', 'keys/signing.p8',
   ]) assert.equal(f(p), true, p)
 })
 await test('R2-2 isSecretPath does not flag names that only look like secrets', () => {
   const f = need('isSecretPath')
-  for (const p of ['credentials.ts', 'credentials.test.js', '.env.example', '.env.sample', '.env.template', 'environment.md', 'keyboard.ts']) {
+  for (const p of ['credentials.ts', 'credentials.test.js', '.env.example', '.env.sample', '.env.template', 'environment.md', 'keyboard.ts', 'config', 'src/config', 'kube/config', 'wp-config-sample.php', 'terraform.md', 'docs/terraform.md']) {
     assert.equal(f(p), false, p)
   }
 })
@@ -550,7 +553,8 @@ await test('R2-2 a quoted rename source is unquoted before the check', () => {
 // R2-3 body shapes: flagged; prose and key-like names not flagged.
 await test('R2-3 looksSecret flags more key shapes under an innocent name', () => {
   const f = need('looksSecret')
-  for (const body of [STRIPE, ASIA, JWT, PG_URL, BEARER, AIZA, PGP, 'API_KEY=abcdef1234567890', 'SECRET_KEY: "abcdefghijkl"', 'password = "longvalue"']) {
+  for (const body of [STRIPE, ASIA, JWT, PG_URL, BEARER, AIZA, PGP, 'API_KEY=abcdef1234567890', 'SECRET_KEY: "abcdefghijkl"', 'password = "longvalue"',
+    'ENCRYPTION_KEY=abcdef1234567890', 'ENCRYPTION_KEY: "abcdefghijkl"', 'ENCRYPTION_KEY = \'abcdef1234567890\'  # prod']) {
     assert.equal(f(fileDiff('notes.txt', body)), true, body.slice(0, 24))
   }
 })
@@ -693,6 +697,7 @@ await test('R3-2 looksSecret does not flag const API_KEY = process.env.API_KEY, 
   const f = need('looksSecret')
   assert.equal(f('+const API_KEY = process.env.API_KEY;'), false)
   assert.equal(f('+api_key_name = "name"'), false)
+  for (const line of ['+const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY;', '+ENCRYPTION_KEY=12345678', '+ENCRYPTION_KEY=short']) assert.equal(f(line), false, line)
 })
 
 // R3-3 git argv: no textconv, no external diff, no fsmonitor command.

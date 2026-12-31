@@ -1,0 +1,1 @@
+- reply-judge-stray-code-word: The comment at hooks/test_reply_judge.py line 1362 ends with a stray word, "Code". Verified on main. Seen: 2026-12-30 x1
