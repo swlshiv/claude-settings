@@ -328,8 +328,9 @@ fixed-wait: a warning group: `strict` and `parent` print its findings and count 
   tree with a fixed wait, one item per file with the count per category and the first line. lint/find_time_pinned.py
   chooses the files and judges them, and the group grades what its `--check` fails on (CHECK_FAILS): a `sleep`, an
   `elapsed-assert` or a `retry`; and a `ui-wait`, a UI wait whose bound is not `UIWait.hang` (the finder's docstring
-  says which waits are UI waits), which `--check` allows. A hang guard (`wait-cap`, `test-cap`) and a finding that `time-pinned-ok` keeps are
-  no gap. A file it cannot read makes the group unknown unless a gap stands. A child where it reads no file is n/a.
+  says which waits are UI waits), which `--check` allows; and a `wait-cap` whose bound is a number the file writes
+  (`own_bound`), which `--check` allows too. Another hang guard (`wait-cap`, `test-cap`) and a finding that
+  `time-pinned-ok` keeps are no gap. A file it cannot read makes the group unknown unless a gap stands. A child where it reads no file is n/a.
 stale-cites: a cite in a tracked .md file that no longer holds, by lint/stale_cites.py `scan_tree` at the child's HEAD,
   one `  <file> line <n>: gap - ...` line each. Counted: a line anchor past its file (STALE004), and a dead path whose
   new place is known (STALE003 <cite> moved to <path>): git renamed it there, or the one tracked file of its name holds
@@ -6936,9 +6937,9 @@ def probe_fixed_wait(root):
     except ValueError:
         raise CannotRun("find_time_pinned.py: %s" % one_line(out.getvalue()))
     waits = {}  # path -> the findings that the group grades
-    graded = finder.CHECK_FAILS + (finder.UI_WAIT,)
+    graded = finder.CHECK_FAILS + (finder.UI_WAIT, "wait-cap")
     for finding in found["findings"]:
-        if finding["category"] in graded:
+        if finding["category"] in graded and (finding["category"] != "wait-cap" or finding.get("own_bound")):
             waits.setdefault(finding["path"], []).append(finding)
     lines = []
     for rel, hits in sorted(waits.items()):
