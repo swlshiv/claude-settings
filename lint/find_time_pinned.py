@@ -20,9 +20,10 @@ This tool lists the ones that do. It fixes none, and it writes nothing. Each fin
 - wait-cap: a fixed time bound on a wait for a condition or a child process, or the poll interval of such
   a capped wait loop (a hang guard).
   Kept apart because it may be fine. The plan decides case by case. A JS do-while or Swift repeat-while whose
-  closing test compares a clock is one, on the line of its `while`. `--json` marks `own_bound` on a wait-cap whose
-  bound is a number the file writes (a literal, a name bound to one, or a clock plus one). A shared bound, a poll
-  interval and a JS parameter default are not marked.
+  closing test compares a clock is one, on the line of its `while`; so is a `while` or `for` whose head test
+  compares a clock with the file's own number. `--json` marks `own_bound` on a wait-cap whose bound is a number
+  the file writes (a literal, a name, class constant or parameter default bound to one, or a clock plus one). A
+  shared bound, a poll interval, a runner config's limit and `UIWait.swift` are not marked.
 - ui-wait: a UI wait whose bound is not exactly `UIWait.hang`, the one shared hang bound. `waitForExistence(timeout:)`
   and `waitForNonExistence(timeout:)` are UI waits in any Swift file. `wait(for:timeout:)`, `XCTWaiter().wait` and
   `fulfillment(of:timeout:)` are UI waits in a file whose code names `XCUI...` or that lies under a folder whose name
@@ -866,16 +867,17 @@ class Lang:
 
 class Loop:
     """One `for`, `while`, `repeat` or `do` loop: the span of its body, the terms of its tests, whether its header
-    counts to a bound, whether it has no test at all (`for (;;)`, `while true`), and where the `while` of a test
-    that closes the loop stands."""
+    counts to a bound, whether it has no test at all (`for (;;)`, `while true`), where the `while` of a test that
+    closes the loop stands, and where the keyword of a test that opens it stands."""
 
-    def __init__(self, body, terms, counted=False, endless=False, closing=None):
-        self.body, self.terms, self.counted, self.endless, self.closing = body, terms, counted, endless, closing
+    def __init__(self, body, terms, counted=False, endless=False, closing=None, head=None):
+        self.body, self.terms, self.counted, self.endless = body, terms, counted, endless
+        self.closing, self.head = closing, head
 
 
-def test_loop(m, body, terms, closing=None):
+def test_loop(m, body, terms, closing=None, head=None):
     """The Loop of a `while` test."""
-    return Loop(body, terms, endless=all(m[a:b].strip() == "true" for a, b in terms), closing=closing)
+    return Loop(body, terms, endless=all(m[a:b].strip() == "true" for a, b in terms), closing=closing, head=head)
 
 
 def block_at(m, i, end):
@@ -907,7 +909,7 @@ def js_loops(m):
         word, i = kw.group(1), kw.end()
         if word == "do":
             body = block_at(m, i, len(m))
-            tail = re.compile(r"\s*\}?\s*while\s*\(").match(m, body[1])
+            tail = re.compile(r"[\s;]*\}?\s*while\s*\(").match(m, body[1])
             if tail:
                 close = find_close(m, tail.end() - 1)
                 at = m.index("while", body[1])
@@ -919,7 +921,7 @@ def js_loops(m):
             continue
         body = block_at(m, close + 1, len(m))
         if word == "while":
-            loops.append(test_loop(m, body, split_top(m, i + 1, close, ("&&", "||"))))
+            loops.append(test_loop(m, body, split_top(m, i + 1, close, ("&&", "||")), head=kw.start()))
             continue
         parts = m[i + 1:close].split(";")
         if len(parts) != 3:
@@ -932,7 +934,7 @@ def js_loops(m):
         counter = re.compile(r"(?<![\w$.])%s(?![\w$])" % re.escape(var.group(1))) if var else None
         rest = [t for t in terms if t not in counted and m[t[0]:t[1]].strip()  # `i < n` is the count, no condition
                 and not (counter and counter.search(m, *t) and comparisons(m, *trimmed(m, *t)))]
-        loops.append(Loop(body, rest, bool(counted), endless=not parts[1].strip()))
+        loops.append(Loop(body, rest, bool(counted), endless=not parts[1].strip(), head=kw.start()))
     return loops
 
 
@@ -976,7 +978,7 @@ def swift_loops(m):
             continue
         body = block_at(m, brace, len(m))
         if word == "while":
-            loops.append(test_loop(m, body, split_top(m, i, brace, ("&&", "||", ","))))
+            loops.append(test_loop(m, body, split_top(m, i, brace, ("&&", "||", ",")), head=kw.start()))
             continue
         where = re.compile(r"\bwhere\s+").search(m, i, brace)
         terms = split_top(m, where.end(), brace, ("&&", "||")) if where else []
@@ -1087,63 +1089,131 @@ class Polls:
         return condition and (cap or ((held or loop.endless) and stops))
 
 
-_WRAPPED = re.compile(r"(?:Duration)?\s*\.\s*(?:seconds|milliseconds|microseconds|nanoseconds)\s*\((.*)\)", re.S)
+_WRAPPED = re.compile(r"(?:(?:(?:Duration)?\s*\.\s*(?:seconds|milliseconds|microseconds|nanoseconds)|TimeInterval)"
+                      r"\s*\(|Date\s*\(\s*timeIntervalSinceNow\s*:)(.*)\)", re.S)
 _ADDED = re.compile(r"(?:\+|addingTimeInterval\s*\(|advanced\s*\(\s*by\s*:)\s*(\.?[\w$.]+(?:\s*\([^()]*\))?)")
 _NAMED = re.compile(r"(?:(?:self|Self|this)\s*\.\s*)?([A-Za-z_$][\w$]*)")
+_MEMBER = re.compile(r"([A-Z]\w*)\s*\.\s*([A-Za-z_]\w*)")
+_JS_AFTER_PARAMS = re.compile(r"\s*(?::\s*[\w$.<>\[\]| ]+?)?\s*(=>|\{)")
+_JS_ONE_PARAM = re.compile(r"(?<![\w$.])([A-Za-z_$][\w$]*)\s*=>")
+_JS_PARAM = re.compile(r"\s*(?:\.\.\.)?\s*([A-Za-z_$][\w$]*)\s*\??\s*(?::[^=]*)?(?:=(.*))?", re.S)
+_JS_PATTERN_NAME = re.compile(r"([A-Za-z_$][\w$]*)\s*(?:=\s*([^,}\]]+?))?\s*(?=[,}\]])")
+
+
+def js_params(m):
+    """(body start, body end, {parameter name: its default, or None}) of each function, method and arrow of the
+    masked m."""
+    found, closes = [], bracket_pairs(m)[0]
+
+    def add(body_at, params):
+        a, b = block_at(m, body_at, len(m))
+        found.append((a, b, params))
+
+    for hit in re.finditer(r"\(", m):
+        close = closes.get(hit.start(), -1)
+        after = _JS_AFTER_PARAMS.match(m, close + 1) if close >= 0 else None
+        if not after:
+            continue
+        word = re.search(r"[\w$]+\s*$", m[max(0, hit.start() - 40):hit.start()])
+        if after.group(1) == "{" and word and word.group().strip() in _JS_CONTROL:
+            continue
+        params = {}
+        for a, b in split_args(m, hit.end(), close):
+            if m[a:b].lstrip().startswith(("{", "[")):
+                params.update((n.group(1), n.group(2)) for n in _JS_PATTERN_NAME.finditer(m, a, b))
+                continue
+            param = _JS_PARAM.fullmatch(m, a, b)
+            if param:
+                params[param.group(1)] = (param.group(2) or "").strip() or None
+        add(after.start(1) if after.group(1) == "{" else after.end(), params)
+    for hit in _JS_ONE_PARAM.finditer(m):
+        add(hit.end(), {hit.group(1): None})
+    return found
 
 
 class Bounds:
     """Whether a wait's bound in a masked JS or Swift text is a number the file writes: a literal, a name the file
     binds to one, or a deadline that adds one to a clock. A name defined elsewhere is a shared bound. `funcs` are
-    the Swift functions, whose parameter defaults also bind a name."""
+    the functions, or a call that reads them: their parameters shadow an outer name and their defaults bind one."""
 
     def __init__(self, lang, decl_re, funcs=()):
         self.lang, self.decl_re, self.funcs, self.decls = lang, decl_re, funcs, None
 
-    def written(self, expr, use, seen=()):
+    def written(self, expr, use, deadline=False, seen=()):
+        """`deadline` says that expr is the clock reading a compare runs up to, so `start + N` needs no clock call."""
         expr = expr.strip()
         if is_num(expr, True):
             return True
         wrapped = _WRAPPED.fullmatch(expr)
         if wrapped:
-            return self.written(wrapped.group(1), use, seen)
-        named = _NAMED.fullmatch(expr)
-        if named:
-            name = named.group(1)
-            value = None if name in seen else self.value(name, use)
-            return value is not None and self.written(value, use, seen + (name,))
+            return self.written(wrapped.group(1), use, deadline, seen)
+        named, member = _NAMED.fullmatch(expr), _MEMBER.fullmatch(expr)
+        if named or member:
+            name = named.group(1) if named else member.group(2)
+            key = name if named else expr
+            if key in seen:
+                return False
+            value = self.value(name, use) if named else self.member(member.group(1), name)
+            return value is not None and self.written(value, use, deadline, seen + (key,))
         added = _ADDED.findall(expr)
-        return (bool(added) and bool(self.lang.clock_re.search(expr) or _DOT_NOW.search(expr))
-                and all(self.written(x, use, seen) for x in added))
+        return (bool(added) and (deadline or bool(self.lang.clock_re.search(expr) or _DOT_NOW.search(expr)))
+                and all(self.written(x, use, False, seen) for x in added))
 
-    def value(self, name, use):
-        """The text bound to `name` as seen from `use`, or None."""
-        around = [f for f in self.funcs if f[0] < use < f[1] and name in f[2]]
-        if around:
-            return max(around)[2][name]
+    def declared(self):
         if self.decls is None:
             found = declarations(self.lang.m, self.decl_re)
             ranges = block_ranges(self.lang.m, [d[1] for d in found])
             self.decls = [(n, ranges[pos], pos, a, b) for n, pos, a, b in found]
-        seen = [d for d in self.decls if d[0] == name and d[1][0] <= use < d[1][1]]
-        if not seen:
-            return None
-        _, _, _, a, b = max(seen, key=lambda d: (d[1][0], d[2] < use, d[2]))
-        return self.lang.m[a:b]
+        return self.decls
 
-    def closing_caps(self, hits, loops):
-        """List each loop whose closing test compares a clock: a wait-cap on the line of its `while`."""
+    def value(self, name, use):
+        """The text bound to `name` as seen from `use`, or None."""
+        if callable(self.funcs):  # read once, and only for a file that bounds a wait by a name
+            self.funcs = self.funcs()
+        around = max((f for f in self.funcs if f[0] <= use < f[1] and name in f[2]), default=None,
+                     key=lambda f: f[0])
+        seen = [d for d in self.declared() if d[0] == name and d[1][0] <= use < d[1][1]]
+        best = max(seen, key=lambda d: (d[1][0], d[2] < use, d[2])) if seen else None
+        if around and (best is None or best[1][0] < around[0] - 1):
+            return around[2][name]
+        return None if best is None else self.lang.m[best[3]:best[4]]
+
+    def member(self, type_name, name):
+        """The text that the type `type_name` of this file binds to its member `name`, or None."""
         m = self.lang.m
+        head = r"(?<![\w$.])(?:struct|class|enum|extension|actor)\s+%s(?![\w$])[^{}]*\{" % re.escape(type_name)
+        for hit in re.finditer(head, m):
+            close = find_close(m, hit.end() - 1)
+            for n, block, _, a, b in self.declared():
+                if n == name and hit.end() - 1 <= block[0] <= hit.end() and block[1] >= close:
+                    return m[a:b]
+        return None
+
+    def own_compare(self, a, b, use):
+        """True when the ordering compare m[a:b] of a clock runs up to a number the file writes. The side that
+        calls the clock is the reading, so only the other side is its bound."""
+        m = self.lang.m
+        a, b, _ = unwrap(m, a, b)
+        at, op = next((at, op) for at, op in comparisons(m, a, b) if op in ("<", "<=", ">", ">="))
+        sides = [(a, at), (at + len(op), b)]
+        bounds = [side for side in sides if not self.lang.now(*side)]
+        one = len(bounds) == 1
+        return any(self.written(m[x:y], use, one and self.lang.reads(x, y)) for x, y in (bounds or sides))
+
+    def clock_caps(self, hits, loops, judged=True):
+        """List a loop whose test compares a clock as a wait-cap on the line of its `while` or `for`: always when
+        the test closes the loop, and when it opens the loop only for the file's own number. `judged` is False in
+        the file that writes the shared bound."""
         for loop in loops:
-            terms = [t for t in loop.terms if self.lang.clock_term(*t)] if loop.closing is not None else []
+            pos = loop.closing if loop.closing is not None else loop.head
+            terms = [t for t in loop.terms if self.lang.clock_term(*t)] if pos is not None else []
             if not terms:
                 continue
-            hits.add(loop.closing, "wait-cap")
-            for term in terms:
-                a, b, _ = unwrap(m, *term)
-                at, op = next((at, op) for at, op in comparisons(m, a, b) if op in ("<", "<=", ">", ">="))
-                if self.written(m[a:at], loop.closing) or self.written(m[at + len(op):b], loop.closing):
-                    hits.add(loop.closing, OWN_CAP)
+            own = judged and any(self.own_compare(*term, pos) for term in terms)
+            if own or loop.closing is not None:
+                hits.add(pos, "wait-cap")
+            if own:
+                hits.add(pos, OWN_CAP)
 
 
 def asserted_range(m, open_idx, close):
@@ -2025,12 +2095,57 @@ def scan_python(text, folder=None):
             isolated.add(node)
             isolated_names.add(node.name)
 
-    found = set()
+    found, found_loops = set(), set()
     virtual = None  # read once, and only for a file that sleeps on the event loop
     calls = [n for n in order if isinstance(n, ast.Call)]
     bound_to_number = set()
-    if any(k.arg == "timeout" and isinstance(k.value, ast.Name) for c in calls for k in c.keywords):
-        bound_to_number = set(literal_timeouts(tree))
+
+    def function_of(node):
+        node = parents.get(id(node))
+        while node is not None and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            node = parents.get(id(node))
+        return node if node is not None else tree
+
+    def own_number(expr, root, deadline, seen=()):
+        """True when a loop's clock bound is a number the file writes. `deadline` says that expr is the reading the
+        compare runs up to, so `start + N` counts. A parameter is the caller's bound, so its default counts for none."""
+        if fixed_value(expr):
+            return not (isinstance(expr, ast.Constant) and expr.value == 0)
+        if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+            tainted = scope_info(root, outers.get(id(root), frozenset()))[0]
+            return any(own_number(x, root, False, seen)
+                       and holds_clock(y, tainted if deadline else set())
+                       for x, y in ((expr.left, expr.right), (expr.right, expr.left)))
+        args = getattr(root, "args", None)
+        if not isinstance(expr, ast.Name) or expr.id in seen or (args and any(
+                isinstance(a, ast.arg) and a.arg == expr.id for a in ast.walk(args))):
+            return False
+        for scope in (root, tree):
+            values = [n.value for n in scope_nodes(scope) if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value
+                      and any(isinstance(t, ast.Name) and t.id == expr.id
+                              for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))]
+            if values:
+                return all(own_number(v, scope, deadline, seen + (expr.id,)) for v in values)
+        return False
+
+    wanted = any(isinstance(n, ast.While) for n in order) or any(
+        k.arg == "timeout" and isinstance(k.value, (ast.Name, ast.Attribute)) for c in calls for k in c.keywords)
+    for node, numbers, attrs in number_scopes(tree) if wanted else ():
+        if isinstance(node, ast.Call):
+            bound_to_number.update(id(k.value) for k in node.keywords if k.arg == "timeout" and (
+                (isinstance(k.value, ast.Name) and k.value.id in numbers) or attribute_text(k.value) in attrs))
+            continue
+        root = function_of(node)
+        tainted = scope_info(root, outers.get(id(root), frozenset()))[0]
+        for term in terms_of(node.test):
+            if not (isinstance(term, ast.Compare) and len(term.ops) == 1
+                    and isinstance(term.ops[0], (ast.Lt, ast.LtE, ast.Gt, ast.GtE)) and holds_clock(term, tainted)):
+                continue
+            sides = [term.left, term.comparators[0]]
+            bounds = [side for side in sides if not holds_clock(side, set())]
+            if any(own_number(side, root, len(bounds) == 1 and holds_clock(side, tainted))
+                   for side in (bounds or sides)):
+                found_loops.add(node.lineno)
     decorator_calls = {id(d) for n in order
                        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
                        for d in n.decorator_list if isinstance(d, ast.Call)}
@@ -2188,6 +2303,7 @@ def scan_python(text, folder=None):
     found |= mixed_clocks(order)
     if budgets:
         found |= ms_budgets(order)
+    found |= {(line, category) for line in found_loops for category in ("wait-cap", OWN_CAP)}
     return found, python_kept(text) if found else set()
 
 
@@ -2347,26 +2463,39 @@ def timeout_names(node, shadowed=frozenset(), in_class=frozenset()):
         yield from timeout_names(child, shadowed, in_class)
 
 
-def literal_timeouts(node, outer=frozenset(), in_class=(frozenset(), frozenset())):
-    """The id of each `timeout=NAME` value whose innermost binding of NAME is a number: an assignment or a parameter
-    default. `in_class` is (number names, all names) of the class body around a call; a method reads past them."""
+def number_scopes(node, outer=frozenset(), in_class=(frozenset(), frozenset()), classes=None, own=None):
+    """(node, names bound to a number there, the attribute texts that hold one) of each call and `while`. A name is
+    a number by an assignment or a parameter default. `in_class` is (number names, all names) of the class body
+    around a call; a method reads past them. `classes` maps a class name to its number names, `own` is the class
+    whose `self` a method reads."""
+    if classes is None:
+        classes = {c.name: frozenset(literal_bindings(c)) for c in ast.walk(node) if isinstance(c, ast.ClassDef)}
     if isinstance(node, (ast.Module,) + SCOPES):
         bound = {n for child in own_nodes(node) for n in bound_names(child)}
         numbers = set(literal_bindings(node)) if not isinstance(node, ast.Lambda) else set()
         args = getattr(node, "args", None)
         if isinstance(args, ast.arguments):
-            numbers |= {name for name, default in default_pairs(args) if fixed_value(default)}
+            rebound = {t.id for n in own_nodes(node) if isinstance(n, ast.Assign) and not holds_literal(n.value)
+                       for t in n.targets if isinstance(t, ast.Name)}
+            numbers |= {name for name, default in default_pairs(args)
+                        if fixed_value(default) and name not in rebound}
         if isinstance(node, ast.ClassDef):
-            in_class = (numbers, bound)
+            in_class, own = (numbers, bound), node.name
         else:
             outer, in_class = (outer - bound) | numbers, (frozenset(), frozenset())
-    if isinstance(node, ast.Call):
-        visible = (outer - in_class[1]) | in_class[0]
-        for kw in node.keywords:
-            if kw.arg == "timeout" and isinstance(kw.value, ast.Name) and kw.value.id in visible:
-                yield id(kw.value)
+    if isinstance(node, (ast.Call, ast.While)):
+        attrs = {"%s.%s" % (cls, name) for cls, names in classes.items() for name in names}
+        attrs |= {"%s.%s" % (me, name) for me in ("self", "cls") for name in classes.get(own, ())}
+        yield node, (outer - in_class[1]) | in_class[0], attrs
     for child in ast.iter_child_nodes(node):
-        yield from literal_timeouts(child, outer, in_class)
+        yield from number_scopes(child, outer, in_class, classes, own)
+
+
+def attribute_text(node):
+    """`base.name` for an attribute of a bare name, else None."""
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        return "%s.%s" % (node.value.id, node.attr)
+    return None
 
 
 def scan_fixed_numbers(text):
@@ -2840,6 +2969,27 @@ def capped_timers(m):
     return found
 
 
+def js_argument_key(m, pos):
+    """True when pos sits in an object literal passed to a call, not in a destructuring or a parameter list."""
+    braces = enclosing_braces(m, 0, pos)
+    if not braces:
+        return False
+    brace = braces[-1]
+    before, close = m[:brace].rstrip(), find_close(m, brace)
+    if close < 0 or not before.endswith(("(", ",")) or not m[close + 1:].lstrip().startswith((")", ",")):
+        return False
+    depth = 0
+    for i in range(brace - 1, -1, -1):
+        if m[i] in ")]}":
+            depth += 1
+        elif m[i] in "([{":
+            if depth == 0:
+                end = find_close(m, i)
+                return m[i] == "(" and end >= 0 and not _JS_AFTER_PARAMS.match(m, end + 1)
+            depth -= 1
+    return False
+
+
 def scan_js(text):
     comments = []
     m = mask_js(text, comments)
@@ -2851,8 +3001,8 @@ def scan_js(text):
     virtual = virtual_spans(m)
     capped = capped_timers(m)
     raced = raced_timer_arms(m)
-    caps = Bounds(lang, JS_DECL)
-    caps.closing_caps(hits, js_loops(m))
+    caps = Bounds(lang, JS_DECL, lambda: js_params(m))
+    caps.clock_caps(hits, js_loops(m))
 
     def cap(pos, expr):
         """List a wait-cap at pos when `expr`, its bound, is a number: written here, or bound to a name."""
@@ -2953,6 +3103,11 @@ def scan_js(text):
             continue
         end = re.compile(r"[,})\]\n]").search(m, mm.end())
         cap(mm.start(), m[mm.end():end.start() if end else len(m)])
+    for mm in re.finditer(r"(?<=[{,])\s*(timeout)\s*(?=[,}])", m):
+        pos = mm.start(1)
+        if not any(a <= pos < b for a, b in claimed) and js_argument_key(m, pos) and caps.written("timeout", pos):
+            hits.add(pos, "wait-cap")
+            hits.add(pos, OWN_CAP)
     for mm in re.finditer(r"(?<![\w$])AbortSignal\s*\.\s*timeout\s*\(", m):
         got = args_of(mm.end() - 1)
         if got:
@@ -3401,7 +3556,7 @@ def scan_swift(text, rel=""):
     judged = os.path.basename(rel) != "UIWait.swift"  # the shared bound's own file writes it
     funcs = hang_defaults(m)
     caps = Bounds(lang, SWIFT_DECL, funcs)
-    caps.closing_caps(hits, swift_loops(m))
+    caps.clock_caps(hits, swift_loops(m), judged)
     for mm in re.finditer(r"(?<![\w.])(?:sleep|usleep)\s*\(|(?<![\w])(?:Thread|Task)\s*\.\s*sleep\s*\(", m):
         if not declared(mm.start()):
             poll, alarm = polls.capped(mm.start()), any(a <= mm.start() < b for a, b in alarms)
@@ -4279,6 +4434,9 @@ def scan_file(root, rel, kind):
         return None, f"syntax error at line {e.lineno}: {e.msg}", set()
     except (ValueError, RecursionError, MemoryError) as e:
         return None, f"cannot be parsed: {type(e).__name__}: {e}", set()
+    base = os.path.basename(rel)
+    if kind == "js" and (_RUNNER_NAME.fullmatch(base) or (_ANY_CONFIG.fullmatch(base) and _RUNNER_IMPORT.search(text))):
+        found = {f for f in found if f[1] != OWN_CAP}  # a runner's limit is per test or per assert, no wait's bound
     held = {f for f in found if f[0] in kept and f[1] not in ("elapsed-assert", OWN_CAP)}
     return found - held, re.split(r"\r\n|\r|\n", text), held
 
