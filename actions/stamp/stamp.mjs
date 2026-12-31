@@ -20,7 +20,8 @@
 //             the trailer for the claim commit. Writes the tree.
 //   --check   refuse a malformed record, a duplicate id, or a cite that points at no record. On
 //             the default branch, also refuse any pending record. Off it, refuse a
-//             record numbered on the branch and a renamed numbered record, against the base
+//             record numbered on the branch and a renamed numbered record (a long name made short
+//             passes, see branchNumbered), against the base
 //             branch's tree. A removed record is allowed. A number that a `Record-claim:` commit
 //             added is accepted, when the base ref never held it. Touches nothing. A base it cannot read fails the
 //             check when GITHUB_ACTIONS is "true", and prints UNKNOWN and exits 0 elsewhere.
@@ -819,6 +820,31 @@ function numberedRecords(root, config) {
 
 const recordPaths = (config) => config.kinds.map((k) => k.folder);
 
+// The most characters a short record name holds. Its one home is MAX in lint/check_record_slugs.py, so it is read
+// from there. A read that fails throws: with no limit, no rename can be judged.
+function slugMax() {
+  const home = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "lint", "check_record_slugs.py");
+  const m = /^MAX = (\d+)\r?$/m.exec(readFileSync(home, "utf8"));
+  if (!m) throw new Error(`${home} holds no MAX line`);
+  return Number(m[1]);
+}
+
+// Counted as the `slugs` probe counts it: the file name without ".md", in code points.
+const nameLength = (rel) => [...posix.basename(rel, ".md")].length;
+
+// {old path: new path} for each pair that git reads as a rename between `base` and the tracked tree.
+function renamedFiles(root, config, base) {
+  const toks = gitOut(root, ["diff", "--find-renames", "-l0", "--name-status", "-z", base, "--", ...recordPaths(config)])
+    .toString("utf8").split("\0");
+  const out = new Map();
+  for (let i = 0; i + 1 < toks.length; i += 2) {
+    if (!toks[i].startsWith("R")) continue;
+    out.set(toks[i + 1], toks[i + 2]);
+    i += 1;
+  }
+  return out;
+}
+
 // Every number one tree holds, per kind id: its numbered records and each RETIRED list.
 function takenNumbers(root, config) {
   const out = new Map(config.kinds.map((k) => [k.id, new Set()]));
@@ -938,6 +964,8 @@ function claimedByTrailer(root, config, base) {
 //     same key, in the base tree. A new record with a number fails, and so does a record that was
 //     pending on the base and has a number now. A record whose number the base holds under
 //     another key was renamed, and gets its own message.
+//   - a rename of a long name passes: same kind and number, the old key gone, git pairs the two
+//     files as a rename, the old file name is over slugMax() and the new one is not.
 //   - a record may be deleted. Its number stays taken: the claim reads the history of the base ref
 //     (everTaken) and never hands the number out again. A RETIRED list, where a kind has one,
 //     is append-only: a number the base list names stays named.
@@ -975,6 +1003,10 @@ function branchNumbered(root, config, opts) {
     const baseByNumber = new Map();
     for (const r of before) if (!baseByNumber.has(numberOf(r))) baseByNumber.set(numberOf(r), r);
     const problems = [];
+    const max = slugMax();
+    let renames; // read only when a long name may have been shortened
+    const shortened = (old, r) => nameLength(old.rel) > max && nameLength(r.rel) <= max &&
+      (renames ??= renamedFiles(root, config, base)).get(old.rel) === r.rel;
     const claims = claimedByTrailer(root, config, base);
     let tip; // read only when a claim needs it
     // A record the default branch already holds, under the same number and key, is synced in, not
@@ -1003,8 +1035,10 @@ function branchNumbered(root, config, opts) {
       }
       const old = baseByNumber.get(numberOf(r));
       if (old && !nowKeys.has(old.key)) {
+        if (shortened(old, r)) continue;
         problems.push(`${r.rel}: ${r.id} was renamed on a branch. ${ref} holds it under the key "${old.name}", and this tree ` +
-          `holds it under "${r.name}". A numbered record keeps its key. Restore "${old.name}", or delete the record and claim a new number.`);
+          `holds it under "${r.name}". A numbered record keeps its key, unless git reads its file as renamed from a name over ` +
+          `${max} characters to one of ${max} or fewer. Restore "${old.name}", or delete the record and claim a new number.`);
       } else {
         problems.push(`${r.rel} is numbered ${r.id} on a branch, and ${ref} does not number it so. ` +
           `Write the pending marker and let the stamp claim the number at merge.` +

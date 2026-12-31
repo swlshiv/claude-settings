@@ -69,7 +69,9 @@ It asks one more question, and the question depends on the branch.
     has a number now.
   - A renamed record. The base holds the same number under another key. The message says
     that the record was renamed, and it names the old key and the new key. The fix is to
-    restore the old key.
+    restore the old key. One rename passes: the same kind and number, the old key gone, git
+    pairs the two files as a rename, and the file name without `.md` goes from over 32 characters
+    to 32 or fewer. The limit is `MAX` in `lint/check_record_slugs.py`.
   - A number removed from a `RETIRED` list. The list is append-only.
 
   One exception to the first state. A number that a commit with a `Record-claim: <ids>`
@@ -109,7 +111,7 @@ enough, because git must find the merge base of HEAD and the base ref.
 
 **Record identity across the two trees.** A record is the same record when it has the same
 kind and slug. Its key is the slug. A branch that changes the slug of a numbered record is
-refused. A rename of a file with the same slug passes.
+refused, save the one rename of a long name above. A rename of a file with the same slug passes.
 
 ## The retired-numbers list
 
