@@ -10,10 +10,12 @@ here; guard.py's header lists the earlier ones.
 Rule index:
   brief-dead-name  deny. An Agent, Task or create_session brief with a whole `Step:` or `Ruling:` line of prose that
                    names a step with no file on the record branch, or a ruling that neither the record branch nor main
-                   holds and that is no decision or rule name, after one fetch. A name in a fence, an indented block or
+                   holds and that is no decision or rule name, after a fetch. A decision, rule or ruling of the
+                   pointer checkout or the guard's own folder passes, and so does any ruling name when the shared
+                   rulings cannot be read. A name in a fence, an indented block or
                    an HTML comment is not judged. A failed read or fetch passes, and so do a repo with no record branch
-                   here, `Step: none`, a plan number, a `Lane brief:` slug, a brief whose `Repo:`, `Checkout:` or
-                   `Worktree:` line may name another repo, a cloud start on another repo and a blind, refuter or audit
+                   here, `Step: none`, a plan label, a `Lane brief:` slug, a brief whose repo, checkout or
+                   worktree line may name another repo, a cloud start on another repo and a blind, refuter or audit
                    brief. An override lifts it. (decision lane-brief-from-step)
 """
 # INSTALL_ID = "uninstalled"
@@ -30,7 +32,8 @@ from guard_core import (
     PRIOR_WORK_EXEMPT_ROLES, REFUTER_ROLE, _segment_cd_target, _segment_git_c_target, lint_dir, refuse,
     segment_tokens, shell_abs, split_segments,
 )
-from guard_merge import prior_work_agent_hit, prior_work_lane_hit, spawn_role_of
+from guard_merge import prior_work_agent_hit, prior_work_lane_hit, settings_roots, spawn_role_of
+from guard_pointer import pointer_checkout
 from guard_rule9 import SPAWN_TOOLS, script_agent_calls
 from guard_shared_tree import in_any_session_scratchpad, shared_tree_match
 from shared_names import CREATE_SESSION_TOOL, opens_fence
@@ -489,8 +492,8 @@ def brief_destructive_check(tool: str, tool_input):
 # hold is refused. A doubt passes. Only a read that worked can say a name is dead: the record branch is fetched once
 # before refusing,
 # and a failed fetch or read passes. A `Lane brief:` slug is never judged. A blind, refuter or audit brief is not judged.
-# Cost: none for a brief with no such line. Else two or three git reads, plus one fetch and the reads again when a name
-# is missing. No file written, no process kept.
+# Cost: none for a brief with no such line. Else git reads; when a name is missing, a fetch of the record branch, and
+# for a ruling also reads of the shared checkouts and a fetch of the pointer's. No file written, no process kept.
 BRIEF_DEAD_NAME_REASON = (
     "This brief's `%s` line names `%s`, which %s does not hold (fetched just now). The closest real name is `%s`. "
     "Correct the line, or drop it: work with no roadmap step writes `Step: none`. (decision lane-brief-from-step)")
@@ -505,37 +508,58 @@ def _known_names(root, ref, steps, rulings):
     return held_steps or None, held or None
 
 
-REPO_LINE = re.compile(r"(?im)^[\s>*-]*(Repo(?:sitory)?|Checkout|Worktree)\s*:\s*(.*)$")
+# A line whose label names a repo, a checkout or a worktree, such as `PR, head and checkout:`.
+REPO_LINE = re.compile(r"(?im)^[\s>*-]*([^:\n]{0,40}?\b(?:repo|repository|checkout|worktree)\b[^:\n]{0,40}):\s*(.*)$")
+PATH_WORD = re.compile(r"(?<![\w./-])(?:~|/|[A-Za-z]:[\\/])[^\s,;`'\"()]*")
 
 
 def _names_another_repo(prompt, root):
-    """True when a `Repo:`, `Checkout:` or `Worktree:` line of the brief may name a repo other than the one at `root`,
-    whose records cannot judge its names. A line that cannot be told apart counts."""
+    """True when a repo, checkout or worktree line of the brief may name a repo other than the one at `root`, whose
+    records cannot judge its names. A line that cannot be told apart counts."""
+    from guard_inject import _repo_root  # lazy: a later family
     own = (checkout_repo(root) or "").lower()
-    for kind, rest in REPO_LINE.findall(prompt):
-        words = rest.replace("`", " ").split()
-        value = words[0].strip("\"'.,;()") if words else ""
-        if kind.lower().startswith("repo"):
-            if not own or value.lower().removesuffix(".git") not in (own, own.rsplit("/", 1)[-1]):
+    for label, rest in REPO_LINE.findall(prompt):
+        if re.search(r"(?i)\b(?:checkout|worktree)\b", label):
+            paths = [os.path.expanduser(found.rstrip(".:")) for found in PATH_WORD.findall(rest)]
+            if not paths:
                 return True
+            for path in paths:
+                there = _repo_root(path) if os.path.isdir(path) else None
+                if not there or (there != root and (checkout_repo(there) or "").lower() != (own or None)):
+                    return True
             continue
-        path = os.path.expanduser(value)
-        from guard_inject import _repo_root  # lazy: a later family
-        there = _repo_root(path) if os.path.isabs(path) and os.path.isdir(path) else None
-        if not there or (there != root and (checkout_repo(there) or "").lower() != (own or None)):
+        words = rest.replace("`", " ").split()
+        value = words[0].strip("\"'.,;()").lower().removesuffix(".git") if words else ""
+        if not own or value not in (own, own.rsplit("/", 1)[-1]):
             return True
     return False
 
 
+def _shared_home():
+    """The claude-settings folder that holds the records every repo shares: the pointer checkout, else the folder this
+    guard runs from. None when that folder is neither a clone nor a copy of claude-settings, so it holds none."""
+    home = pointer_checkout() or os.path.dirname(lint_dir())
+    marks = (".git", os.path.join("docs", "children.txt"))
+    return home if any(os.path.exists(os.path.join(home, mark)) for mark in marks) else None
+
+
+def _record_rulings(repo, name):
+    """The ruling names the record branch of `repo` and its main hold, or None when they cannot be read or hold none."""
+    import ruled_store  # lint/, on the path once brief_from_step is loaded
+    ref, why = ruled_store.store_ref(repo)
+    return None if why else ruled_store.ruling_names(repo, ref, [name]) or None
+
+
 def _is_record_name(root, name):
-    """True when `name` is a decision or a rule of the repo at `root` or of the config repo: a decision record on disk
-    or on main, a rule anchor, or a guard rule id. A read that fails counts, since a doubt passes."""
+    """True when `name` is a decision, a rule or a ruling that the repo at `root`, the pointer checkout or the guard's
+    own folder holds, or a guard rule id. So does a name when the shared home's rulings cannot be read, or any read
+    fails, since a doubt passes."""
     try:
-        import rule_audit  # lint/, on the path once brief_from_step is loaded
         import layout  # lint/layout.py, the home of the record paths
+        import rule_audit
         import ruled_store
-        config = os.path.dirname(lint_dir())
-        for repo in (root, config):
+        own = os.path.dirname(lint_dir())
+        for repo in [root] + settings_roots():
             for folder in layout.candidates(repo, "decisions"):
                 record = "%s/%s.md" % (folder, name)
                 if os.path.isfile(os.path.join(repo, record)) or ruled_store.ref_holds(repo, ruled_store.MAIN_REF, record):
@@ -546,9 +570,22 @@ def _is_record_name(root, name):
                     texts.append(rule_audit.read(path))
             if any(name in rule_audit.claude_md_anchors(text) for text in texts):
                 return True
-        return name in rule_audit.emitted_rule_ids(config)
+            if name.lower() in {held.lower() for held in _record_rulings(repo, name) or ()}:
+                return True
+        if name in rule_audit.emitted_rule_ids(own):
+            return True
+        home = _shared_home()
+        return bool(home) and _record_rulings(home, name) is None
     except Exception:
         return True
+
+
+def _fetch_record(repo, ref):
+    """True when one fetch of the record branch `ref` in `repo` brought its tracking ref up to date."""
+    remote, _, branch = ref.partition("/")
+    # The refspec names the tracking ref, which a single-branch clone's own refspec would leave as it was.
+    refspec = "+refs/heads/%s:refs/remotes/%s/%s" % (branch, remote, branch)
+    return fetch_remote(repo, remote, hang=silence_window(), branches=(branch, refspec))
 
 
 def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
@@ -595,16 +632,20 @@ def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
         return None
 
     # A repo with no record branch here holds nothing to judge by, so it starts no fetch.
-    if first_dead() is None:
-        return None
-    remote, _, branch = ref.partition("/")
-    # The refspec names the tracking ref, which a single-branch clone's own refspec would leave as it was.
-    refspec = "+refs/heads/%s:refs/remotes/%s/%s" % (branch, remote, branch)
-    if not fetch_remote(root, remote, hang=silence_window(), branches=(branch, refspec)):
+    if first_dead() is None or not _fetch_record(root, ref):
         return None
     found = first_dead()
     if found is None:
         return None
+    home = _shared_home() if found[0] == "Ruling:" else None
+    if home and home != root and checkout_repo(home):  # a shared ruling may be newer than the home's last fetch
+        import ruled_store
+        shared, why = ruled_store.store_ref(home)
+        if why or not _fetch_record(home, shared):
+            return None
+        found = first_dead()
+        if found is None:
+            return None
     line, name, place, held = found
     closest = difflib.get_close_matches(name, sorted(held), n=1, cutoff=0)[0]
     return BRIEF_DEAD_NAME_REASON % (line, name, place, closest), name

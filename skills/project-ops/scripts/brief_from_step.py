@@ -491,7 +491,7 @@ STEP_LINE = re.compile(r"Step:\s*`?([\w.-]+?)`?\.?")
 PR_LINE = re.compile(r"PR:\s*#?(\d+)\.?")
 RULING_LINE = re.compile(r"Ruling:\s*`?([\w.-]+?)`?\.?")
 INLINE_CODE = re.compile(r"(`+).+?\1")
-PLAN_NUMBER = re.compile(r"[\d.]+[A-Za-z]{0,2}")
+PLAN_LABEL = re.compile(r"[\d.]+[A-Za-z]{0,2}|[A-Za-z]{1,2}[\d.]+[A-Za-z]?")  # `2a`, `A1`, `P2`
 STEP_BRANCH = "lane/"
 READ_ONLY_ROLES = ("plan", "explore", "reviewer", "design-reviewer")
 # (the line that shows the typed brief has the part, the note for a brief that lacks it).
@@ -656,11 +656,11 @@ def _prose_lines(typed):
 def named_ids(typed):
     """(step slugs, ruling ids) of the brief's whole `Step:` and `Ruling:` prose lines (_prose_lines), for the guard to
     judge (rule brief-dead-name). A name is judged only when it is shaped as one, with a letter and a hyphen or a digit,
-    and is no plan number such as `2a`, so `none` and a plain word are not. No process and no file."""
+    and is no plan label such as `2a` or `A1`, so `none` and a plain word are not. No process and no file."""
     lines = _prose_lines(typed) or []
     return tuple([m.group(1) for m in map(pattern.fullmatch, lines)
                   if m and re.search(r"[A-Za-z]", m.group(1)) and re.search(r"[-\d]", m.group(1))
-                  and not PLAN_NUMBER.fullmatch(m.group(1))]
+                  and not PLAN_LABEL.fullmatch(m.group(1))]
                  for pattern in (STEP_LINE, RULING_LINE))
 
 
