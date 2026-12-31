@@ -1371,6 +1371,253 @@ def failed_search_with_no_run_says_search_not_finished():
                       "block has no %r line: %r" % (NOT_FINISHED, block_lines(rewrite.get("prompt", ""))[:8]))
 
 
+# The audit fill (decision precompact-handoff, item 16). While the audit is owed, an allowed `Audit:` spawn goes out with
+# the printed brief as its prompt, its window files written at the spawn.
+TYPED_WORDS = "Audit: check what my handoff dropped.\nTranscript: %s\n"
+# The driver code that makes the brief's builder raise in the guard child.
+BROKEN_BRIEF = ("import swlshiv_precompaction\n"
+                "def _boom(*args, **kwargs):\n"
+                "    raise RuntimeError('injected brief error')\n"
+                "swlshiv_precompaction.audit_brief = _boom")
+
+
+def script(c, name, args, payload):
+    """One run of hooks/<name> in the case's repo and config, on `payload`; a failed run raises."""
+    done = subprocess.run([sys.executable, os.path.join(HERE, name), *args], input=json.dumps(payload),
+                          capture_output=True, text=True, env=c.child_env(), cwd=c.repo, timeout=120)
+    if done.returncode != 0:
+        raise AssertionError("%s %s exited %d: %s" % (name, args, done.returncode, done.stderr[-300:]))
+    return done.stdout
+
+
+def audit_session(c, owed=True, texts=("alpha ask", "beta ask")):
+    """The session's transcript in the config folder's projects, and its handoff. `owed` sets the audit flag as a
+    compaction and the handoff read do. Returns the transcript's path."""
+    path = os.path.join(c.config, "projects", "p", SESSION + ".jsonl")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        for text in texts:
+            handle.write(json.dumps(record("user", {"role": "user", "content": text})) + "\n")
+        handle.write(json.dumps({"type": "system", "subtype": "compact_boundary", "timestamp": TS}) + "\n")
+    handoff = handoff_of(c)
+    os.makedirs(os.path.dirname(handoff), exist_ok=True)
+    with open(handoff, "w", encoding="utf-8") as handle:
+        handle.write("# Handoff\n")
+    if owed:
+        script(c, "reread_check.py", ["--post-compact"], {"session_id": SESSION})
+        script(c, "reread_check.py", ["--pre-read"],
+               {"session_id": SESSION, "tool_name": "Read", "tool_input": {"file_path": handoff}})
+    return path
+
+
+def handoff_of(c):
+    return os.path.join(c.config, "handoffs", SESSION + ".md")
+
+
+def window(c, n):
+    return os.path.join(c.config, "state", "handoff", "%s.%d.window" % (SESSION, n))
+
+
+def windows(c):
+    """{file name: text} of the session's window files on disk."""
+    found = {}
+    for path in glob.glob(window(c, 0).replace(".0.window", ".*.window")):
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as handle:
+                found[os.path.basename(path)] = handle.read()
+    return found
+
+
+def printed_brief(c):
+    """What `--audit-brief --handoff <path>` prints for this session now. It writes the window files anew."""
+    return script(c, "swlshiv_precompaction.py", ["--audit-brief", "--handoff", handoff_of(c)], {})
+
+
+def audit_fire(c, payload, pre=""):
+    """(hook, stderr lines, exit code) of the guard on `payload`."""
+    child = c.start(payload, pre)
+    out, err = c.collect(child)
+    return hook_of(out), [line for line in err.splitlines() if line.strip()], child["proc"].returncode
+
+
+def audit_payload(c, path, prompt, role="Explore", tool="Agent"):
+    return spawn(path, c.repo, prompt, role=role, tool=tool)
+
+
+def filled_brief(c, hook, sent):
+    """Problems with a hook that must send the spawn out with the printed brief: the input the spawn runs with is `sent`
+    with that brief as its prompt, and the window files on disk when the guard left are the ones that brief names."""
+    if denied(hook):
+        return ["the Audit: spawn was denied: %r" % hook.get("permissionDecisionReason", "")[:160]]
+    ran = hook.get("updatedInput") or sent
+    left = windows(c)
+    brief = printed_brief(c)
+    problems = expect("Window files: %s" % window(c, 1) in brief, "setup: the printed brief names no window file")
+    problems += expect(str(ran.get("prompt", "")).strip() == brief.strip(),
+                       "the spawn goes out with %r, not the printed brief" % str(ran.get("prompt", ""))[:120])
+    problems += expect(dict(ran, prompt="") == dict(sent, prompt=""), "a field besides the prompt changed: %r" % ran)
+    return problems + expect(left == windows(c), "the window files were not written at the spawn: it left %r, the brief "
+                             "names %r" % (sorted(left), sorted(windows(c))))
+
+
+@case
+def audit_fill_typed_brief_with_no_window_files():
+    """G1, G2. A brief typed from memory, with no window file on disk, goes out as the printed brief, its window files
+    written; the spawn keeps its model, type and description"""
+    with Case() as c:
+        path = audit_session(c)
+        payload = audit_payload(c, path, TYPED_WORDS % path)
+        hook, _err, _code = audit_fire(c, payload)
+        return filled_brief(c, hook, payload["tool_input"])
+
+
+@case
+def audit_fill_task_spawn_with_the_last_compactions_files():
+    """G1, G2. A Task spawn whose brief names window files of the last compaction, after a blank line: the prompt is the
+    printed brief, the first file is written anew and the old surplus file is gone"""
+    with Case() as c:
+        path = audit_session(c)
+        os.makedirs(os.path.dirname(window(c, 1)), exist_ok=True)
+        for n in (1, 9):
+            with open(window(c, n), "w", encoding="utf-8") as handle:
+                handle.write("STALE-PAGE\n")
+        typed = "\n" + TYPED_WORDS % path + "Window files: %s to %s\n" % (window(c, 1), window(c, 9))
+        payload = audit_payload(c, path, typed, tool="Task")
+        hook, _err, _code = audit_fire(c, payload)
+        left = windows(c)
+        problems = expect("STALE-PAGE" not in "".join(left.values()),
+                          "a window file of the last compaction is still on disk: %r" % sorted(left))
+        return problems + filled_brief(c, hook, payload["tool_input"])
+
+
+@case
+def audit_fill_brief_with_lines_cut():
+    """G2. The printed brief with all but its first line and its transcript line cut goes out whole"""
+    with Case() as c:
+        path = audit_session(c)
+        brief = printed_brief(c)
+        kept = [line for i, line in enumerate(brief.splitlines()) if i == 0 or path in line]
+        os.remove(window(c, 1))
+        payload = audit_payload(c, path, "\n".join(kept))
+        hook, _err, _code = audit_fire(c, payload)
+        return filled_brief(c, hook, payload["tool_input"])
+
+
+@case
+def audit_fill_printed_brief_gets_fresh_files():
+    """G2. A spawn that already is the printed brief keeps that prompt, and its window files are written at the spawn"""
+    with Case() as c:
+        path = audit_session(c)
+        brief = printed_brief(c)
+        os.remove(window(c, 1))
+        payload = audit_payload(c, path, brief)
+        hook, _err, _code = audit_fire(c, payload)
+        return filled_brief(c, hook, payload["tool_input"])
+
+
+@case
+def audit_fill_after_a_denied_spawn():
+    """G3. A spawn that a later rule denies gets no rewrite, and the retry is filled as a first try"""
+    with Case() as c:
+        path = audit_session(c)
+        ordered = audit_payload(c, path, TYPED_WORDS % path + "Then run `git reset --hard`.\n", role="builder")
+        first, _err, _code = audit_fire(c, ordered)
+        problems = expect(denied(first), "setup: the builder spawn that orders a tree discard was not denied")
+        problems += expect("updatedInput" not in first, "a denied spawn was rewritten")
+        payload = audit_payload(c, path, TYPED_WORDS % path)
+        hook, _err, _code = audit_fire(c, payload)
+        return problems + filled_brief(c, hook, payload["tool_input"])
+
+
+@case
+def audit_fill_gets_no_prior_work_block():
+    """G6. An owed Audit: spawn of a type that is not exempt goes out as the printed brief alone: no prior-work block and
+    no search"""
+    with Case() as c:
+        c.stub(RUN_OUT)
+        path = audit_session(c)
+        payload = audit_payload(c, path, TYPED_WORDS % path + "Prune the stale feed.\n", role="general-purpose")
+        hook, _err, _code = audit_fire(c, payload)
+        ran = hook.get("updatedInput") or payload["tool_input"]
+        problems = expect(MARK not in ran.get("prompt", ""), "the audit brief got a prior-work block")
+        problems += expect(c.starts() == [], "the audit spawn started a prior-work search")
+        return problems + filled_brief(c, hook, payload["tool_input"])
+
+
+@case
+def audit_fill_leaves_a_second_audit_alone():
+    """G4. Control: after the first audit has reported, a second Audit: spawn keeps its own words"""
+    with Case() as c:
+        path = audit_session(c)
+        first = audit_payload(c, path, printed_brief(c))
+        audit_fire(c, first)
+        with open(path, "a", encoding="utf-8") as handle:
+            for item in agent_pair("toolu_audit1", first["tool_input"]["prompt"]):
+                handle.write(json.dumps(item) + "\n")
+        second = audit_payload(c, path, TYPED_WORDS % path + "Check only the second half.\n")
+        hook, _err, _code = audit_fire(c, second)
+        ran = hook.get("updatedInput") or second["tool_input"]
+        return expect(not denied(hook), "the second Audit: spawn was denied") \
+            + expect(ran == second["tool_input"], "the second audit's own words were replaced")
+
+
+@case
+def audit_fill_leaves_other_spawns_alone():
+    """G1, G6. Control: with no audit owed, an Audit:, a refuter and a blind spawn keep their words; while it is owed, an
+    agent's own Audit: spawn keeps its words; no window file is written"""
+    with Case() as c:
+        path = audit_session(c, owed=False)
+        typed = TYPED_WORDS % path
+        rows = [("an Audit: spawn with no audit owed", audit_payload(c, path, typed)),
+                ("a refuter spawn", audit_payload(c, path, typed.replace("Audit:", "Refute:"), role="refuter")),
+                ("a blind spawn", audit_payload(c, path, "Blind: fresh read with no prior context.\n" + typed))]
+        problems = []
+        for label, payload in rows:
+            hook, _err, _code = audit_fire(c, payload)
+            ran = hook.get("updatedInput") or payload["tool_input"]
+            problems += expect(ran.get("prompt") == payload["tool_input"]["prompt"], "%s lost its words" % label)
+        audit_session(c)
+        agents = dict(audit_payload(c, path, typed), agent_id="a7f3c9e10b2d4e581")
+        hook, _err, _code = audit_fire(c, agents)
+        ran = hook.get("updatedInput") or agents["tool_input"]
+        problems += expect(ran.get("prompt") == typed, "an agent's own Audit: spawn was filled")
+        return problems + expect(windows(c) == {}, "a spawn that is not the owed audit wrote window files")
+
+
+def kept_as_typed(hook, err, code, sent):
+    """Problems with a spawn whose brief could not be made: it goes out as typed, exit 0, with one stderr line."""
+    ran = hook.get("updatedInput") or sent
+    return expect(not denied(hook), "the spawn was denied") \
+        + expect(ran.get("prompt") == sent["prompt"], "the typed brief was replaced: %r" % str(ran.get("prompt"))[:120]) \
+        + expect(code == 0, "the guard exited %r" % code) \
+        + expect(len(err) == 1, "want one stderr line for the failed fill, got %d: %r" % (len(err), err[:3]))
+
+
+@case
+def audit_fill_keeps_the_typed_brief_when_a_window_write_fails_halfway():
+    """G5. The second window file cannot be written: the typed brief goes out as it is, exit 0, one stderr line"""
+    with Case() as c:
+        path = audit_session(c, texts=["%02d-" % i + "h" * 3900 for i in range(30)])
+        printed_brief(c)
+        problems = expect(sorted(windows(c)) == ["%s.%d.window" % (SESSION, n) for n in (1, 2)],
+                          "setup: the transcript does not make two window files: %r" % sorted(windows(c)))
+        os.remove(window(c, 2))
+        os.makedirs(window(c, 2))  # a folder where the second file goes: its write is refused, to root too
+        payload = audit_payload(c, path, TYPED_WORDS % path)
+        hook, err, code = audit_fire(c, payload)
+        return problems + kept_as_typed(hook, err, code, payload["tool_input"])
+
+
+@case
+def audit_fill_keeps_the_typed_brief_when_the_brief_cannot_be_made():
+    """G5. The brief's builder raises: the typed brief goes out as it is, exit 0, one stderr line"""
+    with Case() as c:
+        path = audit_session(c)
+        payload = audit_payload(c, path, TYPED_WORDS % path)
+        hook, err, code = audit_fire(c, payload, pre=BROKEN_BRIEF)
+        return kept_as_typed(hook, err, code, payload["tool_input"])
+
+
 if __name__ == "__main__":
     # A word after the file name runs the cases whose function name holds it, e.g. `python3 hooks/test_guard_inject.py cache`.
     words = sys.argv[1:]
