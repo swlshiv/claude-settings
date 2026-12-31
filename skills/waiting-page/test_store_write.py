@@ -1324,8 +1324,11 @@ class CaptureFanOut(MailSide):
 
     def seed(self):
         docs = super().seed()
-        for n in (41, 42, 43):
+        for n in (41, 42, 43, 44, 45):
             docs["items/item-%04d" % n] = item(n)
+        # a noted answer the writer has read: no count takes it
+        docs["answers/item-0045"] = answer(45, GIVEN, choice="a", note="why?")
+        docs["receipts/item-0045"] = {"read": "2026-12-10T00:05:00.000Z"}
         return docs
 
     def capture_answer(self, mid, n, body):
@@ -1340,6 +1343,15 @@ class CaptureFanOut(MailSide):
         self.assertRegex(lines[0], r"\b41\b", "the fan-out line does not give the item number")
         self.assertRegex(lines[0], r"\bagents?\b", "the fan-out line does not say agent")
         self.assertEqual(self.capture_answer("ans-noted-again", 41, body), [], "the same save taken twice printed a second line")
+
+    def test_each_captured_noted_answer_counts_every_unread_note(self):
+        for count, n in enumerate((41, 42, 43, 44), 1):
+            lines = self.capture_answer("ans-%d" % n, n, answer(n, GIVEN, choice="a", note="why?"))
+            self.assertEqual(len(lines), 1, "take %d printed no single fan-out line: %r" % (count, lines))
+        self.assertRegex(lines[0], r"\b4 unread\b", "the fourth take does not count four unread notes")
+        for n in (41, 42, 43, 44):
+            self.assertRegex(lines[0], r"\b%d\b" % n, "the fourth take does not name item %d" % n)
+        self.assertNotRegex(lines[0], r"\b45\b", "the fan-out line names a read answer")
 
     def test_a_captured_answer_with_no_unread_note_prints_no_fan_out_line(self):
         read = write("set", "receipts/item-0043", {"read": "2026-12-10T00:05:00.000Z"})

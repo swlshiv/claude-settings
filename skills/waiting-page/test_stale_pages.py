@@ -2513,6 +2513,17 @@ def noted_picks(numbers, note=PLAIN_PICK_NOTE):
     return items, answers
 
 
+MESSAGE_AT = "2026-11-05T02:50:00Z"  # a follow-up message sent after the answer's `at`, EARLY
+
+
+def followup_picks(numbers, note, text=PLAIN_PICK_NOTE):
+    """(items, answers) as noted_picks, each answer a follow-up with one message of `text`, sent at MESSAGE_AT."""
+    items, answers = noted_picks(numbers, note=note)
+    for answer in answers:
+        answer["data"].update(followup=True, messages=[{"text": text, "at": MESSAGE_AT}])
+    return items, answers
+
+
 class FolderCase(unittest.TestCase):
     """A folder of saved store files, one folder per case. The store modes share this base: the run-folder temp, the file writer, the unknown check and the tree."""
     FOLDER = "folder"
@@ -3132,20 +3143,41 @@ class UnreadStale(FolderCase):
         _rc, out = self.run_unread()
         self.assert_fan_out(out, (601,))
 
+    def test_a_new_follow_up_message_on_a_read_answer_prints_the_fan_out_line(self):
+        items, answers = followup_picks((701,), PLAIN_PICK_NOTE)
+        self.store(items=items, answers=answers, receipts=[receipt_entry("item-701", read=EARLY)])  # read before the message
+        _rc, out = self.run_unread()
+        self.assert_fan_out(out, (701,))
+
+    def test_a_note_held_only_in_messages_prints_the_fan_out_line(self):
+        items, answers = followup_picks((702,), "")
+        self.store(items=items, answers=answers)
+        _rc, out = self.run_unread()
+        self.assert_fan_out(out, (702,))
+
     def test_no_unread_written_note_prints_no_fan_out_line(self):
         items, answers = noted_picks((401, 402), note="")
         noted_items, noted = noted_picks((403,))
+        told_items, told = followup_picks((404,), PLAIN_PICK_NOTE)
+        blank_items, blank = followup_picks((405,), "", text=" ")
+        closed_items, closed = followup_picks((406,), "")
+        closed[0]["data"]["act"] = "close"
         for why, store, code in (("pick-only answers", {"items": items, "answers": answers}, 1),
                                  ("a read noted answer", {"items": noted_items, "answers": noted,
                                                           "receipts": [receipt_entry("item-403", read=EARLY)]}, 0),
                                  ("a read noted answer newer than woke", {"items": noted_items, "answers": [dict(noted[0], data=dict(noted[0]["data"], at=LATE))],
                                                                           "receipts": [receipt_entry("item-403", read=LATE)]}, 0),
+                                 ("a follow-up read after its message", {"items": told_items, "answers": told,
+                                                                         "receipts": [receipt_entry("item-404", read=MESSAGE_AT)]}, None),
+                                 ("a follow-up with blank words", {"items": blank_items, "answers": blank}, None),
+                                 ("a follow-up closed by That answers it", {"items": closed_items, "answers": closed}, None),
                                  ("an empty store", {}, 0)):
             with self.subTest(why):
                 self.clear_store()
                 self.store(**store)
                 rc, out = self.run_unread()
-                self.assertEqual((rc, fan_out_lines(out)), (code, []), "%s printed a fan-out line: %s" % (why, out))
+                # None: the other lines of that store, and so its exit code, are not this case's subject
+                self.assertEqual((rc if code is not None else None, fan_out_lines(out)), (code, []), "%s printed a fan-out line: %s" % (why, out))
 
     def test_an_empty_store_is_clean(self):
         self.store()
@@ -6199,6 +6231,18 @@ class StoreRun(FolderCase):
             self.put("receipts", r_id, json.dumps({"read": EARLY}))
         r = self.store_run()
         self.assertEqual(fan_out_lines(r.stdout), [], "read answers printed a fan-out line: " + r.stdout)
+
+    def test_a_store_run_counts_the_notes_held_in_follow_up_messages(self):
+        told_items, told = followup_picks((801,), PLAIN_PICK_NOTE)  # read before its message
+        new_items, new = followup_picks((802,), "")  # never read, its note only in messages
+        docs = {"items": {r["id"]: r["data"] for r in told_items + new_items}, "answers": {r["id"]: r["data"] for r in told + new},
+                "receipts": {"item-801": {"read": EARLY}}}
+        self.write_waiting(docs)
+        r = self.store_run()
+        lines = fan_out_lines(r.stdout)
+        self.assertEqual(len(lines), 1, "want one fan-out line: " + r.stdout + r.stderr)
+        for part in (r"\b2 unread\b", r"\b801\b", r"\b802\b"):
+            self.assertRegex(lines[0], part, "the fan-out line does not count both follow-up notes")
 
     def test_a_woke_in_meta_page_hides_no_answer(self):
         docs = {"items": {"q": {"n": 3, "kind": "decision", "status": "open", "owner": "triage"}},
