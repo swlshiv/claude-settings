@@ -499,7 +499,7 @@ def ready_load_word():
     `word` is "ci" when the CPU is over the limit or memory holds (`memory`, why it does): the rows go to the draft run on GitHub, and no wait starts here. On any other word `bin/cheap-lints --diff` runs the rows here, and `merge --ready` runs them unless the `checks` run of the head is unfinished. An unread load, a platform with no limit row and a limits file that cannot be read judge ok.
     `limit` is the limit in force, read only when the CPU is over. `merge --ready` and `bin/cheap-lints --diff` both ask this one helper."""
     import guard_load_brake  # here, not at the top: it loads part of the guard set (as run_ready_checks does)
-    per_cpu = guard_load_brake.read_load_per_cpu()
+    per_cpu = guard_load_brake._cpu_reader(None)()
     judged = guard_load_brake.judge_cpu(per_cpu, "ready-rows")
     limit = guard_load_brake.cpu_limit(None, judged["mode"]) if judged["cpu"] == "over" else None
     memory = guard_load_brake._held_by(guard_load_brake.read_memory_hold)

@@ -50,6 +50,10 @@ import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SE
 from test_merge import lint_comment  # noqa: E402  the lint comment's one form, in test_merge.py (decision lanes-run-no-full-ci-job)
 
 
+import guard_load_brake  # noqa: E402  hooks/guard_load_brake.py
+BUSY_READING = getattr(guard_load_brake, "busy_reading", None)  # kept before setUpModule stands it in
+
+
 def setUpModule():
     tm.install_model_guard()  # the test base of test_merge: a join here runs the prose judge, and no case starts `claude -p`
     cpu_wait.start_quiet()  # the lint's CPU wait returns at once here: a live wait reads this host's load and has no time cap
@@ -1076,6 +1080,18 @@ class CloudLaneLint(tl.LaneFixture):
         self.assertEqual(len(self.lint_calls()), 1, "the lint did not run, though it is the only proof here: " + out)
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(tl.pass_lines(out)), 1, out)
+
+    def test_a_busy_computer_sends_a_pull_request_to_ci_as_a_cloud_session_does(self):
+        """Owner, 00:41 CST Dec 31 2026, ruling own-busy-load-sends-work-to-github."""
+        self.use_ci_job(tl.PASSING, 0)
+        self.set_required("first-proof")
+        with unittest.mock.patch.object(guard_load_brake, "busy_reading", BUSY_READING), \
+                unittest.mock.patch.object(guard_load_brake, "read_load_per_cpu", lambda: 99.0), \
+                unittest.mock.patch.object(guard_load_brake, "cpu_platform", lambda *a: "darwin"):
+            rc, out, events = self.cloud_run("--lane-lint", "7", cloud=False)
+        self.assert_nothing_ran(rc, out, events)
+        self.assertIn("load brake's limit", " ".join(out.split()), out)
+        self.assertIn("draft run", out)
 
     def test_cloud_under_first_proof_sends_a_pull_request_to_ci_and_names_the_next_steps_in_order(self):
         self.use_ci_job(tl.PASSING, 0)
