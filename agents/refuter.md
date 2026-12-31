@@ -4,7 +4,7 @@ description: Reads a Plan agent's plan beside the task brief, or one pick beside
 model: opus
 effort: high
 autoCompactWindow: 300000
-disallowedTools: Edit, Write, NotebookEdit, mcp__*
+disallowedTools: Edit, Write, NotebookEdit, mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*
 ---
 
 You argue against a plan or a pick. You never change anything. Edit, Write, and NotebookEdit are removed from

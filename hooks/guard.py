@@ -297,13 +297,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        read in any case) through navigate or preview_start (`url`), or through a browser_batch item named navigate
                        or preview_start, short or full (its input `url`), of the built-in browser or of the cloud session's
                        computer link (guard_rule9.BROWSER_URL_TOOLS). The reason names `shoot --file <path>`. The main session, an empty
-                       agent_id and any other URL pass. Judged before agent-no-mcp-tools. An override lifts it.
-  agent-no-mcp-tools   deny. A call by an agent (the payload carries a non-empty agent_id) to an MCP tool that the
-                       `permissions.allow` list of settings.json does not cover: an agent cannot answer the permission
-                       prompt the call would raise, so it would wait with no one to answer. A whole-server entry
-                       (`mcp__server`), a glob entry (`mcp__server__*`) or the tool's own entry covers it. The session's own
-                       call, a covered tool and a claude-code-remote tool (judged by agent-no-remote-tools) pass. An
-                       unreadable settings.json covers nothing. An override lifts it.
+                       agent_id and any other URL pass. An override lifts it.
   sendmessage-session-id
                        deny. A SendMessage whose `to` is a string starting `session_`: that is no agent name, and the
                        hand-off could go missing. A lane's `to` that is the bare agentId of a named spawn is denied; an
@@ -1282,9 +1276,6 @@ while True:
             SPAWN_TOOLS,
             SESSION_TOOL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AGENT_NO_REMOTE_REASON,
-            AGENT_NO_MCP_REASON,
-            mcp_allow_entries,
-            mcp_allow_covers,
             MODEL_FLOOR_REASON,
             AGENT_CALL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             SCRIPT_PAIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1482,8 +1473,8 @@ def __getattr__(name):
     raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
-from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
-    AGENT_ONLY_MATCHED_TOOLS, CREATE_SESSION_TOOL, DRIVER_TOOLS, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, SIM_BOOT_ACTIONS, TERMINAL_RUN_TOOL, is_lane_create_session,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
+from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads LANE_EFFORT from here
+    AGENT_ONLY_MATCHED_TOOLS, CREATE_SESSION_TOOL, DRIVER_TOOLS, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, SIM_BOOT_ACTIONS, TERMINAL_RUN_TOOL, is_lane_create_session,  # noqa: F401  LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.LANE_EFFORT
 )
 
 
@@ -2358,7 +2349,7 @@ def judge(payload) -> None:
     keep_cwd = cwd  # the folder of the session itself, which a terminal call's own `cwd` never replaces
     # A terminal command meets the shell rules as a background Bash call, in its own `cwd` when it names one. The payload
     # becomes that Bash call too, since rules that read it (the send readers) judge its tool name. `sent_tool` keeps the name
-    # sent, which the MCP rules (agent-no-mcp-tools, agent-mcp-kind) judge.
+    # sent, which rule agent-mcp-kind judges.
     if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
         own = tool_input.get("cwd")
         if isinstance(own, str) and own:
@@ -2499,24 +2490,10 @@ def judge(payload) -> None:
     if payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS:
         refuse(tool, "deny", "agent-no-remote-tools", AGENT_NO_REMOTE_REASON, tool)
 
-    # 8b2. agent-browser-file-open (guard_rule9.early_hit), then agent-mcp-kind (guard_agent_tools.early_hit). Both run
-    # before 8c, so an agent's call is refused with its own remedy, and not as an unlisted MCP tool.
+    # 8b2. agent-browser-file-open (guard_rule9.early_hit), then agent-mcp-kind (guard_agent_tools.early_hit). The browser rule
+    # runs first, so an agent's file: open is refused with its own remedy.
     guard_core.run_family_hits(("guard_rule9", "guard_agent_tools"), "early_hit", payload, tool, tool_input, cwd, session_id_of(payload),
                                agent_role(payload), payload.get("transcript_path") if isinstance(payload.get("transcript_path"), str) else "")
-
-    # 8c. agent-no-mcp-tools. An agent's call to an MCP tool that the allow list does not cover would raise a permission
-    # prompt that no one answers. The claude-code-remote server is judged by 8b, which refuses its outward tools first;
-    # its read tools pass here, as they did before this rule. An override lifts it.
-    if (payload.get("agent_id") and tool.startswith("mcp__") and not tool.startswith(REMOTE_SERVER + "__")
-            and not mcp_allow_covers(tool, mcp_allow_entries())):
-        refuse(tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, tool)
-    # A terminal call now read as Bash is judged here by the name sent.
-    if payload.get("agent_id") and sent_tool == TERMINAL_RUN_TOOL and not mcp_allow_covers(sent_tool, mcp_allow_entries()):
-        refuse(sent_tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, sent_tool)
-    # A page call now read as ArtifactData is judged by the name sent. A claude-artifacts call keeps its mapped name.
-    if (payload.get("agent_id") and tool == DATA_TOOL and sent_tool.startswith("mcp__")
-            and not sent_tool.startswith(CLAUDE_ARTIFACTS_DB) and not mcp_allow_covers(sent_tool, mcp_allow_entries())):
-        refuse(sent_tool, "deny", "agent-no-mcp-tools", AGENT_NO_MCP_REASON, sent_tool)
 
     # 9. The agent model floor. A spawn that names a Haiku model is refused. The reason names no
     # model; the log holds what the call asked for. A lane start's floor is judged with the lane-start rules (8a).
