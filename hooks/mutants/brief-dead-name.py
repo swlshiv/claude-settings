@@ -3,8 +3,8 @@
 # Row shape: (label, old text, new text, target, required case name), read by hooks/mutate_shared.py folder_files.
 
 ROWS = [
-    ('brief-dead-name: the dispatch reads no dead name, so the refusal never prints',
-     '    dead_name = brief_dead_name_check(tool, tool_input, cwd)',
-     '    dead_name = None',
+    ('brief-dead-name: the check finds a dead name and returns no refusal',
+     '    return BRIEF_DEAD_NAME_REASON % (line, name, place, closest), name',
+     '    return None',
      'guard', 'brief-dead-name: builder brief whose Step line names no step is denied'),
 ]
