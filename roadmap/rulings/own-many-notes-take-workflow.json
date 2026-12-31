@@ -1,0 +1,11 @@
+{
+ "id": "own-many-notes-take-workflow",
+ "at": "2026-12-31T01:09:00-06:00",
+ "title": "Answering many owner notes: agent count by note count, 4+ run one workflow",
+ "ruling": "Owner approved building the line: a pick with no note takes no agent; a single quick look is the session's own; 1-3 notes needing facts take one agent each; 4 or more run one workflow.",
+ "quote": "yes approved",
+ "source": "typed in the delegation lane's chat 01:09 CST Dec 31, answering \"build it with a workflow from four?\", relayed to triage 01:10",
+ "status": "open",
+ "supersedes": [],
+ "step": "delegation-after-fixes"
+}
