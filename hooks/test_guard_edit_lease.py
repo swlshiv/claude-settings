@@ -643,6 +643,43 @@ class AutoTakeTest(EditLeaseCase):
                 self.assertNotIn("by", fields, "the record still carries a by: code mark")
 
 
+    def test_a_take_of_another_step_gives_back_the_sessions_own_by_code_lease_only(self):
+        for by_code in (True, False):
+            with self.subTest(by_code=by_code):
+                world = World(self)
+                if by_code:
+                    plant_by_code(world, "step-work-a", A)
+                else:
+                    world.plant("step-work-a", A)
+                plant_by_code(world, "step-bs-work", B)
+                done = run_lease(world, A, "take", "step-other-work")
+                self.assertEqual(done.returncode, 0, "the take failed: " + done.stderr)
+                released = lease.read(world.seed(), "origin", "step-work-a").released
+                self.assertEqual(released, by_code, "the session's earlier step lease is %s"
+                                 % ("still held" if by_code else "given back, though code did not take it"))
+                self.assertEqual(world.record("step-bs-work").get("holder"), B, "another session's lease was given back")
+
+    def test_an_agents_call_takes_no_step_lease_and_the_parents_spawn_takes_it(self):
+        calls = {
+            "edit": lambda world: world.edit(A, "a.py", agent="agent-1"),
+            "commit": lambda world: world.bash(A, "git commit --allow-empty -m work", agent="agent-1"),
+        }
+        for branch in ("lane/work-a", "scratch"):
+            for name, call in calls.items():
+                with self.subTest(branch=branch, agent_call=name):
+                    world = World(self)
+                    git(world.clone(A), "checkout", "-q", "-B", branch)
+                    said = call(world)
+                    self.assert_allowed(said)
+                    self.assertEqual(lease_names(world), [], "an agent's call took a step lease")
+                    self.assertNotIn("lease take", said.context, "an agent was given the take command: " + said.raw)
+        world = World(self)
+        self.assert_allowed(world.edit(A, "a.py", agent="agent-1"))
+        self.assert_allowed(world.guard(A, "Agent", {"subagent_type": "Explore", "prompt": "Read a.py.",
+                                                     "description": "read", "model": "sonnet"}))
+        self.assert_taken(world, "step-work-a", A, "lane/work-a")  # control: the parent's spawn takes it
+
+
 @unittest.skipIf(os.name == "nt", "the gh stand-in is a POSIX shell script")
 class LaneStartListTest(EditLeaseCase):
     """An allowed lane create_session gets the live step leases as context, in claude-settings and in another repo."""
