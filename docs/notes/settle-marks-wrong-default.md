@@ -1,0 +1,1 @@
+- settle-marks-wrong-default: The status build still assumes the default branch is `main`, so in a repo with another default branch the settle step's landed marks read the wrong branch. Named by a builder, not met. Seen: 2026-12-31 x1

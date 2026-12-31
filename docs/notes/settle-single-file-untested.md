@@ -1,0 +1,1 @@
+- settle-single-file-untested: No test in `skills/waiting-page/test_export_page.py` runs a settled single file with no copy change after uncommitted edits. Named by a builder. Seen: 2026-12-31 x1
