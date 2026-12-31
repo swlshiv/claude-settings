@@ -22634,7 +22634,7 @@ test("hosted files: a text file opens its window in the press, and the window th
   assert.deepEqual(fileGets(page).map((x) => [x.id, x.key]), [[fileId(101), "Bearer " + HOST_KEY]], "the file was not read once with the key");
 });
 
-for (const [name, type] of [["x.svg", "image/svg+xml"], ["notes.bin", "application/octet-stream"]]) {
+for (const [name, type] of [["x.svg", "image/svg+xml"], ["notes.bin", "application/octet-stream"], ["clip.xml", "video/x-test+xml"]]) {
   test(`hosted files: ${name} downloads and never opens on this origin`, async (t) => {
     const bytes = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><script>1</script></svg>");
     const page = await openSent(t, sentAsk([fileId(101), name, type]), { [fileId(101)]: bytes }); if (!page) return;
@@ -22646,6 +22646,40 @@ for (const [name, type] of [["x.svg", "image/svg+xml"], ["notes.bin", "applicati
     assert.equal(download.suggestedFilename(), name, "the download's name");
     assert.equal(page.context().pages().length, 1, `${name} opened a window`);
     assert.equal(await page.locator(SENT + ' a[href^="blob:"]:not([download])').count(), 0, `${name} has a link that opens it on this origin`);
+  });
+}
+
+// A press reads the file first. Until the bytes arrive, the pressed file is marked aria-busy and a new tab says what it waits for.
+for (const [name, type, tab] of [["notes.txt", "text/plain", true], ["a.pdf", "application/pdf", true], ["clip.mp4", "video/mp4", true], ["notes.bin", "application/octet-stream", false]]) {
+  test(`hosted files: a press on ${name} marks that file busy until its bytes arrive, and a second press reads nothing more`, async (t) => {
+    const ask = sentAsk([fileId(101), name, type], [fileId(102), "other.txt", "text/plain"]);
+    const page = await openSent(t, ask, { [fileId(101)]: Buffer.from("words in the file"), [fileId(102)]: Buffer.from("other") }); if (!page) return;
+    await mustHave(page, SENT, "sent ask's file");
+    let release; page.store.fileHold = new Promise((r) => { release = r; });
+    t.after(() => release());
+    const pressed = page.locator(SENT).nth(0), press = pressed.locator("a, button").first();
+    const busy = (li) => li.evaluate((e) => e.matches('[aria-busy="true"]') || !!e.querySelector('[aria-busy="true"]'));
+    const marked = (want) => upTo(page, ([q, w]) => { const e = document.querySelector(q); return !!e && (e.matches('[aria-busy="true"]') || !!e.querySelector('[aria-busy="true"]')) === w; }, [SENT, want]);
+    const opened = tab ? page.waitForEvent("popup", { timeout: 3000 }).catch(() => null) : null;
+    const saved = tab ? null : page.waitForEvent("download", { timeout: 5000 }).catch(() => null);
+    await press.click();
+    await marked(true);
+    assert.equal(await busy(pressed), true, `${name} shows no busy mark while it is read`);
+    assert.equal(await busy(page.locator(SENT).nth(1)), false, "a file that was not pressed is marked busy");
+    if (tab) {
+      const popup = await opened;
+      assert.ok(popup, "the press opened no window");
+      await popup.waitForFunction(() => /Reading /.test(document.body?.textContent || ""), null, { timeout: 3000 }).catch(() => {});
+      const said = await popup.locator("body").textContent().catch(() => "");
+      assert.ok(said.includes(`Reading ${name}…`) || said.includes(`Reading ${name}...`), `the new tab does not say it is reading ${name}: ${JSON.stringify(said)}`);
+    }
+    await press.click({ force: true });
+    await frameWait(page, 3);
+    release();
+    if (!tab) assert.ok(await saved, `${name} did not download once its bytes arrived`);
+    await marked(false);
+    assert.equal(await busy(pressed), false, `${name} stays marked busy after its bytes arrived`);
+    assert.deepEqual(fileGets(page).map((x) => x.id), [fileId(101)], "a second press while busy started another read");
   });
 }
 
