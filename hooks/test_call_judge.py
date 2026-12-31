@@ -1228,7 +1228,7 @@ def case_question_box_prose_none_with_no_search_is_refused():
 def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
     # Control: the box's Sheet check none, backed by the tool's 0 hits line over the sheet, passes.
     # The box cites a finished refuter run that its turn holds, so the consult rule passes it (decision consult-before-ask).
-    run = cb_refuter_run("cb-r-sheet", CB_RUN, CB_REPORT, CB_POINTER)
+    run = cb_refuter_run("cb-r-sheet", CB_RUN, CB_REPORT, SC_BOX_PROBLEM_SHEET.split("\n")[0] + "\nShip it or Hold it.")
     r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET, based=cb_based(CB_RUN)),
                                 transcript=pw_transcript("sc-box-zero-pw", [PW_BACKING], with_zero_sheet=True, before=run)),
                  answer=ALLOW)
@@ -1314,7 +1314,7 @@ def case_question_box_prior_work():
              ("no run at all", SC_BOX_UNSEARCHED, True, plain), ("a run of the form's label words only", pw_transcript("pw-labels", [PW_LABELS_ONLY]), True, plain),
              ("a run that left sources unread", pw_transcript("pw-partial", [PW_PARTIAL]), True, plain),
              ("a run that shares the box's roots", pw_transcript("pw-backing", [PW_BACKING],
-                                                                 before=cb_refuter_run("cb-r-pw", CB_RUN, CB_REPORT, CB_POINTER)), False, cited))
+                                                                 before=cb_refuter_run("cb-r-pw", CB_RUN, CB_REPORT, CB_CARD)), False, cited))
     for label, transcript, refused, box in cases:
         r = run_hook(question_input(box=box, transcript=transcript), answer=ALLOW)
         check("question box prior work: %s is %s" % (label, "refused on prior-work-at-answer" if refused else "allowed"),
@@ -1331,7 +1331,7 @@ def case_question_box_prior_work():
     # Catches: a run with a source left unknown backing no box, though the box names that source (the spawn guard passes `named`).
     named = good_box(problem=PROBLEM_LINE + ", and the pull requests hold nothing on it", based=cb_based(CB_RUN))
     r = run_hook(question_input(box=named, transcript=pw_transcript("pw-named", [PW_PARTIAL],
-                                                                    before=cb_refuter_run("cb-r-named", CB_RUN, CB_REPORT, CB_POINTER))),
+                                                                    before=cb_refuter_run("cb-r-named", CB_RUN, CB_REPORT, named["questions"][0]["question"] + "\nShip it or Hold it."))),
                  answer=ALLOW)
     check("question box prior work: a run whose unknown source the box names backs it", r.code == 0 and not (r.deny() or {}), detail(r))
     r = run_hook(question_input(), answer=ALLOW)  # no transcript path: unknown is not refused
@@ -1397,6 +1397,8 @@ CB_INLINE_KEYED_BRIEF = ("Refute the plan for the change to the guard file befor
 # Two briefs whose Yes sits after a question mark, and after a full stop, each followed by a space: the label is set off there.
 CB_QUESTION_BRIEF = "Should we fix the typo? Yes or no."
 CB_STOP_BRIEF = "Fix the typo. Yes or no."
+# A run reads a card when its brief holds the card's Problem sentence: the start of a brief that read good_box.
+CB_CARD = PROBLEM_LINE + "\nShip it or Hold it.\n"
 
 
 def cb_refuter_call(tool_id, prompt):
@@ -1481,33 +1483,52 @@ def case_question_box_consult_before_ask():
         ("a finished refuter run on another question", "refused", good_box(),
          pw_transcript("cb-other", pw, before=cb_refuter_run("cb-r-other", CB_RUN_OTHER, CB_REPORT, CB_OTHER_BRIEF)), PAGE_REPO),
         ("a background refuter run that has not finished, whose brief holds every option label", "refused", good_box(),
-         pw_transcript("cb-async", pw, before=cb_refuter_launch("cb-r-async", CB_RUN_ASYNC, CB_FULL_BRIEF)), PAGE_REPO),
-        ("a cited finished refuter whose brief only points at a file", "allowed", good_box(based=cb_based(CB_RUN)),
+         pw_transcript("cb-async", pw, before=cb_refuter_launch("cb-r-async", CB_RUN_ASYNC, CB_CARD + CB_FULL_BRIEF)), PAGE_REPO),
+        ("a cited finished refuter whose brief only points at a file, so it read no card", "refused",
+         good_box(based=cb_based(CB_RUN)),
          pw_transcript("cb-pointer", pw, before=cb_refuter_run("cb-r-ptr", CB_RUN, CB_REPORT, CB_POINTER)), PAGE_REPO),
+        ("a cited finished refuter whose brief holds the card", "allowed", good_box(based=cb_based(CB_RUN)),
+         pw_transcript("cb-cited", pw, before=cb_refuter_run("cb-r-cited", CB_RUN, CB_REPORT, CB_CARD)), PAGE_REPO),
+        ("a cited run that read this Problem line with other options", "refused", good_box(based=cb_based(CB_RUN)),
+         pw_transcript("cb-oldopts", pw, before=cb_refuter_run("cb-r-old", CB_RUN, CB_REPORT, PROBLEM_LINE + "\nKeep it or Cut it.")),
+         PAGE_REPO),
+        ("a Yes/No box, and a finished refuter that said Yes or No about another card", "refused",
+         good_box(options=CB_YES_NO),
+         pw_transcript("cb-other-yesno", pw, before=cb_refuter_run("cb-r-other-yn", CB_RUN, CB_REPORT, CB_YES_OR_NO_BRIEF)), PAGE_REPO),
+        ("a run that read the card and answered refuted", "refused", good_box(based=cb_based(CB_RUN)),
+         pw_transcript("cb-refuted", pw, before=cb_refuter_run("cb-r-no", CB_RUN, CB_REFUTED, CB_CARD)), PAGE_REPO),
+        ("a run that read the card and answered revise", "refused", good_box(based=cb_based(CB_RUN)),
+         pw_transcript("cb-revise", pw, before=cb_refuter_run("cb-r-rev", CB_RUN, CB_REVISE, CB_CARD)), PAGE_REPO),
+        ("a run that answered refuted, and a card that states the objection: no line lifts a weak option", "refused",
+         good_box(based=("Based on (assumed): the refuter run (Refuter: %s) has a say (Refuter objects: I disagree)" % CB_RUN,)),
+         pw_transcript("cb-weak", pw, before=cb_refuter_run("cb-r-weak", CB_RUN, CB_REFUTED, CB_CARD)), PAGE_REPO),
+        ("a run that answered revise, and a card that states the objection", "allowed",
+         good_box(based=("Based on (assumed): the refuter run (Refuter: %s) has a say (Refuter objects: the count is thin)" % CB_RUN,)),
+         pw_transcript("cb-objects", pw, before=cb_refuter_run("cb-r-obj", CB_RUN, CB_REVISE, CB_CARD)), PAGE_REPO),
         ("no id cited, and a finished refuter's full brief holds every option label", "allowed", good_box(),
-         pw_transcript("cb-brief", pw, before=cb_refuter_run("cb-r-brief", CB_RUN, CB_REPORT, CB_FULL_BRIEF)), PAGE_REPO),
+         pw_transcript("cb-brief", pw, before=cb_refuter_run("cb-r-brief", CB_RUN, CB_REPORT, CB_CARD + CB_FULL_BRIEF)), PAGE_REPO),
         ("a Yes/No box, and a finished refuter whose brief holds yes path and no rollback", "refused",
          good_box(options=CB_YES_NO), pw_transcript("cb-yes-path", pw,
-                                                    before=cb_refuter_run("cb-r-yes", CB_RUN, CB_REPORT, CB_YES_PATH_BRIEF)), PAGE_REPO),
+                                                    before=cb_refuter_run("cb-r-yes", CB_RUN, CB_REPORT, CB_CARD + CB_YES_PATH_BRIEF)), PAGE_REPO),
         ("a Yes/No box, and a finished refuter whose brief reads Yes or No", "allowed",
          good_box(options=CB_YES_NO), pw_transcript("cb-yes-or-no", pw,
-                                                    before=cb_refuter_run("cb-r-yesno", CB_RUN, CB_REPORT, CB_YES_OR_NO_BRIEF)), PAGE_REPO),
+                                                    before=cb_refuter_run("cb-r-yesno", CB_RUN, CB_REPORT, CB_CARD + CB_YES_OR_NO_BRIEF)), PAGE_REPO),
         ("a Yes/No box, and a finished refuter whose brief sets Yes off after a question mark", "allowed",
          good_box(options=CB_YES_NO), pw_transcript("cb-question", pw,
-                                                    before=cb_refuter_run("cb-r-question", CB_RUN, CB_REPORT, CB_QUESTION_BRIEF)), PAGE_REPO),
+                                                    before=cb_refuter_run("cb-r-question", CB_RUN, CB_REPORT, CB_CARD + CB_QUESTION_BRIEF)), PAGE_REPO),
         ("a Yes/No box, and a finished refuter whose brief sets Yes off after a full stop", "allowed",
          good_box(options=CB_YES_NO), pw_transcript("cb-stop", pw,
-                                                    before=cb_refuter_run("cb-r-stop", CB_RUN, CB_REPORT, CB_STOP_BRIEF)), PAGE_REPO),
+                                                    before=cb_refuter_run("cb-r-stop", CB_RUN, CB_REPORT, CB_CARD + CB_STOP_BRIEF)), PAGE_REPO),
         ("no id cited, and a finished refuter's brief lists the options a) Ship it and b) Hold it", "allowed", good_box(),
-         pw_transcript("cb-letter", pw, before=cb_refuter_run("cb-r-letter", CB_RUN, CB_REPORT, CB_LETTER_BRIEF)), PAGE_REPO),
+         pw_transcript("cb-letter", pw, before=cb_refuter_run("cb-r-letter", CB_RUN, CB_REPORT, CB_CARD + CB_LETTER_BRIEF)), PAGE_REPO),
         ("no id cited, and a finished refuter's brief lists the options 1. Ship it and 2. Hold it", "allowed", good_box(),
-         pw_transcript("cb-number", pw, before=cb_refuter_run("cb-r-number", CB_RUN, CB_REPORT, CB_NUMBER_BRIEF)), PAGE_REPO),
+         pw_transcript("cb-number", pw, before=cb_refuter_run("cb-r-number", CB_RUN, CB_REPORT, CB_CARD + CB_NUMBER_BRIEF)), PAGE_REPO),
         ("no id cited, a finished refuter's brief lists the options a) Ship it and b) Hold it, and the box labels hold the keys",
          "allowed", good_box(options=CB_KEYED_OPTIONS),
-         pw_transcript("cb-keyed", pw, before=cb_refuter_run("cb-r-keyed", CB_RUN, CB_REPORT, CB_LETTER_BRIEF)), PAGE_REPO),
+         pw_transcript("cb-keyed", pw, before=cb_refuter_run("cb-r-keyed", CB_RUN, CB_REPORT, CB_CARD + CB_LETTER_BRIEF)), PAGE_REPO),
         ("no id cited, a finished refuter's brief lists the options a) Ship it or b) Hold it inside one line, and the box labels hold the keys",
          "allowed", good_box(options=CB_KEYED_OPTIONS),
-         pw_transcript("cb-keyed-inline", pw, before=cb_refuter_run("cb-r-keyed-inline", CB_RUN, CB_REPORT, CB_INLINE_KEYED_BRIEF)),
+         pw_transcript("cb-keyed-inline", pw, before=cb_refuter_run("cb-r-keyed-inline", CB_RUN, CB_REPORT, CB_CARD + CB_INLINE_KEYED_BRIEF)),
          PAGE_REPO),
         ("a delivered send to the consultant", "allowed", good_box(),
          pw_transcript("cb-consultant", pw, before=cb_consultant_sent()), cb_consult_repo()),
@@ -1531,6 +1552,39 @@ def case_question_box_consult_before_ask():
           cb_allowed(r) and len(named) == 1, detail(r))
 
 
+CB_REFUTED = "refuted\n\nThe plan does not reach the outcome."
+CB_REVISE = "revise\n\nOne premise fails."
+
+
+def cb_page_write(data, action="set", transcript=None):
+    payload = json.loads(page_input(action, data))
+    if transcript:
+        payload["transcript_path"] = transcript
+    return json.dumps(payload)
+
+
+def case_page_write_consult_before_ask():
+    # Catches: a page write of a pick that no refuter read (cards 1485, 1486 and 1487, Dec 30). Old hook: page writes were
+    # exempt, so every "refused" row reached the judge and passed. An "allowed" row is a control.
+    later, earlier = "2027-01-05T10:00:00-06:00", "2026-12-20T10:00:00-06:00"
+    card = good_page_item(added=later, home="decision plan-refuter", rank=1, rankWhy="The change waits.")  # as new items must
+    read = pw_transcript("cb-page-read", [PW_BACKING], before=cb_refuter_run("cb-r-page", CB_RUN, CB_REPORT, CB_CARD + CB_FULL_BRIEF))
+    other = pw_transcript("cb-page-other", [PW_BACKING], before=cb_refuter_run("cb-r-page-o", CB_RUN, CB_REPORT, CB_FULL_BRIEF))
+    none = pw_transcript("cb-page-none", [PW_BACKING])
+    rows = (
+        ("a new pick with no refuter run", "refused", cb_page_write(card, transcript=none)),
+        ("a new pick whose run read another card with the same labels", "refused", cb_page_write(card, transcript=other)),
+        ("a new pick whose run read it", "allowed", cb_page_write(card, transcript=read)),
+        ("a re-ask that changes options and sends no context", "refused",
+         cb_page_write(reask_item(PAGE_MARK), "update", transcript=read)),
+        ("a restore of an item added before the rule", "allowed", cb_page_write(good_page_item(added=earlier), transcript=none)),
+    )
+    for label, want, stdin in rows:
+        r = run_hook(stdin, answer=ALLOW)
+        check("page write consult-before-ask: %s is %s" % (label, want),
+              cb_refused(r) if want == "refused" else cb_allowed(r), detail(r))
+
+
 # The route check (call_judge _box_route_refusal) in the hook. Its transcripts: one turn with no send to the page writer,
 # and the same turn with a delivered send to the writer.
 ROUTE_RULE_TEXT = "Pick guard: a question to the owner was not sent to the page writer"
@@ -1552,7 +1606,7 @@ def case_box_route_sent_box_reaches_the_model_judge():
     # Control: the same box with a delivered send to the page writer in its turn passes the route check and reaches the
     # model judge once, as it did before the route check. The box cites a finished refuter run its turn holds, so the
     # consult rule passes it too (decision consult-before-ask).
-    sent = pw_transcript("route-sent-cited", [PW_BACKING], before=cb_refuter_run("cb-r-route", CB_RUN, CB_REPORT, CB_POINTER))
+    sent = pw_transcript("route-sent-cited", [PW_BACKING], before=cb_refuter_run("cb-r-route", CB_RUN, CB_REPORT, CB_CARD))
     r = run_hook(question_input(box=good_box(based=cb_based(CB_RUN)), transcript=sent), answer=ALLOW)
     check("question box: a main-session box with a delivered send to the page writer reaches the model judge",
           r.code == 0 and not r.deny() and len(r.calls) == 1, detail(r))
@@ -4353,6 +4407,7 @@ CASES = (
     case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
     case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
     case_question_box_consult_before_ask,
+    case_page_write_consult_before_ask,
     case_question_box_prose_none_with_no_search_is_refused,
     case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
     case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,

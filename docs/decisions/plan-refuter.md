@@ -35,49 +35,64 @@ waiting-page card 1478). The ruling covers every question to him, in the questio
 
 - Count real cases before he sees a question.
 - Refute and work through every question before he sees it.
-- Offer only strong, well thought out options, each one able to be the pick. No options for the sake of options.
+- Offer only strong, well thought out options. No options for the sake of options.
 - Make what he must decide very clear. Ask far more yes/no questions and combination (multi-tick) questions.
 - Split a complex question into several yes/no questions.
 
 Not ruled: the mechanics a session uses to meet the ruling. In this order:
 
-1. Count. When the question rests on how things behave, count real cases. A count from a command goes on the card as
+1. Count. When the question rests on how things behave, count real cases (the ruled bullet sets no such limit: counting
+   only those questions is this record's pick). A count from a command goes on the card as
    `Based on (measured): <the count, the command it ran, its time and its commit>`. A count read from a file goes on the card as
-   `Based on (read): <the count, and the file it came from>`.
+   `Based on (read): <the count, at path:line, and the commit>`.
 2. Keep only options that could be the pick.
 3. Shape the question. The form of each card is decision `question-form`.
 4. The reader reads the finished question, its options and its lean, word for word, and nothing else, before he sees
    it. The reader is the consultant when one is reachable, else one refuter (rule `consult-before-ask`, first paragraph
-   of this section). A refuter runs the model that decision `agent-model-cap` sets. The guard below still checks the cite.
+   of this section). A refuter runs the model that decision `agent-model-cap` sets. The guard below checks for that run or send.
 5. On a `revise` or `refuted` verdict, or a consultant's objection, the session fixes the question or drops it. The
    reader then reads the fixed question before he sees it. A clash goes to the orchestrator, and to the owner when it
-   stakes a rule, money or an act that cannot be undone (section "The ruling").
+   stakes a rule, money or an act that cannot be undone (section "The ruling"). A session that does not take a `revise`
+   states the objection on the card as `Refuter objects: <objection>`, inside a labelled line; a question that stakes
+   money, a rule or an act that cannot be undone is never dropped on a verdict.
+6. Weak options. The reader names each option that could not be the pick and whether a stronger one is missing; either is
+   `refuted`. The session then runs planners from opposite ends, a refuter on their plans, blends them, and the reader
+   reads the final card. A weak option never reaches him: another round fixes it or it is cut. With one strong option left,
+   he gets a yes or no on it, or the session takes it where rule `parallelism-keep-going` allows. Steps 6 and the reader's
+   two names are a session pick (triage, 23:39 and 23:45 CST Dec 30, under ruling `own-question-process-done-ahead`), not
+   his ruling, save one part: asked about sending him a card with what is still weak stated, he typed "why allow a "what
+   is still weak"?" (relayed by triage, 23:45 CST). Cost: all rounds on card 1467 together wrote about 924,000 tokens
+   and read about 12 million (waiting-page card 1478, Dec 30); one round is unmeasured.
 
 The lean is the session's recommendation. His pick is his answer.
 
 Practice, not ruled (Sim Manager's pick, not an owner ruling; roadmap step `refuter-runs-guard-on-main`, filed by Triage): a refuter or reviewer runs the guard on main for any premise about that guard's verdict, before it agrees.
 Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-ok`) was built on the premise that main refuses a plain `merge --review-record`; nobody ran the guard, and main never did.
 
-The guard. A question with two or more options, asked through the question box or as an Input Needed pick, reaches the
-owner only when the session holds one of these:
+The guard. A question with two or more options, asked through the question box, as an Input Needed pick, or written to
+the waiting page, reaches the owner only when the session holds one of these. A refuter run counts only when it read this
+card: its brief holds the card's Problem sentence (read hooks/question_form.py read_by). A run whose last finish says
+`refuted` backs no card; one that says `revise` backs it only when the card holds a `Refuter objects:` line (read hooks/guard_search_claim.py consult_gap).
 
-- A finished refuter run that the question cites by agent id: `Refuter: <agent id>`, on any line of the question text (read hooks/question_form.py refuter_cites). In the chat question box the cite still sits on a labelled line, because the form check refuses a bare line (read hooks/test_question_form.py, hooks/test_call_judge.py).
-  The id must be a finished refuter run of the session; a background run counts once it has finished. A refuter whose brief only
-  points at a file passes when its id is cited.
-- With no id cited: a finished refuter run whose whole brief holds every option label as a phrase, compared folded.
+- A finished refuter run of the session whose whole brief holds every option label as a phrase, compared folded; a background
+  run counts once it has finished. A `Refuter: <agent id>` line names it on the card; in the chat question box the cite sits on
+  a labelled line, because the form check refuses a bare line. A cite excuses no option the run never read, and a brief that
+  only points at a file backs nothing. A question with no option label rests on its cite.
   A label stands as a phrase when it is set off by punctuation, a line end, `or`, `and`, `vs` (and `either` before it), or an option key (`a)`, `1.`) at a line start: `Yes` is not in "the yes path". A label's own option key is no part of it. (read hooks/question_form.py folded_in)
 - A delivered send to the consultant's lease id (`own_session.lease_send_id`), or a mail to it, at that id or at `repo/<owner>-<repo>/consultant`, that `mail status` shows taken (the sender's own take at the role address prints `self-taken` and does not count), which backs every later question of the session (read hooks/guard_search_claim.py consultant_sent).
 
 Exempt: a question with the line `Owner-only: meaning` (what he means) or `Owner-only: test` (a test only he can
 run). The reason comes from that list, in `question_form.CONSULT_EXEMPT_REASONS`; a grant is no reason, and free text does
-not pass. A write of a waiting-page item is exempt: a session relays it, and the page writer vets it (read lint/report_guard.py consult_problem) (decision
-`shared-savings-every-surface`). The reply is an ask: a Stop check judges every Input Needed pick (read lint/report_guard.py consult_problem, reply_offers_a_pick), with a box call in its
+not pass. A write of a waiting-page pick is judged on the writing session's own runs: the page writer's card is the one he reads, so a
+lane that relays needs no run of its own (read hooks/call_judge.py review_page_writes, hooks/question_form.py
+page_consult_units). A task, a closed item, and a `set` of an item added before `CONSULT_FROM` are not judged. An update
+that changes options sends `context` with them. The reply is an ask: a Stop check judges every Input Needed pick (read lint/report_guard.py consult_problem, reply_offers_a_pick), with a box call in its
 turn or none, in a repo with a waiting page or with none. It skips a pick its turn relays: a send to the page writer or the parent (read lint/report_guard.py consult_problem)
 or a write of the waiting page's items (a repo with no waiting page has no relay by items write). The recipient's ack of that send starts no new turn (read lint/report_guard.py _turn_acks).
 
 The question box refusal tells the session to spawn a refuter, or send to the consultant, with the question, its options and its lean,
 word for word, to read the report, to cite the refuter's agent id on a `Refuter:` line, and to ask again. The Stop refusal states facts only
-(decision `guard-remedy-not-to-owner`): a run counts when the question cites its agent id on a `Refuter: <agent id>` line, or when the run's brief holds every option label of the question; a question that declares `Owner-only: meaning` or `Owner-only: test` is exempt.
+(decision `guard-remedy-not-to-owner`): a run counts when its brief holds the question's Problem sentence and every option label; a question that declares `Owner-only: meaning` or `Owner-only: test` is exempt.
 
 Where. The box check is `guard_search_claim.consult_refusal`, called from `hooks/call_judge.py` after the prior-work check.
 The Stop check is `report_guard.consult_problem`, beside the Based-on check (read lint/report_guard.py consult_problem). Both read `guard_search_claim.consult_gap` (read hooks/guard_search_claim.py consult_gap), the one
@@ -88,12 +103,12 @@ Cost. No long-lived process, file, log or timer. Transcript reads: at most one p
 Own-record reads: `_turn_acks` reads it in a turn with a peer message and a send to a parent, whatever the refuter check says (read lint/report_guard.py _turn_acks). Lease reads, only when no refuter run backs the question: at most one git read of the consultant lease (read hooks/guard_search_claim.py consult_gap).
 In a turn with a send and an unbacked pick, also at most one own-record read for the parent id (read hooks/own_session.py own_parent), one triage lease read (read lint/report_guard.py _triage_send_id), and one read of the extras file for the page writer key (read lint/layout.py page_writer_key). Each git read starts at most one short process (read hooks/own_session.py _lease_rows).
 
-Known gaps. The exempt line is declared by the session; no code checks that the question is the owner's alone (read hooks/question_form.py owner_only_reason). A cited
-id passes whatever its run's brief held, so a refuter that read another question backs this one: the same weakness as the plan Refuter-line check (read hooks/guard_search_claim.py consult_gap, refuter_line_hit)
+Known gaps. The exempt line is declared by the session; no code checks that the question is the owner's alone (read hooks/question_form.py owner_only_reason). A run
+is tied to its card by the Problem sentence and the option labels, so a changed gain or loss passes. A card changed by
+a `str_replace` or an update of `context` alone is not judged again.
 A send to the consultant backs every later question of the session, whatever its text: the same weakness (read hooks/guard_search_claim.py consultant_sent). In a repo
 with no consultant lease, only a refuter counts (read hooks/guard_search_claim.py consultant_sent). A pick relayed through the page writer is not judged here (read lint/report_guard.py consult_problem). A pick split into
 one-option questions, or listed in a one-option box, passes (read hooks/question_form.py consult_units). A write to the waiting page is a relay and skips the Stop check; a repo with no waiting page has no relay by items write (read lint/report_guard.py consult_problem).
-The label fallback is session-wide: a refuter run on another question whose brief holds the same option words backs a pick. A cited id or the question text would tie it; unbuilt, a weak tie accepted.
 
 ## Mechanism
 

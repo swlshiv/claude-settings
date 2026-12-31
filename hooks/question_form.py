@@ -4088,8 +4088,9 @@ def refuter_cites(text) -> set:
     return {found.group(1) for found in REFUTER_CITE.finditer(str(text))}
 
 
-# The line a question carries when it goes out over a refuter's `revise` or `refuted` verdict, so a clash on money, a rule or
-# an act that cannot be undone reaches him with the objection stated (decision plan-refuter, "A question gets a refuter").
+# The line a question carries when it goes out over a refuter's `revise`, so a clash on money, a rule or an act that cannot
+# be undone reaches him with the objection stated. No line lifts `refuted`, a weak or missing option: a known weak option
+# never reaches him (decision plan-refuter, "A question gets a refuter").
 OBJECTION_LINE = re.compile(r"\bRefuter objects:[ \t]*\S", re.I)
 _PROBLEM_TEXT = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?(?:\*\*)?Problem[ \t]*\([^)\n]*\)(?:\*\*)?:(?:\*\*)?[ \t]*(.+)$", re.I | re.M)
 CONSULT_FROM = "2026-12-31T00:00:00-06:00"  # a set of an item added before this needs no refuter, so a restore of old items passes
@@ -4102,7 +4103,7 @@ def read_by(brief, text) -> bool:
     found = _PROBLEM_TEXT.search(str(text))
     if not found:
         return True
-    sentence = REFUTER_CITE.sub("", found.group(1)).replace("()", "")
+    sentence = re.split(r"\(?\s*\bRefuter(?: objects)?:", found.group(1), flags=re.I)[0]
     return " ".join(sentence.split()).strip(" .;,").casefold() in " ".join(str(brief).split()).casefold()
 
 

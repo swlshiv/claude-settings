@@ -4071,8 +4071,9 @@ CITED_FORM_LINES = [line.replace(PICK_BASED, CITED_BASED) for line in PICK_FORM_
 
 
 def refuter_run_records():
-    """The finished refuter run that CITED_BASED names: its records, for the turn's transcript."""
-    return tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, tcj.CB_POINTER)
+    """The finished refuter run that CITED_BASED names: its records, for the turn's transcript. Its brief holds the pick's
+    Problem sentence, so it read the pick (question_form.read_by)."""
+    return tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, PICK_FORM_LINES[1] + "\nfold the guard, or add a second hook.")
 
 # Once the page holds the question, a session that is not the writer cites the item by the id it sent (see
 # "Chat first" in the waiting-page skill). A reply with options holds the cite and its `a) <label>` lines; the form
@@ -4412,7 +4413,8 @@ class PickGuardTests(unittest.TestCase):
 
     def test_cb_green_numbered_pick_brief_with_both_labels_passes(self):
         # Control: a finished refuter run whose brief holds both option labels backs the numbered pick.
-        run = tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, "Refute this pick: fold the guard, or add a second hook.")
+        run = tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT,
+                                  PICK_FORM_LINES[1] + "\nRefute this pick: fold the guard, or add a second hook.")
         self.assert_not_blocked(self.verdict(self.numbered_pick(), extra=run, repo=self.no_page_repo()),
                                 "a numbered pick whose refuter brief holds both labels was blocked")
 
