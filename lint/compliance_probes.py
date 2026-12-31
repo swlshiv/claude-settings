@@ -1728,6 +1728,22 @@ def make_recipes(text):
     return out
 
 
+def make_prerequisites(text):
+    """({target: [prerequisite]}, {target of a rule line with a `/`}) of a Makefile. make_recipes reads no line of the
+    second set, so its targets' prerequisites are not read."""
+    needs, slashed = {}, set()
+    for line in uncommented(text):
+        rule = re.match(r"^([\w./ -]+?)\s*::?(?![:=])([^;]*)", line)
+        if rule and not line.startswith("\t"):
+            names = rule.group(1).split()
+            if "/" in rule.group(1):
+                slashed.update(names)
+                continue
+            for name in names:
+                needs.setdefault(name, []).extend(word for word in rule.group(2).split() if word != "|")
+    return needs, slashed
+
+
 def shell_words(line, make=False):
     """The words of one line, with COMMAND_MARKS as words of their own. A quote opens after a non-letter, as in `uncommented`:
     a quote after a letter is an apostrophe in text. A `$(` or a backtick opens a substitution, which reads its own quotes
@@ -2198,13 +2214,13 @@ def ui_wait(root, files):
     return "pass", "%s equals the template of skill ios-apps" % ", ".join(copies)
 
 
-# The `github route` item (decision iphone-runs-in-two-places): the label that starts the route, the images of a GitHub
-# Mac, the shared action that boots its phone, and the commands that run slow tests or take pictures.
+# The `github route` item (decision iphone-runs-in-two-places): the label that starts the route, the shared action that
+# boots its phone, and the tools that run slow tests or take pictures. MAKE_UI names the make targets that do, and
+# macos_images reads the images of a GitHub Mac.
 ROUTE_LABEL = "iphone-ci"
-ROUTE_IMAGES = ("macos-", "xcode-")
 ROUTE_ACTION = SETTINGS_REPO + "/actions/sim-boot@"
-ROUTE_MAKE_TARGETS = {"native-check", "ui-test"}
-ROUTE_COMMANDS = {"sim-test", "screen-check"}
+ROUTE_TOOLS = {"sim-test", "screen-check"}  # a make target of either name counts too
+ROUTE_INFO_FLAGS = {"--help", "-h", "--version"}  # a tool asked about itself runs nothing
 
 
 def route_test(flow, expr, event, label):
@@ -2216,29 +2232,72 @@ def route_test(flow, expr, event, label):
     return ci_eval(expr, event, actions=("labeled",))
 
 
-def route_runs(script):
-    """True when a `run:` script runs the slow tests or takes the pictures, not only prints or names them."""
-    for group in command_words(strip_heredoc_bodies(script)):
+class RouteRepo:
+    """What the github route follows out of a `run:` script: the Makefile's targets and the tracked scripts."""
+
+    def __init__(self, root, files, makefile):
+        text = (makefile or "").replace("$(MAKE)", "make").replace("${MAKE}", "make")
+        expanded = MAKE_CONTINUATION.sub(" ", expand_make_vars(text))
+        self.root, self.files = root, files
+        self.recipes, (self.needs, _) = make_recipes(expanded), make_prerequisites(expanded)
+
+    def runs_argument(self, script, number):
+        """True when the tracked `script` runs its argument `number` as a command."""
+        rel = posixpath.normpath(script)
+        text = read(self.root, rel) if rel in self.files else None
+        asked = ("$%d" % number, "${%d}" % number)
+        for group in command_words("\n".join(uncommented(text or ""))):
+            at = resolve_command(group)
+            if at is not None and group[at] in asked:
+                return True
+        return False
+
+
+def route_goals(goals, repo, seen):
+    """True when a make goal runs the slow tests or takes the pictures: by its name, or by the recipe of the target or
+    of a prerequisite."""
+    for goal in goals:
+        if goal in ROUTE_TOOLS or MAKE_UI.fullmatch("make " + goal):
+            return True
+        if goal in seen:
+            continue
+        seen.add(goal)
+        recipe = "\n".join(line.strip().lstrip(MAKE_RECIPE_PREFIXES + " ") for line in repo.recipes.get(goal, "").split("\n"))
+        if route_goals(repo.needs.get(goal, []), repo, seen) or route_runs(recipe, repo, seen, make=True):
+            return True
+    return False
+
+
+def route_runs(script, repo, seen, make=False):
+    """True when a `run:` script, or a Make recipe with `make`, runs the slow tests or takes the pictures. A command that
+    only prints, looks a tool up or asks it for help does not."""
+    for group in command_words(strip_heredoc_bodies(script), make):
         at = resolve_command(group)
         if at is not None and basename(group[at]) == "compile-queue" and "--" in group[at:]:
             group = group[group.index("--", at) + 1:]
             at = resolve_command(group)
         if at is None:
             continue
-        name = basename(group[at])
-        if name in ROUTE_COMMANDS or name == "make" and ROUTE_MAKE_TARGETS & set(group[at + 1:]):
+        name, args, before = basename(group[at]), group[at + 1:], group[:at]
+        if "command" in before and {"-v", "-V"} & set(before) or name in PRINTERS or ROUTE_INFO_FLAGS & set(args):
+            continue
+        if name in ROUTE_TOOLS:
+            return True
+        if name == "make":
+            if route_goals([word for word in args if not word.startswith("-") and "=" not in word], repo, seen):
+                return True
+        elif any(basename(word) in ROUTE_TOOLS and repo.runs_argument(group[at], number)
+                 for number, word in enumerate(args, 1)):
             return True
     return False
 
 
-def route_job(text, job, events):
-    """True when `job` of one uncommented workflow is the GitHub route."""
-    from all_jobs_passed_rules import job_key, step_key
-    flow = CiWorkflow(text)
+def route_starts(flow, job, events):
+    """The (event, label) of each asked start that runs `job` and each job it needs."""
     condition = flow.condition(job)
-    if condition is None or not (job_key(flow.block(job), "runs-on") or "").startswith(ROUTE_IMAGES):
-        return False
-    starts = []  # (event, label) of each asked start that runs the job
+    if condition is None:
+        return []
+    starts = []
     if "workflow_dispatch" in events and (not condition or route_test(flow, condition, "workflow_dispatch", None)):
         starts.append(("workflow_dispatch", None))
     # A job that another label starts too is not started by this one.
@@ -2246,17 +2305,33 @@ def route_job(text, job, events):
             and route_test(flow, condition, "pull_request", ROUTE_LABEL) is True \
             and route_test(flow, condition, "pull_request", "another-label") is False:
         starts.append(("pull_request", ROUTE_LABEL))
+
+    def runs(name, event, label):
+        expr = None if flow.block(name) is None else flow.condition(name)
+        return expr == "" or expr is not None and route_test(flow, expr, event, label) is True
+
+    return [start for start in starts if all(runs(name, *start) for need in flow.needs(job)
+                                             for name in (need, *flow.ancestors(need)))]
+
+
+def route_job(text, job, events, repo):
+    """True when `job` of one uncommented workflow is the GitHub route."""
+    from all_jobs_passed_rules import step_key
+    flow = CiWorkflow(text)
+    # A job ends at the next top-level key, as in slow_ui_tests.
+    if not macos_images(re.split(r"^\S", flow.block(job), maxsplit=1, flags=re.M)[0]):
+        return False
     steps = flow.steps(job)
-    for event, label in starts:
+    for event, label in route_starts(flow, job, events):
         live = [step for step in steps
                 if step_key(step, "if") is None or route_test(flow, step_key(step, "if"), event, label) is not False]
         if any(ci_scalar(step_key(step, "uses")).startswith(ROUTE_ACTION) for step in live) \
-                and any(route_runs(ci_script(step)) for step in live):
+                and any(route_runs(ci_script(step), repo, set()) for step in live):
             return True
     return False
 
 
-def github_route(texts):
+def github_route(texts, repo):
     """(grade, why) of the `github route` item. `texts`: {workflow: its uncommented text, or None when it cannot be read}.
     The grade is `pass` or `warning`, never a miss."""
     unread = []
@@ -2267,7 +2342,7 @@ def github_route(texts):
             unread.append(rel)
             continue
         for job in jobs:
-            if route_job(text, job, events):
+            if route_job(text, job, events, repo):
                 return "pass", "%s: job %s" % (rel, job)
     add = ("no job that the label %s or a hand start runs takes slow tests or pictures to a GitHub Mac through "
            "actions/sim-boot (skill ios-apps, iphone.yml)" % ROUTE_LABEL)
@@ -2521,7 +2596,8 @@ def probe_ios(root):
             item("ui wait", grade, why)
     # Beside the grades too: pass or warning, the item is never counted.
     lines.append("  github route: %s - %s" % github_route(
-        {f: None if raw[f] is None else text[f] for f in flows if WORKFLOW.match(f)}))
+        {f: None if raw[f] is None else text[f] for f in flows if WORKFLOW.match(f)},
+        RouteRepo(root, files, makefile)))
     worst = "out" if "gap" in grades else "unknown" if "unknown" in grades else "partial" if "partial" in grades else "in shape"
     return finish("ios", lines, worst, {"in shape": 0, "unknown": 2}.get(worst, 1))
 
@@ -4102,16 +4178,7 @@ def ci_make_weight(words, root, files, folder, seen):
     text = text.replace("$(MAKE)", "make").replace("${MAKE}", "make")
     weights = [None] if CI_UNREAD_MAKE.search("\n".join(uncommented(text))) else []
     expanded = MAKE_CONTINUATION.sub(" ", expand_make_vars(text))
-    recipes, needs, slashed_rules = make_recipes(expanded), {}, set()
-    for line in uncommented(expanded):
-        rule = re.match(r"^([\w./ -]+?)\s*::?(?![:=])([^;]*)", line)
-        if rule and not line.startswith("\t"):
-            names = rule.group(1).split()
-            if "/" in rule.group(1):  # make_recipes reads no such line, so its targets' prerequisites are not read
-                slashed_rules.update(names)
-                continue
-            for name in names:
-                needs.setdefault(name, []).extend(word for word in rule.group(2).split() if word != "|")
+    recipes, (needs, slashed_rules) = make_recipes(expanded), make_prerequisites(expanded)
     done, queue = set(), [(name, True) for name in targets]
     while queue:
         name, goal = queue.pop()
