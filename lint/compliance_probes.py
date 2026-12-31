@@ -2182,6 +2182,7 @@ WARNING_STEPS = {
     "screen-requests": "trial-screen-requests",
     "ui-wait": "trial-ui-wait",
     "writing-rule-shown": "trial-writing-rule-shown",
+    "start-hooks": "trial-start-hooks",
 }
 
 
