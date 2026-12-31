@@ -1134,6 +1134,7 @@ class BusyReadingTest(unittest.TestCase):
         """Windows has no load average, so the send-to-GitHub read is the run queue per CPU, as the wait's is."""
         import guard_load_brake as brake
         with unittest.mock.patch.object(brake, "_is_windows", lambda *a: True), \
+                unittest.mock.patch.object(brake, "read_memory_hold", lambda: ""), \
                 unittest.mock.patch.object(brake, "cpu_platform", lambda *a: "win32"), \
                 unittest.mock.patch.object(brake, "read_load_per_cpu", lambda: None), \
                 unittest.mock.patch.object(brake, "read_run_queue_per_cpu", lambda *a, **k: 99.0):
