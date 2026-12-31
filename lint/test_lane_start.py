@@ -164,7 +164,7 @@ def str_value(node):
 def guard_case_tuple(name):
     """The tuple of strings that the guard's lane prompt cases hold under `name`, read with ast: the one home of those
     sentences."""
-    path = os.path.join(REPO, "tests", "guard", "s44500-lane-prompt-gaps.py")
+    path = os.path.join(REPO, "tests", "guard", "s44501-lane-prompt-gaps.py")
     found = [value for target, value in module_assigns(path) if target == name]
     assert len(found) == 1, "%s holds %d assignments of %s" % (path, len(found), name)
     return ast.literal_eval(found[0])

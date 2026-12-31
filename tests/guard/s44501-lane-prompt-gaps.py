@@ -1,4 +1,4 @@
-# section 44500
+# section 44501
 # The lane prompt gaps on a cloud start (ruling own-lane-start-refused-without-brief, "which is correct/fine."): a
 # create_session is refused when it has no `Lane brief:` line and is no standing role and no not-a-lane start
 # (lane-start-no-brief-line), and when it gives the lane's merge to another session.
