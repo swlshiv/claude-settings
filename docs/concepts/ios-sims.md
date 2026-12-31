@@ -9,6 +9,7 @@ iOS apps, phone simulators, and Xcode builds. A ruling or record belongs here wh
 - record: ios-ship-is-one-shared-tool
 - record: ios-mac-install-first
 - record: sim-test-is-the-one-boot-path
+- record: iphone-runs-in-two-places
 - record: sim-lease-tool
 - record: sim-boot-is-verified
 - record: sim-test-stops-a-crash-loop

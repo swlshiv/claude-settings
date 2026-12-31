@@ -685,7 +685,9 @@ def review_batch(top, read_tip, pairs, ask_pairs, started, preflight):
     replies += with_ask_words(top, read_tip, asked)  # after preflight, which proves the checkout holds read_tip
     import decision_watch
     session = os.environ.get(lease.LOCAL_ENV)
-    got = call_judge.review_page_writes({"session_id": session, "cwd": top}, judged, replies, ruled, started)
+    import swlshiv_precompaction
+    payload = {"session_id": session, "cwd": top, "transcript_path": swlshiv_precompaction.find_transcript(session or "")}
+    got = call_judge.review_page_writes(payload, judged, replies, ruled, started)
     alert = decision_watch.with_judge_alert(None)  # None when no judge call failed
     if alert:
         print(alert.get("hookSpecificOutput", {}).get("additionalContext") or alert["systemMessage"], file=sys.stderr)

@@ -436,15 +436,18 @@ def git_starts(c):
     return sum(1 for name in os.listdir(folder) if name.startswith(base + "."))
 
 
-def gh_calls(c):
-    """The argv of each call the stand-in got in this case, in order: one file per call, sorted by its time stamp.
-    [] when there was none."""
+def gh_log_files(c):
+    """The stand-in's log of this case: one file per call, sorted by its time stamp."""
     folder, base = os.path.split(c.gh_log)
+    return [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if name.startswith(base + ".")]
+
+
+def gh_calls(c):
+    """The argv of each call the stand-in got in this case, in order. [] when there was none."""
     calls = []
-    for name in sorted(os.listdir(folder)):
-        if name.startswith(base + "."):
-            with open(os.path.join(folder, name), encoding="utf-8") as f:
-                calls.append(json.loads(f.read()))
+    for path in gh_log_files(c):
+        with open(path, encoding="utf-8") as f:
+            calls.append(json.loads(f.read()))
     return calls
 
 
@@ -3556,7 +3559,8 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
     after one plain Bash call that opens the audit hold. `baseline_text`, `rewrite_text` replace the texts the flow
     writes. `before_stop(c)` runs just before Stop, for a case that changes the gh answers. The result also holds
     window (the rewrite flag after the plain call), write (the guard's process result for the Write), and calls and
-    calls_after (the gh calls before and after Stop). `owner` is a list of his typed messages, written before PreCompact.
+    calls_after (the gh calls before and after Stop). No count holds the calls of the audit spawn, which writes the
+    facts file from GitHub. `owner` is a list of his typed messages, written before PreCompact.
     `opened` is a list of the PRs the session opened: a PR number in this repo, or a (repo, number) pair for one in
     another repo, or a list of those for the PRs one Bash call opened. Each one's `gh pr create` call and its result are in
     the transcript before PreCompact (pr_create_lines)."""
@@ -3571,7 +3575,10 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
     post = c.post_compact(sid)
     rd = c.read(sid, c.handoff(sid))
     first = stop_at(c, sid) if chained else None
+    unspawned = set(gh_log_files(c))
     spawn = guard_call(c, sid, "Agent", AUDIT_SPAWN)
+    for path in set(gh_log_files(c)) - unspawned:
+        os.remove(path)   # the spawn's facts file reads GitHub: a case counts the reads of the write and of Stop
     flag = os.path.isfile(c.state("%s.rewrite" % sid))
     after = [spawn_call("tu-audit", AUDIT_SPAWN)]
     if mode == "sync":

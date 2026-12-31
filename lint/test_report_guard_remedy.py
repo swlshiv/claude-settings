@@ -568,7 +568,7 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
         # checked, and each fact is also run through consult_gap, so the pin fails when the text and the rule part ways.
         reason, _ = self.refusal_for("consult_pick")
         self.assertIn("consult-before-ask", reason, "scope: the refusal is not the consult refusal: %r" % reason)
-        for words in ("Refuter:", "agent id", "option label"):
+        for words in ("Problem sentence", "option label", "`refuted`", "Refuter objects:"):
             with self.subTest(fact="the refusal states a fact the rule reads", words=words):
                 self.assertIn(words, reason, "the refusal does not state the fact: no %r in %r" % (words, reason))
         for exempt in QF.CONSULT_EXEMPT_REASONS:
@@ -580,9 +580,9 @@ class RemedyReasons(trg.SameTurnWriter, unittest.TestCase):
         with self.subTest(fact="the refusal words no run as word for word"):
             self.assertNotIn("word for word", reason.lower(), "the refusal names word for word: %r" % reason)
         cited = "Fold or hook? Based on (assumed): refuter run (Refuter: %s) read the pick" % tcj.CB_RUN
-        with self.subTest(fact="a run counts when the question cites its agent id"):
-            self.assertEqual(self.consult_gap_of_run(tcj.CB_POINTER, [(cited, ["fold the guard", "add a second hook"])]), [],
-                             "consult_gap leaves a question unbacked that cites its finished run")
+        with self.subTest(fact="a cite excuses no option label the run never read"):
+            self.assertEqual(self.consult_gap_of_run(tcj.CB_POINTER, [(cited, ["fold the guard", "add a second hook"])]),
+                             [cited[:100]], "consult_gap backs a cited question whose options its run never read")
         with self.subTest(fact="a run counts when its brief holds every option label"):
             self.assertEqual(self.consult_gap_of_run(tcj.CB_FULL_BRIEF, [("Ship it or hold it?", ["Ship it", "Hold it"])]), [],
                              "consult_gap leaves unbacked a question whose option labels its run's brief holds")
