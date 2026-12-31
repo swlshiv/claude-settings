@@ -1403,6 +1403,30 @@ def case_stale_audit_flag_is_swept():
     sweep_flag_step(".audit")
 
 
+def case_audit_pages_are_swept_and_cleared():
+    """The reader's window files, <sid>.<n>.window, go like the extract: a stale one in a reorient run, and a session's
+    own ones when it ends for /clear. So does a temp file left by a write, <sid>.<n>.window.tmp. Another session's files
+    stay, and so do all on a plain exit."""
+    sweep_flag_step(".1.window")
+    sweep_flag_step(".1.window.tmp")
+    c = Case("pages_clear")
+    try:
+        mine = [c.state("old-1.1.window"), c.state("old-1.2.window"), c.state("old-1.3.window.tmp")]
+        other, other_tmp = c.state("keep-1.1.window"), c.state("keep-1.2.window.tmp")
+        for path in mine + [other, other_tmp]:
+            put(path, "L1 page\n")
+        c.session_end("old-1", "logout")
+        check("pages: a plain exit keeps them", all(os.path.exists(p) for p in mine), "removed")
+        proc = c.session_end("old-1", "clear")
+        check("pages: the /clear session end exits 0", proc.returncode == 0, "stderr %r" % tail(proc.stderr))
+        check("pages: /clear removes the session's pages", not any(os.path.exists(p) for p in mine),
+              "still on disk: %r" % [p for p in mine if os.path.exists(p)])
+        check("pages: /clear keeps another session's page", os.path.exists(other), "removed")
+        check("pages: /clear keeps another session's temp file", os.path.exists(other_tmp), "removed")
+    finally:
+        c.cleanup()
+
+
 def case_failed_pointer_delete_is_logged():
     """A pointer that cannot be deleted is logged to stderr, naming the pointer. The reorient
     still exits 0. Silence hides the stale pointer."""
@@ -6674,6 +6698,7 @@ def main() -> int:
     run_case(case_cut_cost_refused_and_other_path_writes)
     run_case(case_removed_line_is_listed_once)
     run_case(case_cut_overflow_keeps_every_removed_line)
+    run_case(case_audit_pages_are_swept_and_cleared)
 
     if FAILED:
         print()

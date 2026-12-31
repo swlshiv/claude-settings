@@ -1,0 +1,1 @@
+- full-checkouts-lack-why: six full-history checkouts (`fetch-depth: 0`) in child repositories lack the comment that says why: home 1, ios-adblock 2, degen 3. Add them in the CI pass that follows the compliance pass, which holds those repositories until it ends. Carried from the CI speed lane's earlier session, not read again. Seen: 2026-12-30 x1

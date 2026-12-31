@@ -1,0 +1,1 @@
+- setup-unpushed-names-no-fix: `store_write.py --setup` refuses a repo with nothing pushed to its default branch, and the `unknown:` message names no fix (`check_branch` and `default_branch_links`; pull request 6126, the one-step repo page setup, branch lane/repo-page-setup). Seen: 2026-12-30 x1
