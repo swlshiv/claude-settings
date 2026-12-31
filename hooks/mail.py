@@ -77,7 +77,7 @@ WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the 
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
 UNTAKEN_KEY = "/untaken"
-UNTAKEN_SECONDS = 1800  # time-pinned-ok: a request untaken this long is told to its sender (measured 2026-12-30: 9 in 10 taken in 20 min)
+UNTAKEN_SECONDS = 1800  # time-pinned-ok: a request untaken this long is told to its sender; 9 in 10 are taken within 20 min
 WAKE_MAX_NAMED = 5  # time-pinned-ok: only how many new messages one poll names in full, then one "showing K of N" line
 BASELINE_RETRY_SECONDS = 300  # how long a failed start read is retried before `mail wait` gives up with exit 2
 
