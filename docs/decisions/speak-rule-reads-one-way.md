@@ -18,7 +18,9 @@ Owner, 13:56 CST, on the pick "add one rule under "Speak plainly": each rule sen
 
 First case: rule `outcomes-mechanize-rules`. Its limits on tracking, logging, monitoring, measuring and timers cover what we build. They do not bar a tool the owner chooses to run.
 
-Later cases come as misreads are found. No sweep of other rules.
+All existing text that governs this repo is rewritten to the writing rule (rule `output-write-in-ste`, the plain-writing standard). A rewrite changes nothing a rule allows or forbids. A sentence whose meaning is unclear goes to the owner, never to a guess. This replaces the older line "No sweep of other rules".
+
+Owner, 23:18 CST, 2026-12-30: "it needs to be applied retroactively as a workflow across all text as a body of this repo that governs this repo, along with the wording of my skills like compliance hceck". Ruling own-plain-writing-mandate.
 
 ## The incident
 
