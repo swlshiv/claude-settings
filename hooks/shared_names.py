@@ -475,6 +475,11 @@ def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
     prompt = tool_input.get("prompt") if isinstance(tool_input, dict) else None
     if tool != CREATE_SESSION_TOOL or not isinstance(prompt, str):
         return False
+    return holds_lane_brief_line(prompt)
+
+
+def holds_lane_brief_line(prompt: str) -> bool:
+    """True when any line of `prompt` opens the Lane brief marker (LANE_BRIEF_MARKER_LINE), whatever started the session."""
     return any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())
 
 

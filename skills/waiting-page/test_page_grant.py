@@ -380,9 +380,9 @@ class Record(Base):
             self.git(self.writer, "commit", "-q", "--allow-empty", "-m", "write waiting")
         self.git(self.writer, "push", "-q", "origin", "HEAD:roadmap")
 
-    def hosted_repo(self, hosted=True, held=(), depth=None):
+    def hosted_repo(self, hosted=True, held=(), depth=None, artifacts=None):
         """The checkout, its record branch fetched with the mark (hosted=None writes none), item 231 and then `held`.
-        `depth` makes that fetch shallow."""
+        `depth` makes that fetch shallow. `artifacts` replaces the registry."""
         base = tempfile.mkdtemp(prefix="record-", dir=self.tmp.name)
         self.bare = os.path.join(base, "swlshiv", "widgets.git")
         self.writer = os.path.join(base, "writer")
@@ -395,7 +395,7 @@ class Record(Base):
         if hosted is not None:
             first[MARK] = {"hosted": hosted}
         self.land(first, *held)
-        root = self.repo()
+        root = self.repo(artifacts=artifacts)
         self.git(root, "init", "-q")
         self.git(root, "remote", "add", "origin", url)
         self.git(root, "fetch", "-q", *(["--depth=%d" % depth] if depth else []), "origin")
@@ -421,6 +421,13 @@ class Hosted(Record):
         """Control: a repo whose mark is not true judges a hosted link as today."""
         r = self.check(self.hosted_repo(hosted=False), self.pair(), page=self.URL)
         self.assertNotCounted(r, "hosted link, the repo is not marked", reason="registered waiting page")
+
+    def test_fetched_check_with_no_registry_entry_stays_unknown(self):
+        """Control: the hosted mark opens the mail route only, never the old claude.ai read."""
+        root = self.hosted_repo(artifacts=[])
+        for page in (self.URL, PAGE_URL):
+            with self.subTest(page=page):
+                self.assertUnknown(self.check(root, self.pair(), page=page), "--fetched with no registry entry")
 
 
 ANSWER_DOC = "answers/" + ITEM_ID
@@ -954,8 +961,8 @@ def mail_verdict(choice="a", at=FIRST_AT):
     return "counted item=%s n=3 choice=%s at=%s label=%s" % (MAIL_ITEM, choice, at, json.dumps(label_of(choice)))
 
 
-class MailMode(SW.MailSide):
-    """`--mail`. `captured` runs the real `bin/mail take`; `hand_taken` builds by hand a state capture refuses to write."""
+class MailBase(SW.MailSide):
+    """`--mail` helpers. `captured` runs the real `bin/mail take`; `hand_taken` builds by hand a state capture refuses to write."""
 
     def seed(self):
         docs = super().seed()
@@ -991,9 +998,10 @@ class MailMode(SW.MailSide):
         self.assertEqual(self.doc("answers/" + MAIL_ITEM), body, "setup: the store does not hold the capture")
         self.assertOpen(mid)
 
-    def hand_taken(self, mid, mail_body=None, kind="answer", sender="page/phone", addr=SW.PAGE_ADDR, by=None):
+    def hand_taken(self, mid, mail_body=None, kind="answer", sender="page/phone", addr=None, by=None):
         """The store holds saved(), noted `mid`, in a commit that names `mid`, and done/ holds the mail that `by` added.
         The mail's body is that answer with `mail_body`'s fields over it."""
+        addr = addr or self.addr
         stored = dict(saved(), note=mid)  # the note makes each call a new commit of the answer
         self.elsewhere("answers/" + MAIL_ITEM, stored, "write waiting\n\nMail: %s" % mid)
         self.git(self.seeder, "push", "-q", "origin", SW.STORE)
@@ -1019,15 +1027,21 @@ class MailMode(SW.MailSide):
     def check(self, pick="a", bot=SHIPPED, url=PAGE_URL, **env):
         """One `--mail` run, with no --page-url when `url` is None. The extras file names the fixture's store as the record branch, as after cutover, and is
         removed again, because capture refuses the record branch."""
-        extras = os.path.join(self.clone, EXTRAS)
-        write_text(extras, json.dumps({"kinds": {}, "artifacts": registry(), "record-branch": SW.STORE}))
+        extras = self.lay_extras()
         try:
             return subprocess.run([sys.executable, "-c", RUN_PATCHED, CMD, bot, "--mail", "--root", self.clone,
                                    *(["--page-url", url] if url else []), "--item", MAIL_ITEM, "--pick", pick],
                                   cwd=self.base, env=dict(self.env, PYTHONDONTWRITEBYTECODE="1", **env),
                                   capture_output=True, text=True, timeout=60)
         finally:
-            os.remove(extras)
+            if extras:
+                os.remove(extras)
+
+    def lay_extras(self):
+        """Write the checkout's extras file for one run; its path."""
+        extras = os.path.join(self.clone, EXTRAS)
+        write_text(extras, json.dumps({"kinds": {}, "artifacts": registry(), "record-branch": SW.STORE}))
+        return extras
 
     def assertMailCounted(self, r, line=None):
         said = "exit %d, stdout %r, stderr %r" % (r.returncode, r.stdout, r.stderr)
@@ -1043,6 +1057,10 @@ class MailMode(SW.MailSide):
         self.assertNotIn("counted item=", r.stdout, "a refusal printed a counted line: " + said)
         self.assertNotIn("Traceback", r.stderr, "the checker crashed: " + said)
         self.assertTrue(any(word in r.stdout.lower() for word in words), "the reason names none of %r: %s" % (words, said))
+
+
+class MailMode(MailBase):
+    """`--mail` in a repo whose registry holds the waiting page."""
 
     def test_mail_answer_taken_back_after_capture_not_counted(self):
         self.captured_not_taken("ans-1", saved())
@@ -1186,6 +1204,56 @@ class MailMode(SW.MailSide):
     def test_mail_answer_is_judged_by_the_answer_rules(self):
         self.captured("ans-1", saved())
         self.assertRefused(self.check(pick="b"), "pick")
+
+
+class HostedNoEntryMail(MailBase):
+    """`--mail` in a repo set up through the hosted page: no extras file, so no registry entry, a swlshiv origin and the
+    default record branch, whose page mark holds `hosted: true`."""
+
+    owner = "swlshiv"
+    addr = "repo/swlshiv-widgets"
+    URL = Hosted.ORIGIN + "/?addr=repo/swlshiv-widgets"
+
+    def lay_extras(self):
+        """No extras file. The record branch is brought level with the store capture wrote, which stands in for it."""
+        self.git(self.bare, "update-ref", "refs/heads/" + SW.LIVE, "refs/heads/" + SW.STORE)
+        return None
+
+    def test_mail_answer_counted_with_no_registry_entry(self):
+        self.captured("ans-1", saved())
+        self.assertMailCounted(self.check(url=None))
+
+    def test_mail_page_url_counted_only_at_the_repos_hosted_address(self):
+        self.captured("ans-1", saved())
+        self.assertMailCounted(self.check(url=self.URL))
+        for url in (Hosted.ORIGIN + "/?addr=repo/swlshiv-gadgets", PAGE_URL):
+            with self.subTest(url=url):
+                self.assertRefused(self.check(url=url), "page url")
+
+    def test_mail_not_taken_is_refused_with_no_registry_entry(self):
+        self.captured_not_taken("ans-1", saved())
+        self.assertRefused(self.check(url=None), "done")
+
+    def test_open_mail_naming_the_item_is_refused_with_no_registry_entry(self):
+        self.captured("ans-1", saved())
+        self.mail("open-ans", "answer", saved("b", SECOND_AT), re=MAIL_ITEM)
+        self.assertRefused(self.check(url=None), "open mail")
+
+    def test_commit_naming_no_mail_is_refused_with_no_registry_entry(self):
+        self.captured("ans-1", saved())
+        self.git(self.seeder, "pull", "-q", "--ff-only", "origin", SW.STORE)
+        for choice in ("b", "a"):
+            self.elsewhere("answers/" + MAIL_ITEM, saved(choice), "write waiting")
+            self.git(self.seeder, "push", "-q", "origin", SW.STORE)
+        self.assertRefused(self.check(url=None), "names no one mail")
+
+    def test_mark_with_no_hosted_true_or_false_stays_refused_with_no_registry_entry(self):
+        """Control: with no entry and no boolean `hosted` in the mark, nothing says where the page is."""
+        self.captured("ans-1", saved())
+        for mark in ({}, {"hosted": "yes"}):
+            with self.subTest(mark=mark):
+                self.remark(**mark)
+                self.assertRefused(self.check(url=None), "hosted", "waiting-page", codes=(1, 2))
 
 
 if __name__ == "__main__":

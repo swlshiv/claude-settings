@@ -24,8 +24,9 @@ Verdict, one line on stdout, then exit:
   not counted: REASON                            exit 1. REASON names the failed rule.
   held: REASON                                   exit 3. The answer names an option the item no longer holds at that key;
                                                  the owner confirms in words. It is never a grant.
-  unknown: REASON                                exit 2. No readable registry or waiting-page entry, a fetched file that is
-                                                 not one JSON object, or a crash.
+  unknown: REASON                                exit 2. No readable registry, no waiting-page entry (a `--mail` check
+                                                 of a hosted repo needs none), a fetched file that is not one JSON
+                                                 object, or a crash.
 Counted only when all hold:
   1. Rule 2's stamp is used up first. Then --page-url names the repo's page (layout.is_waiting_page_url): the registry's
      claude.ai artifact or its hosted address.
@@ -72,7 +73,9 @@ still show an answer that changed since. `--fetched` then fetches the record bra
 
     python3 ~/.claude/skills/waiting-page/page_grant.py --root CHECKOUT --item ID --pick KEY [--as-lane SLUG] --mail [--page-url URL]
 
-The store is the record branch of CHECKOUT's origin, the mail is MAILBOX_REPO's, at `repo/<owner>-<repo>`. The mailbox is
+The store is the record branch of CHECKOUT's origin, the mail is MAILBOX_REPO's, at `repo/<owner>-<repo>`. A repo with a
+hosted page (`layout.hosted_page(root)` is an address, read from the record branch as last fetched) needs no waiting-page
+registry entry; any other repo needs one, as for `--fetched`. The mailbox is
 fetched first, then the record branch. Rule 1's URL test applies to a --page-url that is given; the checkout names the
 page without one. Rules 3 to 9 apply, and all of these too:
   0. The page mark (waiting/meta/page.json on the record branch) holds `hosted`, true or false: the repo switched to the
@@ -344,14 +347,16 @@ def check_item_id(item_id):
 
 
 def check_page(args):
-    """lint/layout.py, once --page-url, when given, is the registered waiting page of --root."""
+    """lint/layout.py, once --root has a waiting page and --page-url, when given, names it."""
     layout = load_layout()
     try:
         entries = layout.artifacts(args.root)
     except layout.LayoutError as err:
         raise unknown("the artifacts registry cannot be read: %s" % err)
     pages = [e for e in entries if e["role"] == layout.WAITING_ROLE]
-    if not pages:
+    # A repo set up through the hosted page has no entry. Only --mail may do without one: it reads the store itself,
+    # while --fetched trusts docs read from a claude.ai page that the entry names.
+    if not pages and not (args.mail and layout.hosted_page(args.root) is not None):
         raise unknown("%s has no waiting-page entry in its artifacts registry" % args.root)
     if args.page_url is not None and not layout.is_waiting_page_url(args.root, args.page_url):
         raise not_counted("page URL is not the registered waiting page")

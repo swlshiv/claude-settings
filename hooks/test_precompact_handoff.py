@@ -95,8 +95,8 @@ FAKE_CLAUDE = (
 )
 
 
-def _git(cwd, *args):
-    return subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True)
+def _git(cwd, *args, env=None):
+    return subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True, check=True, env=env)
 
 
 def make_repo(root):
@@ -4474,7 +4474,7 @@ CLOCK_WRAPPER = "\n".join([
 # (open, closed, merged) with the head fixture["heads"][N] = [ref, sha], and exits 1 for "fail" or a number the
 # fixture does not hold. For "gone" it answers as gh does for a number no pull request has: HTTP 404.
 GOAL_SHIM = "\n".join([
-    "import json, os, sys",
+    "import json, os, re, sys",
     "fx = json.load(open(os.environ['GOAL_FIXTURE'], encoding='utf-8'))",
     "tool = os.path.basename(sys.argv[0])",
     "with open(fx['log'], 'a', encoding='utf-8') as f:",
@@ -4483,6 +4483,21 @@ GOAL_SHIM = "\n".join([
     "    if fx.get('ps_fail'):",
     "        sys.exit(1)",
     "    print('\\n'.join(fx.get('ps', [])))",
+    "    sys.exit(0)",
+    "if fx.get('gh_fail'):",
+    "    sys.stderr.write('gh: HTTP 500\\n')",
+    "    sys.exit(1)",
+    "if any('repos/%s/' % r in a for r in fx.get('hidden', []) for a in sys.argv[1:]):",
+    "    print('{\"message\": \"Not Found\"}')",
+    "    sys.stderr.write('gh: Not Found (HTTP 404)\\n')",
+    "    sys.exit(1)",
+    "def pull(number, state):",
+    "    ref, sha = fx.get('heads', {}).get(number, ['lane', 'a' * 40])",
+    "    return {'number': int(number), 'state': 'open' if state in ('open', 'draft') else 'closed',",
+    "            'merged': state == 'merged', 'draft': state == 'draft', 'head': {'ref': ref, 'sha': sha},",
+    "            'html_url': 'https://github.com/o/r/pull/' + number}",
+    "if any(re.search(r'/pulls(\\?|$)', a) for a in sys.argv[1:]):",
+    "    json.dump([pull(n, s) for n, s in fx['prs'].items() if s in ('open', 'draft')], sys.stdout)",
     "    sys.exit(0)",
     "number = sys.argv[-1].rsplit('/', 1)[-1]",
     "state = fx['prs'].get(number)",
@@ -4493,10 +4508,7 @@ GOAL_SHIM = "\n".join([
     "    print('{\"message\": \"Not Found\"}')",
     "    sys.stderr.write('gh: Not Found (HTTP 404)\\n')",
     "    sys.exit(1)",
-    "ref, sha = fx.get('heads', {}).get(number, ['lane', 'a' * 40])",
-    "json.dump({'number': int(number), 'state': 'open' if state == 'open' else 'closed', 'merged': state == 'merged',",
-    "           'draft': False, 'head': {'ref': ref, 'sha': sha},",
-    "           'html_url': 'https://github.com/o/r/pull/' + number}, sys.stdout)",
+    "json.dump(pull(number, state), sys.stdout)",
 ]) + "\n"
 
 
@@ -4619,9 +4631,8 @@ def goal_seed(c, entries):
                                                  for n, (s, age) in entries.items()}}))
 
 
-def goal_job_lines(closed=False, command="sleep 600"):
-    """The transcript lines of one background shell job that still runs; with `closed`, its terminal notice
-    too. hooks/test_stall_watch_stop.py builds them: it is the one home of the record shapes scan_jobs reads."""
+def stall_fixtures():
+    """hooks/test_stall_watch_stop.py, the one home of the record shapes scan_jobs reads."""
     # Importing it only defines helpers (its cases run from its own main), but it makes its scratch folder at import.
     # It gets this run's folder, so the run keeps one (test-temp-standard).
     own_run_folder = _test_temp.run_folder
@@ -4630,7 +4641,26 @@ def goal_job_lines(closed=False, command="sleep 600"):
         import test_stall_watch_stop as sw
     finally:
         _test_temp.run_folder = own_run_folder
-    records = sw.flagged("bgjob1", command=command) + ([sw.notice("bgjob1")] if closed else [])
+    return sw
+
+
+def goal_job_lines(closed=False, command="sleep 600", job="bgjob1"):
+    """The transcript lines of one background shell job that still runs; with `closed`, its terminal notice too."""
+    sw = stall_fixtures()
+    records = sw.flagged(job, command=command) + ([sw.notice(job)] if closed else [])
+    return [json.dumps(r) for r in records]
+
+
+def monitor_lines(task, closed=False):
+    """A persistent Monitor's call and result; with `closed`, its terminal notice too."""
+    cid = "toolu_" + task
+    records = [
+        {"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": cid, "name": "Monitor", "input": {"command": "tail -f x", "persistent": True}}]}},
+        {"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": cid, "content": "Monitor started (task %s)" % task}]},
+         "toolUseResult": {"taskId": task, "timeoutMs": 0, "persistent": True}},
+    ] + ([stall_fixtures().notice(task)] if closed else [])
     return [json.dumps(r) for r in records]
 
 
@@ -6794,6 +6824,281 @@ def case_precompaction_writes_survive_a_reader():
             c.cleanup()
 
 
+# --------------------------------------------------------------------------- the facts file (decision precompact-handoff)
+# --audit-brief writes state/handoff/<session>.facts: what is true now for each thing the handoff names. One line each:
+#   PR #N: draft, head <sha> | PR #N: ready, head <sha> | PR #N: not open | PR #N: UNKNOWN
+#   card N: open|answered, <export commit time> | card N: UNKNOWN
+#   job <id>: running
+#   branch <name>: head <sha> | branch <name>: UNKNOWN
+# The record branch and the named branches live on a local bare origin; gh is the goal cases' stand-in.
+
+FACTS_V1 = "2026-12-01T12:00:00-06:00"
+FACTS_V2 = "2026-12-02T12:00:00-06:00"
+FACTS_SIDE = ("lane/facts-side", "lane/facts-other")
+FACTS_ADDED = "2026-11-30T00:00:00Z"
+FACTS_AT = "2026-12-01T00:00:00Z"
+# (card number, what the facts file says, item kind, item `added`, the saved answer). A saved answer is not an answer when
+# it is a comment, asks something back, is parked, or is older than the reworded item, as page.html asksBack and
+# stale_pages.asks_back read it.
+FACTS_CARDS = (
+    (1401, "open", "decision", FACTS_ADDED, {"choice": "none", "commentOnly": True, "note": "what is this?"}),
+    (1402, "open", "decision", FACTS_ADDED, {"choice": "none", "note": "which repo do you mean?"}),
+    (1403, "open", "decision", FACTS_ADDED, {"parked": True, "choice": "a"}),
+    (1404, "open", "decision", "2026-12-01T12:00:00Z", {"choice": "a"}),
+    (1405, "answered", "decision", FACTS_ADDED, {"choice": "a", "label": "Option A"}),
+    (1406, "answered", "task", FACTS_ADDED, {"done": True, "note": "did it"}),
+    (1407, "answered", "decision", FACTS_ADDED, {"choice": "none"}),
+    (1408, "open", "task", FACTS_ADDED, {"note": "where is the button?"}),
+)
+
+
+def facts_path(c, sid=None):
+    return os.path.join(c.cfg, "state", "handoff", "%s.facts" % (sid or c.session_id))
+
+
+def facts_lines(c):
+    return (read_text(facts_path(c)) or "").splitlines()
+
+
+def facts_of(c, head):
+    """The facts lines that start with `head:`."""
+    return [ln for ln in facts_lines(c) if ln.startswith(head + ":")]
+
+
+def facts_origin(c, record=True):
+    """A bare `origin` for the case repo: the side branches of FACTS_SIDE and, with `record`, a `roadmap` branch whose
+    tip answers card 1347 and leaves 1388 open. The answer reaches origin after the repo's last fetch, so only a fetch
+    shows it. Returns {branch: sha}."""
+    bare = os.path.join(c.root, "origin.git")
+    subprocess.run(["git", "init", "-q", "--bare", bare], capture_output=True, check=True)
+    put(os.path.join(c.repo, ".claude", "layout-extras.json"),
+        json.dumps({"kinds": {}, "waiting-page": "https://claude.ai/code/artifact/11111111-2222-3333-4444-555555555555"}))
+    _git(c.repo, "add", "-A")
+    _git(c.repo, "commit", "-q", "-m", "layout")
+    _git(c.repo, "remote", "add", "origin", bare)
+    main = _git(c.repo, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    heads = {}
+    for branch in FACTS_SIDE:
+        _git(c.repo, "commit", "-q", "--allow-empty", "-m", branch)
+        heads[branch] = _git(c.repo, "rev-parse", "HEAD").stdout.strip()
+        _git(c.repo, "push", "-q", "origin", "HEAD:refs/heads/" + branch)
+    if not record:
+        return heads
+
+    def commit(files, when):
+        for rel, data in files.items():
+            put(os.path.join(c.repo, "waiting", rel), json.dumps(data, indent=2) + "\n")
+        _git(c.repo, "add", "-A")
+        env = dict(os.environ, GIT_COMMITTER_DATE=when, GIT_AUTHOR_DATE=when)
+        _git(c.repo, "commit", "-q", "-m", "export", env=env)
+
+    items = {"items/one.json": {"id": "one", "n": 1347}, "items/two.json": {"id": "two", "n": 1388}}
+    answers = {"answers/one.json": {"item": "one", "n": 1347}}
+    for n, _, kind, added, answer in FACTS_CARDS:
+        items["items/c%d.json" % n] = {"id": "c%d" % n, "n": n, "kind": kind, "added": added}
+        answers["answers/c%d.json" % n] = dict({"item": "c%d" % n, "n": n, "at": FACTS_AT}, **answer)
+    # a parked line's own answer, keyed park.<id>: it answers no card
+    items["items/c1409.json"] = {"id": "c1409", "n": 1409, "kind": "decision", "added": FACTS_ADDED}
+    answers["answers/park.c1409.json"] = {"parked": True, "id": "c1409", "act": "unpark", "at": FACTS_AT}
+    _git(c.repo, "checkout", "-q", "-b", "roadmap")
+    commit(items, FACTS_V1)
+    _git(c.repo, "push", "-q", "origin", "roadmap")
+    commit(answers, FACTS_V2)
+    _git(c.repo, "push", "-q", "origin", "HEAD:refs/heads/side")
+    _git(bare, "update-ref", "refs/heads/roadmap", _git(c.repo, "rev-parse", "HEAD").stdout.strip())
+    _git(c.repo, "checkout", "-q", main)
+    _git(c.repo, "branch", "-q", "-D", "roadmap")
+    return heads
+
+
+def facts_brief(c, handoff, prs, lines=(), gh_fail=False, hidden=()):
+    """--audit-brief under the process-start log, with the handoff, the gh answers and the transcript lines given.
+    `hidden` names repos the token cannot see: each read of one answers HTTP 404."""
+    put(c.fixture, json.dumps({"log": c.calls, "prs": {str(k): v for k, v in prs.items()}, "gh_fail": gh_fail,
+                               "hidden": list(hidden),
+                               "heads": {str(k): list(v) for k, v in GOAL_HEADS.items()}}))
+    put(c.handoff_path(), handoff)
+    tpath = os.path.join(c.root, "transcript.jsonl")
+    write_transcript(tpath, [transcript_line("user", [{"type": "text", "text": "hello"}])] + list(lines))
+    return run_audited(c, ["--audit-brief"], {"session_id": c.session_id, "transcript_path": tpath, "cwd": c.repo,
+                                              "hook_event_name": "PreCompact"})
+
+
+def git_starts_logged(c, verb=None):
+    """The logged process starts of git, and with `verb` those of that git command."""
+    return [ln for ln in audit_events(c) if re.search(r"\bgit(\.exe|\.cmd)?'", ln)
+            and (verb is None or "'%s'" % verb in ln)]
+
+
+def opened_pr_lines(number):
+    """A PR-create call and its result: a PR this session opened, which the handoff need not name."""
+    call = bash_call("tu-create", "gh pr create --draft --title t --body b")
+    return [call, tool_result("https://github.com/o/r/pull/%d" % number, OWNER_TS, tool_use_id="tu-create")]
+
+
+def case_facts_tell_the_pr_card_and_branch_state_now():
+    """A handoff that says a PR is a draft and a card is open gets a facts file that says what is true now, with one
+    read of each kind: one git fetch, one git grep, one git ls-remote for all named branches, and no PR read twice."""
+    c = goal_case("facts-now")
+    try:
+        heads = facts_origin(c)
+        handoff = ("## Goal\n- #101 draft, in review. #102 draft. #103 open.\n- card 1347, still open. page:1388 asked.\n"
+                   "- branch `lane/facts-side` and branch `lane/facts-other` have no PR.\n"
+                   "- card 1401, 1402, 1403, 1404, 1405, 1406, 1407, 1408, 1409 are on the page.\n"
+                   "- swlshiv/banchi PR #45 is a draft.\n")
+        p = facts_brief(c, handoff, {101: "open", 102: "draft", 103: "merged", 303: "draft", 45: "open"},
+                        lines=opened_pr_lines(303), hidden=["swlshiv/banchi"])
+        check("facts: --audit-brief exits 0 and raises nothing",
+              p.returncode == 0 and "Traceback" not in p.stderr, "rc=%r err=%r" % (p.returncode, p.stderr[-300:]))
+        text = facts_lines(c)
+        for name, want in (("a PR the handoff calls a draft and that is now ready reads ready, with its head",
+                            "PR #101: ready, head %s" % GOAL_HEADS[101][1]),
+                           ("a PR that is still a draft reads draft", "PR #102: draft, head %s" % GOAL_HEADS[102][1]),
+                           ("a PR this session opened and the handoff does not name is listed",
+                            "PR #303: draft, head %s" % ("a" * 40))):
+            check("facts: " + name, want in text, "want %r in %r" % (want, text))
+        check("facts: a merged PR reads not open",
+              [ln.split(",")[0] for ln in facts_of(c, "PR #103")] == ["PR #103: not open"], "facts: %r" % text)
+        for card, state in ((1347, "answered"), (1388, "open")):
+            got = facts_of(c, "card %d" % card)
+            check("facts: card %d reads %s, as of the fetched export commit" % (card, state),
+                  len(got) == 1 and got[0].startswith("card %d: %s" % (card, state)) and FACTS_V2[:10] in got[0],
+                  "got %r of %r" % (got, text))
+        for card, state in [(n, said) for n, said, _, _, _ in FACTS_CARDS] + [(1409, "open")]:
+            got = facts_of(c, "card %d" % card)
+            check("facts: card %d, by its saved answer, reads %s" % (card, state),
+                  len(got) == 1 and got[0].startswith("card %d: %s" % (card, state)), "got %r" % got)
+        about = [ln for ln in text if re.search(r"#45\b", ln)]
+        check("facts: a bare #N on a line that names another repo never reads as this repo's PR",
+              bool(about) and set(about) <= {"PR #45: UNKNOWN", "PR swlshiv/banchi#45: UNKNOWN"}, "got %r" % about)
+        for branch in FACTS_SIDE:
+            want = "branch %s: head %s" % (branch, heads[branch])
+            check("facts: %s reads its head on origin" % branch, want in text, "want %r in %r" % (want, text))
+        for verb in ("fetch", "grep", "ls-remote"):
+            found = git_starts_logged(c, verb)
+            check("facts cost: one git %s" % verb, len(found) == 1, "%d: %r" % (len(found), found))
+        starts = git_starts_logged(c)
+        check("facts cost: at most six git starts in all", len(starts) <= 6, "%d: %r" % (len(starts), starts))
+        reads = []
+        if os.path.isfile(c.calls):
+            with open(c.calls, "r", encoding="utf-8") as f:
+                reads = [ln.split() for ln in f if ln.startswith("gh ")]
+        singles = [a for argv in reads for a in argv if re.search(r"/pulls/\d+$", a)]
+        lists = [a for argv in reads for a in argv if re.search(r"/pulls(\?|$)", a)]
+        check("facts cost: no PR is read twice, one list read at most per repo, and no other gh call",
+              0 < len(reads) == len(singles) + len(lists) and len(singles) == len(set(singles))
+              and len(lists) == len(set(lists)) <= 2, "gh calls: %r" % reads)
+        check("facts: a card number is not read as a PR",
+              bool(reads) and not [a for a in singles if a.endswith(("/1347", "/1388"))], "gh calls: %r" % reads)
+    finally:
+        c.cleanup()
+
+
+def case_facts_list_running_jobs_only():
+    c = goal_case("facts-jobs")
+    try:
+        lines = goal_job_lines(job="runjob1") + goal_job_lines(closed=True, job="endjob2")
+        lines += monitor_lines("mon1") + monitor_lines("mon2", closed=True)
+        lines += [json.dumps(r) for r in stall_fixtures().workflow_launch("flow1")]
+        facts_brief(c, "## Goal\n- runjob1 and endjob2 still run.\n", {}, lines=lines)
+        check("facts: a job still running is listed", "job runjob1: running" in facts_lines(c),
+              "facts: %r" % facts_lines(c))
+        check("facts: a live persistent Monitor is listed", "job mon1: running" in facts_lines(c),
+              "facts: %r" % facts_lines(c))
+        check("facts: a live local workflow is listed", "job flow1: running" in facts_lines(c),
+              "facts: %r" % facts_lines(c))
+        check("facts: an ended Monitor is not listed as running",
+              os.path.isfile(facts_path(c)) and not facts_of(c, "job mon2"), "facts: %r" % facts_lines(c))
+        check("facts: an ended job is not listed as running",
+              os.path.isfile(facts_path(c)) and not facts_of(c, "job endjob2"), "facts: %r" % facts_lines(c))
+        check("facts cost: no git ls-remote when the handoff names no branch",
+              os.path.isfile(facts_path(c)) and not git_starts_logged(c, "ls-remote"),
+              "%r" % git_starts_logged(c))
+    finally:
+        c.cleanup()
+
+
+def case_facts_say_unknown_for_a_failed_read():
+    """gh fails, origin cannot be reached and no record branch was ever fetched: each line reads UNKNOWN, never a
+    state."""
+    c = goal_case("facts-unknown")
+    try:
+        facts_origin(c, record=False)
+        _git(c.repo, "remote", "set-url", "origin", os.path.join(c.root, "no-such.git"))
+        for branch in FACTS_SIDE:
+            _git(c.repo, "update-ref", "-d", "refs/remotes/origin/" + branch)
+        p = facts_brief(c, "## Goal\n- #101 draft. card 1347 open. branch `lane/facts-side`.\n", {101: "open"},
+                        gh_fail=True)
+        check("facts unknown: --audit-brief exits 0 and raises nothing",
+              p.returncode == 0 and "Traceback" not in p.stderr, "rc=%r err=%r" % (p.returncode, p.stderr[-300:]))
+        for head in ("PR #101", "card 1347", "branch lane/facts-side"):
+            check("facts unknown: %s reads UNKNOWN when its read fails" % head.split()[0],
+                  facts_of(c, head) == [head + ": UNKNOWN"], "facts: %r" % facts_lines(c))
+    finally:
+        c.cleanup()
+    # A 404 says nothing about a PR of a repo the token cannot see. It means `not open` only in a repo that was read.
+    for name, numbers in (("one", (45,)), ("two", (45, 46))):
+        c = goal_case("facts-404-" + name)
+        try:
+            handoff = "## Goal\n- #101 and #404 here.\n- %s waits.\n" % ", ".join("secret/repo#%d" % n for n in numbers)
+            facts_brief(c, handoff, {101: "open", 404: "gone"}, hidden=["secret/repo"])
+            for n in numbers:
+                head = "PR secret/repo#%d" % n
+                check("facts 404: %s reads UNKNOWN with %d PR(s) of an unseen repo" % (head, len(numbers)),
+                      facts_of(c, head) == [head + ": UNKNOWN"], "facts: %r" % facts_lines(c))
+            check("facts 404 control: a number with no PR in a repo that was read reads not open (%s)" % name,
+                  facts_of(c, "PR #404") == ["PR #404: not open"], "facts: %r" % facts_lines(c))
+        finally:
+            c.cleanup()
+
+
+def case_audit_brief_and_prompt_name_the_facts_file():
+    c = goal_case("facts-brief")
+    try:
+        p = facts_brief(c, "## Goal\n- nothing named.\n", {})
+        check("facts brief: a Facts: line names the file, and the file is written",
+              "Facts: %s" % facts_path(c) in p.stdout.splitlines() and os.path.isfile(facts_path(c)),
+              "brief: %r" % p.stdout[:900])
+        text = " ".join(p.stdout.split())
+        check("facts brief: a handoff line the facts contradict is listed under STALE",
+              re.search(r"contradict[^.]{0,150}\bSTALE\b|\bSTALE\b[^.]{0,150}contradict", text) is not None,
+              "no contradiction rule in the brief")
+        check("facts brief: a changeable claim the file lacks is read now or said UNKNOWN",
+              "UNKNOWN" in text, "the brief never says UNKNOWN")
+    finally:
+        c.cleanup()
+    with open(os.path.join(HERE, "precompact_handoff_prompt.md"), "r", encoding="utf-8") as f:
+        step3 = " ".join((step_body(f.read(), 3) or "").split())
+    check("facts prompt: step 3 says the facts file outranks the compaction summary",
+          re.search(r"facts file[^.]{0,100}\boutranks\b[^.]{0,60}\bcompaction summary\b", step3, re.I) is not None,
+          "no such sentence in step 3")
+
+
+def case_session_end_and_sweep_remove_the_facts_file():
+    """A clear's SessionEnd removes this session's .facts file, and another reason keeps it. The reorient sweep removes
+    one older than STALE_AGE and keeps a younger one."""
+    c = Case("facts-clean")
+    try:
+        end = {"session_id": c.session_id, "hook_event_name": "SessionEnd", "cwd": c.repo}
+        put(facts_path(c), "job x: running\n")
+        c.run(["--session-end"], dict(end, reason="logout"))
+        check("facts clean: a logout keeps the .facts file", os.path.isfile(facts_path(c)), "removed")
+        c.run(["--session-end"], dict(end, reason="clear"))
+        check("facts clean: a clear removes the .facts file", not os.path.exists(facts_path(c)), "still on disk")
+        stale_age = 30 * 86400  # the age the sweep's records name, not read from the code under test
+        for sid, age in (("dead-1", stale_age + 86400), ("live-1", stale_age - 86400)):
+            put(facts_path(c, sid), "job x: running\n")
+            then = os.path.getmtime(facts_path(c, sid)) - age
+            os.utime(facts_path(c, sid), (then, then))
+        c.run(["--reorient"], c.reorient_payload(source="clear"))
+        check("facts clean: the sweep removes a stale .facts file",
+              not os.path.exists(facts_path(c, "dead-1")), "still on disk")
+        check("facts clean: the sweep keeps a .facts file under STALE_AGE old",
+              os.path.isfile(facts_path(c, "live-1")), "removed")
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     case_prompt_names_audit_agent()
     case_precompact_writes_digest_and_state()
@@ -6955,6 +7260,11 @@ def main() -> int:
     case_stop_block_names_every_lacking_token()
     case_unreadable_quote_store_says_so_on_stderr()
     run_goal_order_cases()
+    case_facts_tell_the_pr_card_and_branch_state_now()
+    case_facts_list_running_jobs_only()
+    case_facts_say_unknown_for_a_failed_read()
+    case_audit_brief_and_prompt_name_the_facts_file()
+    case_session_end_and_sweep_remove_the_facts_file()
     case_replace_file_waits_out_a_reader()
     case_replace_file_still_raises()
     case_replace_file_raises_at_once_for_a_refusal_that_cannot_end()

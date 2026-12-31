@@ -1,6 +1,6 @@
 # The fast checks of the iOS standard (claude-settings skills/ios-apps): the token check, the Kit
 # package tests and a compile of every app, on the pinned macOS image. The slow UI tests run once
-# per batch on the Mac (`make native-check`), never here. Drafts and docs-only changes skip the Mac job.
+# per batch on the Mac or a GitHub Mac (`make native-check`, iphone.yml), never here. Drafts and docs-only changes skip the Mac job.
 name: ios
 on:
   pull_request:
