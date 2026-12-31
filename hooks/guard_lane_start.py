@@ -48,15 +48,20 @@ LANE_MERGE_AWAY_REASON = (
 # A sentence that gives the lane's merge to another session, by its shape. It must name a session role.
 _ROLE = r"(?:triage|coordinator|consultant|arbiter|parent|session)"
 _HAS_ROLE = re.compile(r"(?i)\b%s\b" % _ROLE)
+_ORDERED = r"(?:^\W*|[,:]\s+|\b(?:and|then|also|please|you|must|should|will|remember\s+to|need\s+to)\s+)"  # a verb that orders
+_TO_MERGE = r"(?<!whether )(?<!how )\bto\s+merge\b(?!\s+(?:origin/)?main\b)"  # merging main into a branch hands nothing off
+_PR_OBJECT = r"(?:it|them|this|PRs?|pull\s+requests?|your\s+\w+|(?:the|this)\s+(?:PR|pull\s+request|branch))\b"
 _MERGE_AWAY = (
     # "Send questions and merge requests by mail to ..."
-    re.compile(r"(?i)\b(?:send|mail|file|report|pass|post|hand|give|forward)\b.*?\bmerge[- ]requests?\b"),
-    # "ask triage to merge it", "the session you ask to merge is ..."
-    re.compile(r"(?i)\b(?:ask|tell|request|get|have)\b(?!\s+you\b)[^,:]*?(?<!whether )(?<!how )\bto\s+merge\b"),
-    # "triage merges your pull request"
-    re.compile(r"(?i)\b%s\s+(?:session\s+)?(?:will\s+)?merges?\s+(?:it|them|your|the|this)\b" % _ROLE),
+    re.compile(r"(?i)%s(?:send|mail|message|file|report|pass|post|hand|give|forward)\b.*?\bmerge[- ]requests?\b" % _ORDERED),
+    # "ask triage to merge it", "mail triage when it is ready to merge", "the session you ask to merge is ..."
+    re.compile(r"(?i)\b(?:ask|tell|request|get|have|mail|message|send|report|ping|notify)\b(?!\s+you\b)[^,:]*?" + _TO_MERGE),
+    # "triage merges your pull request", "the coordinator, who merges it", "triage will merge"
+    re.compile(r"(?i)\b%s(?:\s+session)?(?:,\s*who)?\s+(?:will\s+)?merges?(?:\s+%s|\s*[.!?;]?$)" % (_ROLE, _PR_OBJECT)),
     # "leave the merge to the coordinator"
     re.compile(r"(?i)\b(?:leave|hand|give|pass)\b[^,:]*?\bmerg(?:e|ing)\b[^,:]*?\bto\s+(?:the\s+|your\s+)?%s\b" % _ROLE),
+    # "hand the pull request to triage for merging"
+    re.compile(r"(?i)\bto\s+(?:the\s+|your\s+)?%s\s+for\s+(?:the\s+|a\s+)?merg(?:e|ing)\b" % _ROLE),
 )
 _NEGATION = re.compile(r"(?i)\b(?:not|never|no)\b|n't\b")
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
