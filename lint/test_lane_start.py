@@ -344,6 +344,20 @@ class LaneStartHelper(unittest.TestCase):
         self.assertIn(switch, lines[2], "the prompt's third line does not tell the lane to switch to its lane branch first")
         self.assertIn("EnterWorktree", lines[2], "the prompt's third line does not have the lane call EnterWorktree first")
         self.assertLess(lines[2].index("EnterWorktree"), lines[2].index(switch), "the prompt's third line runs the switch before EnterWorktree")
+        already ="If it prints `lane/%s`" % SLUG
+        stay = "call no EnterWorktree and run no switch"
+        self.assertIn(already, lines[2], "the prompt's third line has no case for a checkout already on its lane branch")
+        self.assertIn(stay, lines[2], "the prompt's third line does not tell a lane already in a worktree on its branch to skip the worktree and the switch")
+        self.assertLess(lines[2].index(stay), lines[2].index(switch), "the prompt's third line gives the switch before the case that skips it")
+        # A main checkout on the lane branch goes back to main, which frees the branch for the worktree.
+        self.assertIn(".claude/worktrees/", lines[2], "the prompt's third line does not tell a worktree from the main checkout by its path")
+        back_to_main = ("git fetch origin main:main", "git switch main")
+        for command in back_to_main:
+            self.assertIn(command, lines[2], "the prompt's third line does not have a main checkout on the lane branch run %r" % command)
+        enter = "EnterWorktree tool with `name`"
+        self.assertIn(enter, lines[2], "the prompt's third line does not have the lane call EnterWorktree with a name")
+        order = [lines[2].index(part) for part in back_to_main + (enter, switch)]
+        self.assertEqual(order, sorted(order), "the prompt's third line does not order: fetch main, switch to main, EnterWorktree, switch to the lane branch")
         self.assertRegex(lines[2], r"(?i)\bassigned\b[^.]*\bbranch\b|\bbranch\b[^.]*\bassigned\b",
                          "the switch line does not say that it wins over the branch the session was assigned")
         lease = LEASE_TAKE_TEXT % (step_lease_name(SLUG), TOPIC)
