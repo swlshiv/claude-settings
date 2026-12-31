@@ -280,6 +280,7 @@ RED = [
     ("passwd assignment", "passwd=" + "hunter2", "hunter2"),
     ("pwd assignment", "pwd=" + "hunter2", "hunter2"),
     ("env-style password assignment", "DB_PASSWORD=" + "hunter2", "hunter2"),
+    ("env-style name ending in _PASS", "TCG_PASS=" + "hunter2", "hunter2"),
     ("password with a colon", "password: " + "hunter2", "hunter2"),
     ("pwd with spaces around the sign", "pwd = " + "hunter2", "hunter2"),
     # A placeholder or a plain word is no secret only as the whole value. A secret after a placeholder, or a second
@@ -775,6 +776,10 @@ GREEN = [
     ("camelCase accessToken key with a call", "accessToken: localStorage.getItem('accessToken')"),
     ("CSS custom property ending in token", "--color-token: rgba(0,0,0,0.5);"),
     ("prose with Token before a sentence", "Token: Authorization needed before we continue"),
+    # Only a name that ends in _PASS is a password word. Session ids are common and are not secrets.
+    ("SESSION assignment", "SESSION=" + "hunter2"),
+    ("name ending in PASS with no underscore", "BYPASS=" + "hunter2"),
+    ("name that holds _PASS before its end", "TCG_PASSES=" + "hunter2"),
 ]
 
 # A 7-character value is under the shared 8-character floor on purpose, so each carrier passes.

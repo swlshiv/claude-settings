@@ -13,7 +13,9 @@ def _guard_siblings(folder):
 # The modules the family moves add to guard.py's load list. This section is their one home: the fail-closed, order,
 # load and stamp checks below read these tuples. Each one is a guard_*.py that guard.py imports.
 # EARLY: the write-family move (decision guard-split-by-family). Its block sits directly before guard_mask_script.
+# copy-of: hooks/guard.py: _moved_modules_load_in_list_order below keeps this equal to the tuple's order.
 EARLY_MOVE_MODULES = ("guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                      "guard_edit_lease",
                       "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                       "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait")
 # LATE: the later family moves, which load after guard_mask_script and guard_wsl (guard_mask_script is the earlier
