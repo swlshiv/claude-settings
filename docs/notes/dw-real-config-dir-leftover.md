@@ -1,0 +1,1 @@
+- dw-real-config-dir-leftover: nothing reads DW_REAL_CONFIG_DIR, but lint/test_guard_log_report.py says collect_unread reads it and hooks/test_decision_watch.py still strips it. Seen: 2026-12-30 x1

@@ -25,15 +25,13 @@ Rule index (the full entry; guard.py keeps one line):
                        rule. A launch or attach of a booted device passes. An override lifts it.
                        (sim-test-is-the-one-boot-path)
 """
-import importlib
-import importlib.machinery
-import importlib.util
 import os
 import re
 import shlex
 import sys
 import time
 
+import _nowindow
 import guard_core
 from guard_core import REDIRECTION, basename, command_indexes, inner_commands, refuse, runner_at, segment_tokens, split_segments
 from guard_core import HOOKS_HOME as _HERE
@@ -194,18 +192,14 @@ def sim_lease_holds(session: str, udids: list) -> bool:
     """True when SESSION holds a live sim-lease whose recorded `udid` is every UDID in UDIDS (decision
     sim-test-is-the-one-boot-path, ruling 5). The take that granted the lease found that device by name and wrote its
     udid; a lease with no string udid holds nothing. The liveness test and the read live in bin/sim-lease,
-    loaded by path as it has no .py name. An empty session or UDIDS, or any failure to load or read, is False:
+    loaded by _nowindow.load_sim_lease. An empty session or UDIDS, or any failure to load or read, is False:
     the refusal stands. The read takes no lock and writes nothing, and no bytecode file is written for the load."""
     if not session or not udids:
         return False
     keep = sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = True
-        path = os.path.join(_HERE, "..", "bin", "sim-lease")
-        loader = importlib.machinery.SourceFileLoader("sim_lease", path)
-        spec = importlib.util.spec_from_loader("sim_lease", loader)
-        lease = importlib.util.module_from_spec(spec)
-        loader.exec_module(lease)
+        lease = _nowindow.load_sim_lease(_HERE)
         held = {e["udid"].casefold() for e in lease.live_leases()
                 if session == e.get("session") and isinstance(e.get("udid"), str)}
     except Exception:

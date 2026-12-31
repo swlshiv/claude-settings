@@ -58,7 +58,7 @@ A session is update-ready when all five hold: no running agents, state is waitin
 - The store is on this machine and is read by this machine only.
 - The mod stores no prompt text, no file content, and no folder path. It shows the repo folder name and the branch.
 - The recent list names a file only for the file tools: Read, Edit, Write, MultiEdit, NotebookEdit, Glob, and Grep. It stores the file name, never the folder. A Bash command and an MCP tool give the tool name only.
-- A name that looks secret shows as "(secret file)". The rule is the one in `mods/plain-diff`. Examples are `.env`, `*.pem`, `id_rsa`, and `credentials.json`. `.env.example` and `credentials.ts` keep their names.
+- A name that looks secret shows as "(secret file)". The names are those in `mods/plain-diff`, except `.kube/config`, which shows as `config`. Examples are `.env`, `*.pem`, `id_rsa`, and `credentials.json`. `.env.example` and `credentials.ts` keep their names.
 - A Grep or Glob path shows only when its last part has an extension. A folder named like a file still shows. That is a known limit.
 - Names on the board are plain text. Control characters, bidi marks, and the characters `< > & " backtick` are removed or replaced. Long names are cut. The mod reads store values back through the same check.
 - The mod shows no cost figure. The cost figure is not reliable.
@@ -130,6 +130,10 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 - The refusal says to ask in the reply, send the question to the waiting page's writer in the same turn, and keep working.
 - An unreadable agent list lets the box through, and the debug log and `guard.log` say unknown.
 - Each refusal writes one `guard.log` line through `hooks/guard_core.py`, rule `question-box-while-work`.
+
+## The Agent tool's description
+
+The mod cuts two sentences from the Agent tool's description: the one that says to do the work yourself when it is small, and "When in doubt, don't spawn." The rest passes unchanged (decision `session-board-mod-limits`).
 
 ## An agent's MCP calls
 

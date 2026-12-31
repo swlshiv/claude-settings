@@ -34,6 +34,16 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        reads on a call with no flag; one transcript read per call while the flag reads `sent`, a passed read too;
                        one small file written at compaction (reread_check --post-compact); no log line, hook,
                        timer or process start on an allowed call. (precompact-handoff, items 16 and 21)
+                       The owed `Audit:` spawn that passes goes out with the printed audit brief as its prompt, on new
+                       window files (audit_brief_fill); a brief that cannot be made leaves the typed one, with one stderr
+                       line. That writes the window files once more, at that spawn alone.
+  audit-reads-pages    deny. A shell call of an agent whose brief's first line starts `Audit:` and that has a `Window files:`
+                       line, when python, node, perl, ruby or jq takes the session transcript (`<session id>.jsonl`)
+                       as input: an open in inline code or a heredoc, a file argument, an assignment before the command,
+                       `<`, or a pipe straight from `cat <transcript>`. A pipe from another reader, and every other command, pass, as do other agents and the main
+                       session. A brief or state that cannot be read allows. An override lifts it. Cost: a substring test
+                       on an agent's shell call; one read of its brief only when the command names the transcript.
+                       (precompact-handoff, item 16)
   agent-handoff-brief  deny. An agent's write of its parent session's handoff (the payload carries `agent_id` and the parent's
                        session_id; the target is `handoffs/<that id>.md`) unless the agent's own brief names that file as
                        `<session id>.md`, in any spelling of the folder. The brief is the first user record of the agent's
@@ -97,6 +107,10 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        judges two texts), at most ITEM_DESC_RESOLVES slugs per text.
                        Mistake it stops: a rewrite that kept four lanes' ids and lost their descriptions.
                        (precompact-handoff, rule 4)
+  handoff-state-copied flag, never a refusal. A write to a session handoff that adds a line with a changing state (draft,
+                       open, ready, queued, ...) beside a PR or card number goes through with one context line naming
+                       each line number. Final states, quotes, code and a dated premise are not read. Cost: a scan of
+                       the text. (precompact-handoff, rule 6)
   handoff-ruling-home  deny. A Write, Edit or MultiEdit to a session handoff that adds or changes a `[ruling]` premise whose
                        Source holds no token that resolves to a record: a file under docs/decisions, docs/debts, docs/plans,
                        roadmap/data/steps or roadmap/rulings that some branch holds, or a slug of one there. `NO HOME YET`
@@ -137,12 +151,16 @@ state/handoff/<handoff file name>.cuts, is appended only by a write that removes
 timer or gh call.
 (precompact-handoff, item 22)
 """
+import ast
+import contextlib
 import fnmatch
 import glob
 import importlib
+import io
 import json
 import os
 import re
+import shlex
 import sys
 import time
 
@@ -157,7 +175,9 @@ from guard_core import (
     split_segments, strip_redirections, _split_heredocs,
 )
 from guard_checkout import AGENT_ID
-from guard_frozen import _resolve_vars, interpreter_scripts, interpreter_write_hit, shell_write_hit
+from guard_frozen import (
+    _resolve_vars, _strip_heredoc_bodies_unconditionally, interpreter_scripts, interpreter_write_hit, shell_write_hit,
+)
 from guard_push_delete import SUBST_OPEN, _in_group
 from guard_readonly import _redirect_writes, _verb_written_paths
 from guard_rm_var import unrolled_loops
@@ -406,6 +426,91 @@ HANDOFF_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}(?:[ \t]|$)")
 HANDOFF_FENCE = re.compile(r"^[ \t]{0,3}(?:`{3,}|~{3,})")
 
 
+# `handoff-state-copied` (decision precompact-handoff, rule 6): a flag, never a refusal. A state a session reads later is
+# a state it can act on after it changed.
+HANDOFF_STATE_ID = re.compile(r"(?<![&#])#\d{1,6}\b|(?<![\w/])page:\d+|\b(?:PR|card|item)s?[ \t]*#?\d+\b", re.IGNORECASE)
+# The states that change back and forth. A final one (merged, closed, answered, withdrawn) is safe to copy. A word followed
+# by `:` reads as a condition ("green: merge"), and a hyphenated word ("ready-made") is another word.
+HANDOFF_STATE_WORD = re.compile(
+    r"(?<![\w-])(?:draft|open|ready|queued|pending|in review|green|red|running|unanswered|no answer)(?![\w:-])",
+    re.IGNORECASE)
+# The list form, which needs no id beside it: `open: 1262, 1347`, `Open page items: 1262 1347`.
+HANDOFF_STATE_LIST = re.compile(
+    r"(?<![\w-])(?:open|unanswered|draft|queued|pending)(?:[ \t]+[a-z]+){0,2}[ \t]*:[ \t]*#?\d+(?:[ \t]*,[ \t]*|[ \t]+)#?\d+",
+    re.IGNORECASE)
+HANDOFF_STATE_GAP = 6   # the most words between an id and the state word that describes it
+HANDOFF_CLAUSE_END = re.compile(r"[;|]|[.!?](?=\s|$)")
+HANDOFF_QUOTED = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`')   # the owner's words and inline code
+HANDOFF_DATED_PREMISE = re.compile(r"^\s*(?:[-*]\s+)?P\d+\s+\[.*\bChecked\s+\d")
+
+
+def _copies_state(line):
+    """True when `line` holds a changing state beside a PR or card number: a state word and an id in one clause with at
+    most HANDOFF_STATE_GAP words between them, or the list form. Quoted text, inline code and a premise with a checked
+    date are not read."""
+    if HANDOFF_DATED_PREMISE.match(line):
+        return False
+    text = HANDOFF_QUOTED.sub(" q ", line)
+    if HANDOFF_STATE_LIST.search(text):
+        return True
+    for clause in HANDOFF_CLAUSE_END.split(text):
+        ids = [m.span() for m in HANDOFF_STATE_ID.finditer(clause)]
+        for word in HANDOFF_STATE_WORD.finditer(clause):
+            for start, end in ids:
+                between = clause[end:word.start()] if end <= word.start() else clause[word.end():start]
+                if len(_desc_words(between)) <= HANDOFF_STATE_GAP:
+                    return True
+    return False
+
+
+def handoff_state_lines(result):
+    """(line number, line) of each line a write to a session handoff adds that copies a changing state, in order.
+    `result` is the (before, after) pair; a Write has no before, so each line of its text counts. Lines in a closed fence
+    are not read."""
+    if not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str)):
+        return []
+    old = result[0].replace("\r\n", "\n").split("\n") if isinstance(result[0], str) else []
+    lines = result[1].replace("\r\n", "\n").split("\n")
+    fenced, found = _closed_fence_lines(lines), []
+    for number, line in enumerate(lines):
+        if line in old:
+            old.remove(line)
+        elif number not in fenced and _copies_state(line):
+            found.append((number + 1, line))
+    return found
+
+
+def flag_handoff_state(tool, result):
+    """Leave one context line that names each line number handoff_state_lines finds. Never refuses. Cost: a scan of the
+    text."""
+    hits = handoff_state_lines(result)
+    if not hits:
+        return
+    numbers = ", ".join(str(number) for number, _line in hits)
+    record(tool, "noted", "handoff-state-copied", "lines " + numbers)
+    guard_core.CALL_CONTEXT.append(HANDOFF_STATE_NOTE % numbers)
+
+
+HANDOFF_STATE_NOTE = (
+    "Rule (handoff-state-copied): the write went through. Lines %s of the handoff copy a state that can change (such as "
+    "draft, open or queued) beside a PR or card number. Write the id and the next act, and read the state when you need "
+    "it. (decision precompact-handoff, rule 6)"
+)
+
+
+def _closed_fence_lines(lines):
+    """The indexes of the lines inside a fence that closes, its two marks included. An unclosed fence hides nothing."""
+    fenced, opened = set(), None
+    for number, line in enumerate(lines):
+        if HANDOFF_FENCE.match(line):
+            if opened is None:
+                opened = number
+            else:
+                fenced.update(range(opened, number + 1))
+                opened = None
+    return fenced
+
+
 def _desc_words(text):
     """The words of `text` (the caller has cut the ids out): each whitespace-split piece that holds a letter or digit."""
     return [w for w in text.replace("`", " ").split() if re.search(r"[^\W_]", w)]
@@ -421,14 +526,7 @@ def handoff_item_desc_lines(text, cwd):
     file."""
     found, above, bare = [], "", []   # bare: (line, its step slugs) for each line the cheap tests leave undescribed
     lines = text.replace("\r\n", "\n").split("\n")
-    fenced, opened = set(), None
-    for number, line in enumerate(lines):
-        if HANDOFF_FENCE.match(line):
-            if opened is None:
-                opened = number
-            else:
-                fenced.update(range(opened, number + 1))
-                opened = None
+    fenced = _closed_fence_lines(lines)
     for number, line in enumerate(lines):
         previous, above = above, line
         if number in fenced or HANDOFF_FENCE.match(line):
@@ -746,6 +844,8 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
                 refuse(tool, "deny", "handoff-lost-ask", HANDOFF_LOST_ASK_REASON % numbers, "lines " + numbers,
                        on_lift=lambda: record_handoff_cuts(before, result[1], path))
         record_handoff_cuts(before, result[1], path)
+        if not removes:
+            flag_handoff_state(tool, result)
         if session_id and isinstance(result[1], str) and not removes:
             HANDOFF_WARNINGS.extend(reread_check.gather_proofs(session_id, result[1], cwd))
 
@@ -1238,6 +1338,29 @@ def scratchpad_command_words(tokens):
 AUDIT_SPAWN_PASSED: list = []
 
 
+def audit_brief_fill(payload) -> None:
+    """Put the printed audit brief, on window files written now, in place of the passed spawn's prompt in
+    guard_core.CALL_REWRITE, so a brief typed from memory never reaches the audit agent. When the brief or a window
+    file cannot be made, the typed brief stays, with one stderr line."""
+    said = io.StringIO()   # the writer's own line joins the one line below
+    brief = ""
+    try:
+        with contextlib.redirect_stderr(said):
+            ph, sid = reread_check.ph, payload["session_id"]
+            transcript = payload.get("transcript_path") or ph.find_transcript(sid)
+            pages = ph._write_window(sid, transcript)
+            if pages:
+                brief = ph.audit_brief(sid, transcript, pages)
+    except Exception as error:
+        said.write("%s: %s" % (type(error).__name__, error))
+    if not brief:
+        print("audit brief not filled, the typed brief goes out: %s"
+              % (" ".join(said.getvalue().split())[:200] or "no window file was made"), file=sys.stderr)
+        return
+    filled = next(iter(guard_core.CALL_REWRITE), payload["tool_input"])
+    guard_core.CALL_REWRITE[:] = [dict(filled, prompt=brief)]
+
+
 def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
     an ask or an override lift that skips the later rules all end judge() in sys.exit; a lifted load brake does not, so
@@ -1246,6 +1369,7 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
     print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
     (guard_core.CALL_CONTEXT) and a spawn's rewritten input (guard_core.CALL_REWRITE) in the same JSON object.
+    The owed `Audit:` spawn gets the printed audit brief in that rewrite (audit_brief_fill), not the prior-work block.
     When judge() let the call through (`allowed`), it first runs guard_inject.inject, which may put a block on the
     prompt in CALL_REWRITE; an error there is one stderr line and leaves CALL_REWRITE as it was.
     The name stays: guard.py main() calls it on both paths. Never raises."""
@@ -1255,7 +1379,9 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
         reread_check.note_plan_show(payload)
     except Exception:
         pass
-    if allowed:
+    if allowed and AUDIT_SPAWN_PASSED:
+        audit_brief_fill(payload)
+    elif allowed:
         try:
             guard_inject.inject(payload)
         except Exception as error:
@@ -1327,6 +1453,144 @@ def audit_hold_judge(payload, tool, tool_input, cleanup_hit) -> str:
     refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_HELD_REASON % (("agent " + agent) if agent else "the agent"),
            path)
     return ""
+
+
+# The programs that can take a whole transcript in: rule audit-reads-pages.
+AUDIT_PROGRAM = re.compile(r"(python|node|perl|ruby|jq)(?:js)?[\d.]*(?:\.exe)?")
+# The flag that makes the next word the program's code.
+AUDIT_CODE_FLAG = {
+    "python": re.compile(r"-[A-Za-z]*c"), "node": re.compile(r"-[A-Za-z]*[ep]|--eval|--print"),
+    "perl": re.compile(r"-[A-Za-z0-9]*[eE]"), "ruby": re.compile(r"-[A-Za-z0-9]*e"),
+}
+AUDIT_OTHER_OPEN = re.compile(r"\b(?:open\w*|read\w*|createReadStream|foreach|File|IO)\b")
+AUDIT_READS_PAGES_REASON = (
+    "Rule (audit-reads-pages): your brief gives you the transcript as window files, and this command hands the "
+    "transcript itself to a program. "
+    "Remedy: Read the window files (%s). Open one entry with `sed -n '<line>p' %s | python3 -c ...`. "
+    "(decision precompact-handoff, item 16)"
+)
+
+
+def _py_opens(code, name):
+    """True when the python `code` holds `name` in a string and opens something that may be it. A literal other path,
+    a descriptor number and /dev/stdin are not it. Code that does not parse is judged by its words."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return bool(AUDIT_OTHER_OPEN.search(code))
+    nodes = list(ast.walk(tree))
+    if not any(isinstance(n, ast.Constant) and isinstance(n.value, str) and name in n.value.lower() for n in nodes):
+        return False
+    for node in nodes:
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        method = isinstance(func, ast.Attribute)
+        called = func.attr if method else getattr(func, "id", "")
+        module = method and getattr(func.value, "id", "") in ("io", "codecs", "gzip", "os", "fileinput", "linecache", "pd")
+        if method and called in ("read_text", "read_bytes", "open") and not module:
+            target = func.value   # Path(x).open()
+        elif called in ("open", "getline", "getlines", "read_json") or (module and called == "input"):
+            target = node.args[0] if node.args else None
+        else:
+            continue
+        value = target.value if isinstance(target, ast.Constant) else None
+        if isinstance(value, int) or (isinstance(value, str) and name not in value.lower()):
+            continue
+        return True
+    return False
+
+
+def _code_opens(kind, code, name):
+    if name not in code.lower():
+        return False
+    return _py_opens(code, name) if kind == "python" else bool(AUDIT_OTHER_OPEN.search(code))
+
+
+def _program_takes(kind, args, name):
+    """True when the program's words hand it the file `name`: a file argument, `<`, or code that opens it."""
+    def is_it(word):
+        return basename(word.rstrip(")")) == name
+
+    words = iter(args)
+    program_read = kind != "jq"   # jq's first plain word is its program
+    for word in words:
+        redirect = SCRATCHPAD_REDIRECT_WORD.match(word)
+        if redirect:
+            target = word[redirect.end():] or next(words, "")
+            if redirect.group() in ("<", "0<") and is_it(target):
+                return True
+        elif kind != "jq" and AUDIT_CODE_FLAG[kind].fullmatch(word):
+            if _code_opens(kind, next(words, ""), name):
+                return True
+        elif kind == "python" and word.startswith("-c"):
+            if _code_opens(kind, word[2:], name):
+                return True
+        elif kind == "jq" and word in ("--arg", "--argjson"):
+            next(words, "")
+            next(words, "")
+        elif kind == "jq" and word in ("-f", "--from-file"):
+            program_read = True
+            next(words, "")
+        elif kind == "jq" and not program_read and (not word.startswith("-") or word == "-"):
+            program_read = True
+        elif is_it(word.partition("=")[2] if word.startswith("-") else word):
+            return True
+    return False
+
+
+def transcript_program_read(raw, name):
+    """True when the shell text `raw` hands the transcript file `name` (lower case) to python, node, perl, ruby or jq.
+    Variables are read first, so `T=<path>` counts. A segment that shlex cannot read is not judged."""
+    text = _resolve_vars(raw)
+    ends = []
+    fed = False   # the segment before is a `cat` of the transcript, piped into this one
+    for number, segment in enumerate(split_segments(_strip_heredoc_bodies_unconditionally(text), ends)):
+        tokens = segment_tokens(segment)
+        piped, fed = fed, False
+        for word, args in scratchpad_command_words(tokens or ()):
+            if basename(word) == "cat" and ends[number] == "|":
+                fed = any(basename(a.lstrip("<").rstrip(")")) == name for a in args)
+            program = AUDIT_PROGRAM.fullmatch(basename(word))
+            if not program:
+                continue
+            if piped:
+                return True
+            before = tokens[:len(tokens) - len(args) - 1]   # `T=<path> python3 ...` hands it over too
+            if any("=" in t and basename(t.partition("=")[2]) == name for t in before):
+                return True
+            if _program_takes(program.group(1), args, name):
+                return True
+    for _quote, body, header in (_split_heredocs(text)[1] if "<<" in text else ()):
+        for segment in split_segments(header):
+            for word, _args in scratchpad_command_words(segment_tokens(segment) or ()):
+                program = AUDIT_PROGRAM.fullmatch(basename(word))
+                if program and _code_opens(program.group(1), body, name):
+                    return True
+    return False
+
+
+def shell_hit(call) -> None:
+    """Rule audit-reads-pages: an audit agent reads its window files, never the whole transcript by a program."""
+    session, payload = call.session_id, call.payload or {}   # some readers of a shell text pass no payload
+    if not payload.get("agent_id") or not isinstance(session, str) or not session:
+        return
+    name = session.lower() + ".jsonl"
+    if name not in call.raw.lower():
+        return
+    brief = agent_brief_text(payload)
+    if brief is None:
+        record(call.tool, "noted", "audit-reads-pages", "unknown: no brief read")
+        return
+    lines = brief.split("\n")
+    first = next((line for line in lines if line.strip()), "")
+    windows = next((line.partition(":")[2].strip() for line in lines if line.startswith("Window files:")), "")
+    row = reread_check.AUDIT_ROW
+    if not windows or row is None or not row.search(first) or not transcript_program_read(call.raw, name):
+        return
+    path = payload.get("transcript_path")
+    path = shlex.quote(path) if isinstance(path, str) and path else "<transcript>"
+    refuse(call.tool, "deny", "audit-reads-pages", AUDIT_READS_PAGES_REASON % (windows, path), name)
 
 
 # INSTALL_ID = "uninstalled"

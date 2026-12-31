@@ -879,12 +879,12 @@ await test('targets: a tool outside the file-tool allow-list stores no target', 
 
 // Names follow plain-diff's isSecretPath, with the exceptions below.
 await test('targets: names that look secret are stored as (secret file)', () => {
-  const names = ['.env', '.env.production', 'server.pem', 'api.key', 'id_rsa', 'id_ed25519', 'credentials.json', '.npmrc', '.netrc', 'secrets.yaml', 'cert.p12', 'cert.pfx', '.git-credentials', 'prod.tfvars']
+  const names = ['.env', '.env.production', 'server.pem', 'api.key', 'id_rsa', 'id_ed25519', 'credentials.json', '.npmrc', '.netrc', 'secrets.yaml', 'cert.p12', 'cert.pfx', '.git-credentials', 'prod.tfvars', 'terraform.tfstate', 'Prod.TFSTATE', 'terraform.tfstate.backup', 'x.tfstate.1700000000.backup', 'kubeconfig', 'wp-config.php', 'AuthKey_ABC123DEFG.p8', 'signing.p8']
   for (const n of names) same(runTarget('Read', { file_path: '/repo/' + n }).rec.f, '(secret file)', `name ${n}`)
 })
 
 await test('targets: plain-diff exceptions keep their names (.env.example, .env.sample, .env.template, credentials.ts)', () => {
-  for (const n of ['.env.example', '.env.sample', '.env.template', 'credentials.ts']) same(runTarget('Read', { file_path: '/repo/' + n }).rec.f, n, `name ${n}`)
+  for (const n of ['.env.example', '.env.sample', '.env.template', 'credentials.ts', 'config', 'wp-config-sample.php', 'terraform.md']) same(runTarget('Read', { file_path: '/repo/' + n }).rec.f, n, `name ${n}`)
 })
 
 await test('safe-stop: a run from a plugin or another non-user origin does nothing', async () => {
@@ -5897,6 +5897,33 @@ await test('agent-mcp-kind: an agent MCP call the matcher does not name is refus
     same(await call('mcp__x__delete_thing', 'ag1'), { result: 'ran' }, 'control: a failed python run allows')
   } finally {
     rmSync(config, { recursive: true, force: true })
+  }
+})
+
+// ---- the Agent tool's description (tool.describe)
+
+const SELF = "Do the work yourself when it is a handful of tool calls or a lookup whose target you already know; don't delegate a check you could run inline."
+const DOUBT = "When in doubt, don't spawn."
+const REVIEW = "Delegate review only when you want a read that isn't anchored on yours \u2014 then give it the code, not your conclusion."
+const ONCE = "Once you've delegated something, don't also run it yourself; wait for the result."
+const around = paragraph => `Launch a new agent.\n\n${paragraph}\n\n## Writing the prompt\n\nBrief the agent like a colleague.`
+// The host answers with the description it was given, so a hook may rewrite either what goes down the chain or what comes back.
+const describeTool = async (h, tool, description) =>
+  (await chain(h, 'tool.describe', { tool, description }, async e => ({ description: e.description }))).description
+// The space a removed sentence leaves at either end of its line is free; every other character, line breaks included, is pinned.
+const trimmed = text => text.replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n')
+
+await test("agent description: the do-it-yourself and when-in-doubt sentences are cut, and nothing else", async () => {
+  const h = await start()
+  const got = await describeTool(h, 'Agent', around(`${SELF} ${REVIEW} ${ONCE} ${DOUBT}`))
+  same(trimmed(got), around(`${REVIEW} ${ONCE}`), 'Agent description after the cut')
+})
+
+await test('agent description: a text without those sentences, or another tool with them, passes through unchanged', async () => {
+  const h = await start()
+  const changed = around(`Do the work yourself when it is quick. ${REVIEW} ${ONCE} When in doubt, ask.`)
+  for (const [tool, text] of [['Agent', changed], ['Agent', ''], ['Bash', around(`${SELF} ${REVIEW} ${ONCE} ${DOUBT}`)]]) {
+    same(await describeTool(h, tool, text), text, `${tool} description`)
   }
 })
 

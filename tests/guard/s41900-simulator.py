@@ -749,7 +749,8 @@ def lease_fixture(name, rows, pid_starts, leases=None, queue=(), raw=None, as_di
     return folder + os.pathsep + PY_PATH, cfg
 
 
-def lease_launch(name, expected, fixture, device=None, udid=None, session=LEASE_OWN, rule=None, carries=None, raw=None):
+def lease_launch(name, expected, fixture, device=None, udid=None, session=LEASE_OWN, rule=None, carries=None, raw=None,
+                 guard=None):
     """One MCP launch case against FIXTURE, naming the device by DEVICE or by UDID. SESSION rides on the payload,
     and None sends no session key. A deny carries LEASE_CARRIES unless CARRIES says otherwise. Returns the case."""
     env_path, config = fixture
@@ -761,7 +762,7 @@ def lease_launch(name, expected, fixture, device=None, udid=None, session=LEASE_
     if carries is None:
         carries = LEASE_CARRIES if expected == "deny" else ()
     add(name, expected, rule=rule, tool=SIM_MCP, env_path=env_path, config=config, session=session,
-        carries=carries, env=LEASE_ENV, raw=raw, **tool_input)
+        carries=carries, env=LEASE_ENV, raw=raw, guard=guard, **tool_input)
     return CASES[-1]
 
 
@@ -919,6 +920,19 @@ def lease_names_checks():
     ]
 
 
+# The installed guard loads guard_simulator and its modules from hooks/guard.d/<id>/, with bin/ and janitor/ beside
+# hooks/, not beside the set folder (hooks/guard-set.txt). The lease read must find bin/sim-lease from there.
+SIM_COPY = os.path.join(ROOT, "simcopy")
+SIM_COPY_GUARD = os.path.join(SIM_COPY, "hooks", "guard.py")
+
+
+def sim_copy_build():
+    guard_d_copy_build(SIM_COPY, "simcopy", with_tools=True)
+
+
+lazy_fixture([SIM_COPY], sim_copy_build)
+
+
 def register_simulator_lease_cases():
     """The lease allow and its controls. Returns the dead-lease case, which lease_no_write_check runs, and the
     (label, check) pairs for LOG_CHECKS: the lease read counts and the name lookup cases."""
@@ -944,6 +958,10 @@ def register_simulator_lease_cases():
                  "allow", own1, udid=LEASE_DUO1.lower())
     lease_launch("control: this session's live slot 1 lease, a launch of a booted device is allowed (no boot)",
                  "allow", own1, device="Beta Air")
+    lease_launch("lease allow: an installed guard.d copy, this session's live slot 1 lease allows a launch of Duo 1",
+                 "allow", own1, device=duo1, guard=SIM_COPY_GUARD)
+    lease_launch("control: an installed guard.d copy, a launch of Duo 2 under a slot 1 lease is refused",
+                 "deny", own1, device=duo2, rule=LEASE_RULE, guard=SIM_COPY_GUARD)
     own2 = lease_fixture("own_slot2", rows, live, [lease_entry("2")])
     lease_launch("lease allow: this session's live slot 2 lease, a launch of Duo 2 by name is allowed",
                  "allow", own2, device=duo2)

@@ -30,62 +30,7 @@ const TRAPS = [
   { name: "lone quote in a string", text: 'const q = "<p>Don\'t</p>"; ' },
 ];
 
-// ---- scanner 1, decision-watch: machine paths, comments included on purpose (the scan does not parse).
-const MACHINE = [
-  /(?<![A-Za-z])[A-Za-z]:(?!\/\/)[\\/]/,
-  /ShivamSemwal|SHIVAM~1|AppData|Clones|claude-settings|scratchpad|C--Users/,
-  /\/Users\/|\/home\//,
-  /\\Users\\/,
-];
-export const machinePaths = (text) => MACHINE.map((re) => text.match(re)).filter(Boolean).map((m) => m[0]);
-
-// ---- scanner 2, decision-watch: bare $ noun reads in code only. Comments are dropped, string and template
-// text are blanked, and a ${...} inside a template is code.
-function codeOf(src) {
-  const out = [];
-  const frames = [{ tpl: false, braces: 0, interp: false }];
-  let i = 0;
-  while (i < src.length) {
-    const top = frames[frames.length - 1];
-    const c = src[i];
-    const d = src[i + 1];
-    if (top.tpl) {
-      if (c === "\\") { out.push("  "); i += 2; continue; }
-      if (c === "`") { frames.pop(); i++; continue; }
-      if (c === "$" && d === "{") { frames.push({ tpl: false, braces: 0, interp: true }); out.push("  "); i += 2; continue; }
-      out.push(c === "\n" ? "\n" : " ");
-      i++;
-      continue;
-    }
-    if (c === "/" && d === "/") { while (i < src.length && src[i] !== "\n") i++; continue; }
-    if (c === "/" && d === "*") { const end = src.indexOf("*/", i + 2); i = end < 0 ? src.length : end + 2; out.push(" "); continue; }
-    if (c === '"' || c === "'") {
-      let j = i + 1;
-      while (j < src.length && src[j] !== c && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
-      out.push(" ");
-      i = j + 1;
-      continue;
-    }
-    if (c === "`") { frames.push({ tpl: true, braces: 0, interp: false }); i++; continue; }
-    if (c === "{") { top.braces++; out.push(c); i++; continue; }
-    if (c === "}") {
-      if (top.interp && top.braces === 0) { frames.pop(); i++; continue; }
-      top.braces--;
-      out.push(c);
-      i++;
-      continue;
-    }
-    out.push(c);
-    i++;
-  }
-  return out.join("");
-}
-// Bare noun reads: $.noun.method that is not called. The \b stops a longer name matching a prefix.
-const BARE_NOUN = /\$\.[A-Za-z_]\w*\.[A-Za-z_]\w*\b(?!\s*\()/g;
-const bareNouns = (text) => [...text.matchAll(BARE_NOUN)].map((m) => m[0]);
-export const codeNouns = (text) => bareNouns(codeOf(text));
-
-// ---- scanner 3, stamp: a near-miss cite in a doc. The fixture is the one the stamp suite uses for D`one`.
+// ---- scanner 1, stamp: a near-miss cite in a doc. The fixture is the one the stamp suite uses for D`one`.
 const STAMP_CONFIG = join(ROOT, "actions", "stamp", "examples", "frontmatter-prefixed-cite.stamp.json");
 const STAMP_RECORD = {
   path: "docs/decisions/one.md",
@@ -129,12 +74,12 @@ function stampProblems(docText) {
 // A near-miss is the wrong form D`one` named together with the right form D‹one›.
 const stampNearMiss = (docText) => stampProblems(docText).filter((p) => p.includes("D`one`") && p.includes("D‹one›"));
 
-// ---- scanner 4, plain-diff: a secret key in added lines. looksSecret reads diff text, so each line gets a "+".
+// ---- scanner 2, plain-diff: a secret key in added lines. looksSecret reads diff text, so each line gets a "+".
 const asAddedLines = (text) => text.split("\n").map((l) => "+" + l).join("\n");
 const GHP = "gh" + "p_" + "A".repeat(36); // a fake token, built so no scanner reads it as live
 const secretFlagged = (text) => looksSecret(asAddedLines(text));
 
-// ---- scanner 5, ios-mockup: the page's font, safe-area and duo frames (lint/check_ios_mockup.py). The check is
+// ---- scanner 3, ios-mockup: the page's font, safe-area and duo frames (lint/check_ios_mockup.py). The check is
 // Python, so node runs it on the page text from stdin. The page is whole (font, inset, both frames), so a trap
 // alone finds nothing. The defect is an unfolded frame ahead of the folded one, which the check flags.
 const IOS_CHECK = join(ROOT, "lint", "check_ios_mockup.py");
@@ -149,7 +94,7 @@ const iosCodes = (html) => {
   catch (e) { throw new Error(String(e.stderr || e.message).trim().split("\n").pop()); }
 };
 
-// ---- scanner 6, time-pinned finder (lint/find_time_pinned.py). The text goes into one x.test.js in a git-less
+// ---- scanner 4, time-pinned finder (lint/find_time_pinned.py). The text goes into one x.test.js in a git-less
 // folder, and the --json findings decide. Exit 1 means findings, so spawnSync, not execFileSync. Any other exit,
 // or output that is not JSON, throws, so an unknown result never reads as clean.
 const TIME_PINNED = join(ROOT, "lint", "find_time_pinned.py");
@@ -164,7 +109,7 @@ function timePinnedFindings(text) {
   });
 }
 
-// ---- scanner 7, the guard's shell reading of a Bash call (hooks/guard.py judge_shell). The guard is Python, so a Python child imports the
+// ---- scanner 5, the guard's shell reading of a Bash call (hooks/guard.py judge_shell). The guard is Python, so a Python child imports the
 // never-raise test (hooks/test_checks_never_raise.py) and asks its shell_decision reader. The import gives the child that file's isolation: a
 // run folder for the config, and an empty PATH. The traps are shell text. A backtick in JS text is a command substitution in shell, so the
 // JS-shaped TRAPS do not fit this scanner.
@@ -198,8 +143,6 @@ const SHELL_TRAPS = [
 // ---- the registry. A new scanner joins here with one entry: its name, its defect, and a flags(text) check. A scanner whose text is
 // not JS may name its own traps (traps); the rest share TRAPS.
 const SCANNERS = [
-  { name: "decision-watch machinePaths", defect: 'const p = "D:/work/x"', flags: (t) => machinePaths(t).length > 0 },
-  { name: "decision-watch codeNouns", defect: "typeof $.fs.mkdir", flags: (t) => codeNouns(t).length > 0 },
   { name: "stamp near-miss", defect: "D`one`, a gloss.", flags: (t) => stampNearMiss(t).length > 0 },
   { name: "plain-diff looksSecret", defect: 'const k = "' + GHP + '"', flags: secretFlagged },
   { name: "ios-mockup duo frames", defect: '<div data-device="iphone-duo-unfolded"></div>', flags: (t) => iosCodes(iosPage(t)).length > 0 },
@@ -221,31 +164,6 @@ for (const s of SCANNERS) {
 
 // ---- distinct cases, kept per scanner. A case is removed from a scanner's own suite only when the table
 // above runs the same trap with the same defect.
-test("decision-watch machinePaths: a path in a multi-line template literal is flagged", () => {
-  assert.ok(machinePaths("const t = `first\nD:/work/x\nlast`").length > 0, "path in a multi-line template literal");
-});
-test("decision-watch machinePaths: a backslash path beside a lone quote is flagged", () => {
-  assert.ok(machinePaths("const q = \"<p>Don't</p>\"; const p = 'C:\\\\Work\\\\y'").length > 0, "backslash path beside a lone quote");
-});
-test("decision-watch machinePaths: clean text, a lone quote in a string, and the WindowsApps store name find nothing", () => {
-  same(machinePaths("const s = \"<p>Don't</p>\"; const w = 'WindowsApps'"), [], "clean text");
-});
-test("decision-watch codeNouns: a line comment, a block comment, and template text hide a bare noun; code and ${} do not", () => {
-  same(codeNouns("// do not call $.fs.mkdir here\nconst x = 1"), [], "line comment");
-  same(codeNouns("/* $.fs.mkdir */ const x = 1"), [], "block comment");
-  same(codeNouns("const t = `text $.fs.mkdir text`"), [], "template text");
-  same(codeNouns("const t = `${$.fs.mkdir}`"), ["$.fs.mkdir"], "interpolation is code");
-});
-test("decision-watch codeNouns: a multi-line template literal keeps its text out of code, and its interpolation in", () => {
-  same(codeNouns("const t = `first\n$.fs.mkdir text\nlast ${$.fs.mkdir}`"), ["$.fs.mkdir"], "only the interpolation");
-});
-test("decision-watch codeNouns: a lone quote in a comment does not hide the code after it", () => {
-  same(codeNouns("// Don't call it\ntypeof $.fs.mkdir"), ["$.fs.mkdir"], "lone quote in a comment");
-  same(codeNouns("await $.fs.write(file, text); // Don't\n"), [], "called method and a comment with a quote");
-});
-test("decision-watch codeNouns: a called $.fs.write and a called $.model.complete are not bare reads", () => {
-  same(codeNouns("await $.fs.write(file, text); await $.model.complete({ model });"), [], "called methods");
-});
 test("guard shell quote reading: a deny text inside echo's quotes is data, and bash -c runs the same text and refuses", () => {
   same(shellDecision("echo 'git push -f origin main'"), "allow", "quoted data in echo");
   same(shellDecision("bash -c 'git push -f origin main'"), "deny", "bash -c runs the quoted text");
