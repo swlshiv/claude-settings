@@ -1021,6 +1021,56 @@
       "title": "Turn on automatic summarizing of a long session that sits idle?",
       "why": "The docs say the handoff hooks run on an idle compaction, and keeping it off makes every large idle session pay full price to resume."
     },
+    "mail-answer-before-stop": {
+      "added": "2026-12-30T22:59:00-06:00",
+      "alone": true,
+      "context": "Goal: a session that asks another for something hears what became of it.\nProblem (rule): a session can take a request and stop without answering, and your hold on git mail work covers any check that would refuse that.\nBased on (notes): a refuter counted 486 requests taken since Dec 24, of which 56 got no later mail from the taker and 156 got only a mail that does not name the request.\nBased on (ruling): decisions/mailbox-core-waits (2026-12-16 23:45): git mail work waits until all else lands.\nDeparts from: main refuses nothing when a request goes unanswered \u2014 the taker is stopped once and told to answer it.\nWaiting on: the lane fixing this gap; you pick, then it builds.\nA reply saying \"not done yet, waiting on something\" counts as an answer.\nA mail sent as news only is not held; its reader gets a printed reminder.\nHow many of the 156 were real answers is not known.",
+      "home": "step mail-answer-before-stop",
+      "kind": "decision",
+      "n": 1484,
+      "options": [
+        {
+          "gain": "A request you or a session sent is no longer dropped in silence.",
+          "how": "A check stops the session once and names each request it took and did not answer.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "About 8 to 29 more short mails a day.",
+          "source": "(measured 2026-12-30, mail store headers and take lines since Dec 24)"
+        },
+        {
+          "gain": "No extra mail and your hold stays as it is.",
+          "how": "Nothing new checks requests.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "Requests can still go unanswered as they do now.",
+          "source": "(measured 2026-12-30, 56 of 486 requests got no later mail)"
+        }
+      ],
+      "rank": 6,
+      "rankAt": "2026-12-30T22:59:00-06:00",
+      "rankWhy": "A lane waits on it and you asked for this gap to be fixed tonight.",
+      "recommended": "a",
+      "ref": "decision mailbox-core-waits (git mail work waits); PR 6160 (printed tell-the-sender reminders)",
+      "repo": "swlshiv/claude-settings",
+      "short": "answer requests first",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Must a session answer a mail that asks for an answer, before it ends its turn?",
+      "why": "It holds only mail whose sender asked for an answer."
+    },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
       "alone": true,
