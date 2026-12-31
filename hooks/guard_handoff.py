@@ -40,7 +40,7 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
   audit-reads-pages    deny. A shell call of an agent whose brief's first line starts `Audit:` and that has a `Window files:`
                        line, when python, node, perl, ruby or jq takes the session transcript (`<session id>.jsonl`)
                        as input: an open in inline code or a heredoc, a file argument, an assignment before the command,
-                       or `<`. A pipe from another reader, and every other command, pass, as do other agents and the main
+                       `<`, or a pipe straight from `cat <transcript>`. A pipe from another reader, and every other command, pass, as do other agents and the main
                        session. A brief or state that cannot be read allows. An override lifts it. Cost: a substring test
                        on an agent's shell call; one read of its brief only when the command names the transcript.
                        (precompact-handoff, item 16)
@@ -1459,12 +1459,19 @@ def transcript_program_read(raw, name):
     """True when the shell text `raw` hands the transcript file `name` (lower case) to python, node, perl, ruby or jq.
     Variables are read first, so `T=<path>` counts. A segment that shlex cannot read is not judged."""
     text = _resolve_vars(raw)
-    for segment in split_segments(_strip_heredoc_bodies_unconditionally(text)):
+    ends = []
+    fed = False   # the segment before is a `cat` of the transcript, piped into this one
+    for number, segment in enumerate(split_segments(_strip_heredoc_bodies_unconditionally(text), ends)):
         tokens = segment_tokens(segment)
+        piped, fed = fed, False
         for word, args in scratchpad_command_words(tokens or ()):
+            if basename(word) == "cat" and ends[number] == "|":
+                fed = any(basename(a.lstrip("<").rstrip(")")) == name for a in args)
             program = AUDIT_PROGRAM.fullmatch(basename(word))
             if not program:
                 continue
+            if piped:
+                return True
             before = tokens[:len(tokens) - len(args) - 1]   # `T=<path> python3 ...` hands it over too
             if any("=" in t and basename(t.partition("=")[2]) == name for t in before):
                 return True
