@@ -1370,10 +1370,14 @@ def status_build(info, slug):
             "stalled": stalled_out, "live": out}
 
 
-def status_json(data, info, slug):
-    """The status file: the data render_block embeds as ROADMAP_DATA, and under `build` what status_build takes, as canonical
-    JSON (sorted keys at every level, a trailing newline). build.builtAt changes at each run."""
-    return json.dumps(dict(data, build=status_build(info, slug)), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+def status_json(data, info, slug, steps_tree=None):
+    """The status file: the data render_block embeds as ROADMAP_DATA, and under `build` what status_build takes and, when
+    given, `stepsTree` (the tree id of the step folder it was built from), as canonical JSON (sorted keys at every level, a
+    trailing newline). build.builtAt changes at each run."""
+    build = status_build(info, slug)
+    if steps_tree:
+        build["stepsTree"] = steps_tree
+    return json.dumps(dict(data, build=build), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
 def status_path_refusal(raw):
@@ -1401,6 +1405,9 @@ def main(argv=None):
     ap.add_argument("--repo", default=".", help="the checkout to read (default: the current folder)")
     ap.add_argument("--record-branch", default=None,
                     help="the branch that holds roadmap/data/ (default: the checkout's record-branch key, else roadmap)")
+    ap.add_argument("--record-ref", metavar="COMMIT",
+                    help="read the record from this commit, with no fetch and no working tree (the two store writers name the "
+                         "commit they write on)")
     ap.add_argument("--main-branch", default="main", help="the branch whose merges carry Step: trailers")
     ap.add_argument("--live", help="the publisher's live-work file: project threads, open pull requests and branches")
     ap.add_argument("--sessions-source", default=LIVE_FILE_SOURCE, metavar="NAME",
@@ -1427,7 +1434,11 @@ def main(argv=None):
     repo = pathlib.Path(args.repo).resolve()
     if args.record_branch is None:
         args.record_branch = default_record_branch(repo)
-    source, why = record_source(repo, args.record_branch, fetch=True)
+    if args.record_ref:
+        source, why = Ref(repo, args.record_ref), None
+        source.label = args.record_branch  # the page names the steps' home by its branch, never by the commit
+    else:
+        source, why = record_source(repo, args.record_branch, fetch=True)
     if args.block and not args.out:
         raise SystemExit("--block writes the data block to a file, so name it with --out FILE.")
     if args.out:
@@ -1470,7 +1481,9 @@ def main(argv=None):
     if page_wanted:
         out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
     if status_path is not None and data is not None:
-        status_path.write_text(status_json(data, info, slug), encoding="utf-8")
+        # a checkout read as a Tree names HEAD's step folder
+        tree = ruled_store.step_tree_id(repo, source.ref if isinstance(source, Ref) else "HEAD")
+        status_path.write_text(status_json(data, info, slug, tree), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
         print("%s: unknown (steps unknown)" % PAIR_LINE)

@@ -107,6 +107,10 @@ def tearDownModule():
     shutil.rmtree(test_mail.ROOT, ignore_errors=True)
 
 
+sys.path.insert(0, os.path.join(HERE, "tests"))
+import status_stub  # noqa: E402  the stub build, shared with test_export_page.py
+
+
 def item(n, **changes):
     # copy-of: skills/waiting-page/test_export_page.py: a bare note item, with none of that item's options or links
     found ={"id": "item-%04d" % n, "n": n, "kind": "note", "status": "open", "title": "Item %d" % n, "added": WHEN}
@@ -969,6 +973,137 @@ class StatusFile(StoreCase):
     def test_a_write_with_no_status_leaves_the_status_file(self):
         self.assertWrote(self.store([write("set", "items/item-0003", item(3))]))
         self.assertEqual(self.held_status(), status_data(OLD_BUILT))
+
+
+class StatusBuild(StoreCase):
+    """With no --status, a write to a moved repo's record branch builds waiting/status.json when roadmap/data/steps changed
+    since the file's own build (`build.stepsTree`), in the write's one commit. The build is stubbed (tests/status_stub.py)."""
+
+    STEP = "roadmap/data/steps/s-one.json"
+    held_status = StatusFile.held_status
+    paths_of = StatusFile.paths_of
+
+    def beside(self):
+        return {self.STEP: json.dumps({"id": "s-one", "status": "todo"}) + "\n"}
+
+    branch = LIVE  # the store branch the case writes
+
+    def tip(self, branch=None):
+        return StoreCase.tip(self, branch or self.branch)
+
+    def setUp(self):
+        super().setUp()
+        self.start = self.mark(True)
+        self.log = os.path.join(self.base, "builds")
+
+    def on_record(self, files):
+        """Another writer's plain-git commit of {path: text} on the store branch, which becomes self.start."""
+        self.git(self.seeder, "fetch", "-q", "origin", self.branch)
+        self.git(self.seeder, "checkout", "-q", "--detach", "FETCH_HEAD")
+        for path, text in files.items():
+            self.put(self.seeder, path, text)
+        self.commit(self.seeder, "on the record branch")
+        self.git(self.seeder, "push", "-q", "origin", "HEAD:refs/heads/" + self.branch)
+        self.git(self.seeder, "checkout", "-q", STORE)
+        self.start = self.tip()
+
+    def steps_tree(self):
+        return self.git(self.bare, "rev-parse", self.branch + ":roadmap/data/steps")
+
+    def file_built_now(self, keyed=True):
+        """Commit a status file built from the steps as they are; with keyed False, one from before `stepsTree`."""
+        data = status_data(OLD_BUILT)
+        if keyed:
+            data["build"]["stepsTree"] = self.steps_tree()
+        self.on_record({STATUS_PATH: status_text(data)})
+        return data
+
+    def change_a_step(self):
+        self.on_record({self.STEP: json.dumps({"id": "s-one", "status": "done"}) + "\n"})
+
+    def write_item(self, mode="", **more):
+        return self.store([write("set", "items/item-0003", item(3))], branch=self.branch,
+                          env=status_stub.env(self.env, self.log, mode), **more)
+
+    def assertRebuilt(self, done):
+        new = self.assertWrote(done)
+        calls = status_stub.calls(self.log)
+        self.assertEqual(len(calls), 1, "the write did not run the build once: %r\n%s" % (calls, done.stdout + done.stderr))
+        self.assertIn("--status-json", calls[0])
+        self.assertNotIn("--live", calls[0], "the build was given a live file")
+        self.assertEqual(self.paths_of(new), {STATUS_PATH, "waiting/items/item-0003.json"},
+                         "the new status file and the write are not in one commit")
+        self.assertEqual(self.held_status(self.branch)["build"].get("stepsTree"), self.steps_tree(),
+                         "the committed file was not built from the steps on the branch")
+
+    def test_a_changed_step_gives_a_new_status_file_in_the_writes_commit(self):
+        self.file_built_now()
+        self.change_a_step()
+        self.assertRebuilt(self.write_item())
+
+    def test_a_store_branch_of_another_name_is_built_too(self):
+        self.branch = STORE
+        self.file_built_now()
+        self.change_a_step()
+        self.assertRebuilt(self.write_item())
+
+    def test_a_build_keeps_the_old_files_live_data_and_with_no_old_file_reads_it_unknown(self):
+        self.assertWrote(self.write_item())
+        first = self.held_status(LIVE)["build"]
+        self.assertTrue(first["live"]["read"].startswith("unknown"), "with no old file the live read is not unknown")
+        self.assertNotIn("pulls", first["live"], "with no old file a pull list was made up")
+        old = status_data(OLD_BUILT)
+        old["build"].update(status_stub.LIVE_DATA, stepsTree=self.steps_tree())
+        self.on_record({STATUS_PATH: status_text(old)})
+        self.change_a_step()
+        self.assertWrote(self.write_item())
+        held = self.held_status(LIVE)
+        self.assertEqual(held["build"]["stepsTree"], self.steps_tree(), "the file was not rebuilt")
+        self.assertEqual(held["steps"], {}, "the steps are not the fresh build's")
+        for key, was in status_stub.LIVE_DATA.items():
+            self.assertEqual(held["build"][key], was, "the automatic build lost the old file's build.%s" % key)
+
+    def test_a_build_keeps_an_old_landed_mark_it_does_not_make_and_its_own_entry_wins(self):
+        old = status_data(OLD_BUILT)
+        old["build"].update(landed={"s-one": ["#1"], "s-two": ["#2"]}, stepsTree=self.steps_tree())
+        self.on_record({STATUS_PATH: status_text(old)})
+        self.change_a_step()
+        self.assertRebuilt(self.write_item(mode="landed"))
+        self.assertEqual(self.held_status(LIVE)["build"]["landed"], {"s-one": ["#1"], "s-two": ["#3"]},
+                         "the landed marks are not the old file's, with the fresh build's entry over an old one")
+
+    def test_a_status_file_with_no_steps_tree_counts_as_changed(self):
+        self.file_built_now(keyed=False)
+        self.assertRebuilt(self.write_item())
+
+    def test_a_build_that_exits_1_after_it_wrote_the_file_still_commits_it(self):
+        self.file_built_now()
+        self.change_a_step()
+        self.assertRebuilt(self.write_item(mode="red"))
+
+    def test_no_step_change_runs_no_build_and_leaves_the_file(self):
+        held = self.file_built_now()
+        new = self.assertWrote(self.write_item())
+        self.assertEqual(status_stub.calls(self.log), [], "a build ran with no step change")
+        self.assertEqual(self.paths_of(new), {"waiting/items/item-0003.json"})
+        self.assertEqual(self.held_status(LIVE), held)
+
+    def test_a_failed_build_leaves_the_old_file_commits_the_write_and_says_so(self):
+        held = self.file_built_now()
+        self.change_a_step()
+        done = self.write_item(mode="fail")
+        new = self.assertWrote(done)
+        self.assertEqual(self.paths_of(new), {"waiting/items/item-0003.json"}, "the write did not commit alone")
+        self.assertEqual(self.held_status(LIVE), held, "a failed build replaced the old status file")
+        self.assertIn("status.json", done.stdout + done.stderr, "nothing says the status file was not rebuilt")
+
+    def test_a_status_file_passed_by_hand_wins_over_the_build(self):
+        self.file_built_now()
+        self.change_a_step()
+        given = status_data(NEW_BUILT, state="done")
+        self.assertWrote(self.write_item(status=given))
+        self.assertEqual(status_stub.calls(self.log), [], "a build ran though --status was passed")
+        self.assertEqual(self.held_status(LIVE), given)
 
 
 def answer(n, at=WHEN, **more):

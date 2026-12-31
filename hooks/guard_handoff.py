@@ -97,6 +97,10 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        judges two texts), at most ITEM_DESC_RESOLVES slugs per text.
                        Mistake it stops: a rewrite that kept four lanes' ids and lost their descriptions.
                        (precompact-handoff, rule 4)
+  handoff-state-copied flag, never a refusal. A write to a session handoff that adds a line with a changing state (draft,
+                       open, ready, queued, ...) beside a PR or card number goes through with one context line naming
+                       each line number. Final states, quotes, code and a dated premise are not read. Cost: a scan of
+                       the text. (precompact-handoff, rule 6)
   handoff-ruling-home  deny. A Write, Edit or MultiEdit to a session handoff that adds or changes a `[ruling]` premise whose
                        Source holds no token that resolves to a record: a file under docs/decisions, docs/debts, docs/plans,
                        roadmap/data/steps or roadmap/rulings that some branch holds, or a slug of one there. `NO HOME YET`
@@ -406,6 +410,91 @@ HANDOFF_HEADING = re.compile(r"^[ \t]{0,3}#{1,6}(?:[ \t]|$)")
 HANDOFF_FENCE = re.compile(r"^[ \t]{0,3}(?:`{3,}|~{3,})")
 
 
+# `handoff-state-copied` (decision precompact-handoff, rule 6): a flag, never a refusal. A state a session reads later is
+# a state it can act on after it changed.
+HANDOFF_STATE_ID = re.compile(r"(?<![&#])#\d{1,6}\b|(?<![\w/])page:\d+|\b(?:PR|card|item)s?[ \t]*#?\d+\b", re.IGNORECASE)
+# The states that change back and forth. A final one (merged, closed, answered, withdrawn) is safe to copy. A word followed
+# by `:` reads as a condition ("green: merge"), and a hyphenated word ("ready-made") is another word.
+HANDOFF_STATE_WORD = re.compile(
+    r"(?<![\w-])(?:draft|open|ready|queued|pending|in review|green|red|running|unanswered|no answer)(?![\w:-])",
+    re.IGNORECASE)
+# The list form, which needs no id beside it: `open: 1262, 1347`, `Open page items: 1262 1347`.
+HANDOFF_STATE_LIST = re.compile(
+    r"(?<![\w-])(?:open|unanswered|draft|queued|pending)(?:[ \t]+[a-z]+){0,2}[ \t]*:[ \t]*#?\d+(?:[ \t]*,[ \t]*|[ \t]+)#?\d+",
+    re.IGNORECASE)
+HANDOFF_STATE_GAP = 6   # the most words between an id and the state word that describes it
+HANDOFF_CLAUSE_END = re.compile(r"[;|]|[.!?](?=\s|$)")
+HANDOFF_QUOTED = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`')   # the owner's words and inline code
+HANDOFF_DATED_PREMISE = re.compile(r"^\s*(?:[-*]\s+)?P\d+\s+\[.*\bChecked\s+\d")
+
+
+def _copies_state(line):
+    """True when `line` holds a changing state beside a PR or card number: a state word and an id in one clause with at
+    most HANDOFF_STATE_GAP words between them, or the list form. Quoted text, inline code and a premise with a checked
+    date are not read."""
+    if HANDOFF_DATED_PREMISE.match(line):
+        return False
+    text = HANDOFF_QUOTED.sub(" q ", line)
+    if HANDOFF_STATE_LIST.search(text):
+        return True
+    for clause in HANDOFF_CLAUSE_END.split(text):
+        ids = [m.span() for m in HANDOFF_STATE_ID.finditer(clause)]
+        for word in HANDOFF_STATE_WORD.finditer(clause):
+            for start, end in ids:
+                between = clause[end:word.start()] if end <= word.start() else clause[word.end():start]
+                if len(_desc_words(between)) <= HANDOFF_STATE_GAP:
+                    return True
+    return False
+
+
+def handoff_state_lines(result):
+    """(line number, line) of each line a write to a session handoff adds that copies a changing state, in order.
+    `result` is the (before, after) pair; a Write has no before, so each line of its text counts. Lines in a closed fence
+    are not read."""
+    if not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str)):
+        return []
+    old = result[0].replace("\r\n", "\n").split("\n") if isinstance(result[0], str) else []
+    lines = result[1].replace("\r\n", "\n").split("\n")
+    fenced, found = _closed_fence_lines(lines), []
+    for number, line in enumerate(lines):
+        if line in old:
+            old.remove(line)
+        elif number not in fenced and _copies_state(line):
+            found.append((number + 1, line))
+    return found
+
+
+def flag_handoff_state(tool, result):
+    """Leave one context line that names each line number handoff_state_lines finds. Never refuses. Cost: a scan of the
+    text."""
+    hits = handoff_state_lines(result)
+    if not hits:
+        return
+    numbers = ", ".join(str(number) for number, _line in hits)
+    record(tool, "noted", "handoff-state-copied", "lines " + numbers)
+    guard_core.CALL_CONTEXT.append(HANDOFF_STATE_NOTE % numbers)
+
+
+HANDOFF_STATE_NOTE = (
+    "Rule (handoff-state-copied): the write went through. Lines %s of the handoff copy a state that can change (such as "
+    "draft, open or queued) beside a PR or card number. Write the id and the next act, and read the state when you need "
+    "it. (decision precompact-handoff, rule 6)"
+)
+
+
+def _closed_fence_lines(lines):
+    """The indexes of the lines inside a fence that closes, its two marks included. An unclosed fence hides nothing."""
+    fenced, opened = set(), None
+    for number, line in enumerate(lines):
+        if HANDOFF_FENCE.match(line):
+            if opened is None:
+                opened = number
+            else:
+                fenced.update(range(opened, number + 1))
+                opened = None
+    return fenced
+
+
 def _desc_words(text):
     """The words of `text` (the caller has cut the ids out): each whitespace-split piece that holds a letter or digit."""
     return [w for w in text.replace("`", " ").split() if re.search(r"[^\W_]", w)]
@@ -421,14 +510,7 @@ def handoff_item_desc_lines(text, cwd):
     file."""
     found, above, bare = [], "", []   # bare: (line, its step slugs) for each line the cheap tests leave undescribed
     lines = text.replace("\r\n", "\n").split("\n")
-    fenced, opened = set(), None
-    for number, line in enumerate(lines):
-        if HANDOFF_FENCE.match(line):
-            if opened is None:
-                opened = number
-            else:
-                fenced.update(range(opened, number + 1))
-                opened = None
+    fenced = _closed_fence_lines(lines)
     for number, line in enumerate(lines):
         previous, above = above, line
         if number in fenced or HANDOFF_FENCE.match(line):
@@ -746,6 +828,8 @@ def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False,
                 refuse(tool, "deny", "handoff-lost-ask", HANDOFF_LOST_ASK_REASON % numbers, "lines " + numbers,
                        on_lift=lambda: record_handoff_cuts(before, result[1], path))
         record_handoff_cuts(before, result[1], path)
+        if not removes:
+            flag_handoff_state(tool, result)
         if session_id and isinstance(result[1], str) and not removes:
             HANDOFF_WARNINGS.extend(reread_check.gather_proofs(session_id, result[1], cwd))
 

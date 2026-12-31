@@ -36,6 +36,7 @@ Without a project, each session holds one or more roles, and the owner acts as t
   (shim `bin/brief`) fills `templates/brief.md` from a step file and the rulings that name it. `--role` prints an
   agent role's brief (the script's `ROLES` lists them) judged by the guard's brief checks. `--files` runs `mutate_guard.py --tests-for` once per path.
   `--role refuter --task-file F --plan-file F` takes no step, and the printer does not judge its brief (decision `plan-refuter`).
+  With no step, `--role R --task "<words>"` prints an agent role's brief from your own task words and the flags the script's help lists. It names on stderr each part nobody gave.
 
 A role handoff note and a session handoff are two cases of one meaning: notes one holder writes so the next
 reader can continue (GLOSSARY.md, "handoff"). A session handoff is the notes file of one session
