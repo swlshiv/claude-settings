@@ -1388,7 +1388,7 @@
     "page-setup-test-repo": {
       "added": "2026-12-30T19:42:30-06:00",
       "alone": true,
-      "context": "Goal: a new repo gets its waiting page on your phone with nothing for you to do.\nProblem (goal): should the session create one private repo, swlshiv/waiting-page-proof, to prove setup, since a repo in your account needs your word?\nBased on (read): docs/plans/one-step-page-setup.md step 9 asks for one new private test repo and one session there.\nDeparts from: main \u2014 adds a private repo swlshiv/waiting-page-proof to your account.\nWaiting on: the proof of setup before it reaches banchi, home and mailaudit; the page lane acts next.",
+      "context": "Goal: a new repo gets its waiting page on your phone with nothing for you to do.\nProblem (goal): should the session create one private repo, swlshiv/waiting-page-proof, to prove setup, since a repo in your account needs your word?\nBased on (read): docs/plans/one-step-page-setup.md:43 asks for one new private test repo and one session there.\nDeparts from: main \u2014 adds a private repo swlshiv/waiting-page-proof to your account.\nWaiting on: the proof of setup before it reaches banchi, home and mailaudit; the page lane acts next.\nA second agent proposed reusing swlshiv/merge-queue-probe, which is not in your repo list.",
       "home": "step page-moves-off-artifacts",
       "kind": "decision",
       "n": 1480,
@@ -1404,12 +1404,12 @@
         },
         {
           "gain": "No extra repo.",
-          "how": "Setup runs first on a repo you already have.",
+          "how": "No new repo is made.",
           "id": "no-test-repo",
           "key": "b",
           "label": "No",
-          "lose": "The first real repo is the first test.",
-          "source": "docs/plans/one-step-page-setup.md:43"
+          "lose": "A new repo's setup is never proven, since banchi, home and mailaudit have artifact pages and can only test a move.",
+          "source": "skills/waiting-page/store_write.py:222"
         }
       ],
       "rank": 18,
