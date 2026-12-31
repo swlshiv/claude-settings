@@ -2745,6 +2745,72 @@ class HookPaths(unittest.TestCase):
         self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py hookpaths`")
 
 
+class ReportOnly(unittest.TestCase):
+    """`<group> <root> --report-only` prints the group's lines, turns a gap or an unknown into one warning, and exits 0."""
+
+    @staticmethod
+    def report(probe, probes=None):
+        """(exit code, stdout) of the flag run in this process, with `probe` standing in for the hookpaths group."""
+        probes = probes or load_probes()
+        out = io.StringIO()
+        with mock.patch.dict(probes.GROUPS, {"hookpaths": probe}), contextlib.redirect_stdout(out):
+            code = probes.main(["hookpaths", RUN_FOLDER, "--report-only"])
+        return code, out.getvalue()
+
+    @staticmethod
+    def warnings(out):
+        return [line for line in out.split("\n") if line.startswith("::warning")]
+
+    def test_a_gap_prints_the_probes_lines_and_one_warning_and_exits_zero(self):
+        repo = Repo(self)
+        repo.write("scripts/x.py").write(HookPaths.SETTINGS, HookPaths.settings({"PreToolUse": ["python3 scripts/x.py"]}))
+        code, plain = repo.run("hookpaths")
+        self.assertEqual(code, 1, plain)  # without the flag, a gap still fails
+        done = subprocess.run([sys.executable, PROBES, "hookpaths", repo.root, "--report-only"], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(done.stdout.startswith(plain), done.stdout)
+        added = done.stdout[len(plain):].splitlines()
+        self.assertEqual(len(added), 1, done.stdout)
+        self.assertEqual(self.warnings(done.stdout), added, done.stdout)
+        self.assertIn("scripts/x.py", added[0])
+
+    def test_an_unknown_says_unknown_in_the_warning_and_exits_zero(self):
+        probes = load_probes()
+        for name, error in (("cannot run", probes.CannotRun), ("crash", ValueError)):
+            with self.subTest(name):
+                code, out = self.report(mock.Mock(side_effect=error("boom-reason")), probes)
+                self.assertEqual(code, 0, out)
+                found = self.warnings(out)
+                self.assertEqual(len(found), 1, out)
+                self.assertIn("hookpaths: unknown - ", found[0])
+                self.assertIn("boom-reason", found[0])
+
+    def test_a_clean_probe_prints_no_warning(self):
+        def clean(root):
+            print("hookpaths: in shape")
+            return 0
+
+        self.assertEqual(self.report(clean), (0, "hookpaths: in shape\n"))
+
+    def test_the_warning_escapes_percent_carriage_return_and_newline(self):
+        def gap(root):
+            sys.stdout.write("50% %0A one\rtwo\nthree\n")
+            return 1
+
+        code, out = self.report(gap)
+        self.assertEqual(code, 0, out)
+        found = self.warnings(out)
+        self.assertEqual(len(found), 1, out)
+        self.assertEqual(found[0].split("::", 2)[2], "50%25 %250A one%0Dtwo%0Athree")
+
+
+def hang_line(path="/_actions/swlshiv/claude-settings/stable/bin/hang-shell", var="RUNNER_WORKSPACE", shell=""):
+    """A short `shell:` value that runs bin/hang-shell, at the child's fixed path unless a case changes it."""
+    base = "os.path.dirname(os.environ['%s'])" if var == "RUNNER_WORKSPACE" else "os.environ['%s']"
+    from test_workflow_steps import line  # the one home of the line's shape
+    return line("import os,runpy; p=%s+'%s'; runpy.run_path(p,run_name='__main__')" % (base % var, path), shell or None)
+
+
 class MergeCheck(unittest.TestCase):
     """`<group> <root> --merge-check` is the child CI run (card 1493, 01:29 CST Dec 31): it refuses a long name the change
     adds and a relative hook path. An old long name, a late old-notes line and an unknown only warn."""
@@ -2851,72 +2917,6 @@ class MergeCheck(unittest.TestCase):
             text = handle.read()
         self.assertRegex(text, r"(?i)shorten[^\n]*long name|long name[^\n]*shorten")
         self.assertIn("re-point", text)
-
-
-class ReportOnly(unittest.TestCase):
-    """`<group> <root> --report-only` prints the group's lines, turns a gap or an unknown into one warning, and exits 0."""
-
-    @staticmethod
-    def report(probe, probes=None):
-        """(exit code, stdout) of the flag run in this process, with `probe` standing in for the hookpaths group."""
-        probes = probes or load_probes()
-        out = io.StringIO()
-        with mock.patch.dict(probes.GROUPS, {"hookpaths": probe}), contextlib.redirect_stdout(out):
-            code = probes.main(["hookpaths", RUN_FOLDER, "--report-only"])
-        return code, out.getvalue()
-
-    @staticmethod
-    def warnings(out):
-        return [line for line in out.split("\n") if line.startswith("::warning")]
-
-    def test_a_gap_prints_the_probes_lines_and_one_warning_and_exits_zero(self):
-        repo = Repo(self)
-        repo.write("scripts/x.py").write(HookPaths.SETTINGS, HookPaths.settings({"PreToolUse": ["python3 scripts/x.py"]}))
-        code, plain = repo.run("hookpaths")
-        self.assertEqual(code, 1, plain)  # without the flag, a gap still fails
-        done = subprocess.run([sys.executable, PROBES, "hookpaths", repo.root, "--report-only"], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertTrue(done.stdout.startswith(plain), done.stdout)
-        added = done.stdout[len(plain):].splitlines()
-        self.assertEqual(len(added), 1, done.stdout)
-        self.assertEqual(self.warnings(done.stdout), added, done.stdout)
-        self.assertIn("scripts/x.py", added[0])
-
-    def test_an_unknown_says_unknown_in_the_warning_and_exits_zero(self):
-        probes = load_probes()
-        for name, error in (("cannot run", probes.CannotRun), ("crash", ValueError)):
-            with self.subTest(name):
-                code, out = self.report(mock.Mock(side_effect=error("boom-reason")), probes)
-                self.assertEqual(code, 0, out)
-                found = self.warnings(out)
-                self.assertEqual(len(found), 1, out)
-                self.assertIn("hookpaths: unknown - ", found[0])
-                self.assertIn("boom-reason", found[0])
-
-    def test_a_clean_probe_prints_no_warning(self):
-        def clean(root):
-            print("hookpaths: in shape")
-            return 0
-
-        self.assertEqual(self.report(clean), (0, "hookpaths: in shape\n"))
-
-    def test_the_warning_escapes_percent_carriage_return_and_newline(self):
-        def gap(root):
-            sys.stdout.write("50% %0A one\rtwo\nthree\n")
-            return 1
-
-        code, out = self.report(gap)
-        self.assertEqual(code, 0, out)
-        found = self.warnings(out)
-        self.assertEqual(len(found), 1, out)
-        self.assertEqual(found[0].split("::", 2)[2], "50%25 %250A one%0Dtwo%0Athree")
-
-
-def hang_line(path="/_actions/swlshiv/claude-settings/stable/bin/hang-shell", var="RUNNER_WORKSPACE", shell=""):
-    """A short `shell:` value that runs bin/hang-shell, at the child's fixed path unless a case changes it."""
-    base = "os.path.dirname(os.environ['%s'])" if var == "RUNNER_WORKSPACE" else "os.environ['%s']"
-    from test_workflow_steps import line  # the one home of the line's shape
-    return line("import os,runpy; p=%s+'%s'; runpy.run_path(p,run_name='__main__')" % (base % var, path), shell or None)
 
 
 HANG_DEFAULTS = "defaults:\n  run:\n    shell: %s\n" % hang_line()
