@@ -122,7 +122,7 @@ Each PR merges alone, on its own proof and the review its risk needs, or joins a
 row and reads unknown, and it refuses at a full disk. When the disk refuses one, free space first, then retry (decision
 `lanes-run-no-full-ci-job`). Each `merge --lane-lint` run goes through `verdict` in the background, in its own command,
 with no Bash `timeout` (the check-timeout guard rule refuses any `timeout` on it, a pick of the Sim Manager, decision
-`background-check-through-verdict`). Only a hang stops it (decision `hang-stop`).
+`background-check-through-verdict`). Only a hang stops it (decision `hang-stop`). A session that holds `lease/triage` gives the lint to one agent instead (decision `long-jobs-run-in-agents`).
 
 A lane's `merge --lane-lint <pr> --touched-tests` runs each test file the diff touches, once, in the lint worktree,
 after the lint passes. HEAVY and needs-setup tests skip, each printed as `skip <test>: <reason>`. A test with no output
