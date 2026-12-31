@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T05:03:24+00:00",
+    "builtAt": "2026-12-31T05:09:29+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -835,12 +835,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "bd19b4dcbb"
+        "read": "62a08a2f56"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "0fe153f68f"
+        "read": "04e856b4bf"
       },
       {
         "home": null,
@@ -870,7 +870,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "bd19b4dcbb"
+        "read": "62a08a2f56"
       },
       {
         "home": null,
@@ -891,7 +891,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "91d00a8a8574b3ec288ffce9bcfae54986f8e5d6"
+    "stepsTree": "89915e15517a7a72181cb7efcbd2fd2a8f7234fe"
   },
   "meta": {
     "advisor": {
@@ -42822,14 +42822,14 @@
     "untaken-mail-sender-told": {
       "blockedBy": [],
       "id": "untaken-mail-sender-told",
-      "note": "Waits for the owner's go; not designed or measured.",
+      "note": "Owner go, 23:07 CST Dec 30 on card 1484: \"yes that should be built right after by the sesison that builds the first part that's just as important (or in one fell swoop if better)\". Lane session_01CTP6d3Jd4i6zuqDeidPMJj builds it.",
       "owner": "triage",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "owner asked on card 1484, 23:02 CST Dec 30",
-      "status": "todo",
+      "status": "doing",
       "title": "Tell the sender when their mail request stays untaken",
-      "updatedAt": "2026-12-30T23:03:00-06:00",
+      "updatedAt": "2026-12-30T23:08:00-06:00",
       "why": "The check of card 1484 sees only taken mail. A refuter counted 50 mails open and untaken (22 requests), some since Nov 12."
     },
     "until-past-date-means-recheck": {
