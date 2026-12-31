@@ -759,15 +759,15 @@ def data_names(repo_dir, ref, folder):
 
 
 def blob_texts(repo_dir, ref, names):
-    """{name: text} for each path in `names` that `ref` holds, from one cat-file --batch with no timeout. Bytes that are
+    """{name: text} for each path in `names` that `ref` holds, from one cat-file --batch, stopped only on a hang. Bytes that are
     not UTF-8 are replaced. When git stops early, what it answered is kept: a cut blob keeps its first part, and each
     path after it is absent. {} when git cannot start."""
     if not names:
         return {}
     try:
         done = _nowindow.run(["git", "-C", str(repo_dir), "cat-file", "--batch"], capture_output=True,
-                             input="".join("%s:%s\n" % (ref, n) for n in names).encode("utf-8"))
-    except OSError:
+                             input="".join("%s:%s\n" % (ref, n) for n in names).encode("utf-8"), hang=_window())
+    except (OSError, subprocess.SubprocessError):
         return {}
     raw, at, found = done.stdout, 0, {}
     for name in names:

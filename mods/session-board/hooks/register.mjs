@@ -33,9 +33,9 @@ let board = null // { rows, band, note, now, hidden }
 let view = { id: null, detail: null } // id null: all-sessions view
 const bgTasks = new Set() // background command and workflow task ids seen to start and not yet seen to end
 const START_CHECK_MS = 10_000 // the run's own stop for a start with no name to check
-// A prompt with a Step or Ruling line reads and fetches records, 4 to 7 s for a dead name on a Mac: above
-// guard_lane_start.NAME_CHECK_SECONDS.
-const NAMED_CHECK_MS = 50_000
+// A prompt with a Step or Ruling line reads and fetches records. Each git start stops on a hang (decision hang-stop), so
+// the run takes the longest the app allows $.process.run (its mod types: 30 s when absent, ten minutes at most).
+const APP_PROCESS_MAX_MS = 600_000
 const START_PROMPT_MAX = 30_000
 const START_PROMPT_MAX_WIN = 20_000
 const lanePasses = new Set() // start_lane events that cleared the brakes and still run (takeLanePass)
@@ -1916,7 +1916,7 @@ async function startRefusal($, id, e) {
     for (const py of ['python3', 'python']) {
       try {
         const args = [py, '-I', '-B', '-c', START_LOAD_PY, hooks, id, e.agentId || '', e.tool, prompt, text(e.cwd), text(e.repository), caller]
-        const r = await $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs: /(Step|Ruling):/.test(prompt) ? NAMED_CHECK_MS : START_CHECK_MS })
+        const r = await $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs: /(Step|Ruling):/.test(prompt) ? APP_PROCESS_MAX_MS : START_CHECK_MS })
         const lines = String(r.stdout).split(/\r?\n/)
         const [marker, reason, last] = lines
         if (marker === 'full' && !(r.exitCode === 0 && last === 'override')) {

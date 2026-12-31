@@ -93,7 +93,7 @@ The mod refuses `start_session` and `start_lane` with `{ deny }`, before the cal
 
 Risk kind: owner ruling, per `building-guard-needs-mistake-or-grant`: ruling `own-brief-pointer-a-every-subagent` and the lane-start ruling of 2026-12-30 23:01 CST (decision `lane-brief-from-step`).
 
-Cost, per `outcomes-mechanize-rules`: process starts, none beyond the load brake's one (the "start checks" cases in `mods/session-board/session-board.test.mjs` pin one for one `start_lane`). A prompt with a `Step:` or `Ruling:` line reads git, and fetches on a missing name, for at most `NAME_CHECK_SECONDS` of `hooks/guard_lane_start.py`. Files written: one `guard.log` line per broken rule. How often: once per local session start (unmeasured). No timer and no watcher.
+Cost, per `outcomes-mechanize-rules`: process starts, none beyond the load brake's one `load_hit` run (the "start checks" cases in `mods/session-board/session-board.test.mjs` pin it). A prompt with a `Step:` or `Ruling:` line reads git, and fetches for a name its step or ruling store lacks (unmeasured). That run has no total time of ours: each git start stops on a hang (decision `hang-stop`), inside the ten minutes the app allows `$.process.run` (`APP_PROCESS_MAX_MS`). The log gets a line for each broken rule (unmeasured). How often: once per local session start (unmeasured). No timer and no watcher.
 
 ## The heartbeat
 

@@ -23,8 +23,6 @@ line after any Grant lines calls itself one (NAMED_LANE); the merge-away rule al
 
 import os
 import re
-import sys
-import threading
 
 import guard_core as g
 import override
@@ -156,10 +154,6 @@ DESKTOP_NO_BRIEF_REASON = (
     "'Push to: none'."
 )
 DESKTOP_MERGE_AWAY_REASON = "a lane merges its own pull request: cut the sentence that hands the merge away, or quote it."
-# The seconds the name check may take. The mod stops the whole run at 50 for a prompt with a name (register.mjs
-# NAMED_CHECK_MS), which would lose the lane refusals, so this check ends first and the start runs with a note. A dead
-# ruling is the slow case: it searches every record before it refuses.
-NAME_CHECK_SECONDS = 45
 
 
 def desktop_lane_hits(prompt: str) -> list:
@@ -193,30 +187,21 @@ def _start_folder(cwd: str, repository: str, caller: str) -> str:
 
 
 def _dead_name(prompt: str, folder: str):
-    """((rule, reason, matched) or None, note or "") from brief_dead_name_check, ended at NAME_CHECK_SECONDS."""
-    found = []
-
-    def judge():
-        try:
-            from guard_brief import brief_dead_name_check
-            found.append((brief_dead_name_check(CREATE_SESSION_TOOL, {"prompt": prompt}, folder), ""))
-        except Exception as error:
-            found.append((None, "%s: %s" % (type(error).__name__, error)))
-
-    worker = threading.Thread(target=judge, daemon=True)
-    worker.start()
-    worker.join(NAME_CHECK_SECONDS)
-    if not found:
-        return None, "not done in %d seconds" % NAME_CHECK_SECONDS
-    dead, note = found[0]
-    return (("brief-dead-name", dead[0].replace("`", "'"), dead[1][:120]) if dead else None), note
+    """((rule, reason, matched) or None, note or "") from brief_dead_name_check. No total time: each of its git starts
+    stops only on a hang (decision hang-stop), and a stopped read passes, so the lane refusals still come out."""
+    try:
+        from guard_brief import brief_dead_name_check
+        dead = brief_dead_name_check(CREATE_SESSION_TOOL, {"prompt": prompt}, folder)
+    except Exception as error:
+        return None, "%s: %s" % (type(error).__name__, error)
+    return (("brief-dead-name", dead[0].replace("`", "'"), dead[1][:120]) if dead else None), ""
 
 
 def desktop_start_check(session: str, agent, tool: str, prompt: str, cwd: str = "", repository: str = "",
                         caller: str = "") -> None:
     """Print what the session-board mod reads for one desktop start: `deny` and the refusal when a rule is broken and
     not lifted, `note` and a line when a check could not run. Each rule has its own override and guard.log line. A check
-    that fails never silences another. Ends the process, so a name check still running cannot hold it."""
+    that fails never silences another."""
     hits, notes = [], []
     try:
         hits = desktop_lane_hits(prompt)
@@ -249,8 +234,6 @@ def desktop_start_check(session: str, agent, tool: str, prompt: str, cwd: str = 
             offers, " ".join("Rule %s: %s" % (rule, " ".join(reason.split())) for rule, reason in standing)))
     if notes:
         print("note\n" + " ".join("; ".join(notes).split()))
-    sys.stdout.flush()
-    os._exit(0)
 
 
 def owner_names_family(payload, family, role=None, turn=None) -> bool:
