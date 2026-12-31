@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Selects the test files a draft lane PR touches, for .github/workflows/lane-touched-tests.yml.
 
-The Linux and Windows lists hold only a test the pull request edits (owner, about 15:20 CST Dec 13, 2026). A test the change only
-reaches is named in the log and left to the merge queue's run, save the suites of REACHED_SUITES (owner, 17:45 and 18:30
-CST Dec 13, 2026): a change that touches or deletes a path such a suite builds its cases from lists it on Linux. The macOS
+The Linux leg runs each selected test, edited or reached, that no lint job of checks.yml runs on the draft (owner, 2026-12-30 22:29
+CST), save the guard suite, merge/test_merge.py (its edited classes run) and the NEEDS_SETUP suites. REACHED_SUITES adds the suites
+that no import or name selects. The Windows list holds only a test the pull request edits. The macOS
 list holds each selected test that is a macOS subject, edited or reached: no other run before main is on macOS. A change to the
 mutation test's mutants also gets one Linux entry that runs the mutants the change adds or alters (owner, 15:20 CST Dec 13, 2026).
 
@@ -48,7 +48,7 @@ A touched path selects:
                                                                                by `ast`, so a name in a comment or a string selects
                                                                                nothing. A .py path also selects each test it cannot
                                                                                read or parse: unknown is not skip.
-  a file the diff adds (status A)                                            -> also each suite that reads .github/scripts/ci-scope.sh
+  a file the diff adds (status A), save a .md under docs/                    -> also each suite that reads .github/scripts/ci-scope.sh
                                                                                (`scope_readers`), which lists every file
   dir/x.sh                                                                   -> dir/test_x.sh, dir/x.test.sh
   dir/x.ps1                                                                  -> dir/x.test.ps1, dir/x-*.test.ps1
@@ -59,8 +59,8 @@ A touched path selects:
   any non-.md path under skills/plain-english-map/                           -> every test in its tests folder
   any non-.md, non-test path under a folder named tests                      -> every test under that folder
 Each selected test then lands in one of these places, each printed with its reason, none dropped silently:
-  HEAVY           the batch shards it in its own jobs; running it per lane push is a cost blow-up. An edited one runs narrowed on
-                  Linux and Windows, as the next four paragraphs say. macOS keeps the skip for each.
+  HEAVY           the batch shards it in its own jobs. An edited one runs narrowed on Linux and Windows, as the next four
+                  paragraphs say, and a PLAIN_HEAVY one that is only reached runs on Linux. macOS keeps the skip for each.
                   A touched HEAVY .py suite is read with `ast` first, and the job exits 1 when it uses a POSIX_ONLY name outside a guard
                   that excludes Windows, on a line the change adds (see posix_offences). In the draft run, a HEAVY suite that no Windows leg runs gets no other Windows read.
                   An edited merge/test_merge.py: the Linux and Windows legs list a unit `merge/test_merge.py::<Class>` for each
@@ -68,14 +68,15 @@ Each selected test then lands in one of these places, each printed with its reas
                   MERGE_SHARD word on the job's line is dropped, since the class names are the narrowing.
                   Edited tests/guard section files: each leg runs GUARD_SUITE under GUARD_SECTIONS, which runs the checks those files
                   register and no other. hooks/test_guard.py itself keeps the skip.
-                  An edited PLAIN_HEAVY suite: listed whole on Linux and Windows.
+                  A PLAIN_HEAVY suite: listed whole on Linux, and on Windows when the pull request edits it.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
   LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
                   skipped on the Linux leg only, with its reason: the leg installs no Playwright browser and no pinned tools (and node_modules only for the files its install step names), and
                   a line led by `VAR=value` would run without those variables. The full checks job runs it.
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs), and on
-                  Linux and Windows only when the pull request edits it, save that Linux also lists a suite of REACHED_SUITES for a
-                  change to a path it is built from; skipped on each other OS, each skip with its reason
+                  Windows only when the pull request edits it; on Linux not when a lint job (merge.lintJobs) runs it, and on a
+                  diff wholly under docs/ only when each such lint step starts (docs_outs); skipped on each other OS, each skip
+                  with its reason
 An unreadable diff (no BASE_SHA on a HEAD with one parent, a base that names no commit, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block that is not a hang-shell `run.shell`, or a run line that names a test after anything but
@@ -92,6 +93,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 # Test-file name patterns, matched on the file's own name.
 TEST_PATTERNS = ("*.test.mjs", "*.test.js", "test_*.mjs", "test_*.py", "test_*.sh", "*.test.sh", "*.test.ps1")
@@ -194,12 +196,12 @@ HEAVY = {
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-rest, checks-macos-sweep, checks-windows-sweep, checks-windows-sweep-2 and checks-windows-sweep-3 jobs",
     "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
-# The HEAVY suites that run whole on the Linux and Windows legs when the pull request edits them. A suite whose classes take
+# The HEAVY suites that run whole on the Linux leg, and on the Windows leg when the pull request edits them. A suite whose classes take
 # imported bases belongs here, not in CLASS_UNIT_SUITE: the class narrowing cannot see those classes.
 PLAIN_HEAVY = ("janitor/test_sweep.py", "merge/test_merge_prose_judge.py", "merge/test_merge_audit_prs.py",
                "merge/test_merge_main_run.py", "merge/test_merge_queue.py",
                "merge/test_merge_ready_pass.py", "merge/test_merge_records.py", "merge/test_merge_head_runs.py")
-# The legs that run only edited tests: (OS word, the runner of its matrix entries).
+# The legs that run an edited guard section file or merge class: (OS word, the runner of its matrix entries).
 EDITED_LEGS = (("windows", "windows-latest"), ("linux", "ubuntu-latest"))
 # A shard word a checks.yml line may lead with. A draft leg narrows a HEAVY suite by class or section file, so it runs without the word.
 SHARD_ENV = re.compile(r"(?:GUARD|MERGE)_SHARD=\S*")
@@ -961,12 +963,10 @@ def command_for(test, runs, env_ok=False):
 # The word a log line uses for each OS word.
 LABELS = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
 
-# The draft run's Linux leg runs its pick in this many shards, one job each. Suite i of the pick, sorted by path, goes to shard i mod
-# LINUX_SHARDS, so no list of suite times can go stale; a pick that holds a file with a shard switch is balanced by seconds. One leg ran about 70 min, so the shards cut the wall
-# time of the run: no job has a time cap (decision hang-stop), and the shard count is a speed choice. Raise it when one shard is the slowest
-# job of the run. Two shards were uneven: run 47372062971 gave shard 2 of 2 57.6 min with 43 of 45 files passed, while shard 1 took 40 min. Shard 2
-# held hooks/test_mutate_ci.py (1058 s), hooks/test_refresh_whole.py (573 s) and hooks/test_checks_never_raise.py (456 s).
-LINUX_SHARDS = 3
+# The draft run's Linux pick runs in up to this many shards, one job each, balanced by the seconds of SECONDS_TABLE. A shard with no
+# suite starts no job, and no job has a time cap (decision hang-stop), so the count is a speed choice. Raise it when one shard is the
+# slowest job of the run.
+LINUX_SHARDS = 6
 
 # The draft run's Windows pick runs in up to this many shards, one job each (owner, 07:56 CST Dec 14 2026: "yeah split them", and
 # 07:59: "you should for sure split that"). The split is balanced by recorded seconds, since a few class units there run many times
@@ -993,26 +993,23 @@ def shard_entries(runner, shards, commands=None):
 
 
 def linux_entries(files, commands):
-    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map. A pick that holds a
-    file with a shard switch is split (switch_split) and balanced by the table's `files` rows. A file with no row counts the
+    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map. A file with a shard
+    switch is split (switch_split), and the shards are balanced by the table's `files` rows. A file with no row counts the
     `linux_s` of its `windows_units` row, else `windows_unlisted_s`; a `windows_units` row's `s` is a Windows time, never read here."""
-    ordered = sorted(files)
+    if not files:
+        return []
     items, switched = {}, {}
-    if ordered:
-        table = seconds_table("Linux")
-        try:
-            for path in ordered:
-                unit = table["windows_units"].get(path, {})
-                row = table["files"].get(path, {"s": unit.get("linux_s", table["windows_unlisted_s"])})
-                items[path] = (row_seconds(path, row, "Linux"), path)
-                var = row_switch(path, row, "Linux")
-                if var:
-                    switched[path] = var
-        except (TypeError, AttributeError) as e:
-            fail(f"cannot read {SECONDS_TABLE}, so the Linux split is unknown ({type(e).__name__}: {e})")
-    if not switched:
-        shards = [shard for shard in (ordered[i::LINUX_SHARDS] for i in range(LINUX_SHARDS)) if shard]
-        return shard_entries("ubuntu-latest", shards, commands)
+    table = seconds_table("Linux")
+    try:
+        for path in sorted(files):
+            unit = table["windows_units"].get(path, {})
+            row = table["files"].get(path, {"s": unit.get("linux_s", table["windows_unlisted_s"])})
+            items[path] = (row_seconds(path, row, "Linux"), path)
+            var = row_switch(path, row, "Linux")
+            if var:
+                switched[path] = var
+    except (TypeError, AttributeError) as e:
+        fail(f"cannot read {SECONDS_TABLE}, so the Linux split is unknown ({type(e).__name__}: {e})")
     items = switch_split(items, switched, LINUX_SHARDS)
     shards = balanced({item: items[item][0] for item in items}, LINUX_SHARDS)
     return shard_entries("ubuntu-latest", shards, {item: commands[entry] for item, (_, entry) in items.items()})
@@ -1290,6 +1287,45 @@ def linux_command(path, root_npm=False):
     return command, None
 
 
+def lint_job_rows():
+    """A SuiteStep for each suite step of a lint job of checks.yml at HEAD. workflow_steps.lint_family names those jobs; they start on
+    a draft, where checks.yml skips the heavy jobs."""
+    steps, text = steps_home(), git("show", f"HEAD:{CI_PATH}")
+    return [steps.SuiteStep(0, steps.job_if(text, job), steps.step_key(step, "if"), set(steps.suite_paths(step)), False)
+            for job in steps.lint_family(steps.MERGE_CONFIG) for step in steps.step_blocks(steps.job_block(text, job) or "")
+            if steps.suite_paths(step)]
+
+
+def docs_outs(paths):
+    """The scope outputs .github/scripts/ci-scope.sh writes on a draft for `paths`, every one under docs/, or None when it fails or
+    hangs. Such a diff gets no flag from its picks, so the script's table alone says which steps start. BASE_SHA=HEAD: no added file
+    is read, so no flag is on that CI leaves off. Cost: one run of the script, on a docs-only diff alone."""
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    sys.path.append(os.path.join(root, "hooks"))
+    import _nowindow
+    import git_bash
+    with tempfile.TemporaryDirectory() as folder:
+        out = os.path.join(folder, "outputs")
+        env = dict(os.environ, EVENT="pull_request", DRAFT="true", BASE_SHA="HEAD", SCOPE_FILES="\n".join(paths), GITHUB_OUTPUT=out,
+                   GREEN_HEAD="", PR_HEAD="", REPO="")
+        code, log, stopped = _nowindow.run_until_hang([git_bash.find_git_bash() or "bash", ".github/scripts/ci-scope.sh"],
+                                                      cwd=root, env=env, stdin=subprocess.DEVNULL)
+        if code != 0 or stopped or not os.path.isfile(out):
+            print(f"ci-scope.sh gave no flags (exit {code}), so no lint job is taken to run a test:\n{log}")
+            return None
+        with open(out, encoding="utf-8") as f:
+            return dict(line.split("=", 1) for line in f.read().splitlines() if "=" in line)
+
+
+def lint_job_takes(test, rows, docs, outs):
+    """True when a lint job runs `test` on this draft. A diff with a path outside docs/ starts every lint-job step of a test it
+    reaches. A diff wholly under docs/ (`docs`) may not, so each step of the test must start on `outs` (docs_outs)."""
+    own = [row for row in rows if test in row.suites]
+    if not own or not docs:
+        return bool(own)
+    return outs is not None and all(steps_home().step_starts(row, outs, "pull_request") for row in own)
+
+
 def diff_base():
     """The commit every diff of this run starts from. The job's checkout is the pull request merged with the current main, so HEAD has
     two parents: HEAD^1 is the main tip it merged onto, and HEAD^2 the pull request's head. BASE_SHA is the commit the pull request
@@ -1328,7 +1364,8 @@ def main():
         found = sorted(c for c in candidates(path, tracked, cache=cache) if c in tracked)
         print(f"deleted {path} -> {', '.join(found) if found else 'no test file maps to it'}")
         selected |= set(found)
-    added = [path for path in touched if status[path] == "A"]
+    # An added .md under docs/ picks no scope reader, as in mutate_guard.queue_pick.
+    added = [path for path in touched if status[path] == "A" and not (path.startswith("docs/") and path.endswith(".md"))]
     if added:
         found = sorted(added_candidates(tracked, cache=cache))
         print(f"added {', '.join(added)} -> {', '.join(found) if found else 'no test file reads the scope script'}")
@@ -1342,6 +1379,9 @@ def main():
     linux_only = set(reached) - selected
     selected |= set(reached)
     texts = os_runs()
+    changed_paths = touched + deleted
+    docs = bool(changed_paths) and all(path.startswith("docs/") for path in changed_paths)
+    lint_rows, outs = lint_job_rows(), docs_outs(changed_paths) if docs else None
     lists = {word: [] for word in texts}
     cmds = {word: {} for word in texts}
     offences = []
@@ -1353,7 +1393,7 @@ def main():
         why = heavy or reason(test, NEEDS_SETUP)
         if heavy and test.endswith(".py") and edited:
             offences += heavy_offences(test, base)
-        if why and not (edited and test in PLAIN_HEAVY):
+        if why and test not in PLAIN_HEAVY:
             print(f"skip {test}: {why}")
             if edited and test == CLASS_UNIT_SUITE:
                 offences += list_class_units(test, base, texts, lists, cmds)
@@ -1384,8 +1424,10 @@ def main():
             if word not in on:
                 print(f"skip {test} on {word}: {CI_PATH} runs it on no {LABELS[word]} job")
                 continue
-            if word != "macos":
-                left = None if edited or (word == "linux" and test in reached) else UNEDITED_WHY
+            if word == "linux":
+                left = "a lint job of checks.yml runs it on this draft" if lint_job_takes(test, lint_rows, docs, outs) else None
+            elif word == "windows":
+                left = None if edited else UNEDITED_WHY
             elif test in linux_only:
                 left = "listed for a change to a path it is built from, on the Linux leg alone"
             elif heavy:
