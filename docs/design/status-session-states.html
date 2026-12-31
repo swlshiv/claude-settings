@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Status tab session states</title>
+<style>
+/* Harness only: the toolbar and the frames around the drawn screen. */
+:root { --h-bg: #eef0f3; --h-ink: #161b22; --h-muted: #565f6b; --h-line: #cfd5dd; --h-btn: #ffffff; --h-on: #161b22; --h-on-ink: #ffffff; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; } }
+:root[data-theme="dark"] { --h-bg: #0c0f13; --h-ink: #e8ecf1; --h-muted: #a3adba; --h-line: #2c3440; --h-btn: #191e26; --h-on: #e8ecf1; --h-on-ink: #11151b; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--h-bg); color: var(--h-ink); font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.sample { background: #5b21b6; color: #fff; font-weight: 700; text-align: center; padding: 8px 16px; }
+.tool { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--h-line); }
+.tool h1 { margin: 0; font-size: 1.0625rem; }
+.tool .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tool .row > span { color: var(--h-muted); font-size: .8125rem; min-width: 104px; }
+.tool button { min-height: 32px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--h-line); background: var(--h-btn); color: var(--h-ink); font: inherit; font-size: .84375rem; cursor: pointer; }
+.tool button[aria-pressed="true"] { background: var(--h-on); color: var(--h-on-ink); border-color: var(--h-on); }
+.tool button.hide { border-style: dashed; color: var(--h-muted); }
+.tool button.hide[aria-pressed="true"] { background: none; }
+.tool summary { cursor: pointer; font-size: .84375rem; color: var(--h-muted); }
+.tool p { margin: 0; font-size: .84375rem; color: var(--h-muted); max-width: 90ch; overflow-wrap: anywhere; }
+#stage { display: flex; flex-wrap: wrap; gap: 24px; padding: 16px; justify-content: center; align-items: flex-start; }
+.fr { display: grid; gap: 8px; justify-items: center; }
+.fr > b { font-size: .8125rem; color: var(--h-muted); }
+.fw { overflow: hidden; border: 1px solid var(--h-line); border-radius: 8px; background: var(--h-btn); }
+.fw iframe { border: 0; display: block; transform-origin: 0 0; }
+@media (pointer: coarse) { .tool button, .tool summary { min-height: 44px; } }
+</style>
+</head>
+<body>
+<div class="sample" id="sampleBanner">Sample. No session, step, pull request or time on this page is real.</div>
+<header class="tool">
+  <h1>Status tab: what each session is doing</h1>
+  <div class="row"><span>Screen</span><button data-v="new">New</button><button data-v="today">Today</button></div>
+  <div class="row"><span>Case</span><button data-s="full">Every state</button><button data-s="unread">Sessions not read</button><button data-s="none">None reported yet</button><button data-s="loading">Reading now</button></div>
+  <div class="row"><span>Live work</span><button data-p="fold">Closed, as on load</button><button data-p="open">Open</button><button data-p="all">Open, with its folds</button></div>
+  <div class="row"><span>Failed sessions</span><button data-f="list">First in the list</button><button data-f="view">Above the steps</button><button class="hide" data-hide="f-list" data-name="First in the list"></button><button class="hide" data-hide="f-view" data-name="Above the steps"></button></div>
+  <div class="row"><span>Words in a row</span><button data-k="page">The page's words</button><button data-k="saved">The words as saved</button><button class="hide" data-hide="k-page" data-name="The page's words"></button><button class="hide" data-hide="k-saved" data-name="The words as saved"></button></div>
+  <div class="row"><span>Asked 7 days ago</span><button data-a="top">Under the asking rows</button><button data-a="live">In Live work</button><button class="hide" data-hide="a-top" data-name="Under the asking rows"></button><button class="hide" data-hide="a-live" data-name="In Live work"></button></div>
+  <div class="row"><span>Open its chat</span><button data-l="on">Link on the row</button><button data-l="off">No link</button><button class="hide" data-hide="l-on" data-name="Link on the row"></button></div>
+  <div class="row"><span>Not read</span><button data-u="top">Above the steps too</button><button data-u="in">In Live work only</button><button class="hide" data-hide="u-top" data-name="Above the steps too"></button><button class="hide" data-hide="u-in" data-name="In Live work only"></button></div>
+  <div class="row"><span>View</span><button data-w="all">Both sizes</button><button data-w="1100">Wide 1100</button><button data-w="390">Phone 390</button><button data-t="light">Light</button><button data-t="dark">Dark</button><button id="labBtn"></button></div>
+  <details><summary>Deep links</summary><p>#v=new|today, &amp;s=full|unread|none|loading, &amp;p=fold|open|all, &amp;f=list|view, &amp;k=page|saved, &amp;a=top|live, &amp;l=on|off, &amp;u=top|in, &amp;w=all|1100|390, &amp;t=light|dark, &amp;lab=off, &amp;hide=f-list,f-view,k-page,k-saved,a-top,a-live,l-on,u-top,u-in. Focus ids: pick-failed, pick-words, pick-old-ask, pick-open, pick-unread (case Sessions not read), pick-silent, pick-none (case None reported yet).</p></details>
+</header>
+<main id="stage"></main>
+
+<script type="text/plain" id="pagecss">
+/* Excerpt of skills/waiting-page/page.html at f3dcc74992: the tokens and the rules the Status tab reads. Unchanged. */
+:root {
+    --surface: #ffffff; --ink: #161b22; --muted: #565f6b; --faint: #5b6470; --line: #d9dee5; --chip: #eef1f4;
+  --holds: var(--r-holds-l, #b3261e); --on-holds: var(--r-on-holds-l, #ffffff); --due: var(--r-due-l, #8a5300); --due-soft: #fbefd9; --calm: #56606e;
+  --good: var(--r-good-l, #1d7445); --good-soft: #e0f2e7; --gold-soft: #fbf3d6; --gold-ink: #6b5000;
+  --ground: var(--r-ground-l, #f3f4f6); --hdr: var(--r-hdr-l, #4b5a6b); --on-hdr: var(--r-on-hdr-l, #ffffff);
+  --acc: var(--r-ink-l, #4b5a6b); --on-acc: #ffffff; --acc-soft: var(--r-soft-l, #eceff3);
+  --body: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --wm: system-ui, sans-serif; --wmw: 700; --wmls: -0.01em;
+  --r: 10px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --surface: #191e26; --ink: #e8ecf1; --muted: #a3adba; --faint: #8b95a2; --line: #2c3440; --chip: #222a35;
+  --holds: var(--r-holds-d, #ff8b7f); --on-holds: var(--r-on-holds-d, #11151b); --due: var(--r-due-d, #f2b55c); --due-soft: #35270f; --calm: #a3adba;
+  --good: var(--r-good-d, #6fcf98); --good-soft: #15301f; --gold-soft: #2f2a14; --gold-ink: #ecd37a;
+  --ground: var(--r-ground-d, #11151b); --hdr: var(--r-hdr-d, #2b3440); --on-hdr: var(--r-on-hdr-d, #ffffff);
+  --acc: var(--r-ink-d, #9fb0c2); --on-acc: #11151b; --acc-soft: var(--r-soft-d, #222a35); color-scheme: dark }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.55 var(--body); padding-bottom: 40px; }
+button, input, textarea { font: inherit; color: inherit; }
+a { color: var(--acc); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+.in { max-width: 1160px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { text-wrap: balance; margin: 0; }
+.hdr { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 7; background: var(--hdr); color: var(--on-hdr); box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent); }
+.hdr .in { padding-block: 6px; min-height: 44px; display: flex; align-items: center; gap: 12px; }
+.mark { flex: none; width: 28px; height: 28px; border-radius: 7px; background: var(--on-hdr); color: var(--hdr); display: grid; place-items: center; font: 800 15px/1 var(--wm); }
+.mark.icon { background: var(--tile, var(--on-hdr)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-hdr) 28%, transparent); }
+.mark img { width: 22px; height: 22px; object-fit: contain; display: block; }
+.hdr h1.who { font-size: inherit; flex: 0 1 auto; max-width: 100%; }
+.repobtn { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; margin: -6px -8px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.repobtn .chev { flex: none; width: 1em; margin-inline-start: -4px; text-align: center; font: 400 18px/1 var(--body); }
+.repobtn .chev::before { content: "\25B8"; }
+.repobtn[aria-expanded="true"] .chev::before { content: "\25BE"; }
+.repobtn:focus-visible { outline-color: var(--on-hdr); outline-offset: -4px; }
+.repobtn:disabled { cursor: default; }
+.repobtn:disabled .chev { display: none; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding-top: 10px; }
+.tabs a { padding: 8px 14px; border-radius: 8px 8px 0 0; color: var(--muted); text-decoration: none; font-weight: 600; border: 1px solid transparent; border-bottom: none; margin-bottom: -1px; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.tabs a[aria-selected="true"] { color: var(--ink); background: var(--surface); border-color: var(--line); }
+.tabs .cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+.tabs .tl { display: flex; gap: 4px; }
+.tabs .cnt:empty { display: none; }
+.tabs .cnt { display: inline-block; min-width: 3.5ch; font-variant-numeric: tabular-nums; text-align: start; }
+@media (max-width: 400px) { .tabs a { padding-inline: 6px; gap: 4px; } .tabs, .tabs .tl { gap: 2px; } .tabs { flex-wrap: wrap-reverse; } }
+.tabs #qCount:empty { display: inline-block; }
+.svwrap { container-type: inline-size; padding-block: 18px 40px; }
+.sv { display: grid; gap: 16px; min-width: 0; }
+.sv h2, .sv h3, .sv h4, .sv p { margin: 0; }
+:where(.sv) button { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+:where(.sv) button:disabled { cursor: default; }
+.sv .id, .sv .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.sv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+.readat { font-size: 14px; color: var(--muted); min-width: 0; }
+.readat summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.readat ul { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
+.readat li { overflow-wrap: anywhere; }
+.unk { color: var(--due); font-weight: 600; }
+.sv summary { list-style: none; }
+.sv summary::-webkit-details-marker { display: none; }
+.sv summary::before { content: "\25B8"; flex: none; width: 1em; color: var(--muted); }
+.sv details[open] > summary::before { content: "\25BE"; }
+.rg.unk { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; border: 2px dashed var(--due); border-radius: 50%; }
+.live { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.live summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; min-height: 44px; font-size: 14.5px; }
+.live summary .lh { font-weight: 700; }
+.live summary .asof { margin-left: auto; font-size: 13px; color: var(--muted); padding: 0; }
+.live summary .thr-unk, .live summary .ses-unk { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.live h4 { padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
+.live ul { list-style: none; margin: 0; padding: 0; }
+.live li { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+.live li .nm { display: block; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.livenone { --line-pad: 0px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); padding: 8px 14px; display: grid; gap: 2px; font-size: 14.5px; }
+.livenone .lh { font-weight: 700; }
+.livenone details { font-size: 14px; color: var(--muted); }
+.livenone summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.livenone pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.live a { color: var(--acc); text-decoration: none; }
+.live a:hover { text-decoration: underline; }
+.live h4.prh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.live h4.prh .cts { font-weight: 400; }
+.live h4.prh .cts .rd { color: var(--holds); font-weight: 600; }
+.live .prwhy { padding: 0 14px 8px; font-weight: 600; color: var(--due); }
+.live li .act { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.live li .act b { color: var(--ink); font-weight: 600; }
+.live li .act .tag { margin-right: 6px; vertical-align: 1px; }
+.live li.red { box-shadow: inset 3px 0 0 var(--holds); }
+.live li .tag.redm { color: var(--holds); }
+.live summary .tag.redm { display: inline-flex; align-items: center; gap: 4px; color: var(--holds); vertical-align: -2px; }
+.live summary .tag.redm svg { width: 12px; height: 12px; }
+@container (max-width: 559px) { .live li { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+.live .prtop { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border-top: 1px solid var(--line); }
+.live .prtop h4 { border-top: 0; padding-block: 12px 8px; }
+.live .foldall { min-height: 44px; padding: 0 14px; font-size: 13.5px; font-weight: 600; color: var(--acc); }
+.live li.grp { display: block; position: relative; padding: 0; }
+.live li.grp summary { flex-wrap: nowrap; align-items: flex-start; gap: 6px; padding: 10px 52px 10px 14px; line-height: 24px; }
+.live li.grp details[open] > summary { background: var(--chip); }
+.live .gh { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.live .gn { margin: 0; font: 600 14.5px/24px var(--body); color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
+.live .gn.anon, .live .gk { font-weight: 400; }
+.live .gk { color: var(--muted); font-size: 13.5px; }
+.live .gk .id { font-size: 13px; }
+.live .gs { color: var(--muted); font-size: 13.5px; line-height: 20px; }
+.live details[open] > summary .gs { display: none; }
+.live .gs .ac { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.live .gu { flex: none; display: flex; align-items: center; height: 24px; }
+.live .gs .num { font-size: 13px; }
+.live .gc { flex: none; min-width: 2ch; text-align: end; font-size: 13.5px; color: var(--muted); }
+.live .tag.you { background: var(--acc); color: var(--on-acc); border-color: var(--acc); }
+.live .gopen { position: absolute; z-index: 1; inset: 0 0 auto auto; width: 44px; height: 44px; display: grid; place-items: center; }
+.live .gopen svg { width: 16px; height: 16px; }
+.live .grp summary, .live .morelink { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 60px); }
+.live .grp li, .live .grp .morelink { padding-left: 34px; }
+.live .grp li.yours { box-shadow: inset 3px 0 0 var(--acc); }
+@container (max-width: 559px) { .live .gs { flex-basis: 100%; } }
+.tag { font-size: 12.5px; font-weight: 600; padding: 0 8px; border-radius: 999px; border: 1.5px solid currentColor; line-height: 19px; white-space: nowrap; }
+.tag.st-working { color: var(--acc); }
+.tag.st-blocked, .tag.blk { color: var(--holds); }
+.tag.st-review_ready, .tag.landed { color: var(--good); }
+.tag.st-failed, .tag.st-stopped { color: var(--due); }
+.tag.st-done { color: var(--muted); }
+.tag.stl { color: var(--holds); }
+.tag.pzd { color: var(--muted); }
+.tag.ic { display: inline-grid; place-items: center; min-width: 26px; padding: 0 4px; }
+.tag.ic svg { width: 12px; height: 12px; }
+.box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.asof { font-size: 13px; color: var(--muted); padding: 0 14px 8px; }
+.ask { display: flex; gap: 8px; align-items: flex-start; background: var(--ground); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 13px var(--mono); color: var(--ink); }
+.ask span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 12em; overflow: auto; }
+.copy { flex: none; min-height: 44px; padding: 0 12px; border-radius: var(--r); background: var(--acc); color: var(--on-acc); font: 600 14px var(--body); }
+.sv .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.more { min-height: 32px; font-size: 13.5px; font-weight: 600; color: var(--acc); }
+.rg { width: 16px; height: 16px; display: grid; place-items: center; }
+.rg svg { width: 14px; height: 14px; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--line); background: var(--ground); }
+.pager .pc { font-size: 13.5px; color: var(--muted); text-align: center; }
+.pager button { min-height: 44px; padding: 4px 12px; font-size: 13.5px; font-weight: 600; color: var(--acc); border: 1px solid var(--line); background: var(--surface); border-radius: 8px; white-space: nowrap; }
+.pager button:disabled { color: var(--muted); opacity: .5; }
+.box > .pager:last-child { border-radius: 0 0 12px 12px; }
+.morelink { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--acc); }
+.day h3 { padding: 10px 14px; font: 700 15px/1.3 var(--body); display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); background: var(--chip); }
+.day:not(:first-child) h3 { border-top: 1px solid var(--line); }
+.lists { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@container (min-width: 1000px) { .lists { grid-template-columns: minmax(0, 1fr) 380px; } .lists > .oi { grid-column: 1 / -1; } }
+.sv h2 { font: 700 16px/1.3 var(--body); }
+.unkline { padding: 10px 14px; font-size: 14px; display: grid; gap: 2px; justify-items: start; }
+.unkline details { color: var(--muted); }
+.unkline summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.unkline pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wip .whead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 14px 4px; }
+.wip .whead .tag.stl { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px 0 5px; }
+.wip .whead .tag.stl svg { width: 12px; height: 12px; }
+.wip > h4 { padding: 8px 14px 4px; font-size: 13px; font-weight: 600; color: var(--muted); border-top: 1px solid var(--line); }
+.wip .whead + h4 { border-top: 0; }
+.wip > h4.prh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.wip > h4.prh .cts { font-weight: 400; }
+.wip .wlead { padding: 0 14px 6px; font-size: 13.5px; color: var(--muted); }
+.wip .wlead b { color: var(--holds); font-weight: 600; }
+.wip > ul, .wip details.sfold > ul { list-style: none; margin: 0; padding: 0; }
+.wip li.ws, .wip li.wi, .wip li.unkrow { display: grid; gap: 8px; padding: 7px 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.wip li.ws, .wip li.unkrow { grid-template-columns: 16px minmax(0, 1fr); align-items: start; }
+.wip li.wi { grid-template-columns: 130px minmax(0, 1fr); gap: 10px; box-shadow: inset 3px 0 0 var(--holds); }
+.wip li.ws .rg, .wip li.unkrow .rg { margin-top: 3px; }
+.wip li.ws .tx { display: flex; flex-direction: column; justify-content: flex-start; align-items: flex-start; width: 100%; min-height: 32px; color: var(--ink); text-align: left; overflow-wrap: anywhere; }
+.wip li.ws .tx:hover .ttl { text-decoration: underline; }
+.wip li.ws .nm { margin-top: 1px; font: 13px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.wip li .fx { display: block; font-size: 13.5px; color: var(--muted); overflow-wrap: anywhere; }
+.wip li .fx.land { color: var(--good); font-weight: 600; }
+.wip li .fx.bad { color: var(--due); }
+.wip li .fx.why { color: var(--ink); }
+.wip li .ln { font: 13px var(--mono); overflow-wrap: anywhere; }
+.wip li.ws.stl .tx { font-weight: 700; }
+.wip li.ws.stl { box-shadow: inset 3px 0 0 var(--holds); }
+.wip li.ws.pzd { box-shadow: inset 3px 0 0 var(--muted); }
+@media (forced-colors: active) { .live .grp li.yours, .live li.red, .wip li.wi, .wip li.ws.stl, .wip li.ws.pzd { border-inline-start: 3px solid CanvasText; } }
+.wip li.unkrow details { grid-column: 2; font-size: 14px; color: var(--muted); }
+.wip li.unkrow summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; }
+.wip li.unkrow pre { margin: 0 0 6px; font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.wip li.more { border-top: 1px solid var(--line); }
+.wip li.more .morelink { border-top: 0; }
+.wip details.sfold { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.wip details.sfold > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; padding: 0 14px; font-size: 13.5px; color: var(--muted); }
+.wip details.live, .wip div.wip-blocked, .wip .livenone { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+.wip .wip-blocked li:first-child { border-top: 0; }
+@container (max-width: 559px) { .wip li.wi { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+@media (pointer: coarse) { .wip li.ws .tx { min-height: 44px; } }
+.bx-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.bx-h .ct { font: 600 13px var(--mono); color: var(--muted); }
+.bx-h .asof { margin-left: auto; padding: 0; }
+.bx-h .asof.unk { color: var(--due); }
+.bx-lead { padding: 8px 14px; font-size: 13.5px; color: var(--muted); }
+.landed .day h3 { font-size: 13.5px; padding: 6px 14px; }
+.landed ul { list-style: none; margin: 0; padding: 0; }
+.lrow { display: grid; grid-template-columns: 48px 52px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 6px 14px; font-size: 14px; }
+.lrow + .lrow { border-top: 1px solid var(--line); }
+.lrow .when, .lrow .pn { font: 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.lrow a, .lrow .lt { color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.lrow a:hover { text-decoration: underline; }
+.oi .bx-h h2 + .ct { font-size: 14px; color: var(--ink); }
+.oi .mix { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+.ofind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.ofind label { font-size: 14px; font-weight: 600; }
+.ofind input { flex: 1 1 16rem; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); }
+.ofind .hits { font-size: 13px; color: var(--muted); }
+.ol { list-style: none; margin: 0; padding: 0; }
+.ol > li + li { border-top: 1px solid var(--line); }
+.orow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto 12px; gap: 4px 10px; align-items: start; width: 100%; min-height: 44px; padding: 8px 14px; color: var(--ink); }
+.orow:hover { background: color-mix(in srgb, var(--chip) 60%, transparent); }
+.orow .rg { margin-top: 3px; }
+.orow .ttl { display: block; overflow-wrap: anywhere; }
+.orow .osub { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.orow .meta { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; padding-top: 2px; }
+.orow .meta .newmark { font-size: 12.5px; line-height: 19px; min-height: 0; }
+.orow .chev { font-size: 11px; color: var(--muted); padding-top: 5px; }
+.ol li.open > .orow .chev { transform: rotate(90deg); }
+.ol li.open > .orow { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 44px); z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line); }
+</script>
+<script type="text/plain" id="newcss">
+/* New: the builder adds these rules to page.html. No new token. st-waiting and st-review take the colours of st-blocked and st-review_ready. */
+.tag.st-waiting { color: var(--holds); }
+.tag.st-review { color: var(--good); }
+.live li .ses-unk { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
+.live li.go { position: relative; padding-inline-end: 52px; }
+.wip .ses-top { padding: 8px 14px; font-size: 14px; }
+.live summary .ses-none { color: var(--muted); }
+.wip .wip-blocked .sfold li:first-child { border-top: 1px solid var(--line); }
+</script>
+<script type="text/plain" id="labcss">
+/* Harness labels only: dashed "Today:" and "New:" marks. They are not part of the screen. */
+[data-new], [data-today] { outline: 2px dashed #7c3aed; outline-offset: -2px; position: relative; }
+[data-today] { outline-color: #0f766e; }
+[data-new]::after, [data-today]::after { position: absolute; z-index: 6; inset: 4px 52px auto auto; padding: 0 6px; border-radius: 4px; font: 600 11px/16px system-ui, sans-serif; color: #fff; white-space: nowrap; pointer-events: none; }
+[data-new]::after { content: "New: " attr(data-new); background: #6d28d9; }
+[data-today]::after { content: "Today: " attr(data-today); background: #0f766e; }
+p[data-new]::after { inset: auto 0 0 auto; }
+p.ses-top[data-new]::after { inset: -20px 4px auto auto; }
+h4[data-today]::after { inset: 8px 4px auto auto; }
+.live summary [data-new] { outline-offset: 2px; }
+.sfold > summary[data-new]::after { inset: 4px 4px auto auto; }
+.live summary [data-new]::after { inset: -20px 0 auto auto; }
+html.nolab :is([data-new], [data-today]) { outline: none; }
+html.nolab :is([data-new], [data-today])::after { display: none; }
+</script>
+<script type="text/plain" id="t-readat"><div class="sv-head"><details class="readat"><summary>Open items read Nov 2, 10:00 CST</summary><ul><li>Work in progress: live read, read at <span class="num">Nov 2, 12:00 CST</span></li><li>Recently landed: live read, read at <span class="num">Nov 2, 12:00 CST</span></li><li>Open items: x, read at <span class="num">abc1234</span></li></ul></details></div></script>
+<script type="text/plain" id="t-steps"><h4 class="prh"><span>Steps</span><span class="cts">3 in progress</span></h4><ul><li class="ws act"><span class="rg" role="img" aria-label="In progress"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"></circle><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"></path></svg></span><span><button type="button" class="tx" data-go="door-sign"><span class="ttl">Sample step: door sign text</span><span class="nm">door-sign</span></button><span class="fx">lease held since <span class="num">Nov 2, 06:00 CST</span></span></span></li><li class="ws act"><span class="rg" role="img" aria-label="In progress"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"></circle><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"></path></svg></span><span><button type="button" class="tx" data-go="photo-upload"><span class="ttl">Sample step: photos upload from the phone</span><span class="nm">photo-upload, bz [sw-c] Build: Photo upload</span></button><span class="fx">lease held since <span class="num">Nov 2, 06:00 CST</span></span></span></li><li class="ws act"><span class="rg" role="img" aria-label="In progress"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"></circle><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"></path></svg></span><span><button type="button" class="tx" data-go="tax-table"><span class="ttl">Sample step: tax table by state</span><span class="nm">tax-table, [sw-c] Fix: Tax table</span></button><span class="fx">lease held since <span class="num">Nov 2, 06:00 CST</span></span></span></li></ul><details class="sfold" data-fold="quiet"><summary>1 marked in progress, with no live lease and no open pull request</summary><ul><li class="ws quiet"><span class="rg" role="img" aria-label="Marked in progress"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"></circle><circle cx="7" cy="7" r="2.2" fill="var(--muted)"></circle></svg></span><span><button type="button" class="tx" data-go="quiet-one"><span class="ttl">Sample step: quiet one</span><span class="nm">quiet-one</span></button></span></li></ul></details></script>
+<script type="text/plain" id="t-pulls"><div class="prtop"><h4 class="prh"><span>Open pull requests</span><span class="cts">unknown&nbsp;3</span></h4><button type="button" class="foldall" data-pr-all="">Open all groups</button></div><ul class="grps"><li class="grp" data-g="session_0100000000000000000003"><details><summary><span class="gh"><h5 class="gn">search-box</h5> <span class="gk">Cloud session <span class="id">0003</span></span> <span class="gs"><span class="num">#101</span> <span class="unk ac"><span class="rg unk" aria-hidden="true"></span> act unknown</span></span></span> <span class="gc num" role="img" aria-label="1 pull request">1</span></summary><ul><li><span class="num">#101</span><span><a href="https://example.invalid/101" target="_blank" rel="noopener">Sample: search box finds a part number</a><span class="nm">lane/search-box</span><span class="act"><span class="unk"><span class="rg unk" aria-hidden="true"></span> act unknown: no ledger row for this pull request</span></span></span></li></ul></details><a class="gopen" href="https://claude.ai/code/session_0100000000000000000003" target="_blank" rel="noopener" aria-label="Open search-box 0003" title="Open search-box 0003"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.2 2.8 7.5 8.5"></path></svg></a></li><li class="grp" data-g="session_0100000000000000000007"><details><summary><span class="gh"><h5 class="gn">receipt-text</h5> <span class="gk">Cloud session <span class="id">0007</span></span> <span class="gs"><span class="num">#102</span> <span class="unk ac"><span class="rg unk" aria-hidden="true"></span> act unknown</span></span></span> <span class="gc num" role="img" aria-label="1 pull request">1</span></summary><ul><li><span class="num">#102</span><span><a href="https://example.invalid/102" target="_blank" rel="noopener">Sample: receipt text fits one line</a><span class="nm">lane/receipt-text</span><span class="act"><span class="unk"><span class="rg unk" aria-hidden="true"></span> act unknown: no ledger row for this pull request</span></span></span></li></ul></details><a class="gopen" href="https://claude.ai/code/session_0100000000000000000007" target="_blank" rel="noopener" aria-label="Open receipt-text 0007" title="Open receipt-text 0007"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.2 2.8 7.5 8.5"></path></svg></a></li><li class="grp" data-g="session_0100000000000000000040"><details><summary><span class="gh"><h5 class="gn">old-menu</h5> <span class="gk">Cloud session <span class="id">0040</span></span> <span class="gs"><span class="num">#103</span> <span class="unk ac"><span class="rg unk" aria-hidden="true"></span> act unknown</span></span></span> <span class="gc num" role="img" aria-label="1 pull request">1</span></summary><ul><li><span class="num">#103</span><span><a href="https://example.invalid/103" target="_blank" rel="noopener">Sample: retire the old menu</a><span class="nm">lane/old-menu</span><span class="act"><span class="unk"><span class="rg unk" aria-hidden="true"></span> act unknown: no ledger row for this pull request</span></span></span></li></ul></details><a class="gopen" href="https://claude.ai/code/session_0100000000000000000040" target="_blank" rel="noopener" aria-label="Open old-menu 0040" title="Open old-menu 0040"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.2 2.8 7.5 8.5"></path></svg></a></li></ul></script>
+<script type="text/plain" id="t-landed"><section class="box landed" id="svLanded" aria-label="Recently landed"><div class="bx-h"><h2>Recently landed</h2><span class="ct">last 50</span><span class="asof">read <span class="num">Nov 2, 12:00 CST</span></span></div><p class="bx-lead">Merged pull requests, newest first. An older one drops off as a new one lands.</p><div class="day"><h3>Mon, Nov 2</h3><ul><li class="lrow"><span class="when">09:00</span> <span class="pn">#90</span> <a href="https://example.invalid/90" target="_blank" rel="noopener">Sample: merged one</a></li></ul></div></section></script>
+<script type="text/plain" id="t-open"><section class="box oi" id="svOpen" aria-label="Open items"><div class="bx-h"><h2>Open items</h2><span class="ct num">4</span><span class="mix">3 in progress, 1 marked in progress</span></div><div class="ofind"><label for="ofq">Find</label><input id="ofq" type="search" placeholder="Id, title or note" style=""><span class="hits" id="ohits">in all 4 steps</span></div><div id="svOL"><ul class="ol"><li class="active" id="s-door-sign"><button type="button" class="orow" data-row="door-sign" aria-expanded="false" aria-label="door-sign, In progress: Sample step: door sign text"><span class="rg" role="img" aria-label="In progress"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"></circle><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"></path></svg></span><span><span class="ttl">Sample step: door sign text</span><span class="osub"><span class="id">door-sign</span>, updated <span class="num">Oct 31, 21:00 CDT</span></span></span><span class="meta"></span><span class="chev" aria-hidden="true">▶</span></button></li><li class="active" id="s-photo-upload"><button type="button" class="orow" data-row="photo-upload" aria-expanded="false" aria-label="photo-upload, In progress: Sample step: photos upload from the phone"><span class="rg" role="img" aria-label="In progress"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"></circle><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"></path></svg></span><span><span class="ttl">Sample step: photos upload from the phone</span><span class="osub"><span class="id">photo-upload</span>, updated <span class="num">Oct 31, 21:00 CDT</span></span></span><span class="meta"></span><span class="chev" aria-hidden="true">▶</span></button></li><li class="marked" id="s-quiet-one"><button type="button" class="orow" data-row="quiet-one" aria-expanded="false" aria-label="quiet-one, Marked in progress: Sample step: quiet one"><span class="rg" role="img" aria-label="Marked in progress"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"></circle><circle cx="7" cy="7" r="2.2" fill="var(--muted)"></circle></svg></span><span><span class="ttl">Sample step: quiet one</span><span class="osub"><span class="id">quiet-one</span>, updated <span class="num">Oct 31, 21:00 CDT</span></span></span><span class="meta"></span><span class="chev" aria-hidden="true">▶</span></button></li><li class="active" id="s-tax-table"><button type="button" class="orow" data-row="tax-table" aria-expanded="false" aria-label="tax-table, In progress: Sample step: tax table by state"><span class="rg" role="img" aria-label="In progress"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"></circle><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"></path></svg></span><span><span class="ttl">Sample step: tax table by state</span><span class="osub"><span class="id">tax-table</span>, updated <span class="num">Oct 31, 21:00 CDT</span></span></span><span class="meta"></span><span class="chev" aria-hidden="true">▶</span></button></li></ul></div></section></script>
+
+<script>
+window.SAMPLE = (() => {
+  const NOW = Date.parse("2026-11-02T18:00:00Z"), ago = (h) => new Date(NOW - h * 36e5).toISOString();
+  const sid = (n) => "session_01" + String(n).padStart(20, "0");
+  const HERE = "repo/sample-widgets", AWAY = "repo/sample-gadgets";
+  // Each row is a session's saved record: the fields and the `why` words are the writer's (hooks/session_state.py, title_status.py CODE_WORDS).
+  const s = (n, title, state, at, o = {}) => ({ id: sid(n), host: "cloud", repo: HERE, title, code: (/^(!!|\?\?|bz|park|rev|mq|W8|fin) \[/.exec(title) || ["", ""])[1], state, why: "", since: ago(at), at: ago(at), ...o });
+  const full = [
+    s(1, "?? [sw-c] Fix: Price list import", "waiting", 5, { why: "a question or offer waits", at: ago(1) }),
+    s(2, "!! [sw] Build: Label printer", "waiting", 50, { why: "stopped until the owner acts", at: ago(26), id: "local_0a1b2c3d-1111-2222-3333-444455556666", host: "sample-mac" }),
+    s(3, "bz [sw-c] Build: Search box", "working", 0.2),
+    s(4, "bz [sw-c] Build: Photo upload", "working", 0.6),
+    s(5, "bz [sw-c] Fix: Old exports", "working", 4),
+    s(6, "[sw-c] Fix: Tax table", "failed", 1.5, { why: "failed: rate_limit" }),
+    s(7, "rev [sw-c] Fix: Receipt text", "review", 0.9, { why: "pull request in review" }),
+    s(8, "mq [sw-c] Fix: Button colours", "stopped", 2.5, { why: "in the merge queue" }),
+    s(9, "park [sw-c] Build: Font files", "stopped", 30, { why: "the owner said wait" }),
+    s(10, "bz [sw-c] Fix: Map tiles", "working", 41),
+    s(11, "?? [sw-c] Build: Sign-in page", "waiting", 24 * 9, { why: "a question or offer waits" }),
+    s(12, "bz [sg-c] Build: Hinge drawing", "working", 0.4, { repo: AWAY }),
+    s(13, "?? [sg-c] Fix: Parts list", "waiting", 3, { repo: AWAY, why: "a question or offer waits" }),
+    s(16, "Sample: a chat with no repo", "stopped", 7, { repo: "no-checkout", why: "interrupted" }),
+    s(14, "fin [sw-c] Fix: Done one", "done", 2), s(15, "fin [sw-c] Fix: Done two", "done", 6),
+  ];
+  return { NOW, HERE, AWAY, sid, ago, full };
+})();
+const S = SAMPLE, H = 36e5;
+const LEASES = { "photo-upload": S.sid(4), "tax-table": S.sid(6), "door-sign": S.sid(41) }, PULLS = { 101: S.sid(3), 102: S.sid(7), 103: S.sid(40) };
+
+/* ---------- page.html's own helpers ---------- */
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const span = (ms) => { const h = Math.round(ms / H); if (h < 1) return "under an hour"; if (h < 24) return h + (h === 1 ? " hour" : " hours"); const d = Math.round(h / 24); return d + (d === 1 ? " day" : " days"); };
+const fmt = (iso) => { const p = new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).formatToParts(new Date(iso)), g = (t) => (p.find((x) => x.type === t) || {}).value; return `${g("month")} ${g("day")}, ${g("hour")}:${g("minute")} ${g("timeZoneName")}`; };
+const shortName = (addr) => addr.replace(/^repo\/(swlshiv-)?/, "");
+const RING = '<span class="rg unk" aria-hidden="true"></span>';
+const GO = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h9v-3M9.5 2.5h4v4M13.2 2.8 7.5 8.5"/></svg>';
+const line = (t) => `<p class="asof" style="padding:4px 14px">${t}</p>`;
+const tpl = (id) => document.getElementById(id).textContent;
+
+/* ---------- Today: sessionRow and sessionPart as page.html draws them, with the new state names read as the old ones ---------- */
+const OLD_KEY = { waiting: "blocked", review: "review_ready" }, OLD_NAME = { blocked: "asking in its chat", working: "working", review_ready: "ready for review", failed: "failed", stopped: "stopped", done: "done" };
+const links = (x) => [...Object.keys(LEASES).filter((k) => LEASES[k] === x.id).map((k) => "step " + k), ...Object.keys(PULLS).filter((k) => PULLS[k] === x.id).map((k) => "#" + k)];
+function todayPart(rows) {
+  const list = rows.filter((x) => x.state !== "done").map((x) => ({ ...x, state: OLD_KEY[x.state] || x.state }));
+  const ms = (x) => S.NOW - Date.parse(x.at), silent = (x) => x.state === "working" && ms(x) > 2 * H, old = (x) => ms(x) > (x.state === "blocked" ? 7 : 1) * 24 * H;
+  list.sort((a, b) => (b.state === "blocked") - (a.state === "blocked") || b.at.localeCompare(a.at));
+  const row = (x, away) => `<li><span><span class="tag st-${x.state}">${OLD_NAME[x.state]}</span></span><span>${esc(x.title)}<span class="nm">${[away ? x.repo : "", ...links(x), x.why, silent(x) ? "no word since " + fmt(x.at) : x.state === "blocked" ? "waiting " + span(ms(x)) : "active " + fmt(x.at)].filter(Boolean).map(esc).join(", ")}</span></span></li>`;
+  const here = list.filter((x) => x.repo === S.HERE), away = list.filter((x) => x.repo !== S.HERE), now = here.filter((x) => !old(x)), gone = here.filter(old);
+  const ul = (l, a) => `<ul>${l.map((x) => row(x, a)).join("")}</ul>`, fold = (l, words, a) => `<details class="sfold"${P.p === "all" ? " open" : ""}><summary>${l.length} ${words}</summary>${ul(l, a)}</details>`;
+  const asks = now.filter((x) => x.state === "blocked");
+  return { asks: `<div class="live wip-blocked">${ul(asks)}</div>`,
+    tags: Object.keys(OLD_NAME).map((k) => [k, now.filter((x) => x.state === k && !silent(x)).length]).filter(([, n]) => n).map(([k, n]) => `<span class="tag st-${k}">${n} ${OLD_NAME[k]}</span>`).join(""),
+    html: ul(now.filter((x) => x.state !== "blocked")) + fold(gone, "with no word for a long time") + fold(away, "in other repos", true) + line("2 done sessions not shown.") + line("2 sessions that a lease or a pull request names have reported no state.") };
+}
+
+/* ---------- New ---------- */
+const NAME = { waiting: "asking in its chat", working: "working", review: "in review", failed: "failed", stopped: "stopped" };
+const COUNT = { ...NAME, waiting: "asking" };
+/* What a saved code or failure means to the reader. A code with "" adds nothing to its pill. A code or failure not listed shows as saved. */
+const CODE_SAYS = { "!!": "needs you to act", "??": "has a question", bz: "", park: "you said wait", rev: "", mq: "in the merge queue", W8: "waits on something else" };
+const FAIL_SAYS = { rate_limit: "usage or rate limit reached", authentication_failed: "sign-in failed", billing_error: "billing problem", account_on_hold: "account on hold" };
+const says = (x) => {
+  if (P.k === "saved") return x.why;
+  if (x.state === "failed") { const r = x.why.replace(/^failed: /, ""); return FAIL_SAYS[r] || r.replace(/_/g, " "); }
+  return x.why && x.code in CODE_SAYS ? CODE_SAYS[x.code] : x.why;
+};
+const titleOf = (x) => (P.k === "page" && x.code && x.title.startsWith(x.code) ? x.title.slice(x.code.length).replace(/^( - | )/, "") : x.title);
+const lab = (t, id) => ` data-new="${t}"${id ? ` id="${id}"` : ""}`;
+let once; // each label shows on its first row only
+const first = (key, t, id) => { if (once.has(key)) return ""; once.add(key); return lab(t, id); };
+function newPart(rows) {
+  const list = rows.filter((x) => x.state !== "done"), word = (x) => S.NOW - Date.parse(x.at), wait = (x) => S.NOW - Date.parse(x.since);
+  const asking = (x) => x.state === "waiting", silent = (x) => x.state === "working" && word(x) > 2 * H;
+  const old = (x) => !asking(x) && word(x) > 24 * H, oldAsk = (x) => asking(x) && wait(x) > 7 * 24 * H;
+  const row = (x, away) => {
+    const failed = x.state === "failed", cloud = x.id.startsWith("session_"), go = P.l === "on" && (asking(x) || failed) && cloud;
+    const pill = silent(x) ? `<span class="unk ses-unk">${RING}was working</span>` : `<span class="tag st-${x.state}">${NAME[x.state]}</span>`;
+    const time = silent(x) ? "no word since " + fmt(x.at) : asking(x) ? "waiting " + span(wait(x)) : "active " + fmt(x.at);
+    const where = away ? (x.repo === "no-checkout" ? "no repo" : shortName(x.repo)) : "", host = P.l === "on" && (asking(x) || failed) && !cloud ? "on " + x.host : "";
+    const sub = [where, ...links(x), failed ? "" : says(x), time, host].filter(Boolean).map(esc).join(", ");
+    const mark = away ? "" : failed ? first("failed", "reason", "pick-failed") : silent(x) ? first("silent", "not drawn as working", "pick-silent")
+      : asking(x) && !oldAsk(x) ? first("ask", P.l === "on" ? "link to its chat" : "age since it asked", "pick-open") : x.state === "stopped" ? first("words", "words", "pick-words") : "";
+    return `<li${go ? ' class="go"' : ""}${mark}><span>${pill}</span><span>${esc(titleOf(x))}${failed ? `<span class="fx why">${esc(says(x))}</span>` : ""}<span class="nm">${sub}</span></span>`
+      + (go ? `<a class="gopen" href="https://claude.ai/code/${esc(x.id)}" target="_blank" rel="noopener" aria-label="Open ${esc(titleOf(x))}" title="Open its chat">${GO}</a>` : "") + "</li>";
+  };
+  const byAsk = (a, b) => b.since.localeCompare(a.since), byWord = (a, b) => (b.state === "failed") - (a.state === "failed") || b.at.localeCompare(a.at);
+  const here = list.filter((x) => x.repo === S.HERE), away = list.filter((x) => x.repo !== S.HERE).sort((a, b) => asking(b) - asking(a) || byWord(a, b));
+  const asks = here.filter((x) => asking(x) && !oldAsk(x)).sort(byAsk), late = here.filter(oldAsk).sort(byAsk), now = here.filter((x) => !asking(x) && !old(x)).sort(byWord), gone = here.filter(old).sort(byWord);
+  const up = P.f === "view" ? now.filter((x) => x.state === "failed") : [], rest = now.filter((x) => !up.includes(x));
+  const ul = (l, a) => (l.length ? `<ul>${l.map((x) => row(x, a)).join("")}</ul>` : "");
+  const fold = (l, words, a, mark = "") => (l.length ? `<details class="sfold"${P.p === "all" ? " open" : ""}><summary${mark}>${l.length} ${words}</summary>${ul(l, a)}</details>` : "");
+  const lateFold = fold(late, "waiting on you for more than 7 days", false, lab("fold", "pick-old-ask"));
+  const top = ul([...asks, ...up]) + (P.a === "top" ? lateFold : ""), nsil = now.filter(silent).length;
+  return { asks: top ? `<div class="live wip-blocked">${top}</div>` : "",
+    tags: Object.keys(NAME).map((k) => [k, [...asks, ...now].filter((x) => x.state === k && !silent(x)).length]).filter(([, n]) => n).map(([k, n]) => `<span class="tag st-${k}">${n} ${COUNT[k]}</span>`).join("")
+      + (nsil ? `<span class="unk ses-unk">${RING}${nsil} no word</span>` : ""),
+    html: ul(rest) + (P.a === "live" ? lateFold : "") + fold(gone, "with no word for a day", false, lab("words")) + fold(away, "in other repos", true)
+      + line("2 done sessions not shown.") + `<p class="asof" style="padding:4px 14px"${lab("words")}>2 sessions named by a lease or a pull request have no saved state.</p>` };
+}
+
+function part() {
+  if (P.s === "unread" && P.v === "new" && P.u === "top") return { asks: `<div class="live wip-blocked"><p class="ses-top unk"${lab("not read, said here", "pick-unread")}>${RING} Sessions not read. One may be asking you.</p></div>`, tags: `<span class="unk ses-unk">${RING} sessions not read</span>`, html: "" };
+  if (P.s === "unread") return { asks: "", tags: `<span class="unk ses-unk">${RING} sessions not read</span>`, html: `<p class="asof unk" style="padding:4px 14px">${RING} Sessions not read.</p>` };
+  if (P.s === "loading") return { asks: "", tags: "", html: line("Reading sessions now.") };
+  if (P.s === "none") return P.v === "today" ? { asks: "", tags: "", html: line("No session has reported yet.") + line("5 sessions that a lease or a pull request names have reported no state.") }
+    : { asks: "", tags: `<span class="ses-none"${lab("said with no press", "pick-none")}>No session has reported yet</span>`, html: line("5 sessions named by a lease or a pull request have no saved state.") };
+  return P.v === "today" ? todayPart(S.full) : newPart(S.full);
+}
+function steps() {
+  if (P.s === "loading") return '<h4 class="prh"><span>Steps</span></h4><p class="wlead">Reading live work now.</p>';
+  let t = tpl("t-steps");
+  if (P.s !== "full") t = t.replace(/(<span class="nm">[a-z-]+), [^<]*/g, "$1");
+  else if (P.v === "new" && P.k === "page") t = t.replace(/, bz \[/g, ", [");
+  return t.replace('<h4 class="prh">', `<h4 class="prh"${P.v === "new" ? ' data-today="steps"' : ""}>`);
+}
+function screen() {
+  once = new Set();
+  const p = part(), load = P.s === "loading", t = "Nov 2, 12:00 CST";
+  const live = `<details class="live"${P.p === "fold" ? "" : " open"}><summary><span class="lh">Live work</span>${p.tags}<span>3 open pull requests</span><span class="asof">read <span class="num">${load ? "Nov 2, 10:00 CST" : t}</span>; acts read <span class="num">Nov 2, 10:00 CST</span></span></summary>${p.html ? "<h4>Sessions</h4>" + p.html : ""}`
+    + tpl("t-pulls") + "</details>";
+  return `<header class="hdr"><div class="in"><h1 class="who"><button class="repobtn" type="button"><span class="mark" aria-hidden="true"></span><span class="repo">sample-widgets</span><span class="chev" aria-hidden="true"></span></button></h1></div></header>
+<nav class="in tabs" aria-label="Page"><div class="tl" role="tablist" aria-label="Page parts"><a href="#" role="tab" aria-selected="false" tabindex="-1">Questions <span class="cnt"></span></a><a href="#" role="tab" aria-selected="true">Status</a></div></nav>
+<main class="in svwrap"><section class="sv" aria-label="Status">${tpl("t-readat")}<div class="lists"><section class="box wip" aria-label="Work in progress"><div class="whead"><h2>Work in progress</h2></div>${p.asks}${steps()}${live}</section>${tpl("t-landed")}${tpl("t-open")}</div></section></main>`;
+}
+
+/* ---------- Harness: every control lives in the URL hash ---------- */
+const DEF = { v: "new", s: "full", p: "open", f: "list", k: "page", a: "top", l: "on", u: "top", w: "all", t: "", lab: "on" };
+const OPTS = { v: ["new", "today"], s: ["full", "unread", "none", "loading"], p: ["fold", "open", "all"], f: ["list", "view"], k: ["page", "saved"], a: ["top", "live"], l: ["on", "off"], u: ["top", "in"], w: ["all", "1100", "390"], t: ["", "light", "dark"], lab: ["on", "off"] };
+const P = { ...DEF, hide: [] };
+function readHash() {
+  Object.assign(P, DEF, { hide: [] });
+  new URLSearchParams(location.hash.slice(1)).forEach((v, k) => { if (k === "hide") P.hide = v.split(",").filter(Boolean); else if (k in OPTS && OPTS[k].includes(v)) P[k] = v; });
+}
+const theme = () => P.t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+function frame(w) {
+  const box = document.createElement("div"), cap = document.createElement("b"), wrap = document.createElement("div"), f = document.createElement("iframe");
+  box.className = "fr"; wrap.className = "fw"; cap.textContent = `${w === 390 ? "Phone" : "Wide"} ${w}, ${theme()}`;
+  f.title = "Status tab at " + w + " wide"; f.style.width = w + "px";
+  wrap.append(f); box.append(cap, wrap); document.getElementById("stage").append(box);
+  const fit = () => {
+    const sc = Math.min(1, (document.getElementById("stage").clientWidth - 34) / w), d = f.contentDocument;
+    const hgt = d && d.body ? Math.ceil(d.body.getBoundingClientRect().height) : 400;
+    f.style.height = hgt + "px"; f.style.transform = `scale(${sc})`; wrap.style.width = Math.ceil(w * sc) + 2 + "px"; wrap.style.height = Math.ceil(hgt * sc) + 2 + "px";
+  };
+  const d = f.contentDocument;
+  d.open();
+  d.write(`<!doctype html><html lang="en" data-theme="${theme()}" class="${P.lab === "off" || P.v === "today" ? "nolab" : ""}"><head><meta charset="utf-8"><title>Status</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>${tpl("pagecss")}${P.v === "new" ? tpl("newcss") : ""}${tpl("labcss")}</style></head><body>${screen()}</body></html>`);
+  d.close();
+  d.addEventListener("toggle", fit, true);
+  d.addEventListener("click", (e) => { if (e.target.closest("a")) e.preventDefault(); });
+  fit(); addEventListener("load", fit); addEventListener("resize", fit);
+}
+function render() {
+  ["f", "k", "a", "l", "u"].forEach((g) => { if (P.hide.includes(g + "-" + P[g])) P[g] = OPTS[g].find((x) => !P.hide.includes(g + "-" + x)) || P[g]; });
+  const q = new URLSearchParams(); Object.keys(DEF).forEach((k) => { if (P[k] !== DEF[k] || k === "s") q.set(k, P[k]); }); if (P.hide.length) q.set("hide", P.hide.join(","));
+  if (location.hash !== "#" + q) history.replaceState(null, "", "#" + q);
+  document.documentElement.dataset.theme = theme();
+  Object.keys(OPTS).forEach((k) => document.querySelectorAll(`.tool [data-${k}]`).forEach((b) => { b.hidden = P.hide.includes(k + "-" + b.dataset[k]); b.setAttribute("aria-pressed", String(b.dataset[k] === (k === "t" ? theme() : P[k]))); }));
+  document.querySelectorAll("[data-hide]").forEach((b) => { const off = P.hide.includes(b.dataset.hide); b.textContent = (off ? "Show: " : "Hide: ") + b.dataset.name; b.setAttribute("aria-pressed", String(off)); });
+  const lb = document.getElementById("labBtn"); lb.textContent = "Labels"; lb.setAttribute("aria-pressed", String(P.lab !== "off"));
+  document.getElementById("stage").replaceChildren();
+  (P.w === "all" ? [1100, 390] : [Number(P.w)]).forEach(frame);
+}
+document.querySelector(".tool").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  Object.keys(OPTS).forEach((k) => { if (b.dataset[k]) P[k] = b.dataset[k]; });
+  if (b.id === "labBtn") P.lab = P.lab === "off" ? "on" : "off";
+  if (b.dataset.hide) { const id = b.dataset.hide; P.hide = P.hide.includes(id) ? P.hide.filter((i) => i !== id) : [...P.hide, id]; }
+  render();
+});
+addEventListener("hashchange", () => { readHash(); render(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (!P.t) render(); });
+readHash(); render();
+</script>
+</body>
+</html>
