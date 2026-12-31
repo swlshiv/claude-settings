@@ -30,6 +30,8 @@
   "rankWhy": "You asked for this gap to be closed tonight.",
   "recommended": "a",
   "ref": "debt delegation-prose-only (PR 6162, nothing refuses a session doing the work itself)",
+  "replied": "2026-12-31T05:36:00Z",
+  "reply": "Probing first. The delegation session is replaying the check on more of your sessions. This card will show how often it fires, how often on a real case like yours, and how often for nothing. Pick after that.",
   "repo": "swlshiv/claude-settings",
   "short": "guard: fan out asks",
   "shown": [

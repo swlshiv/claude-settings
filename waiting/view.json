@@ -1,5 +1,14 @@
 {
   "answers": {
+    "delegation-question-count-guard": {
+      "at": "2026-12-31T05:34:44.500Z",
+      "choice": "none",
+      "commentOnly": true,
+      "item": "delegation-question-count-guard",
+      "label": "comment",
+      "n": 1488,
+      "note": "probe first"
+    },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
       "choice": "none",
@@ -912,6 +921,57 @@
     }
   },
   "items": {
+    "adblock-bump-bot-merge": {
+      "added": "2026-12-30T23:35:00-06:00",
+      "alone": true,
+      "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
+      "context": "Goal: your other repos pass the shared compliance check before their CI is switched on.\nProblem (rule): the bot's workflow merges outside the merge tool, and its record holds no quote of yours allowing that.\nBased on (notes): a refuter read ios-adblock's main: the workflow ends with its own merge command.\nBased on (notes): the workflow is switched off by hand on GitHub, its last run failed on Nov 16, and its merge step breaks under a merge queue.\nBased on (notes): the record says bot merges stay (owner, Oct 21), in a session's words and not yours.\nDeparts from: the workflow on main merges its own bump \u2014 a yes removes that step, and a session merges the bump.\nWaiting on: your pick; the compliance session makes the change.\nSeparately, the two version pins it bumps have not moved since Nov 15.",
+      "home": "step rollout-compliance",
+      "kind": "decision",
+      "n": 1489,
+      "options": [
+        {
+          "gain": "Every merge in that repo goes through the merge tool and its checks.",
+          "how": "The workflow opens the pull request and stops, and a session merges it with the merge tool.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "A version bump waits until a session merges it.",
+          "source": ".github/workflows/pin-bump.yml:54"
+        },
+        {
+          "gain": "Once switched on again, bumps can land with no session around.",
+          "how": "The merge step stays, your answer is quoted in its record, and it is rewritten to work with a merge queue.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "One merge path skips the merge tool.",
+          "source": "docs/decisions/ci-turn-on.md:22"
+        }
+      ],
+      "rank": 14,
+      "rankAt": "2026-12-30T23:35:00-06:00",
+      "rankWhy": "Nothing waits on it today.",
+      "recommended": "a",
+      "ref": "ios-adblock record pin-bump-auto-merges; ios-adblock workflow pin-bump.yml",
+      "repo": "swlshiv/ios-adblock",
+      "short": "bump bot merges",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the ios-adblock version-bump bot stop merging its own pull requests?",
+      "why": "The bot has merged nothing since November, so little is lost."
+    },
     "delegation-question-count-guard": {
       "added": "2026-12-30T23:31:00-06:00",
       "alone": true,
@@ -944,6 +1004,8 @@
       "rankWhy": "You asked for this gap to be closed tonight.",
       "recommended": "a",
       "ref": "debt delegation-prose-only (PR 6162, nothing refuses a session doing the work itself)",
+      "replied": "2026-12-31T05:36:00Z",
+      "reply": "Probing first. The delegation session is replaying the check on more of your sessions. This card will show how often it fires, how often on a real case like yours, and how often for nothing. Pick after that.",
       "repo": "swlshiv/claude-settings",
       "short": "guard: fan out asks",
       "shown": [
@@ -1461,7 +1523,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T05:00:26.770Z",
+    "lastSend": "2026-12-31T05:34:44.500Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
