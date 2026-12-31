@@ -32,6 +32,7 @@ import layout  # noqa: E402  the record branch name and the export folders
 import mail  # noqa: E402  commit_tree: a commit from a temp index, no working tree
 import ruled_store  # noqa: E402  the one home of a ruling entry's shape
 import store_write  # noqa: E402  write_store, the fetch, build and push loop, and the lease check
+import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch
 
 STEPS = ruled_store.STEP_DIR
 RULINGS = ruled_store.STORE_DIR
@@ -251,4 +252,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    utf8_streams.force_utf8_streams()
     sys.exit(main())
