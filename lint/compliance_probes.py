@@ -9032,7 +9032,7 @@ NOTICE_WORDS = {"echo", "printf", "cat", "head", "tail", "grep", "wc", "cut", "t
 GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree"}
 CASE_HEAD = re.compile(r"\bcase\s+(?:\"[^\"\n]*\"|\S+)\s+in\b")
 CASE_WORD = r"(?:\"[^\"\n]*\"|'[^'\n]*'|[\w*?.\[\]-]+)"
-CASE_PATTERN = re.compile(r"(?m)(^|;;)[ \t]*\(?%s(?:[ \t]*\|[ \t]*%s)*\)" % (CASE_WORD, CASE_WORD))
+CASE_PATTERN = re.compile(r"(;;)\s*\(?%s(?:[ \t]*\|[ \t]*%s)*\)" % (CASE_WORD, CASE_WORD))  # after a head or `;;` only
 COMPARISON = re.compile(r"\(\([^()]*\)\)|\[\[.*?\]\]")  # its `<` and `>` compare, and write nothing
 GIT_READS = {"rev-parse", "status", "log", "diff", "show", "ls-files", "symbolic-ref", "merge-base", "rev-list"}
 SHELL_KEYWORDS = {"if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "(", ")"}
@@ -9046,7 +9046,17 @@ NOTICE_CALLS = {"print", "str", "len", "int", "bool", "repr", "format", "sorted"
                 "read", "readline", "readlines", "read_text", "exit", "get", "strip", "rstrip", "lstrip", "split",
                 "splitlines", "join", "startswith", "endswith", "lower", "upper", "keys", "values", "items", "append",
                 "exists", "isfile", "isdir", "is_file", "is_dir", "expanduser", "abspath", "dirname", "basename"}
+PATH_THEN_MODE = {"open", "io.open", "codecs.open", "gzip.open", "bz2.open", "lzma.open"}
 DECISION_RECORD = re.compile(r"(^|/)decisions/[^/]+\.md$")
+
+
+def unmark_comparison(match):
+    """A `(( ))` or `[[ ]]` reads as `true`, so its `<` and `>` write nothing and its `&&` joins no commands. One that
+    holds a substitution stays in view, with those two read as text."""
+    body = match.group(0)
+    if "$(" not in body and "`" not in body:
+        return " true "
+    return re.sub(r"(?<![\d&])[<>](?![&>])", "=", body)
 
 
 def git_reads_only(words):
@@ -9062,7 +9072,7 @@ def shell_only_notes(text, inline):
     judged by itself; inside a script, a run of another script is setup. None when the text does not parse."""
     text = "\n".join(uncommented(strip_heredoc_bodies(text)))
     functions = set(SHELL_FUNCTION.findall(text))
-    text = COMPARISON.sub(" true ", text)
+    text = COMPARISON.sub(unmark_comparison, text)
     if CASE_HEAD.search(text):
         text = CASE_PATTERN.sub(r"\1 ", CASE_HEAD.sub(";;", text))
     for segment in shell_segments(text, False):
@@ -9087,7 +9097,7 @@ def shell_only_notes(text, inline):
         if at is None:
             continue
         word, rest = basename(tokens[at]), tokens[at + 1:]
-        if word == "sed" and any(t.startswith(("-i", "--in-place")) for t in rest):
+        if word == "sed" and any(re.match(r"-[a-zA-Z]*i|--in-place", t) for t in rest):
             return False
         if word in NOTICE_WORDS or word in SHARED_SETUP or word in functions:
             continue
@@ -9118,9 +9128,10 @@ def python_call_notes(node, own):
     if name == "open":
         if dotted == "os.open":
             return False
-        at = 1 if dotted in ("open", "io.open") else 0  # `Path.open` takes the mode first
-        mode = node.args[at] if len(node.args) > at else next((k.value for k in node.keywords if k.arg == "mode"), None)
-        return mode is None or isinstance(mode, ast.Constant) and not set("wax+") & set(str(mode.value))
+        # `open(path, mode)` takes the mode second, and `Path.open(mode)` first: each place that may hold it is read.
+        first = 1 if dotted in PATH_THEN_MODE else 0
+        modes = node.args[first:2] + [k.value for k in node.keywords if k.arg == "mode"]
+        return all(isinstance(m, ast.Constant) and not set("wax+") & set(str(m.value)) for m in modes)
     if dotted in ("subprocess.run", "subprocess.check_output"):
         words = node.args[0] if node.args else None
         if any(k.arg == "shell" for k in node.keywords) or not isinstance(words, ast.List):

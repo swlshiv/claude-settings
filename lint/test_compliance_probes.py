@@ -2831,6 +2831,20 @@ class StartHooks(unittest.TestCase):
             with self.subTest(text=text):
                 self.check(1, "out - ", self.RUN, files={"tools/start.sh": text})
 
+    def test_setup_hidden_in_a_test_a_flag_a_subshell_or_an_open_is_red(self):
+        for text in ('[[ -n $(npm ci) ]] && echo ok\n', 'if [[ "$(npm install 2>&1)" == *ERR* ]]; then echo bad; fi\n',
+                     "sed -Ei s/a/b/ f\n", "sed -ni p f\n", 'case "$1" in a) echo a ;; esac\n(make)\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.RUN, files={"tools/start.sh": text})
+        for text in ('import codecs\ncodecs.open("notes", "w")\n', 'import gzip\ngzip.open("log.gz", "wt")\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.PY, files={"tools/start.py": text})
+
+    def test_a_two_part_test_and_a_read_open_pass(self):
+        self.check(0, "in shape", self.RUN, files={"tools/start.sh": "[[ -d a || -d b ]] && echo found\n"})
+        self.check(0, "in shape", self.PY, files={"tools/start.py": 'from pathlib import Path\n'
+                                                  'print(open("a.txt").read(), Path("b").open("r").read())\n'})
+
     def test_it_is_a_warning_group(self):
         self.assertIn("start-hooks", load_probes().WARNING_GROUPS)
 
