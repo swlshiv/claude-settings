@@ -8,9 +8,10 @@ Give --writes, --status or both. --status <file> is the hosted page's Status dat
 object, committed as waiting/status.json in the same commit as the writes. A file that differs from the branch's only in
 `build.builtAt` is not committed; with no writes then, no commit is made and nothing is pushed.
 
-With no --status, a write to the record branch builds that file itself, into the same commit, when the branch's
-roadmap/data/steps changed since the file's own build (`build.stepsTree`; no file counts as changed). A build that writes no
-whole file prints one line, and the writes commit with the old file. A captured mail builds nothing.
+With no --status, a write builds that file itself, into the same commit, when the branch's roadmap/data/steps changed since
+the file's own build (`build.stepsTree`; no file counts as changed). What that build cannot read it keeps from the old file
+(export_page.keep_unread). A build that writes no whole file prints one line, and the writes commit with the old file. A
+captured mail builds nothing.
 
 Run it in a checkout whose `origin` holds the branch and the `lease/triage` lease. The file holds {"writes": [...]} in the
 ArtifactData batch shape (`op` set, update, str_replace or delete; `collection`; `doc_id`; `data` or `file_path`, or
@@ -63,7 +64,7 @@ read at the pushed commit. `unknown:` says what was not judged, `note:` that the
 
 Cost per call: git processes for the lease read, one fetch, the doc reads, the commit and one push, plus one node start for
 the view. A write or a capture to the record branch adds one fetch and one `git show` of the page mark, and --status adds one
-cat-file. A session's write to the record branch with no --status adds one cat-file and one ls-tree, and when the steps changed
+cat-file. A session's write with no --status adds one cat-file and one ls-tree, and when the steps changed
 one roadmap build (about 11 s) and one more commit. A push that loses to another writer repeats the fetch, the reads, the node start and the push, three pushes at
 most. A capture adds one git log over the branch for the mail id; one whose answer, ask or withdraw the store already says
 pushes an empty commit. An uncapture, run only by a take of a mail that is not there, is one fetch and one git log, and,
@@ -249,14 +250,14 @@ def new_status(top, tip, status):
 
 
 def built_status(top, branch, tip):
-    """The status data built from `tip`, when `branch` is the record branch and its step files changed since the status
-    file's own build; else None."""
-    if branch != layout.DEFAULT_RECORD_BRANCH:  # the hosted page reads no other
-        return None
+    """The status data built from `tip` of the store branch `branch`, when its step files changed since the status file's
+    own build; else None."""
     code, held, _ = run_git(top, ["cat-file", "blob", "%s:%s" % (tip, STATUS_PATH)])
-    if not export_page.status_stale(top, tip, held if code == 0 else None):
+    if code != 0:
+        held = None
+    if not export_page.status_stale(top, tip, held):
         return None
-    return export_page.build_status(top, branch, tip)
+    return export_page.build_status(top, branch, tip, held)
 
 
 def doc_path(write):

@@ -1404,7 +1404,7 @@ def main(argv=None):
     ap.add_argument("--record-branch", default=None,
                     help="the branch that holds roadmap/data/ (default: the checkout's record-branch key, else roadmap)")
     ap.add_argument("--record-ref", metavar="COMMIT",
-                    help="read the record from this commit, with no fetch and no working tree (the two page writers name the "
+                    help="read the record from this commit, with no fetch and no working tree (the two store writers name the "
                          "commit they write on)")
     ap.add_argument("--main-branch", default="main", help="the branch whose merges carry Step: trailers")
     ap.add_argument("--live", help="the publisher's live-work file: project threads, open pull requests and branches")
@@ -1434,6 +1434,7 @@ def main(argv=None):
         args.record_branch = default_record_branch(repo)
     if args.record_ref:
         source, why = Ref(repo, args.record_ref), None
+        source.label = args.record_branch  # the page names the steps' home by its branch, never by the commit
     else:
         source, why = record_source(repo, args.record_branch, fetch=True)
     if args.block and not args.out:
