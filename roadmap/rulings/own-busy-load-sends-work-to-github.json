@@ -1,0 +1,11 @@
+{
+ "id": "own-busy-load-sends-work-to-github",
+ "at": "2026-12-31T00:41:12-06:00",
+ "title": "Under load, the brake sends anything GitHub can run to GitHub, mechanically",
+ "ruling": "Owner: anything that can be pushed to GitHub in times of load is tied to the load brake and sent to GitHub mechanically. It does not decide option a of card 1492 (low priority) or move the brake's load line.",
+ "quote": "i can for sure rule right now that the part of like anything that can be pushed onto github in times of load should somehow be tied to the brake to auto send it to github mechanically",
+ "source": "waiting page card 1492 comment, saved 00:41 CST Dec 31",
+ "status": "open",
+ "supersedes": [],
+ "step": "busy-brake-sends-to-github"
+}
