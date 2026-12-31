@@ -144,7 +144,7 @@ def unreadable_files(repo, ref, read):
     return max(ruled_store.ruling_file_count(repo, ref) - read, 0)
 
 
-def rulings_block(slug, step, repo, ref):
+def rulings_block(slug, step, repo, ref, typed=""):
     entries, state = ruled_store.read_store(repo, ref)
     if state != "ok":
         return "Rulings: unknown (store %s)" % state
@@ -153,8 +153,16 @@ def rulings_block(slug, step, repo, ref):
     if bad:
         lines.append("Rulings: unknown (%d unreadable ruling file%s)" % (bad, "" if bad == 1 else "s"))
     found = governing(entries, slug, str(step.get("note") or ""))
-    lines += [ruling_line(e) for e in found]
-    return "\n".join(lines) if lines else "None names this step in the store."
+    lines += [ruling_line(e) for e in found if not _typed_already(e, typed)]
+    if lines:
+        return "\n".join(lines)
+    return "" if found else "None names this step in the store."
+
+
+def _typed_already(entry, typed):
+    """True when `typed` already holds the entry's quote, or its ruling where it has no quote, word for word."""
+    words = str(entry.get("quote") or "").strip() or str(entry.get("ruling") or "").strip()
+    return bool(words) and words in typed
 
 
 def files_block(step):
@@ -490,7 +498,7 @@ NOTES = (
     (r"(?:##\s*Done[- ]check|(?:Done[- ]check|Check|Proof)\s*:)",
      "No check line: run a check that shows the change works, and report it. Claim nothing no check showed."),
 )
-NO_STEP_NOTE = "No step or PR line: no ruling was read. Do not take that to mean none applies."
+NO_STEP_NOTE = "No step or PR named: no ruling was read. Do not take that to mean none applies."
 CITE = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)+)`")
 
 
@@ -499,27 +507,21 @@ def _has(typed, pattern):
 
 
 def _outside_fences(text):
-    """The stripped lines of `text` outside a ``` fence; with an unclosed fence, every line."""
+    """The stripped lines of `text` outside a closed ``` fence; with an unclosed fence, every line."""
     lines = [l.strip() for l in text.split("\n")]
-    if sum(map(shared_names.opens_fence, lines)) % 2:
-        return lines
-    out, fenced = [], False
-    for line in lines:
-        if shared_names.opens_fence(line):
-            fenced = not fenced
-        elif not fenced:
-            out.append(line)
-    return out
+    fenced = {i for start, end in shared_names.fence_pairs(lines) or () for i in range(start, end + 1)}
+    return [line for i, line in enumerate(lines) if i not in fenced]
 
 
 def _quoted(typed, lines):
-    """`lines` of record text inside a fence, so no line of it is read as a marker. A quoted fence line is prefixed,
-    so it cannot close the fence. A typed brief with an unclosed fence would pair with a new one, so there each line is
-    prefixed instead."""
+    """`lines` of record text inside a fence longer than any fence they hold, so no line of them is read as a marker. A
+    typed brief with an unclosed fence would pair with a new one, so there each line is prefixed instead."""
     lines = "\n".join(lines).split("\n")
-    if sum(shared_names.opens_fence(l.strip()) for l in typed.split("\n")) % 2:
+    if shared_names.fence_pairs(typed.split("\n")) is None:
         return ["> " + l for l in lines]
-    return ["```"] + ["> " + l if shared_names.opens_fence(l.strip()) else l for l in lines] + ["```"]
+    held = [shared_names.backtick_run(l.strip()) for l in lines if shared_names.opens_fence(l.strip())]
+    fence = "`" * max([3] + [run + 1 for run in held])
+    return [fence] + lines + [fence]
 
 
 def step_parts(typed, slug, root, ref):
@@ -534,8 +536,9 @@ def step_parts(typed, slug, root, ref):
         out.append("Why: " + why)
     if not _has(typed, "Source:"):
         out.append("Source: " + (text("source") or "unknown"))
-    if not _has(typed, "##\\s*Rulings"):
-        out += ["Rulings:", rulings_block(slug, step, root, ref)]
+    rulings = rulings_block(slug, step, root, ref, typed)
+    if rulings:
+        out += ["Rulings:", rulings]
     return ["Step %s" % slug] + out if out else []
 
 
@@ -602,13 +605,15 @@ def role_lines(typed, agent):
 def start_fill(typed, agent, root, repo_name="", hang=None):
     """(text to add after the typed brief, or "", error lines). `agent` is the agent type, lower case, "" for none;
     `root` is the repo's top folder, or None; `repo_name` is the owner/name a cloud start names, "" for `root`'s own.
-    Raises NoStep when a `Step:` line's step cannot be read, so the brief stays as typed. With no `Step:` or `PR:` line it
-    starts no process."""
+    Raises NoStep when a `Step:` line's step cannot be read, so the brief stays as typed. A brief with no `Step:` or
+    `PR:` line gets nothing and starts no process."""
     if ADDED in typed:
         return "", []
     lines = _outside_fences(typed)
     slug = next((m.group(1) for m in map(STEP_LINE.fullmatch, lines) if m), None)
     number = next((int(m.group(1)) for m in map(PR_LINE.fullmatch, lines) if m), None)
+    if slug is None and number is None:
+        return "", []
     named = slug if slug and slug.lower() != "none" else None
     records, errors, ref = [], [], None
     if named or number:
@@ -627,7 +632,7 @@ def start_fill(typed, agent, root, repo_name="", hang=None):
     notes = []
     if agent not in READ_ONLY_ROLES:
         notes = [note for pattern, note in NOTES if not _has(typed, pattern)]
-        if not slug and not number and not _has(typed, r"(?:##\s*Rulings|Lane brief:)"):
+        if not named and not number and not _has(typed, r"(?:##\s*Rulings|Lane brief:)"):
             notes.append(NO_STEP_NOTE)
     out = []
     if records:

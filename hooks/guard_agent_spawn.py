@@ -28,7 +28,7 @@ from guard_rule9 import SCRIPT_BOUND, SPAWN_TOOLS, floor_hit, script_agent_calls
 
 
 # The one marker scanner reads shared_names.BRIEF_MARKERS; each row is compiled once, at import.
-from shared_names import BRIEF_MARKERS, opens_fence  # noqa: E402  the one homes of the marker rows and the fence line
+from shared_names import BRIEF_MARKERS, fence_pairs  # noqa: E402  the one homes of the marker rows and the fences
 _MARKER_ROWS = tuple((kind, re.compile(text), position) for kind, text, position in BRIEF_MARKERS)
 
 
@@ -40,14 +40,13 @@ def brief_first_line(brief) -> str:
 
 
 def _fenced_spans(brief: str) -> list:
-    """The (start, end) offsets between each pair of ``` fence lines (shared_names.opens_fence). An odd number of
-    fence lines gives no span: which line is the stray one is unknown, and a fence must never hide a real marker."""
-    fences, offset = [], 0
-    for line in brief.split("\n"):
-        if opens_fence(line.strip()):
-            fences.append(offset)
-        offset += len(line) + 1
-    return [] if len(fences) % 2 else list(zip(fences[::2], fences[1::2]))
+    """The (start, end) offsets between each pair of ``` fence lines (shared_names.fence_pairs). A fence that never
+    closes gives no span: which line is the stray one is unknown, and a fence must never hide a real marker."""
+    lines = brief.split("\n")
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line) + 1)
+    return [(offsets[start], offsets[end]) for start, end in fence_pairs(lines) or ()]
 
 
 def marker_scan(brief) -> list:

@@ -493,6 +493,28 @@ def opens_fence(stripped: str) -> bool:
     return stripped.startswith("```") and not _INLINE_TRIPLE_SPAN.match(stripped)
 
 
+def backtick_run(stripped: str) -> int:
+    """How many backticks lead a stripped line."""
+    return len(stripped) - len(stripped.lstrip("`"))
+
+
+def fence_pairs(lines):
+    """The (opening, closing) line indexes of the closed ``` fences in `lines`, or None when a fence never closes. A
+    fence closes only on a fence line with at least as many backticks as opened it, so a longer fence holds a shorter
+    one as text."""
+    pairs, start, run = [], None, 0
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not opens_fence(stripped):
+            continue
+        if start is None:
+            start, run = index, backtick_run(stripped)
+        elif backtick_run(stripped) >= run:
+            pairs.append((start, index))
+            start = None
+    return pairs if start is None else None
+
+
 def lane_brief_line(slug: str, topic: str) -> str:
     """The line that follows the Grant line in a lane's prompt."""
     return "%s %s. Topic: %s." % (LANE_BRIEF_MARKER, slug, topic)
