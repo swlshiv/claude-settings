@@ -4071,6 +4071,7 @@ CONSULT_EXEMPT_REASONS = ("meaning", "test")  # his meaning, or a test only he c
 OWNER_ONLY_LINE = re.compile(r"\bOwner-only:[ \t]*(\w+)[ \t]*(?=[).;,\n]|$)", re.I | re.M)
 REFUTER_CITE = re.compile(r"\bRefuter:[ \t]*([\w-]+)", re.I)  # `Refuter: <agent id>`; the id must be a finished run (consult_gap)
 _TAG_AFTER_KEY = re.compile(r"^([ \t>]*(?:[-*+][ \t]+)?(?:\*\*|\()?\d*[A-Za-z])[ \t]*\((?:my pick|recommended|pick)\)", re.I)
+_PICK_TAG = re.compile(r"\((?:my pick|recommended|pick)\)", re.I)  # the writer's lean, no part of an option's name
 _NUMBERED_OPTION = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?\d{1,2}[.)][ \t]+(\S.*)$")
 _LABEL_END = re.compile(r"\s+(?:—|--?)\s+|\bGain:|[;.](?:\s|$)")  # where an option line stops being its label
 
@@ -4088,11 +4089,94 @@ def refuter_cites(text) -> set:
     return {found.group(1) for found in REFUTER_CITE.finditer(str(text))}
 
 
+# The line a question carries when it goes out over a refuter's `revise`, so a clash on money, a rule or an act that cannot
+# be undone reaches him with the objection stated. No line lifts `refuted`, a weak or missing option: a known weak option
+# never reaches him (decision plan-refuter, "A question gets a refuter").
+OBJECTION_LINE = re.compile(r"\bRefuter objects:[ \t]*\S", re.I)
+_PROBLEM_TEXT = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?(?:\*\*)?Problem[ \t]*\([^)\n]*\)(?:\*\*)?:(?:\*\*)?[ \t]*(.+)$", re.I | re.M)
+CONSULT_FROM = "2026-12-31T00:00:00-06:00"  # a set of an item added before this needs no refuter, so a restore of old items passes
+
+
+def problem_sentence(text) -> str:
+    """The sentence of the question's Problem line, folded, without the `Refuter:` cite that is added after the read; ''
+    for a text with no Problem line."""
+    found = _PROBLEM_TEXT.search(str(text))
+    if not found:
+        return ""
+    sentence = re.split(r"\(?\s*\bRefuter(?: objects)?:", found.group(1), flags=re.I)[0]
+    return " ".join(sentence.split()).strip(" .;,").casefold()
+
+
+def read_by(brief, text) -> bool:
+    """True when `brief`, a refuter run's, holds the Problem sentence of the question `text`, white space and case apart: the run
+    read this card, not another one with the same option words. A question with no Problem line has no sentence to look for
+    and is True: the form check refuses that one."""
+    return problem_sentence(text) in " ".join(str(brief).split()).casefold()
+
+
+def _option_labels(options) -> list:
+    return [_option_text(o, "label").strip() for o in options if isinstance(o, dict)] if isinstance(options, list) else []
+
+
+def _stored_card(root, doc_id):
+    """The item `doc_id` as origin's record branch holds it (waiting/items/<id>.json), else None: no repo, no ref, no such
+    item, or a read that failed. One git start, never a fetch."""
+    if root is None or not re.fullmatch(r"[\w.-]+", str(doc_id)):
+        return None
+    lint = os.path.join(HERE, "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    try:
+        import ruled_store
+        refs, _ = ruled_store.record_refs(root)
+        code, out = ruled_store._git(root, ["show", "%s:waiting/items/%s.json" % (refs[0], doc_id)]) if refs else (None, b"")
+        found = json.loads(out.decode("utf-8")) if code == 0 else None
+    except Exception:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _same_card(stored, context, labels) -> bool:
+    """True when a write leaves the card he reads as `stored` has it: the same option labels, and the same Problem sentence
+    or no `context` at all."""
+    return (_option_labels(stored.get("options")) == labels
+            and (not context or problem_sentence(context) == problem_sentence(stored.get("context") or "")))
+
+
+NO_CONTEXT = "item %s changes options and sends no `context`: send the context with them"
+
+
+def page_consult_units(judged, cwd="") -> list:
+    """(context, option labels) for each write of `judged_item_writes` that shows him a new pick of two or more options. A task
+    is steps, not a pick. A write that leaves the card as origin's record branch holds it (_same_card: a restore, or options
+    sent again with a design or a recommendation) shows nothing new. A `set` of an item added before CONSULT_FROM is a
+    restore too."""
+    units, root = [], None
+    for write in judged:
+        data = write.get("data")
+        if not isinstance(data, dict) or data.get("kind") == "task" or data.get("steps"):
+            continue
+        if write.get("op") == "set" and data.get("added") not in (None, "") \
+                and not _added_after_cutoff(data["added"], CONSULT_FROM, unreadable=True):
+            continue
+        labels = _option_labels(data.get("options"))
+        if len(labels) < 2:
+            continue
+        context = str(data.get("context") or "")
+        root = root or (_git_root_of(cwd) if cwd else None)
+        stored = _stored_card(root, write.get("doc_id"))
+        if stored is not None and _same_card(stored, context, labels):
+            continue
+        # options with no context show no card a run could have read: no label backs it, so it is refused
+        units.append((context, [label for label in labels if label]) if context else (NO_CONTEXT % write.get("doc_id"), []))
+    return units
+
+
 def _option_label(text) -> str:
     """The label of an option line: its text up to the dash, `Gain:` or sentence end that starts its effects, without a
     (Recommended) tag."""
     cut = _LABEL_END.search(text)
-    return RECOMMENDED.sub("", text[:cut.start()] if cut else text).strip(" \t.,;:")
+    return _PICK_TAG.sub("", text[:cut.start()] if cut else text).strip(" \t.,;:*")
 
 
 def consult_units(tool_input) -> list:

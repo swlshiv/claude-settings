@@ -351,3 +351,43 @@ def pointer_head_hit(segment: str, root: str) -> str:
 # The installer swaps the next line for `INSTALL_ID = "<id>"` at copy time; guard.py compares the
 # ids across the modules it loads. In the repo it stays a comment, which counts as a match.
 # INSTALL_ID = "uninstalled"
+
+
+# ------------------------------------------------------------------ a rule's live sentence
+# For a reader that must see the words and not the id: an agent's brief and a model judge
+# (decision restated-text-follows-home). Not a guard check.
+WRITING_ID = "output-write-in-ste"  # the rule every writer is shown before it writes
+WRITING_GLOSS = "write every word plainly, in short sentences with one reading"  # when the anchor's home cannot be read
+
+
+def home_sentence(anchor, gloss, caller):
+    """The sentence that closes `anchor`, read from the CLAUDE.md beside the hook's own lint/ folder or, when that one
+    lacks the anchor (an `@` pointer in a copy install, no file in a cloud generation), from the repo CLAUDE.md that the
+    config dir's pointer names. `gloss`, and one stderr line under `caller`, when neither has it. Never raises."""
+    prose, failed = "", []
+    try:
+        sys.path.append(guard_core.lint_dir())  # appended: a module already in sys.modules wins
+        import rule_audit  # noqa: E402  the one reader of anchored sentences
+
+        for home in (lambda: rule_audit.ROOT, pointer_checkout):  # the pointer is read only on a miss
+            try:
+                root = home()
+                if not root:  # no readable pointer; "" would read the cwd's CLAUDE.md
+                    continue
+                text = rule_audit.read(os.path.join(root, "CLAUDE.md"))
+                prose = rule_audit.anchor_sentences(text, None).get(anchor, "").removeprefix("- ")
+            except Exception as e:  # the next home may still hold it
+                failed.append(str(e))
+            if prose:
+                break
+    except Exception as e:  # the caller still sends the rest of its text
+        failed.append(str(e))
+    if not prose:
+        print("%s: rule %s not read: %s" % (caller, anchor, "; ".join(failed) or "no home holds the anchor"), file=sys.stderr)
+        prose = gloss
+    return prose
+
+
+def writing_line(caller):
+    """The line that shows the writing rule, as its home holds it, to a writer."""
+    return "Writing rule (rule:%s): %s" % (WRITING_ID, home_sentence(WRITING_ID, WRITING_GLOSS, caller))

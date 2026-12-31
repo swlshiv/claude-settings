@@ -25,6 +25,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 - storing the lines a handoff write removes, for the next compaction's audit — `hooks/swlshiv_precompaction.py:record_cuts`
 - the owner's own words from a transcript, and the handoff quotes of them — `hooks/handoff_extract.py:owner_messages`
 - a transcript as marked, readable pages, one line per entry — `hooks/handoff_extract.py:window_pages`
+- what is true now for the PRs, page items, jobs and branches a handoff names — `hooks/handoff_facts.py:write_facts`
 - the waiting page's database as a session's own `db_list` results hold it — `skills/waiting-page/session_lists.py:read_set`
 - reading source text with comments and strings blanked — `skills/plain-english-map/scripts/lib/source-text.mjs:blankCommentsAndStrings`
 - taking, giving back and lifting a lease in git — `hooks/lease.py`

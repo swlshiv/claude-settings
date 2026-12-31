@@ -2142,6 +2142,10 @@ STRAY = "mockups/a.html"  # a real, pushed file outside the design folder
 DRAWN = '<div data-sample>caf\u00e9</div><script>addEventListener("load", () => {})</script>'
 REDRAWN = "<div data-sample>redrawn</div>"
 CHAT = "Page item: item-0003\n\na) Blue\nb) Red\n"
+# The card a write of a pick carries, which a finished refuter run of the session read (rule consult-before-ask).
+CARD = ("Goal: pick the page colour\nProblem (goal): the colour is open, so it needs your word\n"
+        "Based on (assumed): no colour is set\nDeparts from: main \u2014 adds a colour\n"
+        "Waiting on: nothing stopped; you pick.")
 
 NODE_SHIM = """#!%(python)s
 import json, os, sys
@@ -2209,9 +2213,17 @@ class Checked:
         with open(self.node_log, encoding="utf-8") as handle:
             return [json.loads(line) for line in handle]
 
-    def chat(self, text):
-        record = {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
-        self.put(self.config, "projects/fixture/%s.jsonl" % ME, json.dumps(record) + "\n")
+    def chat(self, text, read=""):
+        """This session's transcript: the reply `text`, and with `read` a finished refuter run whose brief is `read`."""
+        records = [{"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}]
+        if read:
+            records += [
+                {"type": "assistant", "timestamp": "2026-12-16T15:00:00.000Z", "message": {"content": [
+                    {"type": "tool_use", "id": "run", "name": "Agent", "input": {"subagent_type": "refuter", "prompt": read}}]}},
+                {"type": "user", "timestamp": "2026-12-16T15:20:00.000Z", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "run", "content": [{"type": "text", "text": "holds"}]}]},
+                 "toolUseResult": {"status": "completed", "agentId": "f1e2d3c4b5a69788", "agentType": "refuter"}}]
+        self.put(self.config, "projects/fixture/%s.jsonl" % ME, "".join(json.dumps(r) + "\n" for r in records))
 
     def stored(self, path, data):
         """Put a doc on the store branch behind the writer's back, as one written before these checks sits there."""
@@ -2275,9 +2287,9 @@ class ChatLabels(Checked, StoreCase):
                            "option-labels-match-chat")
 
     def test_matching_labels_pass_and_only_item_writes_are_judged(self):
-        self.chat(CHAT)
+        self.chat(CHAT, read=CARD + "\nBlue or Red.")
         self.stored("items/item-0003", item(3))
-        self.assertWrote(self.store([write("update", "items/item-0003", options("Blue", "Red")),
+        self.assertWrote(self.store([write("update", "items/item-0003", dict(options("Blue", "Red", gain="The page reads well.", lose="The other colour is gone."), context=CARD)),
                                      write("set", "groups/item-0003", options("Green", "Red"))]))
 
     def test_no_transcript_allows_the_write_and_says_so(self):
