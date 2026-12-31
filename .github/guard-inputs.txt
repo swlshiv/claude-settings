@@ -27,6 +27,7 @@ bin/sim-lease
 bin/sim-test
 bin/verdict
 bin/hang-shell
+bin/shoot
 actions/ci-alarm/events.json
 actions/ci-alarm/clear_rule.py
 actions/ste-lint/test_action.py

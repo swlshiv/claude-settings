@@ -450,7 +450,8 @@ def _launches(text: str, lang: str) -> bool:
     if _LAUNCH.search(masked) or any(masked[f.start():f.start() + 7] == "require" for f in _REQUIRE_LAUNCH.finditer(plain)):
         return True
     seen = set()   # one set for the file, so `_LOOKUPS` bounds its rescans however many spawns it holds
-    for found in (_JS_SPAWN if lang == "js" else _PY_SPAWN).finditer(masked):
+    spawns = _JS_SPAWN if lang == "js" else _PY_SPAWN
+    for found in spawns.finditer(masked):
         inside = _call_inside(masked, found.end())
         low, high = _top_parts(masked, inside.start, inside.stop)[0]
         if _names_chrome(masked, plain, low, high, lang, seen=seen) and not _OPENS_NO_BROWSER.search(plain[inside]):
