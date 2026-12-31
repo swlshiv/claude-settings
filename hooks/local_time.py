@@ -87,6 +87,9 @@ packed-refs file, the local page stamp or the url in the repo's extras file chan
 names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
 in a repo whose default branch names no page. <session_id>.pagecheck is then rewritten. <session_id>.pageshown, the mark, gets
 one line when the line prints; if the mark cannot be written, the line prints and no check file is written. No fetch, no timer.
+
+Each UserPromptSubmit that may save starts the session-state writer detached (hooks/session_state.py; decision
+session-state-ref, "Cost"): the prompt waits on no network for it.
 """
 import hashlib
 import json
@@ -839,6 +842,15 @@ def agent_context(clock=clock):
     return line(clock) + NOW_CENTRAL_POINTER
 
 
+def save_state(raw, typed):
+    """Starts the turn-start state save (hooks/session_state.py), which waits on nothing."""
+    try:
+        import session_state
+        session_state.save(json.loads(raw.decode("utf-8")), session_state.TURN, typed=typed is True)
+    except Exception as e:  # advisory: a state save never stops the lines around it
+        print("local_time: state: %s" % e, file=sys.stderr)
+
+
 def judge_note_line(raw):
     """Print, once, the note the reply judge saved for this session (shared_names.judge_note_path) and remove it.
     Cost: one file open per prompt, which finds no file on most."""
@@ -884,9 +896,11 @@ def main(argv):
         print(text if agent else text + WRITING_POINTER)
         if not agent:
             raw = sys.stdin.buffer.read()
+            typed = False
             try:
                 titles = []
-                if capture(raw, stamp[len("Local time: "):], titles):
+                typed = capture(raw, stamp[len("Local time: "):], titles)
+                if typed:
                     rename = title_line(raw, titles)
                     if rename:
                         print(rename)
@@ -896,6 +910,7 @@ def main(argv):
                     checkout_move_line(raw)
             except Exception as e:  # a capture error never stops the grant
                 print("local_time: capture: %s" % e, file=sys.stderr)
+            save_state(raw, typed)
             behind_main_line(raw)  # after any move, so a moved checkout says nothing
             try:
                 cwd_gone_line(raw)

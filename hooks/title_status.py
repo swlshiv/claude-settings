@@ -63,13 +63,16 @@ _NUMBER = re.compile(r"(?<![a-z])#\d+|\b(?:PR|card)(?:\s*#|\s+)\d+\b", re.IGNORE
 TOOL = "mcp__ccd_session_mgmt__set_session_title"
 CLOUD_TOOL = "mcp__claude-code-remote__set_session_title"
 _TITLE_LINE = re.compile(rb'"custom-title"|set_session_title')
+_TITLE_OR_FAILED = re.compile(_TITLE_LINE.pattern + rb'|"is_error": ?true')
 _WRITE_FRESH = "Write the words fresh from what this session is working on now."
 _BZ = ("Set `bz` with your first tool call, unless a higher code applies, and at the end of the turn set the code then "
        "true. A turn that needs no other tool skips `bz`.")
-_CODE_LIST = ("Codes, highest first: %s. !! stopped until the owner acts; ?? a question or offer waits; bz this turn or "
-              "your own agents or workflows run; park the owner said wait; rev pull request in review; mq in the merge "
-              "queue; W8 waiting on something outside the session (another session, a usage limit, a busy machine, a "
-              "run of checks); fin done, safe to archive." % ", ".join(CODES))
+CODE_WORDS = {"!!": "stopped until the owner acts", "??": "a question or offer waits",
+              "bz": "this turn or your own agents or workflows run", "park": "the owner said wait",
+              "rev": "pull request in review", "mq": "in the merge queue",
+              "W8": "waiting on something outside the session (another session, a usage limit, a busy machine, a "
+                    "run of checks)", "fin": "done, safe to archive"}
+_CODE_LIST = "Codes, highest first: %s. %s." % (", ".join(CODES), "; ".join("%s %s" % (c, CODE_WORDS[c]) for c in CODES))
 
 
 def code_of(title):
@@ -404,6 +407,23 @@ def stop_line(transcript, idle):
 def newest_title(transcript):
     """The title the transcript shows now, or None."""
     return next(_titles(transcript), None)
+
+
+def applied_title(transcript):
+    """newest_title, less a rename call that failed or was refused."""
+    import override
+    failed = set()
+    for record in override._records_backward(transcript, _TITLE_OR_FAILED):
+        if not isinstance(record, dict):
+            continue
+        failed.update(b.get("tool_use_id") for b in _blocks(record, "tool_result") if b.get("is_error"))
+        uses = _blocks(record, "tool_use")
+        if failed.intersection(b.get("id") for b in uses):
+            record = dict(record, message={"content": [b for b in uses if b.get("id") not in failed]})
+        title = title_in(record)
+        if title is not None:
+            return title
+    return None
 
 
 def _titles(transcript):

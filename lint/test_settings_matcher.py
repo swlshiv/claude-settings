@@ -9,6 +9,7 @@ and ArtifactComments posts visible text, so it stays asking.
 """
 import ast, glob, io, json, os, re, sys, tokenize, unittest
 from unittest import mock
+import _test_temp  # noqa: F401  drops the caller's MAILBOX_REPO, so no run reaches the real mail repo
 from _transcript import SEND_TOOLS  # the one list of send tools (lint/_transcript.py), read, never copied
 
 SETTINGS = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")

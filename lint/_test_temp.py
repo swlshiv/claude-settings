@@ -8,6 +8,10 @@ and name, so each sweep also cleans the other's crashed runs.
 
 run_folder also removes its folder when the process that made it exits. SIGKILL, os._exit and an
 unhandled SIGTERM run no exit step, so those folders stay the sweep's job, after the hour above.
+
+Importing this module sets MAILBOX_REPO empty in the process environment, so no suite, and no hook a suite starts, reaches the caller's mail repo.
+It also sets SESSION_STATE_WAIT, so a hook a suite starts waits for its state writer (hooks/session_state.py): a suite that sets its own
+MAILBOX_REPO then has no live writer in a temp folder it removes.
 """
 import atexit
 import contextlib
@@ -20,6 +24,9 @@ import tempfile
 import time
 import uuid
 import importlib.util
+
+os.environ["MAILBOX_REPO"] = ""  # set, not unset: the sweep reads settings.json's address when unset, and deletes refs there
+os.environ["SESSION_STATE_WAIT"] = "1"  # WAIT_VAR in hooks/session_state.py; a literal, since this helper imports no hooks module
 
 TEMP_ROOT = os.path.join(tempfile.gettempdir(), "claude-settings-test-temp")
 RUN_FOLDER_RE = re.compile(r"[0-9]+-[0-9a-f]{32}")

@@ -58,6 +58,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 NOTE = os.path.join(ROOT, "hooks", "daily_note.py")
 sys.path.insert(0, os.path.join(ROOT, "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+sys.path.insert(0, os.path.join(ROOT, "lint"))
+import _test_temp  # noqa: E402,F401  drops the caller's MAILBOX_REPO, so no run reaches the real mail repo
 SETTINGS = os.path.join(ROOT, "settings.json")
 CLOCK = "CLAUDE_DAILY_NOTE_NOW"
 MAX_LINE = 240
