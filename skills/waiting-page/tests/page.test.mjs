@@ -5599,16 +5599,20 @@ test("reopen: a kept pick the writer filed says Triage acted on it, with no owne
 // receipt then makes the row Filed in its home.
 test("replies strip: a kept pick's row says Goes to its owner to act on now until the filing receipt, as the card does", async (t) => {
   const shapes = [["no filing receipt", {}, /^Goes to test thread to act on now\.$/], ["a filing receipt", { [KEPT_ROW_ID]: { filed: FILED_AT_KEPT } }, /^Filed in/]];
-  for (const [label, receipts, want] of shapes) {
+  for (const [shape, receipts, want] of shapes) for (const width of [1100, 390]) {
+    const label = `${shape}, ${width} wide`;
     await t.test(label, async (st) => {
       const it = mk(KEPT_ROW_ID, 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-row-o", 2, { added: NEW_ADDED });
-      const page = await open(st, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), receipts, clock: LOAD_AT }); if (!page) return;
+      const page = await open(st, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), receipts, clock: LOAD_AT, viewport: { width, height: 900 } }); if (!page) return;
       await stripMust(page);
       const row = stripRow(page, `No. ${it.n}`);
       await need(row, `the strip has no row for the kept No. ${it.n}`);
       await headOf(row).click();
       await need(row.locator(".rs-where"), `the open row of No. ${it.n} (${label}) has no where line`);
       assert.match((await row.locator(".rs-where").first().textContent()).trim(), want, `the row of the kept No. ${it.n} (${label}) does not read as the card does`);
+      await srFoot(row, label);
+      const bottom = await row.locator(".rs-where").first().evaluate((e) => e.getBoundingClientRect().bottom);
+      assert.ok(bottom <= await srReplyPress(row).evaluate((e) => e.getBoundingClientRect().top), `${label}: the where line is not on its own line above the buttons`);
     });
   }
 });
@@ -10362,6 +10366,18 @@ const srAsks = (page) => page.evaluate(() => window.__log.filter((l) => l[1] ===
 const srBarUndo = (page) => page.getByRole("button", { name: /^Undo send \(/ });
 const srTexts = (rec) => ((rec && rec.messages) || []).map((m) => m.text);
 const srRowText = async (row) => flat((await row.innerText()) || "");
+// A press's weight as it is drawn: outlined, quiet or solid.
+const srWeight = (loc) => loc.evaluate((e) => (e.classList.contains("alt") ? "outlined" : e.classList.contains("quiet") ? "quiet" : "solid"));
+// The foot of an open row: Reply and Mark unread from the left, Close at the right edge, all on one line.
+async function srFoot(row, label) {
+  const box = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: (r.top + r.bottom) / 2 }; });
+  const [reply, unread, close, full] = [await box(srReplyPress(row)), await box(row.getByRole("button", { name: "Mark unread" })), await box(row.getByRole("button", { name: "Close", exact: true })), await box(row.locator(".rs-reply"))];
+  const near = (a, b) => Math.abs(a - b) <= 2;
+  assert.ok(near(reply.mid, unread.mid) && near(unread.mid, close.mid), `${label}: Reply, Mark unread and Close are not on one line: their middles are at ${[reply.mid, unread.mid, close.mid].map(Math.round)}`);
+  assert.ok(reply.right <= unread.left && unread.right <= close.left, `${label}: the order is not Reply, Mark unread, Close`);
+  assert.ok(near(reply.left, full.left), `${label}: Reply is not at the left edge of the row: ${Math.round(reply.left)} against ${Math.round(full.left)}`);
+  assert.ok(near(close.right, full.right), `${label}: Close is not at the right edge of the row: ${Math.round(close.right)} against ${Math.round(full.right)}`);
+}
 // True once the row has left the strip. Waits up to 3 s and never throws, so a row that stays fails by name.
 const srRowGone = (row) => row.waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
 
@@ -10621,10 +10637,18 @@ for (const [kind, start] of [["an item row", async (t) => { const page = await s
     assert.equal(await srBox(row).evaluate((e) => e === document.activeElement), true, "focus is not in the box after Reply");
     assert.equal(await row.getByRole("button", { name: "Close", exact: true }).count(), 1, "the row does not show exactly one Close beside the box");
     assert.equal(await row.getByRole("button", { name: "Mark unread" }).count(), 0, "the row's presses still show beside the box");
+    assert.equal(await srWeight(row.getByRole("button", { name: "Close", exact: true })), "outlined", "the row's reply box draws Close in another weight than the row does");
+    assert.equal(await srWeight(srSend(row)), "solid", "Send reply is not the solid press");
     assert.equal(await srSend(row).isDisabled(), true, "Send reply is on with nothing typed");
     assert.match(await srRowText(row), /Send reply turns on once you type\./, "the hint does not say why Send reply is off");
     await srBox(row).fill(SR_WORDS);
     assert.equal(await srSend(row).isDisabled(), false, "Send reply stays off once he types");
+    if (kind !== "an ask row") return;
+    // The Ask area's card draws the same reply box, so its Close has the same weight.
+    await s[0].click("#askFab");
+    await srUnfold(s[0]);
+    await s[0].click(`#reply-${SR_ASK.id}`);
+    assert.equal(await srWeight(s[0].locator("#askList form.replyform").getByRole("button", { name: "Close", exact: true })), "outlined", "the card's reply box draws Close in another weight than the row does");
   });
 }
 
@@ -10675,21 +10699,33 @@ for (const [kind, answers, last, earlier] of [
   });
 }
 
-test("strip reply: the presses' weights on a plain row are Reply outlined, Mark unread quiet, Close solid", async (t) => {
-  const page = await srOpen(t); if (!page) return;
-  const row = await srItemRow(page);
-  await need(srReplyPress(row), "the open row has no Reply press");
-  const weight = async (loc) => { const c = await loc.evaluate((e) => [...e.classList]); return c.includes("alt") ? "outlined" : c.includes("quiet") ? "quiet" : "solid"; };
-  assert.deepEqual([await weight(srReplyPress(row)), await weight(row.getByRole("button", { name: "Mark unread" })), await weight(row.getByRole("button", { name: "Close", exact: true }))], ["outlined", "quiet", "solid"]);
+test("strip reply: the presses' weights on a plain row are Reply outlined, Mark unread quiet, Close outlined", async (t) => {
+  for (const [label, start] of [["an item row", async (st) => { const page = await srOpen(st); return page && srItemRow(page); }],
+    ["an ask row", async (st) => { const page = await srAsk(st); return page && srRow(page, "Your ask"); }]]) {
+    await t.test(label, async (st) => {
+      const row = await start(st); if (!row) return;
+      await need(srReplyPress(row), "the open row has no Reply press");
+      assert.deepEqual([await srWeight(srReplyPress(row)), await srWeight(row.getByRole("button", { name: "Mark unread" })), await srWeight(row.getByRole("button", { name: "Close", exact: true }))], ["outlined", "quiet", "outlined"]);
+      await srFoot(row, label);
+    });
+  }
 });
 
-test("strip reply: the presses' weights on a kept pick are Reply and Go to its card outlined, Mark unread and Close quiet", async (t) => {
-  const page = await srOpen(t, { answers: SR_KEPT }); if (!page) return;
+test("strip reply: the presses' weights on a kept pick are those of a plain row, and Go to its card is a link in the You picked box that jumps to the card", async (t) => {
+  const page = await srOpen(t, { answers: SR_KEPT, items: [SR_OTHER, SR_ITEM, ...STRIP_FILL], viewport: { width: 390, height: 500 } }); if (!page) return;
   const row = await srItemRow(page);
   await need(srReplyPress(row), "the open row of the kept pick has no Reply press");
-  const got = [];
-  for (const name of [/^Reply\b/, /^Go to its card/, /^Mark unread/, /^Close$/]) got.push(await row.getByRole("button", { name }).evaluate((e) => (e.classList.contains("alt") ? "outlined" : e.classList.contains("quiet") ? "quiet" : "solid")));
-  assert.deepEqual(got, ["outlined", "outlined", "quiet", "quiet"]);
+  assert.deepEqual([await srWeight(srReplyPress(row)), await srWeight(row.getByRole("button", { name: "Mark unread" })), await srWeight(row.getByRole("button", { name: "Close", exact: true }))], ["outlined", "quiet", "outlined"]);
+  const go = row.locator(".rs-you").filter({ hasText: /You picked/ }).getByRole("button", { name: /^Go to its card/ });
+  assert.equal(await go.count(), 1, "the You picked box holds no Go to its card");
+  assert.equal(await row.getByRole("button", { name: /^Go to its card/ }).count(), 1, "Go to its card is drawn outside the You picked box too");
+  assert.equal(await go.evaluate((e) => e.classList.contains("linkbtn")), true, "Go to its card is not drawn as a link");
+  const card = page.locator(`#item-${SR_ITEM.id}`);
+  const inView = () => card.evaluate((e) => { const top = e.getBoundingClientRect().top; return top >= 0 && top < window.innerHeight / 2; });
+  assert.equal(await inView(), false, "setup: the card is in view before the press, so the jump proves nothing");
+  // A DOM click: a driver's click may scroll the page on its own.
+  await go.evaluate((e) => e.click());
+  assert.ok(await holds(page, (id) => { const top = document.getElementById(id).getBoundingClientRect().top; return top >= 0 && top < window.innerHeight / 2; }, `item-${SR_ITEM.id}`), "Go to its card did not scroll to the card");
 });
 
 test("strip reply: a blocked item's Reply is off, and the row says Cannot be sent", async (t) => {
