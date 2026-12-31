@@ -912,30 +912,6 @@
     }
   },
   "items": {
-    "deploy-hosted-page-read-key": {
-      "added": "2026-12-31T02:21:00-06:00",
-      "alone": true,
-      "command": {
-        "mac": "v=4.177.0 && cd \"$(mktemp -d)\" && curl -fsS --fail-early --remote-name-all \"https://raw.githubusercontent.com/swlshiv/claude-settings/b70376c4ee0aa79ca06736d52bf1a49a61401efb/skills/waiting-page/host/{core.mjs,message.mjs,wrangler.toml}\" && npx --yes \"wrangler@$v\" deploy && key=$(openssl rand -hex 32) && printf 'cloud:%s' \"$(printf '%s' \"$key\" | shasum -a 256 | cut -d' ' -f1)\" | npx --yes \"wrangler@$v\" secret put READ_KEY_HASHES --name waiting-page && printf 'Key, shown once: %s\\n' \"$key\"; unset key",
-        "powershell": "& { $v = '4.177.0'; $d = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid())); Set-Location $d\nforeach ($f in 'core.mjs','message.mjs','wrangler.toml') { curl.exe -fsSLO \"https://raw.githubusercontent.com/swlshiv/claude-settings/b70376c4ee0aa79ca06736d52bf1a49a61401efb/skills/waiting-page/host/$f\"; if ($LASTEXITCODE) { throw 'download failed' } }\nnpx --yes \"wrangler@$v\" deploy\nif ($LASTEXITCODE) { throw 'deploy failed' }\n$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)\n$key = -join ($b | % { $_.ToString('x2') })\n$h = -join ([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($key)) | % { $_.ToString('x2') })\n\"cloud:$h\" | npx --yes \"wrangler@$v\" secret put READ_KEY_HASHES --name waiting-page\nif ($LASTEXITCODE -eq 0) { \"Key, shown once: $key\" } }"
-      },
-      "context": "Why yours: you said at 14:55 CST Dec 30 not to deploy until you type it, the key would stay in a chat transcript, and the lane has no CLOUDFLARE_API_TOKEN (measured 2026-12-31, 02:19 CST, its environment).\nYour computer must be signed in to Cloudflare.\nThe key prints once on your screen. Keep it, and never paste it into a chat.\nThe Windows block has not been run by anyone.",
-      "home": "step page-moves-off-artifacts",
-      "kind": "task",
-      "n": 1494,
-      "rank": 10,
-      "rankAt": "2026-12-31T02:21:00-06:00",
-      "rankWhy": "The page move waits on it, and nothing else does.",
-      "ref": "the move of the waiting page off Claude artifacts",
-      "repo": "swlshiv/claude-settings",
-      "short": "deploy the new page",
-      "status": "open",
-      "steps": [
-        "Paste the command below into a terminal on your computer. It deploys the page, then sets the key and shows it once.",
-        "Tell the page-hosting chat that it is done; that chat shows you a form for the key."
-      ],
-      "title": "Deploy the hosted waiting page and set its read-only key"
-    },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
       "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): The merge tool does not name a red daily run in this repo (merge/merge_host.py:1106).\nDeparts from: main reads no daily run when the page writer wakes \u2014 it reads the newest one, in place of the note you picked.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
@@ -1435,7 +1411,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T05:51:01.504Z",
+    "lastSend": "2026-12-31T08:36:52Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
