@@ -1,0 +1,13 @@
+{
+  "id": "daily-run-red-sim-test-cases",
+  "title": "Main's daily full run is red on three sim-test cases",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "lint/test_sim_test.sh cases 110, 113 and 117 fail on both macOS shell jobs, so the daily run on main stays red.",
+  "source": "Lane session_01CTP6d68vysd8a2SFijRV1E, 05:33 CST Dec 31; scheduled run 52934343884 at 61a06a36a",
+  "note": "Lane session_01CTP6d68vysd8a2SFijRV1E starts the fix (rule git-red-main-reverts). The daily runs of Dec 29 and 30 were red too; which cases failed then is not read.",
+  "updatedAt": "2026-12-31T11:34:04+00:00"
+}
