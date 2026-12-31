@@ -1305,12 +1305,14 @@ class Ios(unittest.TestCase):
         "screen-check": "SCREEN_CHECK ?= $(HOME)/.claude/bin/screen-check\nscreen-check:\n\t$(SCREEN_CHECK) --theme light\n",
         "native-echo": "native-echo:\n\techo \"next: sim-test\"\n",
     }
-    UI_SCRIPT = '#!/bin/sh\n"$2" -project native/Tally.xcodeproj -scheme Tally\n'
+    UI_SCRIPT = ('#!/bin/sh\nsim_test=$2\n'
+                 'hold() {\n  (cd native && "$sim_test" --device duo --hold -- "$@")\n}\n'
+                 'hold -project Tally.xcodeproj -scheme Tally\n')
 
-    def own_target(self, name):
+    def own_target(self, name, script=UI_SCRIPT):
         """The starter whose iphone.yml runs `make <name>`, with that target of OWN_TARGETS in its Makefile."""
         repo = self.route((self.SLOW_RUN, "        run: make %s\n" % name))
-        repo.write("scripts/native_ui_run.sh", self.UI_SCRIPT)
+        repo.write("scripts/native_ui_run.sh", script)
         return self.edit(repo, "Makefile", "phone:\n", self.OWN_TARGETS[name] + "\nphone:\n")
 
     def route_line(self, repo):
@@ -1395,6 +1397,10 @@ class Ios(unittest.TestCase):
                 self.assertTrue(line.startswith("github route: warning - "), line)
         with self.subTest(case="a target of the repo that only names a tool"):
             line = self.route_line(self.own_target("native-echo"))
+            self.assertTrue(line.startswith("github route: warning - "), line)
+        with self.subTest(case="a script that only echoes the tool it was given"):
+            echoed = self.UI_SCRIPT.replace('"$sim_test"', 'echo "$sim_test"')
+            line = self.route_line(self.own_target("native-ui", echoed))
             self.assertTrue(line.startswith("github route: warning - "), line)
         with self.subTest(case="no such workflow"):
             line = self.route_line(self.ios_flow_only())
