@@ -29,23 +29,26 @@ The ask. Owner, 2026-11-25 10:02 CST: that rule, as prose. Owner, 2026-12-07 18:
 pland refute round before being asked to me?" They had not. Owner, 2026-12-17 10:14 CST: "wait this hasn't been landed yet?
 land it then?" The last ask is the go for the guard below.
 
-Owner, 2026-12-30 19:48 CST: the whole process runs before he sees a question, so his time goes to his pick and not to
-finding options. His words: "that whole process done ahead of time". Ruling `own-question-process-done-ahead` (waiting-page
-card 1478). The ruling covers every question to him, in the question box and on the page, before he sees it.
+Owner, 2026-12-30 19:48 CST: he wants the whole process done before he sees a question, so his time goes to his pick and
+not to finding options. His words: "that whole process done ahead of time" (ruling `own-question-process-done-ahead`,
+waiting-page card 1478). The ruling covers every question to him, in the question box and on the page. It rules five points:
 
-Mechanics (how a session meets the ruling; not ruled). In this order:
+- Count real cases, and refute and work through the question, before he sees it.
+- Offer only strong options, each one able to be the pick. No options for the sake of options.
+- Ask far more yes/no questions and combination questions (multi-tick cards).
+- Split a complex question into several yes/no questions.
+- Do all of this before he sees the question, every time.
 
-1. Count first. When the question rests on how things behave, count real cases. The count goes on the card as a
-   `Based on (measured): <the count, and the file or command it came from>` line.
-2. Keep only real options. Each option could really be the pick. Drop filler: no option that only fills a list.
-3. Shape the question. Ask yes or no where it allows. Use a multi-tick card where options can all be done together.
-   Split a complex question into several yes/no cards, one decision each. The form of each card is decision
-   `question-form`.
+Not ruled: the mechanics a session uses to meet the ruling. In this order:
+
+1. Count. The count goes on the card as a `Based on (measured): <the count, and the file or command it came from>` line.
+2. Keep only options that could be the pick.
+3. Shape the question. The form of each card is decision `question-form`.
 4. The reader reads the finished question, its options and its lean, word for word, and nothing else, before he sees
-   it. The reader is the consultant when one is reachable, else one refuter (the paragraph above). A refuter runs the
+   it. The reader is the consultant when one is reachable, else one refuter (rule `consult-before-ask`, first paragraph of this section). A refuter runs the
    model that decision `agent-model-cap` sets. The guard below still checks the cite.
 5. On a `revise` or `refuted` verdict, the session fixes the question or drops it before he sees it. A clash goes to
-   the orchestrator, as the paragraph above says.
+   the orchestrator, and to the owner when it stakes a rule, money or an act that cannot be undone (section "The ruling").
 
 The lean is the session's recommendation. His pick is his answer.
 
