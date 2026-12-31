@@ -1712,6 +1712,8 @@ button.afile { padding: 0; border: 0; background: none; font: inherit; font-weig
 span.afile > .an { color: var(--muted); }
 .afiles span.afile > .an { text-decoration: none; }
 .afiles .afile .fs { color: var(--muted); font-size: 14px; font-weight: 400; }
+button.afile[aria-busy="true"] { cursor: progress; }
+.afiles .afile[aria-busy="true"]::after { content: "Reading…"; color: var(--muted); font-size: 14px; font-weight: 400; }
 /* A folded line is one press, so its files are shown, not linked. The open card links them. */
 .frow .ffiles { grid-column: 2; grid-row: 3; display: flex; align-items: center; gap: 4px 8px; min-width: 0; overflow: hidden; font-size: 14px; color: var(--muted); }
 .frow .ffiles img { flex: none; width: 32px; height: 32px; border-radius: 6px; object-fit: cover; object-position: top; border: 1px solid var(--line); }
@@ -5263,7 +5265,7 @@ const fileMax = () => (hostConfig() && hostConfig().fileMax) || FILE_MAX;
    unknown bytes would run beside the device key, so those only download. */
 const HOST_FILE_ID = /^[0-9a-f]{40}$/;
 const PIC_TYPE = /^image\/(png|jpeg|gif|webp|avif|bmp|heic|heif)$/;
-const TAB_TYPE = /^(application\/pdf|video\/[a-z0-9.+-]+)$/;
+const TAB_TYPE = /^(application\/pdf|video\/[a-z0-9.-]+)$/;
 const TEXT_TYPE = /^(text\/(csv|markdown|plain)|application\/json)$/;
 const fileReadable = (f) => !hostConfig() || HOST_FILE_ID.test(f.id || "");
 const fileIsPic = (f) => fileKind(f) === "image" && fileReadable(f) && (!hostConfig() || PIC_TYPE.test(f.type || ""));
@@ -5293,10 +5295,19 @@ function showPicture(img, f, fail, then = () => {}) {
   else readFileUrl(f).then(set, fail);
 }
 /* A press on a hosted file that is not a picture. A PDF, video or text file opens in a new tab: the window opens in the press itself, before the
-   read, or the browser blocks it. Any other file downloads. */
+   read, or the browser blocks it. Any other file downloads, as does a video this browser cannot play. */
+const opensTab = (f) => TEXT_TYPE.test(f.type) || (TAB_TYPE.test(f.type) && (f.type === "application/pdf" || !!document.createElement("video").canPlayType(f.type)));
+// The files being read after a press. A redraw keeps their mark, and a second press does nothing.
+const fileBusy = new Set();
+function markBusy(id, on) {
+  if (on) fileBusy.add(id); else fileBusy.delete(id);
+  document.querySelectorAll('button.afile[data-file="' + id + '"]').forEach((b) => (on ? b.setAttribute("aria-busy", "true") : b.removeAttribute("aria-busy")));
+}
 async function openFile(f) {
-  const win = TAB_TYPE.test(f.type) || TEXT_TYPE.test(f.type) ? window.open("", "_blank") : null;
-  if (win) win.opener = null;
+  if (fileBusy.has(f.id)) return;
+  const win = opensTab(f) ? window.open("", "_blank") : null;
+  if (win) { win.opener = null; win.document.body.textContent = "Reading " + f.name + "…"; }
+  markBusy(f.id, true);
   try {
     const url = await readFileUrl(f);
     if (win) win.location.replace(url);
@@ -5304,7 +5315,7 @@ async function openFile(f) {
   } catch (e) {
     const said = f.name + " could not be read.";
     if (win && !win.closed) win.document.body.textContent = said; else alert(said);
-  }
+  } finally { markBusy(f.id, false); }
 }
 // The hosted page's stand-in for the artifact's assets capability, with the same errors.
 const hostAssets = {
@@ -5695,8 +5706,7 @@ function askFiles(a) {
   const link = (f) => {
     if (!hostConfig()) return h("a", { class: "afile", href: fileUrl(f.id), target: "_blank", rel: "noopener" }, inside(f, ", opens in a new tab"));
     if (!fileReadable(f)) return h("span", { class: "afile" }, inside(f));
-    const tab = TAB_TYPE.test(f.type) || TEXT_TYPE.test(f.type);
-    return h("button", { class: "afile", type: "button", onclick: () => openFile(f) }, inside(f, tab ? ", opens in a new tab" : ", downloads"));
+    return h("button", { class: "afile", type: "button", "data-file": f.id, "aria-busy": fileBusy.has(f.id) ? "true" : null, onclick: () => openFile(f) }, inside(f, opensTab(f) ? ", opens in a new tab" : ", downloads"));
   };
   return h("ul", { class: "afiles", "aria-label": "Files" }, files.map((f) => {
     if (!fileIsPic(f)) return h("li", {}, link(f));
