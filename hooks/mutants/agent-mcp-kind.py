@@ -36,7 +36,7 @@ ROWS = [
      'if (tool in AGENT_ONLY_MATCHED_TOOLS or tool == TERMINAL_RUN_TOOL) and not payload.get("agent_id"):',
      'guard', "the session's stash in a terminal is refused"),
     ('agent-mcp-kind: a read that returns a credential passes',
-     'return AGENT_SECRET_REASON',
+     'return AGENT_REFUSED_READ_REASON',
      'return ""',
      'guard', "an agent's mcp__an-unlisted-server__get_connection_string call is refused"),
     ('agent-mcp-kind: a terminal call that names no folder passes',

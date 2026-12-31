@@ -6,7 +6,7 @@ for every other MCP call of an agent. Both read `judgment`, and the lists it rea
 Rule index:
   agent-mcp-kind       deny. A call by an agent (the payload carries a non-empty agent_id) to an MCP tool that is neither
                        a read nor an act on shared_names.AGENT_ACTS, or is on AGENT_CARD_TOOLS, judged on the name as sent. Also a read whose
-                       short name is on AGENT_SECRET_READS, and a terminal run that names no absolute cwd. The claude-code-remote
+                       short name is on AGENT_REFUSED_READS, and a terminal run that names no absolute cwd. The claude-code-remote
                        outward tools stay with agent-no-remote-tools. The session's own call passes. Judged before
                        agent-no-mcp-tools. An override lifts the guard's refusal. None lifts the mod's (`mod_ask`).
 """
@@ -20,7 +20,7 @@ import guard_core
 from guard_core import HOOKS_HOME as _HERE
 from shared_names import (
     AGENT_ACTS, AGENT_BATCH_TOOL, AGENT_CARD_TOOLS, AGENT_READ_COMPOUND, AGENT_READ_NAMES, AGENT_READ_SHAPE, AGENT_REFUSED_ACTIONS,
-    AGENT_SECRET_READS, REMOTE_OUTWARD_TOOLS, TERMINAL_RUN_TOOL, install_root,
+    AGENT_REFUSED_READS, REMOTE_OUTWARD_TOOLS, TERMINAL_RUN_TOOL, install_root,
 )
 
 AGENT_MCP_REASON = (
@@ -29,7 +29,7 @@ AGENT_MCP_REASON = (
     "(decision agent-no-remote-tools, an agent reads and the session makes the other calls)"
 )
 
-AGENT_SECRET_REASON = (
+AGENT_REFUSED_READ_REASON = (
     "An agent may not make this call: its name has the shape of a read, and it returns a credential. Put the need in "
     "your report, and the session that spawned you makes the call if it must be made. "
     "(decision agent-no-remote-tools, an agent reads no secret)"
@@ -72,8 +72,8 @@ def judgment(tool: str, tool_input) -> str:
     tool (rule agent-no-remote-tools), are not judged here."""
     if not tool.startswith("mcp__") or tool in REMOTE_OUTWARD_TOOLS:
         return ""
-    if tool.rpartition("__")[2] in AGENT_SECRET_READS:
-        return AGENT_SECRET_REASON
+    if tool.rpartition("__")[2] in AGENT_REFUSED_READS:
+        return AGENT_REFUSED_READ_REASON
     if tool == TERMINAL_RUN_TOOL:
         cwd = tool_input.get("cwd") if isinstance(tool_input, dict) else None
         if not isinstance(cwd, str) or not os.path.isabs(os.path.expanduser(cwd)):
