@@ -833,8 +833,9 @@
     },
     "building-no-unasked-privacy-work": {
       "mechanism": {
-        "kind": "unmechanized",
-        "reason": "A check would have to tell privacy work the owner asked for from privacy work a session raised itself, in a reply, a brief, a plan or an agent report. The privacy judge (hooks/privacy_stance.py) does not look for it yet."
+        "kind": "check",
+        "ref": "hooks/privacy_stance.py",
+        "test": "hooks/test_call_judge.py::case_unasked_privacy_work_reaches_the_judges"
       }
     },
     "building-comments-say-why": {
