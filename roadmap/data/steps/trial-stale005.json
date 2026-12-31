@@ -1,7 +1,7 @@
 {
  "id": "trial-stale005",
  "title": "Verdict on the STALE005 exit test (decision claims-carry-backing)",
- "status": "todo",
+ "status": "blocked",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "owner": "triage",
@@ -10,5 +10,8 @@
  "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
  "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
  "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
- "updatedAt": "2026-12-31T00:47:00-06:00"
+ "updatedAt": "2026-12-31T01:32:00-06:00",
+ "wait": {
+  "who": "owner"
+ }
 }
