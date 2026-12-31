@@ -2152,11 +2152,11 @@ jobs:
         run: python3 hooks/test_mail.py
 
       - name: Session-state writer suite
-        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_state.py ')) }}
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_session_state.py ')) }}
         run: python3 hooks/test_session_state.py
 
       - name: Session-state sweep suite
-        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' janitor/test_session_state_sweep.py ')) }}
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' janitor/test_session_state_sweep.py ')) }}
         run: python3 janitor/test_session_state_sweep.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
