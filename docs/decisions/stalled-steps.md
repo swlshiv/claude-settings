@@ -10,7 +10,7 @@ A step also stayed `doing` after its pull request merged, and a merge alone does
 
 ### Each pull request says done or what is left
 
-Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once." Accepted loss: "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open." The build plan is `docs/plans/steps-say-what-is-left.md`. Nothing in this section is built.
+Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once." Accepted loss: "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open." The build plan is `docs/plans/steps-say-what-is-left.md`. Built: the line reader (`skills/roadmap/step_line.py`) and `settle` in `skills/roadmap/build.py`, which nothing calls yet. The rest is not built.
 
 **The line.** A pull request body holds one or more of these lines. The lane brief prints the exact `Step: <id>` to use.
 
@@ -33,7 +33,7 @@ The word after `left` says who holds the rest. A `left session` step also stays 
 
 A roadmap that cannot be read prints unknown and refuses nothing. A repo with no roadmap has no check. A pull request that combines lanes carries their lines. The reviewer compares each line with the step's text and its done check. A false `done` is a finding.
 
-**The close.** The page writer's next export commit files each merged line on its step. No CI job writes a step: the roadmap has one writer (decision `session-tiers`). A `done` line sets `done` and writes `Done check green on main: #N` on the step. A feel step that owes a device trial does not close on it: it reads `blocked` until the trial (decision `feel-fix-waits-device-check`). A `left` line sets the status above. The page writer closes a `blocked` step when the owner's answer or the trial result finishes it. A step with `parts` closes when every part is done and it holds no wait. A merged pull request with no valid line closes nothing and is listed. A failed GitHub read changes nothing, and the next run reads the same pull requests again. A step of another repo closes by hand.
+**The close.** The page writer's next export commit files each merged line on its step. No CI job writes a step: the roadmap has one writer (decision `session-tiers`). A `done` line sets `done` and writes `Done check green on main: #N` on the step. A feel step that owes a device trial does not close on it: it reads `blocked` until the trial (decision `feel-fix-waits-device-check`). A `left` line sets the status above. The page writer closes a `blocked` step when the owner's answer or the trial result finishes it. A step with `parts` closes when every part is done, at least one of them through this close, and it holds no wait. A `left` line beats a `done` line in the same body, and a body with a malformed line closes no step. A merged pull request with no valid line closes nothing and is listed. A failed GitHub read changes nothing, and the next run reads the same pull requests again. A step of another repo closes by hand.
 
 **Doing.** A step reads `doing` while an open pull request has a `Step:` line for it. No step file stores it, and a stored `doing` with no such pull request reads `todo`. A lease or a session tag alone does not make a step read `doing`.
 
@@ -57,7 +57,7 @@ A roadmap that cannot be read prints unknown and refuses nothing. A repo with no
 - The Status tab lists the stalled steps and the waiting items whose lane is gone, under Work in progress. A mark by that heading counts the stalled steps.
 - `lint/report_guard.py` holds triage's Stop while stalled entries stand. The first Stop with entries refuses unless an owner override is live. A Stop after a refusal (`stop_hook_active`) is released when Input Needed names every stalled id and item n, or when an owner override is live. A held Stop ends with the report's correction tail (`CORRECTION_TAIL`), which `emit_stop` adds. A build run through `verdict` is read from the log file `verdict` printed. A verdict-run build whose log is missing or unreadable is skipped, and older entries stand.
 - Owed, not built: `build.py` does not yet read `doing` from open pull requests. It still reads the typed status.
-- Owed, not built: the line, its refusal, the close and the backlog pass, above. The status drift row must then stop reading any merged proof as done.
+- Owed, not built: the line's refusal, a caller for the close and the backlog pass, above. The status drift row must then stop reading any merged proof as done.
 
 ## Coordinator rulings
 
