@@ -174,7 +174,7 @@ with the owner's words after it. The owner's words hold a letter or digit and no
 `<owner words>` is refused. Rule `lane-one-topic` also reads a lane `create_session` prompt. Its `Lane brief:` line must be the first
 line after the Grant line, and must name a step and a Topic. A `send_message` brief is judged against the
 target's work (owner chat, 2026-11-10 13:19 CST, "B is good", page item 495 a; `session-tiers`). A start with
-no `Lane brief:` line is not a lane start, so no lane-start rule judges it. An owner override lifts it; it is not one of the role and model guards
+no `Lane brief:` line is not a lane start, so this rule does not judge it. An owner override lifts it; it is not one of the role and model guards
 that only a typed override lifts (decision `owner-override`; owner, 2026-10-30 16:25 CDT, in chat to lane-effort-medium (session_013NEJL28Sky6HBLLehmziKH), pick a: liftable). `LANE_EFFORT` in `hooks/shared_names.py` is the one
 value; `lint/check_agent_models.py` fails when the lane row's effort cell does not start with it.
 
@@ -190,8 +190,11 @@ repo comes from the `source_url` owner and name (`lane_source_repo`). No rule re
 that repo differs from the checkout's. Lane-step-dup reads the step lease only when the two match (`_step_lease_hit` in `hooks/guard_merge.py`). A `source_url` with no GitHub owner and name leaves
 lane-step-dup no repo, so it refuses the start as unknown (`hooks/guard_merge.py` `step_dup_hit`). Tags are not read for a start's lane status (`session-tiers`, lane one topic).
 
-The guard does not refuse: a start with tags and no `Lane brief:` line, since it is no lane start
-(`hooks/shared_names.py` `is_lane_create_session`); a `source_url` that names another repo than the checkout's;
+The guard refuses a start with no `Lane brief:` line unless it is a standing role's or says it is no lane
+(`lane-start-no-brief-line`), and a start that gives the lane's merge to another session
+(`lane-start-merge-away`), both in decision `lane-brief-from-step`.
+
+The guard does not refuse: a `source_url` that names another repo than the checkout's;
 a tag that disagrees with the brief; a second step or repo tag (`hooks/own_session.py` `created_sessions`); a send
 to a session the sender created, whatever its repo (`hooks/guard_merge.py` `target_roster_hit`).
 
@@ -243,8 +246,8 @@ open `Lane <branch slug>:` is removed. `bin/lane-start` prints a cloud title as 
 still its branch slug (rule `git-slug-then-claim-number`). Known gap: `bin/lane-start` no longer refuses a slug with an
 underscore or a capital.
 
-**The lane start in one pass.** A lane start is judged by its five rules together (`lane-one-topic`,
-`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-start-settings`)
+**The lane start in one pass.** A lane start is judged by its rules together (`lane-one-topic`,
+`brief-ids-in-roster`, `agent-model-floor`, `lane-effort-pin`, `lane-start-settings`, `lane-start-merge-away`)
 and refused once: the reason opens with `N lane-start rules broken:` and lists each rule with its own
 remedy. One broken rule keeps its own refusal. An override names one rule and lifts only that one; the call then
 goes on to the rules still broken. `bin/lane-start <slug> <topic> <grant-line> <brief-file>` prints the start's fields

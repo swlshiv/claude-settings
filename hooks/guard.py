@@ -508,7 +508,8 @@ Other tools, in `judge` order:
                        A `create_session` call that is a lane start, from a session, is judged by every lane-start rule
                        at once, in this order: lane-one-topic, brief-ids-in-roster, agent-model-floor,
                        lane-effort-pin, lane-start-settings, then lane-step-dup
-                       part one (`lane_start_hits`). The open-pull-request part of lane-step-dup stays a rule of its own.
+                       part one, then lane-start-merge-away (`lane_start_hits`). A start that is no lane is judged here by
+                       lane-start-no-brief-line and lane-start-merge-away (hooks/guard_lane_start.py). The open-pull-request part of lane-step-dup stays a rule of its own.
                        It is refused once, under the first broken rule's name. With two or more broken, the reason
                        opens with `N lane-start rules broken:` and lists each as `<rule>: <remedy>`, each remedy
                        unchanged; with one, the reason is that rule's own. An override names one rule: it lifts
@@ -2460,14 +2461,15 @@ def judge(payload) -> None:
     if archived:
         refuse(tool, "deny", "lane-closes-after-records", archived[1], archived[0])
 
-    # A lane start (a create_session with a Lane brief line, made by a session) is judged by every lane-start rule at once and
-    # refused once, with each broken rule listed (lane_start_hits, refuse_lane_start). An agent's lane start is refused
-    # by agent-no-remote-tools (8b) after the two brief rules, as every agent's create_session is.
-    lane_start = is_lane_create_session(tool, tool_input) and not (payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS)
-    if lane_start:
+    # A session's create_session is judged by the lane-start rules at once and refused once, with each broken rule listed
+    # (lane_start_hits, refuse_lane_start). A lane start (a Lane brief line) is judged by all of them, another start by the
+    # two prompt rules alone. An agent's create_session is refused by agent-no-remote-tools (8b) after the two brief rules.
+    session_start = not (payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS)
+    lane_start = session_start and is_lane_create_session(tool, tool_input)
+    if session_start:
         refuse_lane_start(tool, lane_start_hits(tool, tool_input, cwd, trust_transcript if isinstance(trust_transcript, str) else "",
                                                 session_id=str(payload.get("session_id") or "")))
-    else:
+    if not lane_start:
         # A lane brief for a topic the target lane does not hold (rule lane-one-topic).
         briefed = brief_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if briefed:

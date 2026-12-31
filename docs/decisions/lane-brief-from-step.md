@@ -40,7 +40,7 @@ Part 1, the brief tool `brief_from_step` (on main, `skills/project-ops/scripts/b
 
 The lines below are the build design's reading of it, not his words:
 
-- A start is never refused because a brief was typed by hand, is short, or names no step, except the two lane-start refusals below. A missing part is noted inside a brief that has a `Step:` or `PR:` line (`Step: none` too). A brief with no such line gets nothing added.
+- A start is never refused because a brief was typed by hand, is short, or names no step, except the two cloud-start refusals below. A missing part is noted inside a brief that has a `Step:` or `PR:` line (`Step: none` too). A brief with no such line gets nothing added.
 - Where a start cannot be changed, such as an agent inside a workflow, the new agent is told to fetch the parts.
 - The refusals that are live on a brief stay, such as the one on destructive git.
 - Built for Agent, Task, create_session and lane starts: `fill_brief` in `hooks/guard_inject.py`, cases `fill_*` in `hooks/test_guard_inject.py`. A typed brief with a `Step:` or `PR:` line gets the parts it lacks. The fill runs after the rules judge the call, so a call that an override lets through gets no fill. A fill that a brief check would refuse gives way to a note that names the `bin/brief` command, and one that would change a marker is dropped. A cloud session gets no role lines. `Grant:` lines are left out. A `PR:` line names no tests.
@@ -51,7 +51,13 @@ The lines below are the build design's reading of it, not his words:
 
 owner, 2026-12-30 23:01 CST: a lane start is refused when it has no `Lane brief:` line, or when a sentence in it hands the lane's merge to another session. He typed, quoting that cost: "which is correct/fine."
 
-This narrows option d for those two cases only. Every other start keeps option d's rule. Not built yet.
+This narrows option d for those two cases only. Every other start keeps option d's rule.
+
+Built for `create_session` only, in `hooks/guard_lane_start.py`; a desktop start is judged by neither. The lines below are the build's reading of it, not his words:
+
+- `lane-start-no-brief-line` refuses a start whose first non-blank line after any `Grant:` lines is no `Lane brief:` line. Two starts are no lane and pass: a standing role's, which opens with its template's role line (`STANDING_ROLE_BRIEF_LINES` in `hooks/shared_names.py`), and one that opens `Not a lane:` and holds the line `Push to: none`. A `Lane brief:` line lower down stays under `lane-one-topic`.
+- `lane-start-merge-away` refuses a sentence that gives the lane's merge to another session, matched by its shape (`_MERGE_AWAY`). Fences, quotes and blockquotes are not read. A sentence about a refusal of the merge tool is not read either. A wording outside those shapes passes.
+- A lane start with a brief line gets the branch switch, lease, mail and merges-its-own-PR lines it lacks (`fill_lane_lines` in `hooks/guard_inject.py`).
 
 Part 2, the brief check `brief_rulings`, is not on main. PR 3262 built it and was closed unmerged.
 

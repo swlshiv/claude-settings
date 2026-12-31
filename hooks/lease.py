@@ -579,6 +579,24 @@ def after_merge(repo, remote, holder, branch, merged):
     return failed
 
 
+def branch_line(repo, remote, name):
+    """The one line a take of the step lease `name` prints when the checkout is on no lane branch, else None. A lane branch
+    is `lane/<x>`, the slug of this step, or the slug of another live step lease, since one lane may take several. Never
+    raises: the line only tells."""
+    slug = name[len(shared_names.step_lease_name("")):]
+    try:
+        _, branch, _ = _git(repo, ["symbolic-ref", "--short", "-q", "HEAD"])
+        if branch.startswith("lane/") or branch in shared_names.lane_head_refs(slug):
+            return None
+        if branch and "/" not in branch:
+            other = shared_names.step_lease_name(branch)
+            if other in tips(repo, remote, other):
+                return None
+    except Exception:
+        return None
+    return "this checkout is on no lane branch: run `git switch -c lane/%s` (`git switch lane/%s` when it exists)" % (slug, slug)
+
+
 def step_list(repo, remote, own=None):
     """One line per live step lease other than `own`: slug, topic, holder, age. [] when there is none. A read that fails gives one
     `unknown` line and never raises: the list only tells, so it must not change the caller's result."""
@@ -901,6 +919,8 @@ def main(argv=None):
         others = []
         if args.name.startswith(shared_names.step_lease_name("")):
             others = step_list(args.repo_dir, args.remote, args.name)
+            on_no_lane = branch_line(args.repo_dir, args.remote, args.name)
+            others += [on_no_lane] if on_no_lane else []
         for line in _role_lines(args.name) + mail_lines + (_bullet(*paths[:2]) if paths else []) + others:
             encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
             print(line.encode(encoding, "replace").decode(encoding))

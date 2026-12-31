@@ -421,6 +421,12 @@ LANE_MODEL = "sonnet"
 # The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
 LANE_BRIEF_MARKER = "Lane brief:"
 LANE_SOURCE_HOST = "https://github.com/"
+# How the first line of each standing role's own brief template opens (skills/project-ops/templates/brief-<role>.md:
+# coordinator, triage, consultant, arbiter), and the first line of a start that is no lane, which needs the Push line
+# (rule lane-start-no-brief-line).
+STANDING_ROLE_BRIEF_LINES = ("Coordinator brief:", "Triage brief:", "Consultant brief:", "Arbiter brief:")
+NOT_A_LANE_MARKER = "Not a lane:"
+NOT_A_LANE_PUSH_LINE = "Push to: none"
 # The brief line as the guard reads it: a markdown lead (a heading, bold, a quote) may open it, and the marker has no case.
 # The one home of both patterns; guard_merge keeps them under its older names.
 MARKDOWN_LEAD = r"[#*_>\s]*"
@@ -438,15 +444,24 @@ BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Re
 
 def lane_brief_first_line(tool_input: dict[str, Any], field: str = "prompt") -> str:
     """The first non-blank line of the call's `field` text (`prompt` for a start, `message` for a send), stripped, after
-    any Grant line, when it opens the Lane brief marker (LANE_BRIEF_MARKER_LINE); else "". Only that one line is read: a
+    any Grant lines, when it opens the Lane brief marker (LANE_BRIEF_MARKER_LINE); else "". Only that one line is read: a
     marker on a later line, past a preamble line or inside a code fence reads as no brief line. Never raises."""
-    text = tool_input.get(field) if isinstance(tool_input, dict) else None
+    line = line_after_grants(tool_input.get(field) if isinstance(tool_input, dict) else None)
+    return line if LANE_BRIEF_MARKER_LINE.match(line) else ""
+
+
+# A span that quotes another's text on one line: the owner's words in quotes, or inline code.
+QUOTED_SPAN = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`')
+
+
+def line_after_grants(text) -> str:
+    """The first non-blank line of `text`, stripped, after any Grant lines; "" when there is none or `text` is no text."""
     if not isinstance(text, str):
         return ""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if lines and lines[0].startswith(LANE_GRANT_MARKER):
-        lines = lines[1:]
-    return lines[0] if lines and LANE_BRIEF_MARKER_LINE.match(lines[0]) else ""
+    for line in (line.strip() for line in text.splitlines()):
+        if line and not line.startswith(LANE_GRANT_MARKER):
+            return line
+    return ""
 
 
 def lane_brief_step(tool_input: dict[str, Any]) -> str:
@@ -528,7 +543,7 @@ def lane_switch_line(slug: str) -> str:
     return ("Before any other act, call the EnterWorktree tool with `name` set to `%s` and no `path` (when it answers that the session is already "
             "in a worktree, go on). Then run `git switch -c lane/%s` (`git switch lane/%s` when that branch already exists), "
             "then run `git branch --show-current` so its output is in the session: this lane's checkout must sit on that branch, which proves the lane "
-            "to the merge guard." % (slug, slug, slug))
+            "to the merge guard. This switch wins over the branch this session was assigned." % (slug, slug, slug))
 
 
 def lane_lease_line(lease_name: str, topic: str) -> str:

@@ -4830,15 +4830,15 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
     else:
         return None
     lines = [line.strip() for line in text.splitlines() if line.strip()] if isinstance(text, str) else []
-    grant = None
-    if lines and lines[0].startswith(LANE_GRANT_MARKER):  # a lane brief opens with the owner's Grant line; the marker line follows it
-        grant, lines = lines[0], lines[1:]
+    grants = []
+    while lines and lines[0].startswith(LANE_GRANT_MARKER):  # a lane brief opens with the owner's Grant lines; the marker line follows them
+        grants.append(lines.pop(0))
     first = lines[0] if lines else ""
     if not _BRIEF_MARKER_LINE.match(first):
         if tool not in APP_SENDS and any(_BRIEF_MARKER_LINE.match(line) for line in lines[1:]):  # a start's marker past its first line is read by no one
             return "lane start whose brief marker is not on the first line after the Grant line", BRIEF_PLACE_REASON
         return None
-    if grant is not None and not grant_line_holds_words(grant):
+    if not all(grant_line_holds_words(grant) for grant in grants):
         return "lane brief under an empty or placeholder Grant line", BRIEF_GRANT_REASON
     if tool == DESKTOP_SEND_TOOL:
         work, unread = _lease_work(tool_input.get("session_id"), cwd)
