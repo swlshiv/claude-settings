@@ -940,7 +940,7 @@ def peek(env, session_id, cwd, now, known_tip=None):
     if not tip or tip == known_tip:
         return nothing
     fetch(env)
-    slug, page = repo_slug(cwd), page_addr(cwd)
+    slug = repo_slug(cwd)
     if env.get("CLAUDE_CODE_REMOTE_SESSION_ID"):
         addrs, shared = own_addrs(session_id, cwd, env), None
     else:
