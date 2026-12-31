@@ -1,0 +1,1 @@
+- untaken-told-twice: after a failed untaken-request read, `mail wait` empties its told ids, so the sender can be told of the same request again (PR 6167, `read_untaken` in `hooks/mail.py`; decision `session-messages`). Seen: 2026-12-30 x1
