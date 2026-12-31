@@ -4,9 +4,19 @@ A valid override that lifts a refusal prints one PreToolUse JSON object: hookSpe
 names the lifted rule and says override, and there is no permissionDecision, so the normal permission flow runs.
 hooks/guard_core.py refuse() prints it. An allow that rewrites a spawn's prompt prints an object with no permissionDecision
 either: rewrite_block reads it. The guard tests (tests/guard/) and the hook tests (hooks/test_*.py) import these readers.
-Nothing copies them.
+Nothing copies them. lease_listing reads the notice an allowed lane start prints.
 """
 import json
+import re
+
+# The lines of hooks/lease.py step_list, joined by one space as the allow path prints them, else one of the two `unknown`
+# lines alone (step_list's, and hooks/guard_edit_lease.py _lane_start's). The fields cannot reach past their own line, so
+# text before or after the listing fails the full match.
+_LEASE_LINE = r"live step lease: [^,]+, topic (?:(?!, held by ).)*, held by [^,]*, (?:\d+[mhd] old|age unknown)"
+_LEASE_LISTING = re.compile(
+    r"%s(?: %s)*|live step leases: unknown \(.*\)"
+    r"|Live step leases of (?:the lane's repo|\S+): unknown, this call is not made from a checkout of it\."
+    % (_LEASE_LINE, _LEASE_LINE))
 
 
 def context_block(text):
@@ -40,6 +50,14 @@ def rewrite_block(text):
     if "permissionDecision" in block or not isinstance(block.get("updatedInput"), dict):
         return None
     return block
+
+
+def lease_listing(text):
+    """True when `text` is the one object an allowed lane start prints and holds nothing but the live step leases: no other
+    context, no permissionDecision, no other key. The harness reads it as an allow."""
+    block = context_block(text)
+    return (block is not None and set(block) == {"hookEventName", "additionalContext"} and set(json.loads(text)) == {"hookSpecificOutput"}
+            and _LEASE_LISTING.fullmatch(block["additionalContext"]) is not None)
 
 
 def names_lift(text, rule):
