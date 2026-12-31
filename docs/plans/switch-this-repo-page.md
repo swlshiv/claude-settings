@@ -21,7 +21,7 @@ This plan's own aim, not a ruling: no answer he saved on the old page is lost, a
 
 ## Premises
 
-- The deployed program (commit 5c46078c, deployed 16:12 CST Dec 27, 2026) has the mark-based sends (`takesSends`), `SEND_ONLY_ADDRS` and `/repos`. Its three `READ_` names are set. It does not yet stream `GET /status`. The switch needs one more deploy for that, on his grant (His acts, step 3). Read.
+- The deployed program (Worker version f9dedf1e-2100-4b07-8de2-22c2cceb580e, deployed 15:04 CST Dec 30, 2026, files of commit 144fc8dd3b) has the mark-based sends (`takesSends`), `SEND_ONLY_ADDRS`, `/repos` and the streamed `GET /status`. Its three `READ_` names are set. Before it, the program of commit 5c46078c (deployed 16:12 CST Dec 27, 2026) did not stream `GET /status`. Read. Its CPU figures are under "Live test" below. Measured.
 - With `SEND_ONLY_ADDRS = "*"`, a repo sends only when its record-branch mark is `hosted: true` (`takesSends`, `skills/waiting-page/host/core.mjs`, line 281). A deploy with `*` opens no Send. Read.
 - The old page's `noSends()` reads only `feed.takesSends` (`skills/waiting-page/page.html`, line 1932). It does not read the page's own mark. Build step A1 changes that. Read.
 - Setting `hosted: true` in the old page's `meta/page` freezes the old Send. The export then carries the answers, the mark and the view in one commit. Its push opens the new Send. Read.
@@ -117,11 +117,11 @@ Order: A1, then A4, since both edit `skills/waiting-page/tests/page.test.mjs`. A
 
 Gate: A1 to A5 are on stable, and so is the page-check command: `stale_pages.py --store` and `roadmap/build.py --items-from` (both on `lane/page-checks-read-git`, merged into this lane).
 
-### His acts, two messages and one paste
+### His acts: deploy pastes and typed messages
 
 1. The first paste, given at 06:46 CST Dec 25, 2026. It deploys the program, then sets the three `READ_` secrets in one `wrangler secret bulk` call, so the settings are never half set. Run at 11:23 CST Dec 25, 2026: commit cfa6f660, and "3 secrets successfully created". `SEND_ONLY_ADDRS` is still the test address.
-2. Two typed messages. The first is given (15:38 CST Dec 27, 2026): the Q3 reword, the second deploy, and degen's switch as the test. The second is his word for claude-settings' own switch. The test passed on 2026-12-27 (`docs/plans/degen-page-switch.md`).
-3. Done at 16:12 CST Dec 27, 2026: the second deploy, his paste. It carries A4's settings. Until the mark is set, it opens no Send for claude-settings. One more deploy of his is needed: the streamed `GET /status`. It waits for his grant. After it, and before his yes to the switch, he opens claude-settings' Status tab on the hosted page, where Send is still off. A session reads Cloudflare's CPU figure for that minute. Pass: the lists draw and no request is refused.
+2. Two typed messages. The first is given (15:38 CST Dec 27, 2026): the Q3 reword, the second deploy, and degen's switch as the test. The second is his word for claude-settings' own switch. On 2026-12-30 at 17:06 CST he held it: no switch until everything is built (the page-move decision, "Order of the switches"). The test passed on 2026-12-27 (`docs/plans/degen-page-switch.md`).
+3. Done at 16:12 CST Dec 27, 2026: the second deploy, his paste. It carries A4's settings. Until the mark is set, it opens no Send for claude-settings. Done at 15:04 CST Dec 30, 2026: the third deploy, which streams `GET /status` (version f9dedf1e-2100-4b07-8de2-22c2cceb580e, files of commit 144fc8dd3b). Before his yes to the switch, he opens claude-settings' Status tab on the hosted page, where Send is still off. A session reads Cloudflare's CPU figure for that minute. Pass: the lists draw and no request is refused. The CPU figures are under "Live test" below. Whether the lists drew is not recorded here.
 
 ### Session steps, before triage starts
 
@@ -176,17 +176,24 @@ It needs one small code change: `refuse_switched` (`skills/waiting-page/export_p
 - An old tab with pre-A1 code can still send after step 8. Whether a republish reloads open tabs is unread. Step 13 catches a problem only if someone looks. Repeat step 12 the next day.
 - An answer sent from an old tab after the push reaches the old page but not git. A2 refuses that export once origin's mark is true. Triage reads it on the old page and runs `page_grant.py --fetched`, which counts it (A3). Triage then closes the item from it, so he does not send it again. How often this happens is unmeasured.
 - Between the first paste's deploy and its secret call, the program has no key. The gap is short. Unmeasured.
-- Worker CPU: `/status` passes the 6.27 MB status file on unread, against the free plan's 10 ms CPU limit. Its cost on the live host is unmeasured. On the test page 4 minutes held a request over 10 ms, up to 36 ms, and none was refused (the page-move decision, "The live test"). His acts, step 3, tests it once, before his yes.
+- Worker CPU: `/status` passes the 6.27 MB status file on unread, against the free plan's 10 ms CPU limit. Measured on the live host 2026-12-30 CST: 1.65 ms for that file. Page replies cost 8.9 to 16.2 ms each, some over 10 ms, none refused. See "Live test" below. Before the streamed read, on the test page, 4 minutes held a request over 10 ms, up to 36 ms, and none was refused (the page-move decision, "The live test").
 - After each store write, triage's record worktree is behind. Triage pulls before its next roadmap push.
 - Five answers in git are for open items. All five match their item's `lastAnswer`. Whether the live page still lists them is unknown. Step 10 decides from the live list.
 - Without the throwaway test (step 6), no send is tested before the switch.
 - His phone: whether it holds the device key and reopens the right repo (premise above).
 
+## Live test
+
+Measured 2026-12-30 CST, after the deploy of 15:04 CST that day (version f9dedf1e-2100-4b07-8de2-22c2cceb580e, files of commit 144fc8dd3b). Source: Cloudflare `workersInvocationsAdaptive`.
+
+- The claude-settings status file, 6,274,813 bytes: passed on in 1.65 ms.
+- `page.html` replies, 653,806 bytes each: 8.9 to 16.2 ms. Some are over the free plan's 10 ms limit. None was refused.
+
 ## Unread, unmeasured, unreconciled
 
 - The first paste ran at 11:23 CST Dec 25, 2026 (step 1 above). Its CPU use is in the page-move decision, "The live test".
 - A throwaway marked repo with no act by him: unread.
-- Worker CPU on the live host for the streamed 6.27 MB status and the 0.12 MB view: unmeasured.
+- Worker CPU on the live host for the 0.12 MB view: unmeasured.
 - Whether a republish reloads open tabs: unread.
 - Whether his phone holds the device key: unknown.
 - Line numbers and symbols: from cfa6f660b7. Spot checks at 71056e754d matched the names. Lines not re-read.

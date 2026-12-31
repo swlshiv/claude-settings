@@ -1,0 +1,1 @@
+- stale-pages-git-start-flake: skills/waiting-page/test_stale_pages.py failed once in the merge queue, on the first queue run of the pull request that reads a lane's branch when it recorded no step. The failing case is not named in the handoff, and the cause is unknown. Its fixture's git step has a 30 s timeout (line 130). Seen: 2026-12-30 x1

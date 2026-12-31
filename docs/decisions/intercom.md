@@ -30,6 +30,10 @@ His words, typed in lane `intercom`'s chat (the grant for free text):
 
 > "i was saying the wind down message as an example,. the intercom cna do whatever i want it to do"
 
+owner, 2026-12-30 16:52 CST, page card 1459, "No": change nothing. A resumed conversation still gets an unfiltered message through the load-time fallback.
+
+owner, 2026-12-30 16:52 CST, page card 1460, "Yes, leave it outside": intercom stays outside the SendMessage guard hooks (`agent-model-cap`, `hooks/sendmessage_state.py`). Route A calls no `SendMessage`.
+
 Departs from: decision `session-messages`, section "One route", for `/intercom` only. The mailbox stays the route for every other message.
 
 ## The rule
@@ -109,7 +113,6 @@ The cost, in short: the beat adds no process and no timer. The beat lists the st
 
 ## Open points
 
-- The SendMessage guard hooks (`agent-model-cap`, `hooks/sendmessage_state.py`). The brief asks that the design pass them. Route A calls no `SendMessage`, so those hooks do not read it. Whether that counts as routing around them is open.
 - Route B, the mailbox, is the later pick. Nothing is set for it.
 - Note `intercom-groups-nits` lists what is left open.
 

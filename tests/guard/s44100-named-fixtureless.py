@@ -26,7 +26,7 @@ NAMED_FIXTURELESS = (
     'log: one line per refusal and none for an allow',
     'log: a project config edit is allowed and noted',
     # s30130-rule9.py
-    'powershell: a backslash path survives tokenizing, a Bash one does not',
+    'powershell: a backslash path survives tokenizing, a Bash one only on Windows',
     'merge-checks: a merge tool that cannot load is unknown, and denies',
     'liveness: process_start_ms splits alive/dead/unreadable apart',
     'liveness: windows arm splits dead (error 87) from unreadable (error 5)',

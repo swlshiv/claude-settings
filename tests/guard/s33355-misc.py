@@ -15,7 +15,7 @@ LOG_CHECKS = (
      cite_unread_folders_case),
     ("merge-checks: a gh that never answers still denies, well inside the command-hook-timeout row",
      merge_hang_timeout_case),
-    ("powershell: a backslash path survives tokenizing, a Bash one does not", powershell_backslash_case),
+    ("powershell: a backslash path survives tokenizing, a Bash one only on Windows", powershell_backslash_case),
     ("wsl: a PowerShell script tag keeps its backslashes in segment_tokens", wsl_script_tag_keeps_backslash_case),
     ("wsl: a split segment keeps the PowerShell tag its script had", wsl_split_tag_keeps_backslash_case),
     ("log: an unreadable subject is allowed and noted", subject_unread_log_case),
