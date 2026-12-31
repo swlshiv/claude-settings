@@ -1523,7 +1523,27 @@ def fill_adds_only_the_parts_the_typed_text_lacks():
         hook, _, sent = fill_run(c, typed)
         return kept_first(hook, sent, typed, "typed rulings") \
             + expect(QUOTE_NOTE in added_to(sent, typed), "the ruling the typed text lacks was not added") \
-            + expect(sent.count(QUOTE_SLUG) == 1, "the ruling already typed appears %d times" % sent.count(QUOTE_SLUG))
+            + expect(sent.count(QUOTE_SLUG) == 1, "the ruling already typed appears %d times" % sent.count(QUOTE_SLUG)) \
+            + short_quote_problems()
+
+
+def short_quote_problems():
+    """A short quote that the typed text holds as a plain word is still added. A typed whole ruling line, or the
+    ruling's id, is not added again."""
+    line = '- r-slug: "approved" (%s, page item 1)' % fixture.AT
+    rulings = {"r-slug": fixture.entry("r-slug", step=STEP_SLUG, quote="approved")}
+    problems = []
+    for where, extra, copies in (("plain word", "The owner approved the plan.", 1), ("whole line", line, 1),
+                                 ("id", "Ruling r-slug governs.", 0)):
+        typed = TYPED + "\n" + extra
+        with Case() as c:
+            fill_case(c, rulings)
+            hook, _, sent = fill_run(c, typed)
+            problems += kept_first(hook, sent, typed, where)
+            problems += expect(STEP_TITLE in added_to(sent, typed), "%s: the step did not fill" % where)
+            found = sent.count("- r-slug:")
+            problems += expect(found == copies, "%s: the ruling line appears %d times, want %d" % (where, found, copies))
+    return problems
 
 
 @case
@@ -1554,8 +1574,9 @@ def fill_says_unknown_for_an_unreadable_ruling():
             + expect("unknown" in added.lower(), "the fill does not say the rulings are unknown")
 
 
-def pr_run(c, mode, typed, sleep=0):
-    """A builder spawn of `typed` with a stub gh first on PATH and no gh shim under HOME."""
+def pr_run(c, mode, typed, sleep=0, other_repo=""):
+    """A builder spawn of `typed` with a stub gh first on PATH and no gh shim under HOME. With `other_repo`, a
+    create_session on that repo from this checkout instead."""
     fill_case(c)
     c.git("remote", "add", "origin", "https://github.com/%s.git" % LANE_REPO)
     bin_dir, home, log = (os.path.join(c.folder, name) for name in ("bin", "home", "gh.log"))
@@ -1566,8 +1587,15 @@ def pr_run(c, mode, typed, sleep=0):
                                 "changed": "skills/project-ops/scripts/brief_from_step.py",
                                 "head": "lane/" + STEP_SLUG})
     os.chmod(os.path.join(bin_dir, "gh"), 0o755)
-    return fill_run(c, typed, cap=150, pre="import os\nfor k in ('GH_REPO', 'GH_TOKEN', 'GITHUB_TOKEN'): os.environ.pop(k, None)",
-                    PATH=bin_dir + os.pathsep + os.environ["PATH"], HOME=home)
+    pre = "import os\nfor k in ('GH_REPO', 'GH_TOKEN', 'GITHUB_TOKEN'): os.environ.pop(k, None)"
+    env = {"PATH": bin_dir + os.pathsep + os.environ["PATH"], "HOME": home}
+    if not other_repo:
+        return fill_run(c, typed, cap=150, pre=pre, **env)
+    import shared_names
+    tool_input = {"prompt": typed, "source_url": "https://github.com/" + other_repo, "title": "check"}
+    hook, err, after = guard_run(c, hook_payload(shared_names.CREATE_SESSION_TOOL, tool_input, c.transcript([]), c.repo),
+                                 pre, 150, **env)
+    return hook, err, after["prompt"]
 
 
 PR_TYPED = "PR: 7\nCheck the pruning change."
@@ -1575,13 +1603,29 @@ PR_TYPED = "PR: 7\nCheck the pruning change."
 
 @case
 def fill_pr_adds_the_changed_files_and_the_branch_step():
-    """B3. A PR line adds the changed file and the step the head branch names."""
+    """B3. A PR line adds the changed file and the step the head branch names, and on a create_session for another
+    repo, that repo's parts."""
     with Case() as c:
         hook, _, sent = pr_run(c, "ok", PR_TYPED)
         added = added_to(sent, PR_TYPED)
         return kept_first(hook, sent, PR_TYPED, "PR") \
             + expect("skills/project-ops/scripts/brief_from_step.py" in added, "the changed file was not added") \
-            + expect(STEP_TITLE in added, "the step named by the head branch was not added")
+            + expect(STEP_TITLE in added, "the step named by the head branch was not added") \
+            + other_repo_pr_problems()
+
+
+def other_repo_pr_problems():
+    """A create_session on a repo other than the checkout's gets that repo's pull request parts and the notes."""
+    with Case() as c:
+        hook, err, sent = pr_run(c, "ok", PR_TYPED, other_repo="octo/other")
+        added = added_to(sent, PR_TYPED)
+        log = os.path.join(c.folder, "gh.log")
+        read = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
+        return kept_first(hook, sent, PR_TYPED, "other repo") \
+            + expect("skills/project-ops/scripts/brief_from_step.py" in added,
+                     "the other repo's changed file was not added: %r" % err[-200:]) \
+            + expect("repos/octo/other/pulls/7" in read, "the pull request was not read from the named repo") \
+            + expect("No check line" in added, "the notes were not added")
 
 
 @case
@@ -1635,6 +1679,14 @@ def fill_notes_a_missing_push_line_with_the_safe_default():
             problems += expect(STEP_TITLE in added, "%s: the step did not fill" % where)
             problems += expect(bool(NO_PUSH.search(added)) == noted,
                                "%s: push-nothing note is %s" % (where, "missing" if noted else "added"))
+    import shared_names
+    typed = lane_prompt(TYPED)
+    with Case() as c:
+        fill_case(c)
+        sent = (c.inject(lane_call(c, shared_names.CREATE_SESSION_TOOL, typed)) or {}).get("prompt", "")
+        added = added_to(sent, typed)
+        problems += expect(STEP_TITLE in added, "lane start: the step did not fill")
+        problems += expect(not NO_PUSH.search(added), "lane start: a lane that has to push is told to push nothing")
     return problems
 
 
@@ -1705,24 +1757,50 @@ def fill_sits_between_the_typed_text_and_the_prior_work_block():
             + expect(STEP_TITLE in before, "the fill does not sit before the block")
 
 
+def spawn_spy(log):
+    """Driver code that appends the argv of each process the child starts to `log`."""
+    return ("import subprocess, json\n_init = subprocess.Popen.__init__\n"
+            "def _spy(self, args, *a, **k):\n"
+            "    open(%r, 'a').write(json.dumps([str(x) for x in args] if isinstance(args, list) else [str(args)]) + '\\n')\n"
+            "    _init(self, args, *a, **k)\n"
+            "subprocess.Popen.__init__ = _spy" % log)
+
+
+def started(log):
+    if not os.path.exists(log):
+        return []
+    with open(log, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle]
+
+
+def cloud_no_step_problems():
+    """A create_session with source_url and no Step or PR line starts what it starts with the fill taken out."""
+    import shared_names
+    seen = []
+    for off in (False, True):
+        with Case() as c:
+            fill_case(c)
+            log = os.path.join(c.folder, "procs.txt")
+            pre = spawn_spy(log) + ("\nimport guard_inject\nguard_inject.fill_brief = lambda *a: None" if off else "")
+            guard_run(c, lane_call(c, shared_names.CREATE_SESSION_TOOL, "Do the pruning task."), pre)
+            seen.append(sorted(json.dumps(p).replace(c.folder, "") for p in started(log)))
+    return expect(seen[0] == seen[1], "a cloud start with no Step or PR line starts more processes: %r, without the "
+                  "fill %r" % (seen[0], seen[1]))
+
+
 @case
 def fill_starts_no_process_for_a_brief_with_no_step_or_pr():
     """B9. Control: with no Step or PR line, the guard starts no gh and reads no record branch."""
     with Case() as c:
         fill_case(c)
         log = os.path.join(c.folder, "procs.txt")
-        pre = ("import subprocess, json\n_init = subprocess.Popen.__init__\n"
-               "def _spy(self, args, *a, **k):\n"
-               "    open(%r, 'a').write(json.dumps([str(x) for x in args] if isinstance(args, list) else [str(args)]) + '\\n')\n"
-               "    _init(self, args, *a, **k)\n"
-               "subprocess.Popen.__init__ = _spy" % log)
-        hook, _, sent = fill_run(c, "Do the pruning task.", pre=pre)
-        with open(log, encoding="utf-8") as handle:
-            procs = [json.loads(line) for line in handle]
+        hook, _, sent = fill_run(c, "Do the pruning task.", pre=spawn_spy(log))
+        procs = started(log)
         bad = [p for p in procs if os.path.basename(p[0]) == "gh" or any("roadmap" in part for part in p)]
         return kept_first(hook, sent, "Do the pruning task.", "no step") \
             + expect(any(c.tool in part for p in procs for part in p), "control: the spy saw no process") \
-            + expect(not bad, "a brief with no Step or PR line started %r" % bad[:3])
+            + expect(not bad, "a brief with no Step or PR line started %r" % bad[:3]) \
+            + cloud_no_step_problems()
 
 
 if __name__ == "__main__":
