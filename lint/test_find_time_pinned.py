@@ -463,14 +463,31 @@ class JsCategoriesTest(FinderCase):
             "execFileSync(cmd, args, { timeout: 5000 });",
             "const signal = AbortSignal.timeout(1000);",
             "const limit = { timeout: budget };",
+            # A do-while whose clock bound sits in the closing test, after the traps a scanner must pass.
+            'const note = "open /* and // and # in a string";',
+            "const doc = `",
+            "do { step(); } while (Date.now() - start < 61000);",
+            "`;",
+            "// do { step(); } while (Date.now() - start < 62000);",
+            "/* do { step(); }",
+            "   while (Date.now() - start < 63000); */",
+            "const el = <p>Don't</p>;",
+            "const start = Date.now();",
+            "do { await step(); } while (!literal() && Date.now() - start < 60000);",
+            "const bound = 60 * 1000;",
+            "do { await step(); } while (!named() && Date.now() - start < bound);",
+            "do { await step(); } while (!shared() && Date.now() - start < HANG);",
+            "do { await step(); } while (!progress() && seen.length < 64);",
         )
         self.put("tests/waits.test.js", text)
-        code, out = self.report()
+        code, out = self.report("--check")
         self.assertEqual(self.rows(out), pinned(
             "tests/waits.test.js", text,
             ("waitFor(() => ready()", "wait-cap"), ("execFileSync(cmd", "wait-cap"),
             ("AbortSignal.timeout(1000)", "wait-cap"),
+            ("!literal()", "wait-cap"), ("!named()", "wait-cap"), ("!shared()", "wait-cap"),
         ))
+        self.assertEqual(code, 0, "a wait-cap fails --check (exit %d)" % code)
 
 
 class JsCleanTest(FinderCase):
@@ -658,10 +675,29 @@ class SwiftCategoriesTest(FinderCase):
             "        XCTWaiter().wait(for: [exp], timeout: 2)",
             "        fulfillment(of: [exp], timeout: 2)",
             "    }",
+            # A repeat-while whose clock bound sits in the closing test, after the traps a scanner must pass.
+            '    let note = "open /* and // and # in a string"',
+            '    let doc = """',
+            "    repeat { step() } while Date().timeIntervalSince(start) < 61",
+            '    """',
+            "    // repeat { step() } while Date().timeIntervalSince(start) < 62",
+            "    /* repeat { step() }",
+            "       while Date().timeIntervalSince(start) < 63 */",
+            '    let lone = "don\'t"',
+            "    func testClosingBound() async {",
+            "        let started = ProcessInfo.processInfo.systemUptime",
+            "        repeat {",
+            "            await step()",
+            "        } while !literal && ProcessInfo.processInfo.systemUptime - started < 60",
+            "        let bound = 60.0",
+            "        repeat { await step() } while !named && ProcessInfo.processInfo.systemUptime - started < bound",
+            "        repeat { await step() } while !shared && ProcessInfo.processInfo.systemUptime - started < UIWait.hang",
+            "        repeat { await step() } while !progress && seen.count < 64",
+            "    }",
             "}",
         )
         self.put("Tests/WaitCapTests.swift", text)
-        code, out = self.report()
+        code, out = self.report("--check")
         self.assertEqual(self.rows(out), pinned(
             "Tests/WaitCapTests.swift", text,
             ("wait(for: [exp], timeout: 5)", "wait-cap"),
@@ -669,7 +705,9 @@ class SwiftCategoriesTest(FinderCase):
             ("waitForExistence(timeout: 3)", "ui-wait"),
             ("XCTWaiter().wait(for:", "wait-cap"),
             ("fulfillment(of:", "wait-cap"),
+            ("!literal &&", "wait-cap"), ("!named &&", "wait-cap"), ("!shared &&", "wait-cap"),
         ))
+        self.assertEqual(code, 0, "a wait-cap or a ui-wait fails --check (exit %d)" % code)
 
 
 class SwiftCleanTest(FinderCase):
