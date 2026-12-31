@@ -49,21 +49,37 @@ LANE_MERGE_AWAY_REASON = (
 _ROLE = r"(?:triage|coordinator|consultant|arbiter|parent|session)"
 _HAS_ROLE = re.compile(r"(?i)\b%s\b" % _ROLE)
 _TO_MERGE = r"(?<!whether )(?<!how )\bto\s+merge\b(?!\s+(?:origin/)?main\b)"  # merging main into a branch hands nothing off
+# Words that may stand between a role and its verb: "triage should then merge".
+_AUX = r"(?:will|shall|should|can|could|may|might|must|would|then|also)"
+_WHO = r"\b%s(?:\s+session)?(?:,\s*who)?" % _ROLE  # the role that does the next thing
+_A = r"(?:(?:the|your|a)\s+)?"
+_NOT_MAIN = r"(?!\s+(?:(?:origin/)?main|its\s+own)\b)"  # merging main, or a role's own pull request, hands nothing off
 _MERGE_AWAY = (
     # "Send questions and merge requests by mail to ..."
-    re.compile(r"(?i)\b(?:send|mail|message|file|report|pass|post|hand|give|forward)\b.*?\bmerge[- ]requests?\b"),
+    re.compile(r"(?i)\b(?:send|mail|message|file|report|pass|post|hand|give|forward|route|direct|submit)\b"
+               r".*?\bmerge[- ]requests?\b"),
+    # "merge requests go to triage"
+    re.compile(r"(?i)\bmerge[- ]requests?\s+(?:%s\s+)*(?:go|goes)\s+to\b" % _AUX),
     # "ask triage to merge it", "mail triage when it is ready to merge", "the session you ask to merge is ..."
     re.compile(r"(?i)\b(?:ask|tell|request|get|have|mail|message|send|report|ping|notify)\b(?!\s+you\b)[^,:]*?" + _TO_MERGE),
-    # "triage merges the open PR", "the coordinator, who merges it", "triage will merge": whatever it merges, bar main and
-    # a role's own pull request
-    re.compile(r"(?i)\b%s(?:\s+session)?(?:,\s*who)?\s+(?:merges|will\s+merge|merge(?=\s+(?:it|them|your|the|this)\b))\b"
-               r"(?!\s+(?:(?:origin/)?main|its\s+own)\b)" % _ROLE),
+    # "wait for triage to merge it"
+    re.compile(r"(?i)\bfor\s+%s%s\s+to\s+merge\b%s" % (_A, _ROLE, _NOT_MAIN)),
+    # "ask triage for the merge"
+    re.compile(r"(?i)\b(?:ask|tell|request|ping)\s+%s%s\b[^,:]*?\bfor\s+%smerge\b" % (_A, _ROLE, _A)),
+    # "triage merges the open PR", "triage should merge it", "triage will merge": whatever it merges
+    re.compile(r"(?i)%s(?:(?:\s+%s)+\s+merges?|\s+merges|\s+merge(?=\s+(?:it|them|your|the|this)\b))\b%s"
+               % (_WHO, _AUX, _NOT_MAIN)),
+    # "triage will handle the merge"
+    re.compile(r"(?i)%s(?:\s+%s)*\s+handles?\s+(?:(?:the|your|all)\s+)?merg(?:es?|ing)\b" % (_WHO, _AUX)),
+    # "your PR is merged by triage"
+    re.compile(r"(?i)\bmerged\s+by\s+%s%s\b" % (_A, _ROLE)),
     # "leave the merge to the coordinator"
-    re.compile(r"(?i)\b(?:leave|hand|give|pass)\b[^,:]*?\bmerg(?:e|ing)\b[^,:]*?\bto\s+(?:the\s+|your\s+)?%s\b" % _ROLE),
+    re.compile(r"(?i)\b(?:leave|hand|give|pass)\b[^,:]*?\bmerg(?:e|ing)\b[^,:]*?\bto\s+%s%s\b" % (_A, _ROLE)),
     # "hand the pull request to triage for merging"
-    re.compile(r"(?i)\bto\s+(?:the\s+|your\s+)?%s\s+for\s+(?:the\s+|a\s+)?merg(?:e|ing)\b" % _ROLE),
+    re.compile(r"(?i)\bto\s+%s%s\s+for\s+%smerg(?:e|ing)\b" % (_A, _ROLE, _A)),
 )
 _NEGATION = re.compile(r"(?i)\b(?:not|never|no)\b|n't\b")
+_CLAUSE_END = re.compile(r"(?i)[,:()]|\s-+\s|[\u2013\u2014]|\bbut\b")  # a negation before one of these says nothing after it
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
 _OWN_BLOCK = re.compile(r"\s*(?:[-*+#|]|\d+[.)])")  # a list item, a heading or a table row never continues the line above
 
@@ -89,16 +105,16 @@ def _paragraphs(prompt: str) -> list:
 
 
 def _merge_away_sentence(prompt: str) -> str:
-    """The first sentence of `prompt`'s own words (_paragraphs) that gives the lane's merge away, or "". A sentence about
-    a refusal of the merge tool is the lane template's own line on who merges then."""
+    """The first sentence of `prompt`'s own words (_paragraphs) that gives the lane's merge away, or "". A sentence that
+    says the merge tool refuses its confirm is the lane template's own line on who merges then."""
     for paragraph in _paragraphs(prompt):
         for sentence in _SENTENCE_END.split(paragraph):
-            if not _HAS_ROLE.search(sentence) or "refus" in sentence.lower():
+            if not _HAS_ROLE.search(sentence) or "refuses its confirm" in sentence:
                 continue
             for shape in _MERGE_AWAY:
                 found = shape.search(sentence)
                 # A negation in the match, or just before it in its own clause, turns the order around.
-                if found and not _NEGATION.search(sentence[:found.start()].rsplit(",", 1)[-1][-30:] + found.group(0)):
+                if found and not _NEGATION.search(_CLAUSE_END.split(sentence[:found.start()])[-1][-30:] + found.group(0)):
                     return sentence.strip()
     return ""
 

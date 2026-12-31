@@ -301,6 +301,7 @@ def _fill_target(tool, tool_input, spawn_tools):
 
 
 MERGE_OWN_LEAD = "A coordinator-started lane merges its own PR"  # the lane brief template's line, read from the template
+MERGE_OWN_WINS = " This overrides any sentence above that hands your merge to another session."  # a hand-off no rule caught
 
 
 def fill_lane_lines(payload) -> None:
@@ -330,7 +331,8 @@ def fill_lane_lines(payload) -> None:
         template = os.path.join(os.path.dirname(guard_core.lint_dir()), "skills", "project-ops", "templates", "brief.md")
         try:
             with open(template, encoding="utf-8") as handle:
-                missing.append(next(line for line in handle.read().splitlines() if line.startswith(MERGE_OWN_LEAD)))
+                line = next(line for line in handle.read().splitlines() if line.startswith(MERGE_OWN_LEAD))
+            missing.append(line + MERGE_OWN_WINS)
         except (OSError, ValueError, StopIteration) as error:
             print("brief fill: the merges-its-own-PR line was not added: %s" % type(error).__name__, file=sys.stderr)
     if not missing:

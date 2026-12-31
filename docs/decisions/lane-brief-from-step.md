@@ -58,8 +58,8 @@ This narrows option d for those two cases only. Every other start keeps option d
 Built for `create_session` only, in `hooks/guard_lane_start.py`; a desktop start is judged by neither. The lines below are the build's reading of it, not his words:
 
 - `lane-start-no-brief-line` refuses a start whose first non-blank line after any `Grant:` lines is no `Lane brief:` line. Two starts are no lane and pass: a standing role's, which opens with its template's role line (`STANDING_ROLE_BRIEF_LINES` in `hooks/shared_names.py`), and one that opens `Not a lane:` and holds the line `Push to: none`. A `Lane brief:` line lower down stays under `lane-one-topic`.
-- `lane-start-merge-away` refuses a sentence that gives the lane's merge to another session, matched by its shape (`_MERGE_AWAY`). Fences, quotes and blockquotes are not read. A sentence about a refusal of the merge tool is not read either. A wording outside those shapes passes.
-- A lane start with a brief line gets the branch switch, lease, mail and merges-its-own-PR lines it lacks (`fill_lane_lines` in `hooks/guard_inject.py`).
+- `lane-start-merge-away` refuses a sentence that gives the lane's merge to another session, matched by its shape (`_MERGE_AWAY`). Fences, quotes and blockquotes are not read. A sentence that says the merge tool refuses its confirm is not read either. A wording outside those shapes passes.
+- A lane start with a brief line gets the branch switch, lease, mail and merges-its-own-PR lines it lacks (`fill_lane_lines` in `hooks/guard_inject.py`). The added merge line says it overrides a sentence above that hands the merge away.
 
 Part 2, the brief check `brief_rulings`, is not on main. PR 3262 built it and was closed unmerged.
 
