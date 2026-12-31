@@ -356,6 +356,8 @@ JS_BOOLEAN_START = re.compile(r"!(?:0|1)")
 JS_RUN_NEXT = re.compile(r"[,;]\s*[\"']?[A-Za-z_$][\w$]*[\"']?\s*[:=]\s*")
 # A JS keyword then `-` and a number only: code after a `case "keyup":`, not a literal value.
 JS_KEYWORD_VALUE = re.compile(r"(?:return|void|typeof|throw)(?:-\d+)?")
+# After a `_pass` name only, a boolean, None or a number, with any closing marks of its code, is a flag or a count.
+PASS_CODE_VALUE = re.compile(r"(?:True|False|None|true|false|-?\d[\d_]*(?:\.\d+)?)[)\]}:,;.]*")
 MASK_VALUE = re.compile(r"[*•#]{3,}|[xX]{3,}")
 # `<placeholder words>` has no digits. A variable reference has an ALL_CAPS name, so `$Tr0ub4dor` and `${hunter2}` refuse.
 PLACEHOLDER_VALUE = re.compile(
@@ -464,9 +466,15 @@ def rest_is_prose(rest):
 
 def password_is_no_secret(found):
     """True when the value after a password word is a plain word, a mask or a placeholder, or `found` is
-    `PWD=<path>`, or a minified boolean run is code; otherwise nothing but blanks or plain prose follows the value."""
+    `PWD=<path>`, a minified boolean run is code, or a `_pass` name compares or holds a boolean, None or a number;
+    otherwise nothing but blanks or plain prose follows the value."""
     if boolean_run_is_code(found):
         return True
+    if found.group(1).lower().endswith("_pass"):
+        # A value that starts right after `=` with `=` is the second half of `==`.
+        compared = found.group(2).startswith("=") and found.string[found.start(2) - 1] == "="
+        if compared or PASS_CODE_VALUE.fullmatch(found.group(2)):
+            return True
     rest = REST_OF_LINE.match(found.string, found.end(2)).group(0)
     if rest.strip() and not rest_is_prose(rest):
         return False
