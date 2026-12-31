@@ -176,7 +176,13 @@ const ROWS = {
   "card": { name: "Thread on a card", cap: "The end of a read thread in the Ask area, unchanged. Reply and Mark unread match the strip in order, weight and side.", card: true },
 };
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-const params = () => new URLSearchParams(location.hash.slice(1));
+// The values each URL key may hold. params() returns the copy from this list, never the URL's own text, so no URL text reaches innerHTML.
+const KNOWN = { s: Object.keys(ROWS), v: ["today"], w: ["1100", "390"], t: ["light", "dark"], labels: ["off"], chrome: ["off"] };
+const params = () => {
+  const url = new URLSearchParams(location.hash.slice(1)), p = new URLSearchParams();
+  for (const [k, vals] of Object.entries(KNOWN)) { const v = vals.find((x) => x === url.get(k)); if (v) p.set(k, v); }
+  return p;
+};
 const where = (r, lab) => r.where ? `<span class="rs-where"${lab ? ' data-lab="Today: this line"' : ""}>${esc(r.where[0])}${r.where[1] ? `<span class="hometag">${esc(r.where[1])}</span>` : ""}</span>` : "";
 const form = (old) => `<form class="replyform"><label>Your reply</label><textarea rows="3" aria-label="Your reply"></textarea><div class="askrow"><p class="askhint">Send reply turns on once you type. Your pick stands. Your reply goes to ${BY}.</p><button class="btn ${old ? "quiet" : "alt"} rx" type="button" data-act="unbox"${old ? "" : ' data-lab="New: outlined"'}>Close</button><button class="btn askgo" type="button" disabled>Send reply</button></div></form>`;
 function acts(r, old, id) {
