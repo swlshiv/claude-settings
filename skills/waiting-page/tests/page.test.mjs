@@ -20705,7 +20705,7 @@ test("hosted page: a failed session is first under Sessions and gives its reason
   assert.match(broke.text, /usage or rate limit reached/i, "a failed session does not give its reason in words: " + broke.text);
   assert.doesNotMatch(broke.text, /rate_limit/, "a failed row prints the saved code");
   assert.match(odd.text, /disk gone/, "a reason the page has no words for is lost: " + odd.text);
-  const order = await page.locator("#svWip details.live > ul > li").allTextContents();
+  const order = await page.locator('#svWip details.live > h4:text-is("Sessions") + ul > li').allTextContents();
   assert.ok(order.length === 3 && order[0].includes("Lane broke dove") && order[1].includes("Lane odd crow"), "failed sessions do not come first: " + JSON.stringify(order));
   assert.ok(!busy.text.includes("rate limit"), "control: a working row holds the failed row's reason");
   assert.equal(await page.locator("#svWip li:not(.ws)").filter({ hasText: "Lane broke dove" }).locator(".fx.why").count(), 1, "the reason is not on its own line");
