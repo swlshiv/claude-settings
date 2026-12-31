@@ -1,0 +1,19 @@
+name: Boot phone simulators
+description: >
+  Creates and boots an iPhone Duo, an iPhone 18 Pro or both on a GitHub macOS runner, each on the newest available iOS
+  runtime that lists it, and writes SIM_UDID_DUO and SIM_UDID_PRO to the job's environment. Later steps find sim-test,
+  screen-check, duo-fold and compile-queue on PATH and in ~/.claude/bin, and sim-test uses the booted device with no
+  lease. It refuses outside GitHub Actions: on the owner's Mac a simulator goes through sim-test. Cost per run: three
+  simctl reads, then a create, a boot and a bootstatus per device.
+inputs:
+  devices:
+    description: "Words from duo and pro, one or both, such as `duo pro`."
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Create and boot the simulators
+      shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_ACTION_PATH']+'/../../bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
+      env:
+        DEVICES: ${{ inputs.devices }}
+      run: python3 "${{ github.action_path }}/sim_boot.py"

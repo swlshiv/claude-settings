@@ -22,8 +22,8 @@ shards, simulators on a GitHub Mac, screenshots for a session with no Mac, and s
 | Project file | A short `project.yml`, made into the `.xcodeproj` by XcodeGen. Never commit the `.xcodeproj`. | `project file` |
 | Swift language mode | 6.0 in the project, and `swift-tools-version` 6 or later in each package, with no language mode 5. | `swift 6` |
 | Lowest iOS | iOS 26, unless a phone that must run the app is older. Write the reason in the repo either way. | by hand |
-| Fast checks on every PR | CI pins the macOS image by the SDK the apps need. Today that is `macos-26` (or a larger runner of it), which holds the iOS 26.5 SDK. It runs the package tests and compiles every app on each pull request. It skips drafts and docs-only changes. A newer SDK may be on a preview image, labelled `xcode-<N>` (`ci.md`); the repo writes the SDK beside the label. An app that needs a newer SDK than any image holds adds `tools/ios-ci-exemption.json`, `{"sdk": "...", "reason": "..."}` (both non-empty strings, tracked in git), and compiles on the Mac through `make native-check`. The form waives the app compile only: the package tests and a pull-request workflow stay required on every PR, and `ci runner` stays a gap with no macOS workflow. The probe grades `ci checks` `pass` with `exempt: <sdk>` when it used the waiver. A broken, untracked or unreadable form is a gap. | `ci runner`, `ci checks` |
-| Slow tests (UI, full suite) | Once per batch, on the Mac, through `make native-check`. Its UI tests run through the shared `sim-test`, and not on a pull request's CI. A GitHub Mac runs the full suite at a milestone (decision `swift-tests-at-milestones`). `sim-test` passes `-collect-test-diagnostics never`, so a failed test starts no diagnose. | `slow tests`, `test diagnostics` |
+| Fast checks on every PR | CI pins the macOS image by the SDK the apps need. Today that is `macos-26` (or a larger runner of it), which holds the iOS 26.5 SDK. It runs the package tests and compiles every app on each pull request. It skips drafts and docs-only changes. A newer SDK may be on a preview image, labelled `xcode-<N>` (`ci.md`); the repo writes the SDK beside the label. An app that needs a newer SDK than any image holds adds `tools/ios-ci-exemption.json`, `{"sdk": "...", "reason": "..."}` (both non-empty strings, tracked in git), and compiles through `make native-check`, on the Mac or a GitHub Mac (decision `iphone-runs-in-two-places`). The form waives the app compile only: the package tests and a pull-request workflow stay required on every PR, and `ci runner` stays a gap with no macOS workflow. The probe grades `ci checks` `pass` with `exempt: <sdk>` when it used the waiver. A broken, untracked or unreadable form is a gap. | `ci runner`, `ci checks` |
+| Slow tests (UI, full suite) | Once per batch, through `make native-check`, on the Mac or a GitHub Mac (decision `iphone-runs-in-two-places`). Its UI tests run through the shared `sim-test`, and not on a pull request's CI. A GitHub Mac runs the full suite at a milestone (decision `swift-tests-at-milestones`). `sim-test` passes `-collect-test-diagnostics never`, so a failed test starts no diagnose. | `slow tests`, `test diagnostics` |
 | Colours and spacing | One `tokens/tokens.json` per app. The Swift is generated from it, never typed by hand, and CI checks that it is current. | by hand |
 | Test style | Swift Testing for new tests, XCTest for UI tests. Old tests stay as they are. | by hand |
 
@@ -38,8 +38,8 @@ this repo (the `compliance-check` skill runs it). The hand row `ios-by-hand` of 
 | `tokens-check` | fails when `Tokens.swift` is stale | CI and Mac |
 | `kit-test` | `swift test` on the Kit package | CI and Mac |
 | `app-build` | XcodeGen, then a compile of every app for the iOS simulator | CI and Mac |
-| `ui-test` | the UI tests on the shared simulator, through `sim-test` (roadmap step c89, one shared simulator tool; it fails until c89 lands on main) | Mac |
-| `native-check` | all four checks above, once per batch | Mac |
+| `ui-test` | the UI tests on the shared simulator, through `sim-test` | Mac or GitHub Mac |
+| `native-check` | all four checks above, once per batch | Mac or GitHub Mac (decision `iphone-runs-in-two-places`) |
 | `phone` | `ios-ship install`: a Release build on the phone | Mac |
 | `testflight` | `ios-ship testflight`: archive and upload; `--export-only [--method debugging\|release-testing]` exports an .ipa | Mac |
 
@@ -73,7 +73,7 @@ Hub to fold.
 
 ## Checking an app's screens
 
-`bin/screen-check`, run in the repo on a Mac, takes a picture of each screen at every size and theme: the iPhone 18
+`bin/screen-check`, run in the repo on a Mac or a GitHub Mac (decision `iphone-runs-in-two-places`), takes a picture of each screen at every size and theme: the iPhone 18
 Pro, and the iPhone Duo closed, half open and open, each light and dark. A run takes minutes: run it as
 `~/.claude/bin/screen-check`, in the background. A repo names its build, app and screens in
 `.claude/screens-ios.json`; the header of `bin/screen-check` gives the form. `--list` prints the pictures and starts
@@ -89,7 +89,7 @@ one shared screen check).
 Every session on this Mac shares its builds, its simulators and its disk. Each rule here holds in every repo on the Mac. Degen and home each copied these rules. This section is their one home.
 
 - **The compile queue** (the one-build rule, now a queue, which widened degen `one-xcode-build-at-a-time` to every session on the Mac, at the coordinator's request on 2026-11-03). Another session's build does not block yours; the queue does. A build or test that compiles runs under `bin/compile-queue run -- CMD` and waits for a slot: a quarter of the CPUs, never fewer than 3 (`slot_count` in `hooks/compile_queue.py`). `bin/sim-test` and `bin/ios-ship` queue their own xcodebuild. An Xcode build, `swift test` and `make native-check` each count; run a bare one through the queue. The slots are cells in a git store on the machine: a local bare repo at `${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git`, never pushed (decision `lease`). A run also waits while the load brake reads the CPU as over its limit or the Mac's memory pressure as critical, and a full disk refuses it (decision `machine-load-brake`). A simulator crash means the Mac is overloaded: slow down and queue, and never retry at once (owner, 2026-10-27 19:33 CDT).
-- **Leased simulators** (the lease rule, degen `shared-sim-lease`). On the Mac, no repo creates a simulator (a job on a GitHub Mac makes its own: `ci.md`). A session that boots a phone simulator leases it through `bin/sim-lease`, the one home of the queue and the lease for all sessions on the Mac (owner, 2026-11-02 13:49 CST; decision `sim-lease-tool`). A reuse of a simulator already booted takes that phone's lease (waiting item 336, pick a, 12:31 CST Nov 7: a reuse takes the booted phone's lease). `bin/sim-test` does not take it yet; the Boot path bullet below states today's behavior. The Mac sim gatekeeper session reads `sim-lease status` and need not stay awake.
+- **Leased simulators** (the lease rule, degen `shared-sim-lease`). On the Mac, no repo creates a simulator (a job on a GitHub Mac makes its own through `actions/sim-boot`: `ci.md`). A session that boots a phone simulator leases it through `bin/sim-lease`, the one home of the queue and the lease for all sessions on the Mac (owner, 2026-11-02 13:49 CST; decision `sim-lease-tool`). A reuse of a simulator already booted takes that phone's lease (waiting item 336, pick a, 12:31 CST Nov 7: a reuse takes the booted phone's lease). `bin/sim-test` does not take it yet; the Boot path bullet below states today's behavior. The Mac sim gatekeeper session reads `sim-lease status` and need not stay awake.
 - **Phone simulators.** Claude may use three (home's iPhone simulators rule: owner, 2026-10-11; widened 2026-10-14, 2026-10-26 and 2026-10-29). Optimize every app for the Duo and the 18 Pro, Duo first (owner, 2026-10-26).
   - Slot 1, the Duo: named `iPhone Duo` (owner, 2026-10-11). Phones are named, never pinned by id (owner, 15:33 CST Nov 25 2026; home decision `sim-lease-tool`). `bin/sim-lease` finds it by that name. Fold it with `bin/duo-fold`, as above.
   - Slot 2, the second Duo: named `iPhone Duo 2`. `bin/sim-lease` finds it by that name.
@@ -180,7 +180,7 @@ Pick the shape by what the test proves. Extends decision `test-practices` (P1: a
 | --- | --- | --- |
 | A rule (a sum, a parse, a sort, a state change) | Swift Testing in the Kit, through `swift test`. No view, no simulator. | `make kit-test`, CI and Mac |
 | A screen looks right | Render test: build the view, render it to an image at each size and theme the app ships in, and check the image. It never launches the app. | `make kit-test`, CI and Mac |
-| A press, a gesture or a move between screens works | XCUITest smoke: one or two cases per screen. The `ui-test` target runs them through `sim-test` and has no fold step. Fold with `bin/duo-fold` before it. | `make ui-test`, Mac, once per batch |
+| A press, a gesture or a move between screens works | XCUITest smoke: one or two cases per screen. The `ui-test` target runs them through `sim-test` and has no fold step. Fold with `bin/duo-fold` before it. | `make ui-test`, Mac or GitHub Mac, once per batch |
 
 - Never test a rule through the UI, and never launch the app to see a layout. Each costs a simulator for what a faster shape proves.
 - A render test names every size the app ships in. A size left out is untested.
@@ -207,13 +207,13 @@ It writes `project.yml`, the Makefile above and the `TallyKit` package with one 
 It also writes one UI test, `tokens/tokens.json` with its generator and the generated `Tokens.swift`,
 the CI workflow and the `tools/ios-ship.json` entry. Then:
 
-1. Run `compile-queue run -- make native-check` on the Mac.
+1. Run `compile-queue run -- make native-check` on the Mac or a GitHub Mac (decision `iphone-runs-in-two-places`).
 2. Add a 1024 px icon to `native/Tally/Assets.xcassets/AppIcon.appiconset`. App Store Connect
    refuses an app with no icon.
 3. Register the bundle ID on the Apple team, then run `make phone`.
 
 `tests/test_new_app.py` proves the tree the starter writes. No test here compiles it: the first
-`compile-queue run -- make native-check` on the Mac does.
+`compile-queue run -- make native-check` does.
 
 ## What this page does not cover
 

@@ -9,11 +9,11 @@ a Mac from starting (`platforms.md`, Mac runners), and the hang stop. The owner'
 | Check | Where |
 | --- | --- |
 | Package tests, and a compile of every app | CI, for each pull request that changes the app: on the ready run, or in the merge queue run where the base has a queue |
-| UI tests | the owner's Mac, once per batch, through `make native-check` |
+| UI tests | the owner's Mac or a GitHub Mac, once per batch, through `make native-check` (decision `iphone-runs-in-two-places`) |
 | The full suite, UI tests included | a GitHub Mac, at a milestone (decision `swift-tests-at-milestones`) |
-| Screenshots for a session with no Mac | a capture workflow, started by hand (below) |
+| Screenshots | the owner's Mac, or a GitHub Mac through a workflow started by hand (below) |
 
-Where CI is off in a private repo, `make native-check` is the gate for all of it (decision `private-repos-no-ci`).
+Where CI is off in a private repo, `make native-check` on the Mac is the gate for all of it (decision `private-repos-no-ci`).
 
 When a slow suite runs off CI, the script that ran it posts a commit status on the tested head, one per part. A cheap
 Linux job then gates the pull request on that status. Never post the status by hand. A line in the pull request's text is
@@ -53,23 +53,20 @@ no proof.
 
 - A GitHub Mac has no booted simulator, no lease tool and no `~/.claude`. "No repo creates a simulator" and the lease
   rules are for the owner's Mac only.
-- The job creates its own device, or picks one from `xcrun simctl list -j`. Never assume that a device of some name is there.
-  Take the newest runtime that lists the device type.
-- Wait with `xcrun simctl bootstatus <udid>`, then check with one small call that the simulator answers.
-- Fold an iPhone Duo with `bin/duo-fold`. GitHub downloads it with any claude-settings `uses:` step at `@stable`, into
-  `_actions/swlshiv/claude-settings/stable/`.
+- Boot the phone with `actions/sim-boot`, never with a script of the repo's own:
+  `uses: swlshiv/claude-settings/actions/sim-boot@stable` with `devices: duo`, `pro` or `duo pro`.
+- Later steps of the job run the same commands as on the Mac: `sim-test` (through `make ui-test`), `screen-check` and
+  `duo-fold`. The booted UDIDs are in `SIM_UDID_DUO` and `SIM_UDID_PRO`.
 
-## Screenshots for a session with no Mac
+## Screenshots on a GitHub Mac
 
-A workflow that a session starts by hand. It is not a required check, and `all-jobs-passed` does not need it. Home's
-`screen-check.yml` with `tools/screen-check.sh` is the model. Mailaudit also starts it by a label. A label's run
-marks the pull request's head, so a red one blocks the merge: prefer the start by hand.
+A workflow that a session starts by hand (decision `iphone-runs-in-two-places`). It is not a required check, and
+`all-jobs-passed` does not need it. Its steps: the checkout, XcodeGen, `actions/sim-boot` with `devices: duo pro`, then
+`TMPDIR="$RUNNER_TEMP/shots" screen-check` (the repo's `.claude/screens-ios.json`, `SKILL.md`, "Checking an app's
+screens"), then an upload of `$RUNNER_TEMP/shots`. A label may start it too. A label's run marks the pull request's head,
+so a red one blocks the merge: prefer the start by hand.
 
-- Use fixture data, and no secret. Where a secret cannot be avoided, scan the images' folder before the upload, as Home does.
-- Open each screen by a debug launch argument. `simctl openurl` raises an alert over the app.
-- Fix the status bar's time and battery with `xcrun simctl status_bar`.
-- Fail when two screens have the same hash: a screen that did not open shows the first one. Fail when there are fewer images
-  than asked.
+- Use fixture data, and no secret. Where a secret cannot be avoided, scan the images' folder before the upload.
 - Upload the image folder only, and keep it a few days.
 - Do not start it on the branch of a pull request whose head already has a run: a red run there blocks the merge. Use a new
   branch (skill `ci-hygiene`, `snippets.md`, section 5b).
