@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T22:22:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T04:25:00Z",
   "context": "Goal: your agents can use your connected tools, without a change to their permissions landing unseen.\nProblem (rule): pull request 6151 says you merge it, while your Nov 16 ruling lets every session merge, so who presses merge?\nBased on (notes): the tools lane's pull request text says \"The owner merges this one\"; I found no record of you saying so.\nBased on (ruling): ruled:own-everyone-merges (2026-11-16), may be stale: made before this change, which lets every agent reach every connected tool.\nDeparts from: main lets any session merge with the merge tool \u2014 this one waits for your own press.\nWaiting on: the pull request's full test run, then whoever merges.\nWhat it does: agents get every connected tool except session control and computer control, and a new rule stops an agent writing your page answers.\nKnown limit: writes by an unlisted connector rest on the session board add-on, which lets a call through when it fails.",
   "home": "step agent-no-mcp-tools-opening",
   "kind": "decision",
@@ -50,7 +51,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Will you merge the change that opens your connected tools to agents yourself?",
   "why": "It widens what every agent can do, so one look from you is cheap insurance."
 }
