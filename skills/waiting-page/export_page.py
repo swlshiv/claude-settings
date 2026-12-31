@@ -585,7 +585,7 @@ def scan(node, path, out):
     """Append (path, kind) to `out` for each string value, each key and each phone-length integer of the parsed JSON
     `node`. The path of a find in a key names that key as <redacted>, so a find's line never holds its value."""
     if isinstance(node, str):
-        out.extend((path, kind) for kind in kinds_in(node))
+        out.extend((path, kind) for kind in page_kinds(node))
     elif isinstance(node, int) and not isinstance(node, bool):
         if len(str(abs(node))) in PHONE_DIGITS:
             out.append((path, "phone"))
@@ -594,7 +594,7 @@ def scan(node, path, out):
             scan(child, "%s[%d]" % (path, number), out)
     elif isinstance(node, dict):
         for key, child in node.items():
-            hit = kinds_in(key)
+            hit = page_kinds(key)
             here = "%s.%s" % (path, "<redacted>" if hit else plain_key(key))
             out.extend((here, kind) for kind in hit)
             scan(child, here, out)
@@ -691,8 +691,8 @@ def supporting_files(folder):
 
 
 def page_kinds(text):
-    """`kinds_in` for page text, a supporting file or its name: a version pin such as `react@18.3.1` and a retina
-    image name are not emails."""
+    """`kinds_in` for page text, a supporting file or its name, and a JSON string or key: a version pin such as
+    `react@18.3.1` and a retina image name are not emails."""
     return kinds_in(RETINA_NAME.sub("@", VERSION_PIN.sub("@", text)))
 
 
