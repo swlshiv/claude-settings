@@ -41,7 +41,7 @@ starts that one cat-file --batch, and none for no names. Neither batch has a tim
 step_records starts two: one ls-tree, then one cat-file --batch (none when the folder holds no step). open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
-rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch, step_slugs one ls-tree, ruling_names up to two (and two read_store reads for an alias), step_files_at one ls-tree and one cat-file --batch, and ruling_file_count
+rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch, step_slugs one ls-tree, ref_holds one cat-file, ruling_names up to two (and two read_store reads for an alias), step_files_at one ls-tree and one cat-file --batch, and ruling_file_count
 one ls-tree. step_folder reads one env value. folder_step_files starts
 no process: it lists its folder once and reads each `*.json` file in it. has_step starts none: one stat. record_refs and store_ref read the repo's layout extras file and
 start no git, so a call here with no ref reads that file first; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_path, step_slug and ruling_path read
@@ -951,6 +951,11 @@ def ruling_names(repo_dir, ref, wanted):
                 listed = aliases if isinstance(aliases, list) else []
                 held |= {n for n in [entry.get("id")] + listed if isinstance(n, str) and n}
     return held
+
+
+def ref_holds(repo_dir, ref, path):
+    """True when `ref` holds `path`. One cat-file."""
+    return _git(repo_dir, ["cat-file", "-e", "%s:%s" % (ref, path)])[0] == 0
 
 
 def record_refs(repo_dir):
