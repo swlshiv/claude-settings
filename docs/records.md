@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 3c23ad8c15b7692316b8498f18bd2e754f0de66e
+Built from commit e3c58ff4198084814d8aa998c488266a7ba4feb3
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -647,6 +647,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `count-misses-subshell-calls` | `count_handoffs.py` does not count a commit, push or GitHub call written as `s=$(gh api ...)`, `echo "$(gh pr view 1)"`, `(cd r && git push)` or `(git push)`, so a role's share of those calls reads low. | [`docs/debts/count-misses-subshell-calls.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/count-misses-subshell-calls.md) |
 | `crash-texts-not-compared` | The guard holds the guard-crash refusal text twice, by the owner's go. | [`docs/debts/crash-texts-not-compared.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/crash-texts-not-compared.md) |
 | `cut-lists-lack-totals` | `merge/merge.py` and `merge/merge_main_run.py` cut lists for a reader by hand: a file list "and more" (`files[:5]`), a failing-test list (`RED_TESTS_SHOWN`), a path list (`EXPRESS_PATHS_SHOWN`), a shared-file list (`PRE_READY_REPORT_FILES`), a clash list (`PRE_READY_REPORT_LINES` in `merge/merge_ready_pass.py`), a no-patch file list and a train's clash files. | [`docs/debts/cut-lists-lack-totals.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cut-lists-lack-totals.md) |
+| `cut-read-taken-as-whole` | Claude read a waiting-page item cut to its first 4500 characters and told the owner that his comment had no reply. | [`docs/debts/cut-read-taken-as-whole.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cut-read-taken-as-whole.md) |
 | `decision-claims-unchecked` | A decision can say what `merge/merge.py` does ("enforces", "refuses", "prints") with no check that runs the named function. | [`docs/debts/decision-claims-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/decision-claims-unchecked.md) |
 | `departs-word-list-limits` | `question-departs` reads a no-change word in the first clause of the change side. | [`docs/debts/departs-word-list-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/departs-word-list-limits.md) |
 | `design-branch-deleted-unmerged` | An unmerged design branch was deleted, and its mockup is on no ref. | [`docs/debts/design-branch-deleted-unmerged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/design-branch-deleted-unmerged.md) |
@@ -718,7 +719,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `install-src-fixed-tmp-names` | `hooks/test_install_src.sh` sends the stderr of ten cases to fixed files under /tmp, then reads each file's size and removes the file. | [`docs/debts/install-src-fixed-tmp-names.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-src-fixed-tmp-names.md) |
 | `install-waits-for-merge` | `merge/install_from_main.sh` read main at 20:48:11Z. | [`docs/debts/install-waits-for-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-waits-for-merge.md) |
 | `intercom-pane-nits` | Left open at the last review round of the /intercom pane. | [`docs/debts/intercom-pane-nits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/intercom-pane-nits.md) |
-| `intercom-resume-gets-message` | An unfiltered `/intercom` message reaches a conversation that was resumed in a process that loaded at or before the due time. | [`docs/debts/intercom-resume-gets-message.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/intercom-resume-gets-message.md) |
 | `ios-adblock-auto-merges` | The compliance list of 2026-12-21 19:57 CST shows 6 of 7 repos merge only through the merge tool. | [`docs/debts/ios-adblock-auto-merges.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ios-adblock-auto-merges.md) |
 | `ios-template-timeout-minutes` | Decision `hang-stop` removed every time cap from CI. | [`docs/debts/ios-template-timeout-minutes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ios-template-timeout-minutes.md) |
 | `item-search-long-query-miss` | `bin/item-search --prior-work` counts a hit only when one line holds every query word, and its closest list is short. | [`docs/debts/item-search-long-query-miss.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/item-search-long-query-miss.md) |
