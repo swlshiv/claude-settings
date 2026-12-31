@@ -190,6 +190,14 @@ hookpaths: a hook command of the child's tracked .claude/settings.json whose pro
   with an open quote, is unknown. Not read: a launcher such as `uv run` or `npx`, `$(...)` inside a word,
   a shell option that takes a value (`bash -o pipefail x.sh`), `perl`, `$PWD/x`, a `cd` in a subshell (it counts for
   the rest of the command), `.claude/settings.local.json` and PowerShell quoting.
+start-hooks: a SessionStart hook of the child's tracked .claude/settings.json (or settings.local.json) that
+  installs or sets up beside `session-setup` while no decision record names its script (decision
+  worktree-setup-is-per-repo). A warning group (decision strict-run). A hook that only reads or prints passes: each
+  shell command of it is in NOTICE_WORDS or a git read and writes no file, and each call of a Python script is in
+  NOTICE_CALLS or its own. A record is a tracked .md in a `decisions/` folder that holds the script's file name. A
+  setup command written in the settings has no name, so it is a gap. A script in another language is unknown. Not
+  read: a script that a script runs (that run is setup), and a record that names the script for another reason
+  passes it.
 ci: a child's CI against skill ci-hygiene, from tracked files: each workflow under .github/workflows that holds an
   all-jobs-passed job, and only the jobs that job needs (their own needs are followed), for the first three items. Readers and the `if:`
   evaluator come from lint/all_jobs_passed_rules.py. An output of a step whose `if:` is false for the event, or of
@@ -8754,7 +8762,7 @@ GROUPS = {"layout": probe_layout, "design": probe_design, "lanecap": probe_lanec
 NOT_STRICT = ("scorecard",)
 # A new group warns until the owner has its trial numbers: `strict` and `parent` print its findings and count none
 # (decision `strict-run`).
-WARNING_GROUPS = ("fixed-wait",)
+WARNING_GROUPS = ("fixed-wait", "start-hooks")
 
 
 # The events whose hook can answer allow for a tool call.
@@ -9015,6 +9023,146 @@ def probe_lifts(root):
 
 
 GROUPS["lifts"] = probe_lifts
+
+# The start-hooks group. An allow list of what only reads or prints: any other command is read as setup.
+SHARED_SETUP = ("session-setup", "session_setup.py")  # decision worktree-setup-is-per-repo
+NOTICE_WORDS = {"echo", "printf", "cat", "head", "tail", "grep", "wc", "cut", "tr", "sort", "test", "[", "[[", "true",
+                "false", ":", "exit", "return", "set", "shift", "local", "export", "read", "cd", "pwd", "command",
+                "type", "which", "date", "uname", "hostname", "basename", "dirname"}
+GIT_READS = {"rev-parse", "status", "log", "diff", "show", "ls-files", "symbolic-ref", "merge-base", "rev-list"}
+SHELL_KEYWORDS = {"if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "(", ")"}
+SHELL_FUNCTION = re.compile(r"(?m)^\s*(?:function\s+)?([\w-]+)\s*\(\)")
+SUBSTITUTED = re.compile(r"(?:\$\((?!\()|`)\s*([\w./-]+)")
+QUOTED_TEXT = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+WRITES_A_FILE = re.compile(r"(?<![<>=\-])>>?(?!\s*(?:/dev/null|&\d|&-))")
+# The calls of a Python hook that only reads or prints, by the last name of the call.
+NOTICE_CALLS = {"print", "str", "len", "int", "bool", "repr", "format", "sorted", "list", "dict", "set", "tuple",
+                "range", "enumerate", "isinstance", "min", "max", "any", "all", "Path", "load", "loads", "dumps",
+                "read", "readline", "readlines", "read_text", "exit", "get", "strip", "rstrip", "lstrip", "split",
+                "splitlines", "join", "startswith", "endswith", "lower", "upper", "keys", "values", "items", "append",
+                "exists", "isfile", "isdir", "is_file", "is_dir", "expanduser", "abspath", "dirname", "basename"}
+DECISION_RECORD = re.compile(r"(^|/)decisions/[^/]+\.md$")
+
+
+def shell_only_notes(text, inline):
+    """True when shell `text` only reads or prints. `inline` is the hook's own command, where a script that it runs is
+    judged by itself; inside a script, a run of another script is setup. None when the text does not parse."""
+    text = "\n".join(uncommented(strip_heredoc_bodies(text)))
+    functions = set(SHELL_FUNCTION.findall(text))
+    for segment in shell_segments(text, False):
+        if WRITES_A_FILE.search(QUOTED_TEXT.sub('""', segment)):
+            return False
+        if any(basename(word) not in NOTICE_WORDS | {"git", *SHARED_SETUP} for word in SUBSTITUTED.findall(segment)):
+            return False
+        tokens = segment_tokens(strip_redirections(segment))
+        if tokens is None:
+            return None
+        while tokens and (tokens[0] in SHELL_KEYWORDS or tokens[0].endswith("()")):
+            tokens = tokens[1:]
+        if not tokens or tokens[0] == "for":
+            continue
+        tokens = ci_unwrap(tokens)
+        nested = nested_script(tokens)
+        if nested:
+            if not shell_only_notes(nested, inline):
+                return False
+            continue
+        at = resolve_command(tokens)
+        if at is None:
+            continue
+        word, rest = basename(tokens[at]), tokens[at + 1:]
+        if word in NOTICE_WORDS or word in SHARED_SETUP or word in functions:
+            continue
+        if word == "git" and next((t for t in rest if not t.startswith("-")), "") in GIT_READS:
+            continue
+        operand = _script_operand(tokens, at) if (
+            word in FG_INTERPRETERS | INLINE_SCRIPT_SHELLS or SCRIPT_INTERPRETER.match(word)) else None
+        if operand and basename(operand) in SHARED_SETUP:
+            continue
+        flags = INLINE_FLAGS if word in INLINE_SCRIPT_SHELLS else INLINE_FLAGS_BUT_SHELLS
+        if inline and ((operand and not flags.intersection(rest)) or word in ("source", ".")
+                       or ("/" in tokens[at] and not SYSTEM_PROGRAM.match(tokens[at]))):
+            continue
+        return False
+    return True
+
+
+def only_notes(root, rel):
+    """True when the tracked script `rel` only reads or prints, False when it does more, None when that cannot be told."""
+    text = read(root, rel)
+    if text is None:
+        return None
+    if python_script(rel, text):
+        tree = python_tree(rel, text)
+        own = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+            if name == "write" and ast.unparse(func) in ("sys.stdout.write", "sys.stderr.write"):
+                continue
+            if name == "open":
+                mode = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "mode"), None)
+                if mode is None or isinstance(mode, ast.Constant) and not set("wax+") & set(str(mode.value)):
+                    continue
+            if name not in NOTICE_CALLS | own:
+                return False
+        return True
+    first = text.split("\n", 1)[0]
+    if rel.endswith((".sh", ".bash", ".zsh")) or first.startswith("#!") and re.search(r"\b(ba|z|da)?sh\b", first):
+        return shell_only_notes(text, False)
+    return None
+
+
+def probe_start_hooks(root):
+    files = set(tracked(root))
+    hooked = []
+    for rel in LIFT_SETTINGS:
+        if rel not in files:
+            continue
+        text = read(root, rel)
+        if text is None:
+            raise CannotRun("%s cannot be read as UTF-8" % rel)
+        hooks = hooks_of(os.path.join(root, rel), text, "child")
+        hooked += [command for _, command in hook_commands({"SessionStart": hooks.get("SessionStart", [])})]
+    records = {rel: read(root, rel) for rel in sorted(files) if DECISION_RECORD.search(rel)} if hooked else {}
+    gaps, unread = {}, {}
+    for command in hooked:
+        scripts, missing, wrapped = hook_scripts(command, files)
+        inline = shell_only_notes(command, True)
+        if inline is False:
+            shown = one_line(command)[:80]
+            gaps[shown] = ("  SessionStart: gap - the command `%s` sets up beside session-setup (move the step to "
+                           ".session-setup.json, or to a script that a decision record names)" % shown)
+        elif inline is None:
+            unread[one_line(command)[:80]] = "it does not parse as shell"
+        for word in missing:
+            if basename(word) not in SHARED_SETUP:
+                unread[word] = "no tracked file that can be read"
+        for rel in dict.fromkeys(scripts):
+            name = basename(rel)
+            if name in SHARED_SETUP or name == HOOK_WRAPPER and wrapped:
+                continue
+            notes = only_notes(root, rel)
+            named = re.compile(r"(?<![\w.-])%s(?![\w-]|\.\w)" % re.escape(name))
+            if notes is True or any(text and named.search(text) for text in records.values()):
+                continue
+            if notes is None:
+                unread[rel] = "not a shell or Python script, so whether it only prints cannot be told"
+            else:
+                gaps[rel] = ("  %s: gap - a SessionStart hook runs it, it sets up beside session-setup, and no decision "
+                             "record names it (move the step to .session-setup.json, or name the step and why in a "
+                             "record)" % rel)
+    lines = list(gaps.values()) + ["  %s: unknown - %s" % pair for pair in unread.items()]
+    if gaps:
+        return finish("start-hooks", lines, "out - %d start hook(s) set up with no record" % len(gaps), 1)
+    if unread:
+        return finish("start-hooks", lines, "unknown - %d start hook(s) cannot be judged" % len(unread), 2)
+    return finish("start-hooks", lines, "in shape", 0)
+
+
+GROUPS["start-hooks"] = probe_start_hooks
 
 # {group: why claude-settings' own tree does not take it}: the `parent` mode runs every other group of GROUPS.
 PARENT_SKIPS = {
