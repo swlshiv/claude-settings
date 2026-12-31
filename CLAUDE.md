@@ -88,6 +88,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 - A capability no user can reach is not built. A design living only in chat is not done. Land it in its spec or decision record now, or declare it abandoned.<!-- rule:building-land-design-or-abandon -->
 - Memory stays on, as short-term notes. Once a fact or ruling has a tracked home on main, delete its memory file and its `MEMORY.md` line.<!-- rule:building-memory-is-short-term -->
 - Comment only what complex code does and why. Never narrate history or review rounds.<!-- rule:building-comments-say-why -->
+- In a public repo or on my Mac, never raise, propose or add privacy work I did not ask for. Keeping secrets out, and the warning before a home address, email or phone number goes public, still apply.<!-- rule:building-no-unasked-privacy-work -->
 
 **Speak plainly.**
 
