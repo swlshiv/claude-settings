@@ -5313,6 +5313,54 @@ test("closes: Undo after That answers it brings back the note he had typed on th
   assert.equal((await answers(page))[it.id], undefined, "Undo left an answer record");
 });
 
+// Owner, 20:21 CST Dec 30, 2026: the change view of a kept pick keeps the message box under its thread, with two presses, the keep press and Send.
+// That answers it is not drawn there. A kept task's pick is its Mark done. `differ` is the press that changes the pick, `kept` what a reply leaves alone.
+const KEPT_KINDS = [
+  { kind: "decision", keep: "Keep my pick", over: {}, rec: { choice: "a", note: "Kept it.", followup: true }, differ: (page, it) => choose(page, it, "b"), field: "choice", kept: "a", changed: "b", ways: /different/i },
+  { kind: "task", keep: "Keep it done", over: { ...TASK }, rec: { done: true, note: "Plugged it in.", followup: true }, differ: (page, it) => page.click(`#b-done-${it.id}`), field: "done", kept: true, changed: false, ways: /mark done/i },
+];
+// An item that waits on a PR has the strip route "about", which moves typed words elsewhere: the change view keeps them in its own box there too.
+const KEPT_HOLDS = [{ on: "", over: {} }, { on: " that waits on a PR", over: { waits: { repo: "swlshiv/claude-settings", pr: 1011 } } }];
+// A session's write of the item after the load, which repaints its card.
+async function repaintKept(page, it) {
+  await page.evaluate((body) => window.__putItem(body), { ...it, title: "Retitled by a session" });
+  assert.ok(await holds(page, (id) => document.getElementById("item-" + id).textContent.includes("Retitled by a session"), it.id), `the card of No. ${it.n} did not repaint after the data push`);
+}
+// A kept pick that waits on a PR sits under Answered, so its Change is the sent card's own.
+const keptChangeButton = (page, it) => (it.waits ? card(page, it).locator("button", { hasText: /^Change$/ }) : page.locator(`#keptchange-${it.id}`));
+// A kept pick of one kind that a reply returned, opened and put in its change view. null with no browser.
+async function openChange(t, k, id, over = {}) {
+  const it = mk(id, 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT, ...k.over, ...over, id, n: 1 }), other = mk(id + "-o", 2, { added: NEW_ADDED });
+  const prior = { item: it.id, n: it.n, at: ANSWERED_AT, ...k.rec };
+  const page = await open(t, { items: [other, it], answers: { [it.id]: prior }, clock: LOAD_AT }); if (!page) return null;
+  await need(keptChangeButton(page, it), `No. ${it.n}, a kept ${k.kind}, has no Change button`);
+  await keptChangeButton(page, it).click();
+  return { page, it, prior };
+}
+async function assertChangeView(page, it, keep) {
+  const presses = (await card(page, it).locator("button:visible").allTextContents()).map((x) => x.trim()).filter((x) => /^(Keep my pick|Keep it done|Send|Send reply|Reply|That answers it)$/.test(x));
+  assert.deepEqual(presses, [keep, "Send"], `the change view of No. ${it.n} draws other presses than ${keep} and Send`);
+  assert.equal(await page.locator(`#add-${it.id}`).count(), 1, `the change view of No. ${it.n} has no message box`);
+  assert.equal(await page.inputValue(`#add-${it.id}`), "", `the message box of No. ${it.n} is not empty on Change`);
+}
+// The words held in a card's Reply box go from there as a new message, and the card then shows them. With `refused`, the first press meets a refused
+// write: the card says why and the box keeps the words.
+const cardSays = (page, it, words) => holds(page, ([id, w]) => document.getElementById("item-" + id).innerText.includes(w), [it.id, words]);
+async function sendHeld(page, it, words, { refused = false } = {}) {
+  await need(page.locator(`#add-send-${it.id}`), `the reply box of No. ${it.n} has no Send reply`);
+  if (refused) {
+    await page.evaluate(() => { window.__failAnswers = true; });
+    await page.click(`#add-send-${it.id}`);
+    assert.ok(await cardSays(page, it, "Not added (denied)"), `the card of No. ${it.n} does not say why Send reply was refused`);
+    assert.equal(await page.inputValue(`#add-${it.id}`), words, `the refused Send reply on No. ${it.n} lost the typed words`);
+    await page.evaluate(() => { window.__failAnswers = false; });
+  }
+  await page.click(`#add-send-${it.id}`);
+  assert.ok(await holds(page, ([id, w]) => (((window.__answers()[id] || {}).messages || []).at(-1) || {}).text === w, [it.id, words]), `Send reply on No. ${it.n} saved no message with the typed words`);
+  assert.ok(await cardSays(page, it, words), `after Send reply the card of No. ${it.n} shows the sent words nowhere`);
+}
+const inWait = (page, it) => holds(page, (id) => { const el = document.getElementById("item-" + id); const s = el && el.closest("section.tier"); return !!s && s.id === "tier-wait"; }, it.id);
+
 // Owner, Dec 13 CST: Reply asks again on a kept pick. Send reply saves the message with its own time and keeps the pick. The question then waits on
 // triage again, since the later message is newer than the writer's reply. Item search (skills/waiting-page/tests) found no case for the kept card's Reply.
 test("reopen: Reply on a kept pick saves its message with its own time, keeps the pick, and puts the question back in Waiting on triage", async (t) => {
@@ -5329,7 +5377,7 @@ test("reopen: Reply on a kept pick saves its message with its own time, keeps th
   assert.deepEqual([body.choice, body.followup], ["a", true], `Send reply on No. ${it.n} changed its kept pick or its follow-up mark: ${JSON.stringify(body)}`);
   assert.equal(body.messages[1].text, "Blue would also do.", `Send reply did not keep the added message of No. ${it.n}`);
   assert.ok(!Number.isNaN(Date.parse(body.messages[1].at)) && body.messages[1].at !== ANSWERED_AT, `the added message of No. ${it.n} has no time of its own`);
-  assert.ok(await holds(page, (id) => { const el = document.getElementById("item-" + id); const s = el && el.closest("section.tier"); return !!s && s.id === "tier-wait"; }, it.id), `No. ${it.n} did not go back to Waiting on triage after Send reply`);
+  assert.ok(await inWait(page, it), `No. ${it.n} did not go back to Waiting on triage after Send reply`);
   // Its collapsed line keeps the words of what stands readable beside a long title, on a phone and then at desktop width.
   for (const [width, height] of [[390, 800], [1280, 900]]) {
     await page.setViewportSize({ width, height });
@@ -5342,6 +5390,167 @@ test("reopen: Reply on a kept pick saves its message with its own time, keeps th
   }
 });
 
+for (const k of KEPT_KINDS) {
+  test(`reopen: Change on a kept ${k.kind}, Send with words and the same pick, sends a reply that keeps the pick`, async (t) => {
+    const c = await openChange(t, k, "kept-words"); if (!c) return;
+    const { page, it, prior } = c;
+    await need(page.locator(`#add-${it.id}`), `the change view of No. ${it.n} has no message box`);
+    await page.fill(`#add-${it.id}`, "Blue would also do.");
+    assert.equal(await page.locator(`#b-send-${it.id}`).isDisabled(), false, `Send is off under Change on No. ${it.n} with words typed`);
+    await page.click(`#b-send-${it.id}`);
+    assert.ok(await holds(page, (id) => (((window.__answers()[id] || {}).messages || []).at(-1) || {}).text === "Blue would also do.", it.id), `Send under Change on No. ${it.n} saved no message with the typed words`);
+    const body = (await answers(page))[it.id];
+    assert.deepEqual([body[k.field], body.followup, body.at], [k.kept, true, prior.at], `Send with words on No. ${it.n} did not keep its pick: ${JSON.stringify(body)}`);
+    assert.ok(await inWait(page, it), `No. ${it.n} did not go to Waiting on triage after the reply`);
+    assert.equal(await page.locator(`#keptkeep-${it.id}`).count(), 0, `No. ${it.n} is still in the change view after its reply was sent`);
+  });
+
+  for (const w of KEPT_HOLDS) {
+    test(`reopen: Change on a kept ${k.kind}${w.on}, Send with a different pick and words, sends the change and the words as a new message`, async (t) => {
+      const c = await openChange(t, k, "kept-both", w.over); if (!c) return;
+      const { page, it } = c;
+      await need(page.locator(`#add-${it.id}`), `the change view of No. ${it.n} has no message box`);
+      await page.fill(`#add-${it.id}`, "Blue would also do.");
+      await repaintKept(page, it);
+      assert.equal(await page.inputValue(`#add-${it.id}`), "Blue would also do.", `a repaint emptied the message box of No. ${it.n}${w.on}`);
+      await k.differ(page, it);
+      assert.equal(await page.inputValue(`#add-${it.id}`), "Blue would also do.", `a different pick emptied the message box of No. ${it.n}${w.on}`);
+      await page.click(`#b-send-${it.id}`);
+      assert.ok(await holds(page, ([id, f, v]) => (window.__answers()[id] || {})[f] === v, [it.id, k.field, k.changed]), `Send under Change on No. ${it.n} did not save the change`);
+      assert.ok(await holds(page, (id) => (((window.__answers()[id] || {}).messages || []).at(-1) || {}).text === "Blue would also do.", it.id), `the typed words of No. ${it.n} did not go with the change as a new message`);
+      // A wait on a PR holds the item in Answered, not in the group.
+      if (!w.on) assert.ok(await inWait(page, it), `No. ${it.n}, changed with words, does not wait on a reply`);
+    });
+
+    test(`reopen: Change on a kept ${k.kind}${w.on}, ${k.keep} keeps the typed words`, async (t) => {
+      const c = await openChange(t, k, "kept-hold", w.over); if (!c) return;
+      const { page, it, prior } = c;
+      await need(page.locator(`#add-${it.id}`), `the change view of No. ${it.n} has no message box`);
+      await page.fill(`#add-${it.id}`, "Half a thought");
+      await page.click(`#keptkeep-${it.id}`);
+      // The card draws its Reply box at once, one that waits on a PR too: typed words never drop out of sight.
+      await need(page.locator(`#add-${it.id}`), `${k.keep} on No. ${it.n}${w.on} drew no message box for the typed words`);
+      assert.equal(await page.inputValue(`#add-${it.id}`), "Half a thought", `${k.keep} on No. ${it.n}${w.on} lost the typed words`);
+      if (!w.on) assert.equal(await page.locator(`#keptclose-${it.id}`).count(), 1, `That answers it is not back on No. ${it.n} after ${k.keep}`);
+      assert.deepEqual((await answers(page))[it.id], prior, `${k.keep} on No. ${it.n} wrote the answer`);
+      if (w.on) await sendHeld(page, it, "Half a thought");
+    });
+  }
+
+  // The press is forced: Send is aria-disabled, and it still takes the press to show its reason.
+  test(`reopen: Change on a kept ${k.kind}, Send with no words and the same pick sends nothing and names both ways`, async (t) => {
+    const c = await openChange(t, k, "kept-none"); if (!c) return;
+    const { page, it, prior } = c;
+    await need(page.locator(`#b-send-${it.id}`), `Change on No. ${it.n} has no Send`);
+    await page.locator(`#b-send-${it.id}`).click({ force: true });
+    const why = flat(await page.locator(`#sendwhy-${it.id}`).textContent());
+    assert.match(why, k.ways, `the why line of No. ${it.n} does not name changing the pick: ${why}`);
+    assert.match(why, /\b(write|reply|message)/i, `the why line of No. ${it.n} does not name writing: ${why}`);
+    assert.deepEqual((await answers(page))[it.id], prior, `Send with nothing new on No. ${it.n} wrote the answer`);
+    assert.deepEqual(await sent(page), [], `Send with nothing new on No. ${it.n} sent a comment`);
+  });
+}
+
+// A kept pick that a reply returned, with words typed, when a session's write puts it on a PR. The card draws as answered, with the words in its Reply box.
+const RETURNED_TYPING = [
+  { where: "the card's Reply box", type: async (page, it, words) => {
+    await need(page.locator(`#keptreply-${it.id}`), `No. ${it.n}, a returned kept pick, has no Reply button`);
+    await page.click(`#keptreply-${it.id}`);
+    await page.fill(`#add-${it.id}`, words);
+  } },
+  { where: "the strip row's box", type: async (page, it, words) => {
+    await need(page.locator(`#rsb-i-${it.id}`), `No. ${it.n} has no reply row`);
+    await page.click(`#rsb-i-${it.id}`);
+    await page.click(`#rsreply-i-${it.id}`);
+    await page.fill(`#srt-i-${it.id}`, words);
+  } },
+];
+for (const w of RETURNED_TYPING) {
+  test(`reopen: words typed in ${w.where} on a returned kept pick stay in a Reply box when a PR wait lands, and send from it`, async (t) => {
+    const it = mk("kept-pushed", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-pushed-o", 2, { added: NEW_ADDED });
+    const rec = { choice: "a", note: "Kept it.", followup: true, at: ANSWERED_AT };
+    const page = await open(t, { items: [other, it], answers: { [it.id]: { item: it.id, n: it.n, ...rec } }, clock: LOAD_AT }); if (!page) return;
+    await w.type(page, it, "Half a thought");
+    await page.evaluate((body) => window.__putItem(body), { ...it, waits: { repo: "swlshiv/claude-settings", pr: 1011 }, lastAnswer: rec });
+    assert.ok(await holds(page, (id) => document.getElementById("item-" + id).textContent.includes("waits on PR #1011"), it.id), `the card of No. ${it.n} does not show its PR wait after the data push`);
+    await need(page.locator(`#add-${it.id}`), `the PR wait on No. ${it.n} left no Reply box for the words typed in ${w.where}`);
+    assert.equal(await page.inputValue(`#add-${it.id}`), "Half a thought", `the PR wait on No. ${it.n} lost the words typed in ${w.where}`);
+    await sendHeld(page, it, "Half a thought", { refused: true });
+  });
+}
+
+// Two cards, a kept pick in its change view with words typed: they are one thing ready to send, on the bar and the rail.
+async function typedOnChange(t, id) {
+  const c = await openChange(t, KEPT_KINDS[0], id); if (!c) return null;
+  await need(c.page.locator(`#add-${c.it.id}`), `the change view of No. ${c.it.n} has no message box`);
+  await c.page.fill(`#add-${c.it.id}`, "Blue would also do.");
+  return c;
+}
+test("reopen: words typed under Change on a kept pick count once on the bar, as ready and not as open", async (t) => {
+  const c = await typedOnChange(t, "kept-bar"); if (!c) return;
+  const bar = flat(await c.page.locator("#barStatus").textContent());
+  assert.match(bar, /1 ready\. 1 stays open\./, `the bar counts the typed reply twice: ${bar}`);
+});
+
+test("reopen: words typed under Change on a kept pick leave it counted as sent once on the rail's track", async (t) => {
+  const c = await typedOnChange(t, "kept-track"); if (!c) return;
+  const widths = await c.page.locator("#rail .ov-prog .track i").evaluateAll((els) => els.map((e) => parseFloat(e.style.width)));
+  assert.equal(await railSent(c.page), "1of2sent", "the kept pick with typed words is no longer counted as sent");
+  assert.deepEqual(widths, [50, 0], `the track adds the kept pick twice: sent and ready widths are ${widths}`);
+});
+
+test("reopen: words typed under Change on a kept pick mark its rail chip ready", async (t) => {
+  const c = await typedOnChange(t, "kept-chip"); if (!c) return;
+  const chip = c.page.locator(`#c-${c.it.id}`);
+  assert.match(await chip.getAttribute("class"), /\bready\b/, `the rail chip of No. ${c.it.n} is not marked ready`);
+  assert.match(await chip.getAttribute("aria-label"), /, ready to send/, `the rail chip of No. ${c.it.n} does not read ready to send`);
+});
+
+// The change view's two Sends: a reply with the same pick, and a different pick with words.
+const CHANGE_SENDS = [
+  { what: "words and the same pick", differ: false, choice: "a" },
+  { what: "a different pick and words", differ: true, choice: "b" },
+];
+async function typedSend(t, w, id, o = {}) {
+  const c = await typedOnChange(t, id); if (!c) return null;
+  if (w.differ) await KEPT_KINDS[0].differ(c.page, c.it);
+  await c.page.evaluate((hold) => { if (hold) window.__hold = { answer: 0 }; else window.__failAnswers = true; }, o.hold === true);
+  if (o.press !== false) await c.page.click(`#b-send-${c.it.id}`);
+  return c;
+}
+for (const w of CHANGE_SENDS) {
+  test(`reopen: a refused Send under Change, ${w.what}, keeps the words, the pick and the record`, async (t) => {
+    const c = await typedSend(t, w, "kept-refused"); if (!c) return;
+    const { page, it, prior } = c;
+    assert.ok(await holds(page, () => /Not (saved|added) \(denied\)/.test(document.getElementById("barStatus").textContent)), `the refused save of No. ${it.n} says nothing`);
+    // A repaint draws the box again from what the page holds.
+    await repaintKept(page, it);
+    assert.equal(await page.inputValue(`#add-${it.id}`), "Blue would also do.", `the refused save of No. ${it.n} lost the words`);
+    assert.equal(await page.isChecked(`#o-${it.id}-${w.choice}`), true, `the refused save of No. ${it.n} lost the pick`);
+    assert.deepEqual((await answers(page))[it.id], prior, `the refused save changed the record of No. ${it.n}`);
+  });
+
+  test(`reopen: a Send under Change, ${w.what}, says nothing is saved while its write is held`, async (t) => {
+    const c = await typedSend(t, w, "kept-held", { hold: true }); if (!c) return;
+    assert.ok(await holds(c.page, () => window.__held === 1), "the write of the answer is not held");
+    const shown = await c.page.evaluate(() => [document.getElementById("barStatus"), document.getElementById("sent")].map((e) => (e ? e.innerText : "")).join(" "));
+    assert.doesNotMatch(shown, /\b(saved|sent)\b/i, `the page says saved before the write landed: ${shown}`);
+    assert.equal(await c.page.locator("button:visible", { hasText: /^Undo/ }).count(), 0, "an Undo shows before the write landed");
+  });
+
+  test(`reopen: Undo of a Send under Change, ${w.what}, brings back the record and the words`, async (t) => {
+    const c = await typedSend(t, w, "kept-undo", { press: false }); if (!c) return;
+    const { page, it, prior } = c;
+    await page.evaluate(() => { window.__failAnswers = false; });
+    await page.click(`#b-send-${it.id}`);
+    const undo = page.locator("button:visible", { hasText: /^Undo/ }).first();
+    await need(undo, `the Send of No. ${it.n} offers no Undo`);
+    await undo.click();
+    assert.ok(await holds(page, ([id, at]) => { const a = window.__answers()[id]; return a.at === at && a.choice === "a" && !(a.messages || []).some((m) => m.text === "Blue would also do."); }, [it.id, prior.at]), `Undo did not bring back the record of No. ${it.n}`);
+    assert.ok(await holds(page, (id) => (document.getElementById("add-" + id) || {}).value === "Blue would also do.", it.id), `Undo did not bring back the words of No. ${it.n}`);
+  });
+}
+
 // Owner, Dec 13 CST: Change on a kept pick opens its options with the pick marked. Send stays off until a different pick. A different pick saves as a
 // follow-up, and the messages he sent stay. Item search (skills/waiting-page/tests) found no case for the kept card's Change.
 test("reopen: Change on a kept pick opens its options with the pick marked, and a different pick saves as a follow-up with its messages kept", async (t) => {
@@ -5351,6 +5560,7 @@ test("reopen: Change on a kept pick opens its options with the pick marked, and 
   await need(page.locator(`#keptchange-${it.id}`), `No. ${it.n}, a kept pick, has no Change button`);
   await page.click(`#keptchange-${it.id}`);
   await need(page.locator(`#o-${it.id}-b`), `Change on No. ${it.n} drew no option b`);
+  await assertChangeView(page, it, "Keep my pick");
   assert.equal(await page.isChecked(`#o-${it.id}-a`), true, `Change on No. ${it.n} did not mark its kept pick`);
   assert.equal(await page.locator(`label[for="o-${it.id}-a"] .optnote`, { hasText: "Your pick now." }).count(), 1, `Change on No. ${it.n} does not name its held pick "Your pick now."`);
   await need(page.locator(`#b-send-${it.id}`), `Change on No. ${it.n} has no Send`);
@@ -5375,6 +5585,7 @@ test("reopen: Change on a kept task offers Keep it done, not Keep my pick", asyn
   await page.click(`#keptchange-${it.id}`);
   await need(page.locator(`#keptkeep-${it.id}`), `Change on No. ${it.n}, a kept task, drew no keep press`);
   assert.equal(await page.locator(`#keptkeep-${it.id}`).textContent(), "Keep it done", `Change on No. ${it.n}, a kept task, reads its keep press as something other than Keep it done`);
+  await assertChangeView(page, it, "Keep it done");
 });
 
 // A kept pick the writer filed says Triage acted on it. With no owner to name, the writer's fallback name starts the sentence, so it takes a capital.
