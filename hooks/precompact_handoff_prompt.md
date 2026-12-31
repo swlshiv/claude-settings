@@ -104,7 +104,7 @@ The handoff holds these sections, in this order:
   The kinds and what each means: decision `premise-format`. A fact with no source is
   `assumed`. A premise about starting a lane names the helper `bin/lane-start` and holds no recipe: no
   field list and no tag list, which the helper prints.
-- Where things stand: the branch, the head commit, and the GitHub query for its open PRs and their CI state.
+- Where things stand: the branch, and the GitHub query for its open PRs and their CI state.
 - Work in flight: agents, workflow runs, lanes, steps and servers. Give each server its pid
   and its port. Name each step as `step:<slug>` and each lane as `lane:<slug>`, with a description
   of 4 or more words or a pointer (a file path, `#N` or `page:N`) on the same line. Name each plan
@@ -127,7 +127,7 @@ context to fit. Never cut the text at the limit, and never leave out part of the
 Write each item in the fewest words.
 
 Always keep: the owner's open rulings, each with its home; the goal line above; the premises
-above, each with its source; open questions; each open PR or branch, with its head and its
+above, each with its source; open questions; each open PR or branch, with its
 next act; the pid and port of each running server; each `## ` section the marker line above
 names, and the owner section above; and each open `[standing]` item's `fb-` id, as a whole
 token.
@@ -145,8 +145,11 @@ the old handoff held once, inside that quote. A prose line or a STALE line frees
 
 Removed lines: a model reads each line your write removes. The guard refuses the write (`handoff-lost-ask`) when a line held an owner ask or ruling that the new text keeps in no wording. Keep what it says, write it as done with its proof, or point to the home that holds it.
 
-Summary lines: a ruling is one line with its home. A PR is `#N`, its head, and its next
-act. A server is its pid and port.
+Summary lines: a ruling is one line with its home. A PR is `#N` and its next act. A server is its pid and port.
+
+Never copy a state that changes, such as draft, open, queued or green, beside a PR or card number, and never a
+branch's current head: read it when you need it. Keep a head that was reviewed or approved, such as the one a
+relayed merge yes named.
 
 For a list that has a home (a page collection, a roadmap ref, a git ref or a GitHub query), name the home and never copy the list.
 

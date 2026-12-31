@@ -5950,6 +5950,9 @@ class StatusJsonBuild(Fixture):
         self.assertTrue(want["stalled"]["steps"] and want["stalled"]["items"] and want["landed"] and want["live"]["pulls"]
                         and want["live"]["landedPulls"] and want["live"]["branches"], "setup: a drawn part is empty: %r" % want)
         got = self.build_key(text)
+        steps_tree = git(self.repo, "rev-parse", "roadmap:roadmap/data/steps").strip()
+        self.assertEqual(got.pop("stepsTree", None), steps_tree,
+                         "build.stepsTree is not the tree id of the record branch's roadmap/data/steps")
         why = got["live"].pop("threadsWhy", None)
         self.assertIsNone(got["live"].pop("threads", None), "the status file holds a thread list")
         self.assertTrue(isinstance(why, str) and why.startswith("unknown"), "the status file does not say why threads are not read: %r" % why)
@@ -5957,6 +5960,19 @@ class StatusJsonBuild(Fixture):
         rest = json.loads(text)
         del rest["build"]
         self.assertEqual(rest, data, "the roadmap's own top-level keys moved")
+
+    def test_record_ref_reads_the_steps_and_their_tree_from_that_commit_not_the_working_tree(self):
+        commit = git(self.repo, "rev-parse", "HEAD").strip()
+        self.commit_step("later", status="todo")
+        self.write_step("stuck", dict(STEP, status="done", title="A stalled step"))
+        code, out = run_build("--repo", str(self.repo), "--record-ref", commit, "--status-json", str(self.status))
+        self.assertIn(code, (0, 1, None), out)  # 1: the build writes, and reports the stalled step the fixture holds
+        got = json.loads(self.status.read_text(encoding="utf-8"))
+        self.assertEqual((got["steps"]["stuck"]["status"], "later" in got["steps"]), ("doing", False),
+                         "the steps are not the named commit's")
+        self.assertEqual(got["build"]["stepsTree"],
+                         git(self.repo, "rev-parse", commit + ":roadmap/data/steps").strip(),
+                         "build.stepsTree is not the named commit's step folder")
 
     def test_status_file_takes_no_field_the_tab_does_not_draw(self):
         # Unknown fields at each level of ROADMAP_BUILD, beside the session rows and thread titles the live file carries.

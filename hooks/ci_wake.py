@@ -1873,8 +1873,9 @@ def watch_merge(number, repo, cwd, deadline, lock_dir, background=False):
 
 
 def preload(merge):
-    """Loads what a watch imports only after its wait, while the tree it runs from is there: merge/install_from_main.sh
-    `prune_trees` removes it after two later installs. A load that fails is left to the read that needs it."""
+    """Loads what a watch imports only after its wait, while the tree it runs from is there: on Windows merge/install_from_main.sh
+    `prune_trees` holds no folder for a live process, and removes it after two later installs. A load that fails is left to the read
+    that needs it."""
     try:
         import file_lock  # noqa: F401  lock_key takes the main watch's lock after the wait
     except Exception:

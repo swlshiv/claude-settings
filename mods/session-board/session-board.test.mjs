@@ -5900,6 +5900,33 @@ await test('agent-mcp-kind: an agent MCP call the matcher does not name is refus
   }
 })
 
+// ---- the Agent tool's description (tool.describe)
+
+const SELF = "Do the work yourself when it is a handful of tool calls or a lookup whose target you already know; don't delegate a check you could run inline."
+const DOUBT = "When in doubt, don't spawn."
+const REVIEW = "Delegate review only when you want a read that isn't anchored on yours \u2014 then give it the code, not your conclusion."
+const ONCE = "Once you've delegated something, don't also run it yourself; wait for the result."
+const around = paragraph => `Launch a new agent.\n\n${paragraph}\n\n## Writing the prompt\n\nBrief the agent like a colleague.`
+// The host answers with the description it was given, so a hook may rewrite either what goes down the chain or what comes back.
+const describeTool = async (h, tool, description) =>
+  (await chain(h, 'tool.describe', { tool, description }, async e => ({ description: e.description }))).description
+// The space a removed sentence leaves at either end of its line is free; every other character, line breaks included, is pinned.
+const trimmed = text => text.replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n')
+
+await test("agent description: the do-it-yourself and when-in-doubt sentences are cut, and nothing else", async () => {
+  const h = await start()
+  const got = await describeTool(h, 'Agent', around(`${SELF} ${REVIEW} ${ONCE} ${DOUBT}`))
+  same(trimmed(got), around(`${REVIEW} ${ONCE}`), 'Agent description after the cut')
+})
+
+await test('agent description: a text without those sentences, or another tool with them, passes through unchanged', async () => {
+  const h = await start()
+  const changed = around(`Do the work yourself when it is quick. ${REVIEW} ${ONCE} When in doubt, ask.`)
+  for (const [tool, text] of [['Agent', changed], ['Agent', ''], ['Bash', around(`${SELF} ${REVIEW} ${ONCE} ${DOUBT}`)]]) {
+    same(await describeTool(h, tool, text), text, `${tool} description`)
+  }
+})
+
 const fails =results.filter(r => r.startsWith('FAIL')).length
 console.log(results.join('\n'))
 console.log(`session-board pins: ${results.length - fails} pass, ${fails} fail of ${results.length}`)
