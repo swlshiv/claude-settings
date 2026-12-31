@@ -422,8 +422,6 @@ _SELF_QUEUED = ("shoot", "check_designs.mjs")
 _CODE_FLAGS = ("-c", "-e", "--eval", "-p", "--print")
 _VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "-W", "-X")
 _WRAPPERS = ("verdict", "caffeinate")
-# The most bytes of one script the reader takes: a bundled tool of many MB cost 48 s a call. A file over it starts nothing.
-_READ_CAP = 1_000_000
 _PW_SHOTS = ("screenshot", "pdf")   # Playwright CLI commands that run a browser to their end, on any engine
 _SYNTAX_FLAG = re.compile(r"-[a-zA-Z]*n[a-zA-Z]*")   # a shell's `-n`, alone or bundled: it reads the script and runs nothing
 _FUNCTION = re.compile(r"^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*")
@@ -432,9 +430,9 @@ _PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]|impor
 
 
 def _read(path: str):
-    """The text of a regular file of `_READ_CAP` bytes at most, else None: a file that is not read says nothing."""
+    """The text of a regular file, else None: a file that cannot be read says nothing."""
     try:
-        if not os.path.isfile(path) or os.path.getsize(path) > _READ_CAP:
+        if not os.path.isfile(path):
             return None
         with open(path, encoding="utf-8", errors="replace") as handle:
             return handle.read()
