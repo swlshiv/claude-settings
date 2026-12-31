@@ -581,11 +581,22 @@ def plain_key(key):
     return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
 
 
+def json_kinds(text):
+    """`kinds_in` for a JSON string or key. Every shape reads the raw text. Only the `email` find is dropped, when a
+    version pin such as `wrangler@4.177.0` made it. Four number groups are an IP host, not a pin."""
+    kinds = kinds_in(text)
+    if "email" in kinds:
+        unpinned = VERSION_PIN.sub(lambda pin: pin[0] if pin[0].count(".") == 3 else "@", text)
+        if "email" not in kinds_in(unpinned):
+            kinds.remove("email")
+    return kinds
+
+
 def scan(node, path, out):
     """Append (path, kind) to `out` for each string value, each key and each phone-length integer of the parsed JSON
     `node`. The path of a find in a key names that key as <redacted>, so a find's line never holds its value."""
     if isinstance(node, str):
-        out.extend((path, kind) for kind in kinds_in(node))
+        out.extend((path, kind) for kind in json_kinds(node))
     elif isinstance(node, int) and not isinstance(node, bool):
         if len(str(abs(node))) in PHONE_DIGITS:
             out.append((path, "phone"))
@@ -594,7 +605,7 @@ def scan(node, path, out):
             scan(child, "%s[%d]" % (path, number), out)
     elif isinstance(node, dict):
         for key, child in node.items():
-            hit = kinds_in(key)
+            hit = json_kinds(key)
             here = "%s.%s" % (path, "<redacted>" if hit else plain_key(key))
             out.extend((here, kind) for kind in hit)
             scan(child, here, out)
