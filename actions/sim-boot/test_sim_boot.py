@@ -23,7 +23,7 @@ import _nowindow  # noqa: E402
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run
 
 RUN = _test_temp.run_folder()
-TOOLS = ("sim-test", "screen-check", "duo-fold", "compile-queue")
+TOOLS = ("sim-test", "screen-check", "duo-fold", "compile-queue", "native-check-post")
 
 DUO_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-Duo"
 PRO_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro"

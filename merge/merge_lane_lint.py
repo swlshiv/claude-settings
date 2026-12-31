@@ -601,8 +601,8 @@ def mergeable_into_branch(info):
     head_repo = info.get("head_repo")
     return info["state"] == "OPEN" and head_repo is not None and head_repo == info.get("base_repo")
 
-def refuse_cloud_lint(root, target, host, base):
-    """Stop a cloud session's lane lint where CI can prove the head: the CI run is the verdict there (ruling own-cloud-lint-goes-to-ci). CI can prove it
+def refuse_cloud_lint(root, target, host, base, busy=""):
+    """Stop a cloud session's lane lint, or with `busy` (the brake's reading) a busy computer's, where CI can prove the head: the CI run is the verdict there (ruling own-cloud-lint-goes-to-ci). CI can prove it
     under merge.requiredChecks "first-proof", under a list that holds ROLLUP_JOB, and under "protection" when a workflow of this checkout defines that job.
     Every other value returns, and the lint runs: it is the only proof there. A config or workflow read that fails is an UnknownStop, never a lint or a pass."""
     info = None
@@ -631,7 +631,14 @@ def refuse_cloud_lint(root, target, host, base):
         proves = required == _m.FIRST_PROOF or isinstance(required, list) and _m.ROLLUP_JOB in required
     if not proves:
         return
-    said = f"a cloud session runs no lane lint: the CI run of {head[:9]} is its verdict. Nothing was run or posted."
+    who = f"{busy}, so no lane lint runs here" if busy else "a cloud session runs no lane lint"
+    said = f"{who}: the CI run of {head[:9]} is its verdict. Nothing was run or posted."
+    if busy:
+        import guard_load_brake
+        if guard_load_brake._owner_lift():  # asked only where the refusal would fire, so a grant is not spent elsewhere
+            return True
+        said = f"{said} {guard_load_brake.override_offer()}"
+        guard_load_brake._wait_row(said)  # the row the owner's `override load-brake` binds to
     if info is None:
         raise _m.Stop(f"{said} To get that run, open a draft pull request for {target} and read its CI run. {_m.CLOUD_LINT_CITE}")
     raise _m.Stop(f"{said} Read the draft run of #{n} (on a ready pull request, its latest run). When it is green, get the review, then run `merge {n} --ready` "
@@ -700,14 +707,20 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the head), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_HAND names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
     the same key skips the job and prints "PASS (cached)"; it still posts the lane-lint comment. A fail, a timeout, an unknown and a lifted unknown are never saved,
     and a corrupt, empty or unreadable file is a miss. The mutation test run (mutate_run_check) does not go through this path and is not saved.
-    A cloud session stops before the CPU wait where CI can prove the head (refuse_cloud_lint).
+    A cloud session, and a computer whose CPU is over the brake's limit (caller `lane-lint`), stops before the CPU wait where CI can prove the head (refuse_cloud_lint).
     Before any tree is made, refuse_full_disk refuses a drive under the guard's full disk floor, in a cloud session and a local one. Then the lint waits while the CPU is over the brake's limit and reads the disk floor again (guard_load_brake.wait_for_cpu, caller `lint`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"), with no time cap."""
     _m.refuse_full_disk(root)
     import guard_core, guard_load_brake  # here, not at the top: they load part of the guard set, as mutate_load_per_cpu does
     host = host or _m.Host(cwd=root)
+    lifted = False
     if guard_core.is_cloud():
         refuse_cloud_lint(root, target, host, base)
-    guard_load_brake.wait_for_cpu("lint")  # the brake's one CPU wait, after the disk floor and before any tree
+    else:
+        busy = guard_load_brake.busy_reading("lane-lint")
+        if busy:
+            lifted = refuse_cloud_lint(root, target, host, base, busy=busy)
+    if not lifted:
+        guard_load_brake.wait_for_cpu("lint")  # the brake's one CPU wait, after the disk floor and before any tree
     _m.refuse_full_disk(root)  # the wait has no time cap, so a drive may have filled meanwhile
     _m.combine_hint(root, host)
     if target.isdigit():

@@ -68,10 +68,11 @@ def send(env, args, addrs, unchecked=None):
     return 1
 
 
-def held_roles(env, tip):
-    """The role addresses of this checkout that hold open mail and whose lease this session holds (hooks/mail.py)."""
+def held_roles(env, tip, of=mail.role_addrs):
+    """The addresses of `of` (role_addrs, or held_addrs with the page address) of this checkout that hold open mail and
+    whose lease this session holds (hooks/mail.py)."""
     cwd = os.getcwd()
-    roles = mail.role_addrs(cwd)
+    roles = of(cwd)
     if not tip or not roles:
         return []
     found = mail.open_messages(env, tip, roles, grep_bound=None, log_bound=None)
@@ -84,7 +85,7 @@ def held_roles(env, tip):
 def show(env, addrs, mid, named=False):
     tip = mail.sync(env, None)
     if not named:
-        addrs = addrs + held_roles(env, tip)
+        addrs = addrs + held_roles(env, tip, mail.held_addrs)
     if not tip:
         print("no open messages" if not mid else "no open message %s" % mid)
         return 0 if not mid else 1
@@ -95,8 +96,13 @@ def show(env, addrs, mid, named=False):
     # An open message first, then a taken one: done/ holds the same body plus its Taken-by line.
     found = []
     for folder in ("mail", "done"):
-        # A taken role message is shown to any reader in the repo, as `--addr` shows it.
-        where = addrs if named or folder == "mail" else addrs + mail.role_addrs(os.getcwd())
+        where = addrs
+        if folder == "done" and not named:
+            # A taken role message is shown to any reader in the repo, and a page message to the triage holder alone.
+            page = mail.page_addr(os.getcwd())
+            mine, _ = mail.keep_own_roles(env, env.get("CLAUDE_CODE_SESSION_ID"), os.getcwd(),
+                                          [{"addr": page}] if page else [])
+            where = addrs + mail.role_addrs(os.getcwd()) + [m["addr"] for m in mine]
         paths = ["%s/%s/%s.md" % (folder, addr, mid) for addr in where if not addr.endswith("*")]
         # ls-tree matches no pattern, so the steps' files are listed from the repo's folder and picked out by name.
         under = ["%s/%s/" % (folder, mail.page_addr(os.getcwd()))] if len(paths) < len(where) else []

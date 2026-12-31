@@ -285,7 +285,8 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
   /* The repos the token sees are STORE_REPO and `repos`, matched without case as GitHub does. `repoFails` is "throw" or
      the status GET /repos/{owner}/{repo} answers. `repoLocation` makes that read a 301 to the URL it holds. `moved` maps a repo's old "owner/name" to its new one. */
   // GET /live's read: `live` is GitHub's GraphQL answer, a body nothing has read (`livePulls` counts the asks); `liveFails` is "throw" or a status.
-  const state = { live: '{ "data" :{"repository":{}}}\n', liveFails: false, livePulls: 0, liveHeaders: {}, repoFails: false, repoLocation: null, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, statusPulls: 0, statusHeaders: {}, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
+  // `sessions`, `sessionsPulls` and `sessionsFails` are the same three for the mailbox's session state refs.
+  const state = { live: '{ "data" :{"repository":{}}}\n', liveFails: false, livePulls: 0, liveHeaders: {}, sessions: '{ "data" :{"repository":{"sessions":null}}}\n', sessionsFails: false, sessionsPulls: 0, repoFails: false, repoLocation: null, moved: {}, meta: metaFile("Page test", "#123456"), repos: {}, org: { pages: [[]], fail: null }, page: PAGE_FIXTURE, pageFails: false, view: VIEW, status: STATUS, mail: mailOf(1), treeOid: "tree-1", mailStatus: 200, viewFails: false, statusFails: false, statusPulls: 0, statusHeaders: {}, folderAuthor: "page-host[bot]", noHistory: false, answered: null, chat: null, chatHtml: PAGE_FIXTURE, chatHtmlFails: false, mockups: { [`${MOCKUP_FILE}@${COMMIT}`]: MOCKUP }, mockupFails: false };
   // The raw host's CDN: the first bytes it served for a file, whatever the branch holds since.
   const cdn = new Map();
   const answer = (response) => {
@@ -308,13 +309,15 @@ function world({ puts = [], files = {}, gets = [], dels = [] } = {}) {
     if (method === "POST" && u === GRAPHQL) {
       // One macrotask, so a store read started beside this one takes its copy first.
       await new Promise(setImmediate);
-      if (/refs\/heads\/lease\//.test(init.body)) {
-        if (state.liveFails === "throw") throw new TypeError("fetch failed");
-        if (state.liveFails) return json({ message: "refused" }, state.liveFails);
+      const list = /refs\/heads\/lease\//.test(init.body) ? "live" : /refs\/heads\/state\//.test(init.body) ? "sessions" : null;
+      if (list) {
+        const fails = state[`${list}Fails`];
+        if (fails === "throw") throw new TypeError("fetch failed");
+        if (fails) return json({ message: "refused" }, fails);
         return new Response(new ReadableStream({
           pull(body) {
-            state.livePulls++;
-            body.enqueue(Buffer.from(state.live));
+            state[`${list}Pulls`]++;
+            body.enqueue(Buffer.from(state[list]));
             body.close();
           },
         }, { highWaterMark: 0 }), { status: 200, headers: state.liveHeaders });
@@ -2031,7 +2034,7 @@ test("GET /live keeps GitHub's content-encoding and bytes, as GET /status does",
   assert.deepEqual(Buffer.from(await res.arrayBuffer()), packed, "GET /live, packed: the bytes changed");
 });
 
-for (const list of ["pulls", "leases"]) {
+for (const list of ["pulls", "leases", "sessions"]) {
   test(`GET /live sends the cursor of list=${list} to GitHub`, async () => {
     const w = world();
     const res = await run(w, liveReq(`&list=${list}&after=${encodeURIComponent("Y3Vyc29yOjEwMA==")}`));
@@ -2064,6 +2067,45 @@ test("GET /live answers 502 with no token in the text when GitHub's answer is no
     const text = await res.text();
     assert.equal(res.status, 502, `GET /live, ${how}: status`);
     assert.ok(!text.includes("ghs_test_"), `GET /live, ${how}: the reply echoes the App token`);
+  }
+});
+
+// Decision `session-state-ref`: each session's state is the message of its tip commit, on a ref under refs/heads/state/
+// of the mailbox repo.
+test("GET /live?list=sessions reads the mailbox's state refs with the read App's token, and passes GitHub's answer on unread", async () => {
+  const w = withReadApp(world());
+  const message = 'state session_01Probe\n{"id":"session_01Probe","state":"waiting"}';
+  w.state.sessions = JSON.stringify({ data: { repository: { sessions: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ name: "session_01Probe", target: { message } }] } } } });
+  const res = await run(w, liveReq("&list=sessions"));
+  assert.equal(res.status, 200, "GET /live?list=sessions: status");
+  assert.equal(w.state.sessionsPulls, 0, "GET /live?list=sessions: the Worker read GitHub's body before it replied");
+  assert.equal(await res.text(), w.state.sessions, "GET /live?list=sessions: the body is not GitHub's bytes");
+  assert.equal(graphQL(w).length, 1, "GET /live?list=sessions: GraphQL calls");
+  assert.equal(upstream(w).length, 1, "GET /live?list=sessions: calls beside the token request");
+  assert.equal(w.installOf(graphQL(w)[0]), w.readInstall, "GET /live?list=sessions: not the read App's token");
+  const { query, variables } = sentQuery(w);
+  assert.match(query, /\bsessions\s*:\s*refs\(\s*refPrefix:\s*"refs\/heads\/state\/"\s*,\s*first:\s*100\b/, "GET /live?list=sessions: no `sessions` field over the first 100 state refs");
+  for (const part of [/pageInfo\s*\{[^}]*\bhasNextPage\b[^}]*\}/, /pageInfo\s*\{[^}]*\bendCursor\b[^}]*\}/]) assert.match(query, part, "GET /live?list=sessions: the query cannot follow pages");
+  assert.match(query, /nodes\s*\{\s*name\b/, "GET /live?list=sessions: the query does not ask each ref's name");
+  assert.match(query, /\.\.\.\s*on\s+Commit\s*\{[^}]*\bmessage\b/, "GET /live?list=sessions: the query does not ask the tip's message");
+  const sent = query + JSON.stringify(variables ?? {});
+  const [owner, name] = MAILBOX.split("/");
+  assert.ok(sent.includes(owner) && sent.includes(name), "GET /live?list=sessions: the query does not name the mailbox repo: " + sent);
+  assert.ok(!sent.includes("page-test"), "GET /live?list=sessions: the query names the address's store repo");
+});
+
+test("GET /live?list=sessions answers 502 when the mailbox read fails, and the other live lists still read", async () => {
+  for (const how of ["throw", 403, 500]) {
+    const w = withReadApp(world());
+    w.state.sessionsFails = how;
+    const failed = await run(w, liveReq("&list=sessions"));
+    const text = await failed.text();
+    assert.equal(failed.status, 502, `GET /live?list=sessions, ${how}: status`);
+    assert.ok(!text.includes("ghs_test_"), `GET /live?list=sessions, ${how}: the reply echoes the App token`);
+    const rest = await run(w, liveReq());
+    assert.equal(rest.status, 200, `GET /live beside a failed sessions read, ${how}: status`);
+    assert.equal(await rest.text(), w.state.live, `GET /live beside a failed sessions read, ${how}: body`);
+    assert.ok(!graphQL(w).at(-1).body.includes("refs/heads/state/"), "GET /live: the plain query reads the mailbox's state refs");
   }
 });
 

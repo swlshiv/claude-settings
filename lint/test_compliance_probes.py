@@ -7,6 +7,7 @@ Each group goes red on the gap it guards, and stays quiet on a repo that is fine
 folder, a vendored screenshot script, a generated token file, a cited cap and an owner-named cap.
 PROBES_UNDER_TEST names the script under test (default: the one beside this file).
 """
+import ast
 import contextlib
 import glob
 import http.server
@@ -913,7 +914,8 @@ class Ios(unittest.TestCase):
         code, out = self.gold().run("ios")
         self.assertEqual(code, 0, out)
         self.assertTrue(out.startswith("ios: in shape"), out)
-        self.assertEqual(out.count(": pass"), 11, out)
+        self.assertEqual(out.count(": pass"), 12, out)
+        self.assertIn("  github route: pass - %s: job iphone" % self.IPHONE, out)
         self.assertIn("  ui wait: pass - native/TallyUITests/UIWait.swift equals", out)
         self.assertIn(self.DIAG_PASS, out)  # the gold runs its UI tests through sim-test, which adds the flag
 
@@ -1279,6 +1281,137 @@ class Ios(unittest.TestCase):
                 found = waits(before + "let app = XCUIApplication()\n")
                 self.assertEqual([line[:19] for line in found], ["  ui wait: warning "],
                                  "the UI test after a %s is not found" % name)
+
+    # The `github route` item (decision iphone-runs-in-two-places): one job, started by the label `iphone-ci` or by hand,
+    # runs the slow tests or the pictures on a GitHub Mac through actions/sim-boot. A warning, never counted.
+    STARTED = "    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'iphone-ci'\n"
+    BY_LABEL = "  pull_request:\n    types: [labeled]\n"
+    BOOT = "        uses: swlshiv/claude-settings/actions/sim-boot@stable\n"
+    SLOW_RUN = "        run: make native-check\n"
+
+    def route(self, *swaps):
+        """The starter with each (old, new) swap made in its iphone.yml."""
+        repo = self.gold()
+        for old, new in swaps:
+            self.edit(repo, self.IPHONE, old, new)
+        return repo
+
+    # A repo's own targets that run its UI tests or take its pictures, in the shapes of degen, mailaudit and home.
+    OWN_TARGETS = {
+        "native-ui": "SIM_TEST ?= $(HOME)/.claude/bin/sim-test\nPY ?= python3\nUI_BASE ?= origin/main\n"
+                     "native-ui: native-ui-run\nnative-ui-run:\n\tscripts/native_ui_run.sh $(UI_BASE) $(SIM_TEST) $(PY)\n",
+        "ui-a": "UI_TEST ?= sim-test\nui-a: project\n"
+                "\tcd $(NATIVE) && $(UI_TEST) -project $(APP).xcodeproj -scheme $(APP)\n",
+        "screen-check": "SCREEN_CHECK ?= $(HOME)/.claude/bin/screen-check\nscreen-check:\n\t$(SCREEN_CHECK) --theme light\n",
+        "native-echo": "native-echo:\n\techo \"next: sim-test\"\n",
+    }
+    UI_SCRIPT = ('#!/bin/sh\nsim_test=$2\n'
+                 'hold() {\n  (cd native && "$sim_test" --device duo --hold -- "$@")\n}\n'
+                 'hold -project Tally.xcodeproj -scheme Tally\n')
+
+    def own_target(self, name, script=UI_SCRIPT):
+        """The starter whose iphone.yml runs `make <name>`, with that target of OWN_TARGETS in its Makefile."""
+        repo = self.route((self.SLOW_RUN, "        run: make %s\n" % name))
+        repo.write("scripts/native_ui_run.sh", script)
+        return self.edit(repo, "Makefile", "phone:\n", self.OWN_TARGETS[name] + "\nphone:\n")
+
+    def route_line(self, repo):
+        """The `github route` line. It changes neither the group's verdict nor the exit code."""
+        line = self.line(repo, "github route")
+        code, out = repo.run("ios")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(out.startswith("ios: in shape"), out)
+        return line
+
+    def test_a_label_or_hand_job_on_a_github_mac_through_sim_boot_is_the_github_route(self):
+        cases = (
+            ("by hand only", (("  pull_request:\n    types: [labeled]\n", ""), (self.STARTED, ""))),
+            ("by label only", (("  workflow_dispatch:\n", ""),
+                               (self.STARTED, "    if: github.event.label.name == 'iphone-ci'\n"))),
+            ("by the label list", (("  workflow_dispatch:\n", ""), (self.STARTED,
+                "    if: contains(github.event.pull_request.labels.*.name, 'iphone-ci')\n"))),
+            ("the pinned image", (("runs-on: xcode-27", "runs-on: macos-26"), ("{devices: duo}", "{devices: pro}"))),
+            ("sim-boot at a commit", (("actions/sim-boot@stable", "actions/sim-boot@" + PIN),)),
+            ("the UI target", ((self.SLOW_RUN, "        run: make ui-test\n"),)),
+            ("sim-test itself", ((self.SLOW_RUN, "        run: cd native && sim-test -scheme Tally\n"),)),
+            ("pictures", ((self.SLOW_RUN, "        run: |\n          mkdir -p \"$RUNNER_TEMP/shots\"\n"
+                                          "          TMPDIR=\"$RUNNER_TEMP/shots\" screen-check\n"),)),
+            ("a comment opener in a string before the run", (
+                (self.SLOW_RUN, "        run: |\n          echo \"/* # //\"\n          make native-check\n"),)),
+            ("a lone quote in a step name", (("      - name: Every check, UI tests included\n",
+                                              "      - name: Don't skip a check\n"),)),
+            ("make screen-check", ((self.SLOW_RUN, "        run: make screen-check\n"),)),
+            ("a needed job that runs on each start", (("jobs:\n", "jobs:\n  gate:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: echo go\n"), (self.STARTED, self.STARTED + "    needs: gate\n"))),
+        )
+        passes = "github route: pass - %s: job iphone" % self.IPHONE
+        for case, swaps in cases:
+            with self.subTest(case=case):
+                self.assertEqual(self.route_line(self.route(*swaps)), passes)
+        for name in ("native-ui", "ui-a", "screen-check"):
+            with self.subTest(case="the repo's own target " + name):
+                self.assertEqual(self.route_line(self.own_target(name)), passes)
+
+    def test_a_job_that_is_not_the_github_route_is_an_uncounted_warning(self):
+        other_label = (self.STARTED, "    if: github.event.label.name == 'ui-tests'\n")
+        cases = (
+            ("starts on a push only", (("  pull_request:\n    types: [labeled]\n  workflow_dispatch:\n", UI_PUSH),
+                                       (self.STARTED, ""))),
+            ("starts on each pull request", (("  pull_request:\n    types: [labeled]\n  workflow_dispatch:\n",
+                                              UI_PULL), (self.STARTED, ""))),
+            ("another label, no hand start", (("  workflow_dispatch:\n", ""), other_label)),
+            ("the label named in a comment only", (("  workflow_dispatch:\n", ""), (self.STARTED,
+                "    # iphone-ci\n    if: github.event.label.name == 'ui-tests'\n"))),
+            ("the if asks for a hand run that `on:` lacks", (
+                (self.BY_LABEL + "  workflow_dispatch:\n", self.BY_LABEL),
+                (self.STARTED, "    if: github.event_name == 'workflow_dispatch'\n"))),
+            ("a job that never runs", ((self.STARTED, "    if: false\n"),)),
+            ("a step that never runs", ((self.SLOW_RUN, "        if: false\n" + self.SLOW_RUN),)),
+            ("a Linux runner", (("runs-on: xcode-27", "runs-on: ubuntu-latest"),)),
+            ("a simulator of the repo's own", ((self.BOOT + "        with: {devices: duo}\n",
+                                                "        run: scripts/boot.sh\n"),)),
+            ("sim-boot in a comment only", ((self.BOOT + "        with: {devices: duo}\n",
+                "        run: echo boot  # uses: swlshiv/claude-settings/actions/sim-boot@stable\n"),)),
+            ("sim-boot and the tests in two jobs", (
+                ("      - name: Every check, UI tests included\n",
+                 "  tests:\n" + self.STARTED + "    runs-on: xcode-27\n    steps:\n      - name: Every check\n"),)),
+            ("no slow test and no picture", ((self.SLOW_RUN, "        run: make kit-test app-build\n"),)),
+            ("the target in a comment only", ((self.SLOW_RUN, "        run: make kit-test  # make native-check\n"),)),
+            ("the target in printed text", ((self.SLOW_RUN, "        run: echo \"next: make native-check\"\n"),)),
+            ("the target in a step name only", ((self.SLOW_RUN, "        run: make kit-test\n"),
+                ("name: Every check, UI tests included", "name: make native-check"))),
+            ("a tool only looked up", ((self.SLOW_RUN, "        run: command -v sim-test\n"),)),
+            ("a tool only asked for help", ((self.SLOW_RUN, "        run: sim-test --help\n"),)),
+            ("a needed job that no label or hand start runs", (
+                ("jobs:\n", "jobs:\n  gate:\n    if: github.event_name == 'push'\n    runs-on: ubuntu-latest\n"
+                             "    steps:\n      - run: echo go\n  middle:\n    needs: gate\n    runs-on: ubuntu-latest\n"
+                             "    steps:\n      - run: echo go\n"),
+                (self.STARTED, self.STARTED + "    needs: middle\n"))),
+        )
+        # These trees also hold a `slow tests` gap, so only their route line is read.
+        slow_too = ("starts on a push only", "starts on each pull request")
+        for case, swaps in cases:
+            with self.subTest(case=case):
+                repo = self.route(*swaps)
+                line = self.line(repo, "github route") if case in slow_too else self.route_line(repo)
+                self.assertTrue(line.startswith("github route: warning - "), line)
+        with self.subTest(case="a target of the repo that only names a tool"):
+            line = self.route_line(self.own_target("native-echo"))
+            self.assertTrue(line.startswith("github route: warning - "), line)
+        with self.subTest(case="a script that only echoes the tool it was given"):
+            echoed = self.UI_SCRIPT.replace('"$sim_test"', 'echo "$sim_test"')
+            line = self.route_line(self.own_target("native-ui", echoed))
+            self.assertTrue(line.startswith("github route: warning - "), line)
+        with self.subTest(case="no such workflow"):
+            line = self.route_line(self.ios_flow_only())
+            self.assertTrue(line.startswith("github route: warning - "), line)
+            self.assertIn("iphone-ci", line, "the warning does not name the label to add")
+        with self.subTest(case="a workflow that cannot be read"):
+            repo = self.gold().write(self.IPHONE, b"\xff\xfe\x00bad")
+            found = [out.strip() for out in repo.run("ios")[1].splitlines() if out.startswith("  github route:")]
+            self.assertEqual(len(found), 1, found)
+            self.assertTrue(found[0].startswith("github route: warning - "), found[0])
+            self.assertIn(self.IPHONE, found[0], "the warning does not name the unread file")
 
     def test_swift_5_mode_is_red(self):
         repo = self.edit(self.gold(), "native/project.yml", 'SWIFT_VERSION: "6.0"', "SWIFT_VERSION: 5.0")
@@ -11838,6 +11971,72 @@ class FixedWait(StrictSteps, unittest.TestCase):
             rows = [line for line in handle.read().splitlines() if "<!-- probe:fixed-wait -->" in line]
         self.assertEqual(len(rows), 1, "probes.md has no one row marked probe:fixed-wait")
         self.assertIn("compliance_probes.py fixed-wait", rows[0])
+
+
+def graded_warnings(source):
+    """(the check names of the functions of `source` that return the warning grade, how many "warning" literals it holds).
+    A function's check name is its own name with hyphens."""
+    nodes = list(ast.walk(ast.parse(source)))
+    names = {f.name.replace("_", "-") for f in nodes if isinstance(f, ast.FunctionDef)
+             for r in ast.walk(f) if isinstance(r, ast.Return) and r.value is not None
+             for n in ast.walk(r.value) if isinstance(n, ast.Name) and n.id == "WARNING_GRADE"}
+    return names, sum(isinstance(n, ast.Constant) and n.value == "warning" for n in nodes)
+
+
+def unmapped_warnings(probes, source, groups, hand):
+    """Each warning check with no entry in `probes.WARNING_STEPS`: a warning group, a `warn` hand row, or a graded one."""
+    names = set(groups) | {rid for rid, row in hand.items() if row.warn} | graded_warnings(source)[0]
+    return sorted(names - set(getattr(probes, "WARNING_STEPS", {})))
+
+
+class WarningSteps(unittest.TestCase):
+    """Every warning check has a roadmap step that waits for its verdict, or its recorded verdict."""
+
+    def real(self):
+        probes = load_probes()
+        with open(probes.__file__, encoding="utf-8") as handle:
+            source = handle.read()
+        hand = {}
+        for rel, heading, row in probes.HAND_FILES:
+            with open(os.path.join(os.path.dirname(HERE), *rel.split("/")), encoding="utf-8") as handle:
+                hand.update(probes.hand_rows(handle.read(), heading, row))
+        return probes, source, hand
+
+    def test_each_warning_check_in_the_code_names_its_trial_step_or_its_verdict(self):
+        probes, source, hand = self.real()
+        self.assertTrue([r for r in hand.values() if r.warn] and probes.WARNING_GROUPS, "scope: no warning check was read")
+        self.assertEqual(unmapped_warnings(probes, source, probes.WARNING_GROUPS, hand), [],
+                         "these warning checks have no step id in WARNING_STEPS")
+        steps = getattr(probes, "WARNING_STEPS", {})
+        # copy-of: lint/compliance_probes.py: the test pins the names as its oracle, so a dropped entry goes red
+        for name in ("fixed-wait", "ui-wait", "presses-never-wait", "save-tests", "route-trips", "screen-requests",
+                     "github-route"):
+            with self.subTest(name):
+                self.assertRegex(str(steps.get(name)), r"^(trial-%s$|verdict: )" % name)
+
+    def test_the_graded_warning_is_one_named_constant(self):
+        probes, source, _hand = self.real()
+        self.assertEqual(getattr(probes, "WARNING_GRADE", None), "warning")
+        names, literals = graded_warnings(source)
+        self.assertEqual(literals, 1, 'a "warning" literal outside WARNING_GRADE escapes the step check')
+        self.assertIn("ui-wait", names, "scope: ui_wait was not read as a graded warning")
+
+    def test_a_new_warning_check_with_no_step_is_named(self):
+        probes, source, hand = self.real()
+        planted = source + '''
+def planted_check(root):
+    return WARNING_GRADE, "why"
+
+
+def planted_reader(grade):
+    return grade == 1
+'''
+        row = probes.HandRow(False, "words", 0, (), True)
+        got = unmapped_warnings(probes, planted, probes.WARNING_GROUPS + ("planted-group",),
+                                dict(hand, **{"planted-row": row}))
+        for name in ("planted-check", "planted-group", "planted-row"):
+            self.assertIn(name, got)
+        self.assertNotIn("planted-reader", got)
 
 
 # Retired names, built from parts: lint/check_retired_names.py refuses them in this file.

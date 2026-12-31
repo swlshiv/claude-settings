@@ -1,0 +1,1 @@
+- busy-tests-read-live-win-load: 01:23 CST Dec 31, review of PR 6194: `lint/test_cheap_lints.py` and `testing/cpu_wait.py` do not stand in the Windows ready-rows read, so on a Windows machine some cases read the live run queue. CI runs the cheap-lints suite on Linux only. Read from code. Seen: 2026-12-31 x1

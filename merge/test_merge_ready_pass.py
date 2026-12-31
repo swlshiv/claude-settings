@@ -1890,6 +1890,163 @@ class DraftReady(tm.DraftReady):
         self.assertEqual(rc, 0, text)
 
 
+class DraftReadyStepLine(tm.DraftReady):
+    """`merge 101 --ready` reads the `Step:` lines of the pull request body (decision stalled-steps, "The refusal"). A repo whose record branch
+    holds step files refuses the ready mark for each line the record lists; a repo with none has no check, and a roadmap that cannot be read
+    refuses nothing. The fixture's steps are on origin's record branch only: the clone the run reads has not fetched them."""
+
+    STEPS = {"s-open": {"status": "todo"},
+             "part-done": {"status": "done"}, "part-open": {"status": "todo"},
+             "parent-open": {"status": "todo", "parts": ["part-done", "part-open"]},
+             "parent-closed": {"status": "todo", "parts": ["part-done"]},
+             "s-waits": {"status": "blocked", "wait": {"who": "owner", "text": "a pick", "pr": 55}}}
+    DONE = "Step: s-open done: the case is green"
+
+    def steps_on_origin(self, branch="roadmap", **more):
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        sh(o, "git", "checkout", "-q", "-B", "record", "origin/main")
+        for slug, step in {**self.STEPS, **more}.items():
+            put(os.path.join(o, "roadmap", "data", "steps", slug + ".json"), json.dumps(step))
+        sh(o, "git", "add", "-A")
+        sh(o, "git", "commit", "-qm", "record")
+        sh(o, "git", "push", "-q", "origin", "record:" + branch)
+
+    def draft(self, lane_branch=None):
+        """Lane draft 101, no ready check declared. lane_branch: the pull request's head branch, in place of lane()'s own name."""
+        self.host.repo = tm.FAKE_REPO
+        self.lane(101)
+        self.host.batch_pulls[101]["draft"] = True
+        if lane_branch:
+            sh(self.other, "git", "push", "-q", "origin", "lane-101:" + lane_branch)
+            self.host.batch_pulls[101]["branch"] = lane_branch
+
+    def ready(self, body):
+        self.host.batch_pulls[101].update(body=body, draft=True)
+        self.host.readies = []
+        return self.ready_text()
+
+    def assert_step_refusal(self, body, *names):
+        rc, out = self.ready(body)
+        self.assert_refused_ready(rc, out, "the body %r" % body)
+        for name in names:
+            self.assertIn(name, out, "the refusal of the body %r does not name %r: %s" % (body, name, out))
+
+    def assert_marked(self, body):
+        rc, out = self.ready(body)
+        self.assertEqual((self.host.readies, rc), ([101], 0), "the body %r was not marked ready once: %s" % (body, out))
+        return out
+
+    def test_a_missing_or_malformed_step_line_is_refused(self):
+        self.steps_on_origin()
+        self.draft()
+        for case, body in (("no line", "Why this change."),
+                           ("a line in a fence alone", "Why.\n\n```\n" + self.DONE + "\n```"),
+                           ("done with no check", "Step: s-open done:"),
+                           ("a malformed line beside a valid one", self.DONE + "\nStep: s-open finished")):
+            with self.subTest(case=case):
+                self.assert_step_refusal(body, "Step:")
+        with self.subTest(case="control: one valid line"):
+            self.assert_marked("Why.\n\n" + self.DONE)
+
+    def test_a_line_that_names_no_step_is_refused_also_among_a_combined_pull_requests_lines(self):
+        self.steps_on_origin()
+        self.draft()
+        for case, body in (("alone", "Step: no-such-step done: green"),
+                           ("after a lane's valid line", self.DONE + "\nStep: no-such-step left session: the rest")):
+            with self.subTest(case=case):
+                self.assert_step_refusal(body, "no-such-step")
+        with self.subTest(case="control: two lanes' valid lines"):
+            self.assert_marked(self.DONE + "\nStep: parent-open left session: the rest")
+
+    def test_the_steps_are_read_on_the_record_branch_the_layout_names(self):
+        self.steps_on_origin(branch="roadmap-fork")
+        self.draft()
+        put(os.path.join(self.co, ".claude", "layout-extras.json"), json.dumps({"record-branch": "roadmap-fork", "kinds": {}}))
+        self.assert_step_refusal("Why this change.", "Step:")
+
+    def test_none_on_a_lane_branch_is_refused_and_asks_triage_for_a_step(self):
+        self.steps_on_origin()
+        self.draft(lane_branch="lane/some-work")
+        other = "Step: none: fix-it in other-owner/other-repo"
+        for body in ("Step: none: a small fix", "Step: none: fix-it in %s" % tm.FAKE_REPO,
+                     "Step: none: fix-it in %s" % tm.FAKE_REPO.upper(), other + "\nStep: none: a small fix"):
+            with self.subTest(body=body):
+                self.assert_step_refusal(body, "triage", "Step: none: <id> in <owner>/<repo>")
+        with self.subTest(control="a step of another repo"):
+            self.assert_marked(other)
+
+    def test_a_step_line_behind_a_bullet_bold_or_backtick_is_refused_with_how_it_must_start(self):
+        self.steps_on_origin()
+        self.draft()
+        for case, body in (("bullet", "- " + self.DONE),
+                           ("bold", "**Step:** s-open done: the case is green"),
+                           ("backtick", "`%s`" % self.DONE),
+                           ("bullet beside a valid line", self.DONE + "\n\n- Step: parent-open left session: the rest")):
+            with self.subTest(case=case):
+                rc, out = self.ready(body)
+                self.assert_refused_ready(rc, out, "the body %r" % body)
+                self.assertRegex(out, r"(?i)must start with `?Step:", "the refusal of the body %r does not say how the line must start: %s" % (body, out))
+                for word in ("bullet", "bold", "backtick"):
+                    self.assertRegex(out, r"(?i)" + word, "the refusal of the body %r does not name %r: %s" % (body, word, out))
+        with self.subTest(control="the forms inside a fence, and `Step:` inside a sentence"):
+            self.assert_marked("Write the `Step:` line.\n\n```\n- " + self.DONE + "\n```\n\n" + self.DONE)
+
+    def test_none_where_a_step_names_the_pull_request_is_refused(self):
+        self.steps_on_origin(**{"s-owns": {"status": "doing", "pr": 101}})
+        self.draft()
+        self.assert_step_refusal("Step: none: a small fix", "triage", "s-owns")
+
+    def test_none_on_another_branch_that_no_step_names_goes_ready(self):  # control: green on the old code
+        self.steps_on_origin(**{"s-other": {"status": "doing", "pr": 102}})
+        self.draft()
+        self.assert_marked("Step: none: a small fix")
+
+    def test_done_on_a_step_with_an_open_part_is_refused(self):
+        self.steps_on_origin()
+        self.draft()
+        self.assert_step_refusal("Step: parent-open done: green", "parent-open")
+        with self.subTest(case="control: every part done"):
+            self.assert_marked("Step: parent-closed done: green")
+
+    def test_done_on_a_waiting_step_is_refused_unless_it_covers_the_pull_request_that_left_the_wait(self):
+        self.steps_on_origin()
+        self.draft()
+        for body in ("Step: s-waits done: green", "Step: s-waits done: green covers #54"):
+            with self.subTest(body=body):
+                self.assert_step_refusal(body, "s-waits", "covers #55")
+        for body in ("Step: s-waits done: green covers #55", "Step: s-waits left owner: still a pick"):
+            with self.subTest(control=body):
+                self.assert_marked(body)
+
+    def test_a_roadmap_that_cannot_be_read_says_unknown_and_refuses_nothing(self):
+        self.steps_on_origin()
+        self.draft()
+        put(os.path.join(self.co, ".claude", "layout-extras.json"), json.dumps({"record-branch": "no..branch", "kinds": {}}))  # no branch name: no store ref
+        unknown = r"(?i)unknown[^\n]*(step|roadmap)|(step|roadmap)[^\n]*unknown"
+        out = self.assert_marked("Why this change.")
+        self.assertRegex(out, unknown, "the unread roadmap is not reported as unknown: %s" % out)
+        with self.subTest(case="the fetch of the record branch fails"):
+            os.remove(os.path.join(self.co, ".claude", "layout-extras.json"))
+            real, failed = tm.merge.git, []
+
+            def git(cwd, *args, **kwargs):
+                if args[:1] == ("fetch",) and any("roadmap" in str(a) for a in args):
+                    failed.append(args)
+                    return 1, "fatal: unable to access the remote"
+                return real(cwd, *args, **kwargs)
+
+            with unittest.mock.patch.object(tm.merge, "git", git):
+                out = self.assert_marked("Why this change.")
+            self.assertTrue(failed, "control: the run did not fetch the record branch: %s" % out)
+            self.assertRegex(out, unknown, "the failed fetch is not reported as unknown: %s" % out)
+
+    def test_a_repo_with_no_roadmap_has_no_step_check(self):  # control: green on the old code
+        self.draft()
+        out = self.assert_marked("Why this change.")
+        self.assertNotRegex(out, r"Step:|(?i:unknown[^\n]*roadmap|roadmap[^\n]*unknown)", "a repo with no roadmap printed a step line: %s" % out)
+
+
 class DraftReadyCovered(unittest.TestCase):
     """merge.draft_ready_read asks the host for the ready rows of the head, never for the records row (DRAFT_READY_NOT_READ). A read that
     stops gives no row, and the run says that each row runs here."""

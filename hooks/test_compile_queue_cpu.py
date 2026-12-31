@@ -30,6 +30,7 @@ import tempfile
 import time
 import types
 import unittest
+import unittest.mock
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -899,7 +900,7 @@ class BusyTestFileTest(CompileCpuCase):
 
     def test_control_a_run_that_is_no_one_whole_draft_test_file_still_waits(self):
         forms = {"two test files": [sys.executable, "-m", "pytest", DRAFT_PY, DRAFT_PY_2],
-                 "one named class, not the whole file": [sys.executable, DRAFT_PY, "SomeClass"],
+                 "one named class of a file the lane did not edit": [sys.executable, UNEDITED_PY, "SomeClass"],
                  "a test file the lane did not edit": [sys.executable, UNEDITED_PY],
                  "no file named": [sys.executable, "-m", "unittest"],
                  "a file the draft run leaves out": [sys.executable, LEFT_OUT_PY]}
@@ -1050,6 +1051,83 @@ class BusyTestFileTest(CompileCpuCase):
         other = ("median wait:", "longest wait:", "work ", "prog ") + counts
         new = [line for line in after if line not in before and not line.startswith(other)]
         self.assertTrue(len(new) == 1 and re.search(r"\b1\b", new[0]), "waits has no line that counts the 1 refused run: %s" % after)
+
+
+class BusySendsToGithubTest(CompileCpuCase):
+    """On a busy machine every test run that GitHub can do is refused to it, with no wait (owner, 00:41 CST Dec 31 2026, ruling
+    own-busy-load-sends-work-to-github): one named case as the whole file, on a machine with no slot too, and a suite the draft run
+    reaches. The load and the platform are stand-ins, so each case runs on every OS."""
+
+    def setUp(self):
+        super().setUp()
+        self.repo = lane_checkout(self.config)
+
+    def assert_sent(self, form, cmd, **extra):
+        marker = os.path.join(self.config, "ran")
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(marker)
+        proc = self.run_queue([], cmd, cwd=self.repo, COMPILE_QUEUE_LOAD_PER_CPU=BUSY_LOAD, COMPILE_QUEUE_PLATFORM="darwin",
+                              COMPILE_QUEUE_WAIT_S="0.5", COMPILE_QUEUE_CPUS="4", COMPILE_SLOTS="3", STUB_MARKER=marker, **extra)
+        self.assertEqual(proc.returncode, 2, "%s: exit %s, want the refusal's 2: %s" % (form, proc.returncode, proc.stderr.strip()))
+        self.assertFalse(os.path.exists(marker), "%s: the refused command ran" % form)
+        self.assertIn("draft run", proc.stderr, "%s: the refusal does not point at the run on GitHub" % form)
+        self.assertEqual(self.last_run(form).get("kind"), "ci", "%s: not logged as sent to CI" % form)
+
+    def test_a_named_case_of_a_draft_test_file_goes_to_github(self):
+        for form, cmd in (("a class", [sys.executable, DRAFT_PY, "SomeClass"]),
+                          ("a method, verbose", [sys.executable, DRAFT_PY, "-v", "SomeClass.test_one"]),
+                          ("-k", [sys.executable, DRAFT_PY, "-k", "one"]),
+                          ("quiet", [sys.executable, DRAFT_PY, "-q", "-f", "-b"]),
+                          ("an interpreter flag", [sys.executable, "-u", DRAFT_PY]),
+                          ("a flag before -m", [sys.executable, "-u", "-m", "unittest", DRAFT_PY]),
+                          ("unittest on the module", [sys.executable, "-m", "unittest", "hooks.test_lease.SomeClass"]),
+                          ("pytest on one case", [sys.executable, "-m", "pytest", DRAFT_PY + "::SomeClass"])):
+            with self.subTest(form=form):
+                self.assert_sent(form, cmd)
+
+    def test_a_machine_with_no_slot_sends_it_too(self):
+        self.assert_sent("cloud", [sys.executable, DRAFT_PY], CLAUDE_CODE_REMOTE="true")
+
+    def test_a_suite_the_draft_run_reaches_through_a_product_file_goes_to_github(self):
+        suite = "merge/test_merge_split_loader.py"  # in REACHED_SUITES of touched-tests.py, over merge/merge_*.py
+        for path, text in ((suite, MARK_SRC), ("merge/merge_probe.py", "PROBE = 1\n")):
+            os.makedirs(os.path.dirname(os.path.join(self.repo, path)), exist_ok=True)
+            with open(os.path.join(self.repo, path), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+               "-c", "core.hooksPath=" + os.devnull, "-C", self.repo]
+        for args in (["add", suite], ["commit", "-q", "-m", "suite"], ["update-ref", "refs/remotes/origin/main", "HEAD"],
+                     ["add", "-A"], ["commit", "-q", "-m", "product"]):
+            subprocess.run(git + args, check=True, capture_output=True, timeout=HANG_S)
+        self.assert_sent("reached", [sys.executable, suite])
+
+
+    def test_control_the_fuzz_suite_reached_but_not_edited_waits(self):
+        suite = "hooks/test_checks_never_raise.py"  # its draft leg runs only the changed modules, so GitHub does not run it whole
+        for path, text in ((suite, MARK_SRC), ("hooks/guard.py", "PROBE = 1\n")):
+            os.makedirs(os.path.dirname(os.path.join(self.repo, path)), exist_ok=True)
+            with open(os.path.join(self.repo, path), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+               "-c", "core.hooksPath=" + os.devnull, "-C", self.repo]
+        for args in (["add", suite], ["commit", "-q", "-m", "suite"], ["update-ref", "refs/remotes/origin/main", "HEAD"],
+                     ["add", "-A"], ["commit", "-q", "-m", "product"]):
+            subprocess.run(git + args, check=True, capture_output=True, timeout=HANG_S)
+        proc = self.run_queue([], [sys.executable, suite], cwd=self.repo, COMPILE_QUEUE_LOAD_PER_CPU=BUSY_LOAD,
+                              COMPILE_QUEUE_PLATFORM="darwin", COMPILE_QUEUE_WAIT_S="0.5", COMPILE_QUEUE_CPUS="4",
+                              COMPILE_SLOTS="3", STUB_MARKER=os.path.join(self.config, "ran"))
+        self.assertNotIn("refused:", proc.stderr, "refused, though GitHub does not run the whole file")
+
+
+class BusyReadingTest(unittest.TestCase):
+    def test_a_busy_windows_machine_reads_its_run_queue(self):
+        """Windows has no load average, so the send-to-GitHub read is the run queue per CPU, as the wait's is."""
+        import guard_load_brake as brake
+        with unittest.mock.patch.object(brake, "_is_windows", lambda *a: True), \
+                unittest.mock.patch.object(brake, "cpu_platform", lambda *a: "win32"), \
+                unittest.mock.patch.object(brake, "read_load_per_cpu", lambda: None), \
+                unittest.mock.patch.object(brake, "read_run_queue_per_cpu", lambda *a, **k: 99.0):
+            self.assertIn("load brake's limit", brake.busy_reading("lane-lint"))
 
 
 class CloudCpuWaitTest(CompileCpuCase):

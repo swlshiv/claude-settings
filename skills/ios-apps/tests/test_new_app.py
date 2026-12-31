@@ -177,6 +177,62 @@ class Starter(unittest.TestCase):
         self.assertIn("swift test", make["kit-test"])
         self.assertIn("build-for-testing", make["app-build"])
 
+    def native_check(self, head_moves=False, **env):
+        """`make native-check` in the starter tree, each Mac tool a stand-in. Returns (exit code, output, the head the
+        run started on, one line per stand-in call)."""
+        os.makedirs(self.dest, exist_ok=True)
+        self.made()
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "start")
+        head = self.git("rev-parse", "HEAD")
+        stubs = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, stubs)
+        log = os.path.join(stubs, "calls")
+        scripts = {name: "" for name in ("swift", "xcodegen", "xcodebuild", "native-check-post")}
+        scripts["compile-queue"] = 'shift 2; exec "$@"'
+        # A commit made while the UI tests run moves HEAD off the head under test.
+        scripts["sim-test"] = ('if [ -n "$HEAD_MOVES" ]; then git -C "$REPO" -c user.name=test '
+                               '-c user.email=test@example.com commit -q --allow-empty -m moved; fi\n'
+                               'exit "${SIM_TEST_EXIT:-0}"')
+        for name, body in scripts.items():
+            path = os.path.join(stubs, name)
+            with open(path, "w") as f:
+                f.write('#!/bin/sh\necho "%s $*" >> "$CALLS"\n%s\n' % (name, body))
+            os.chmod(path, 0o755)
+        inherited = {k: v for k, v in os.environ.items()
+                     if k not in ("GITHUB_ACTIONS", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "HEAD_MOVES", "SIM_TEST_EXIT")}
+        # HOME too, so no run reaches the real poster in ~/.claude/bin.
+        inherited.update(PATH=stubs + os.pathsep + os.environ["PATH"], HOME=stubs, CALLS=log, REPO=self.dest,
+                         HEAD_MOVES="1" if head_moves else "", **env)
+        done = subprocess.run(["make", "native-check"], cwd=self.dest, capture_output=True, text=True, env=inherited)
+        with open(log) as f:
+            calls = f.read().splitlines()
+        return done.returncode, done.stdout + done.stderr, head, calls
+
+    def test_native_check_on_the_mac_posts_the_status_after_its_checks_pass(self):
+        code, out, head, calls = self.native_check(head_moves=True)
+        self.assertEqual(code, 0, out)
+        names = [call.split()[0] for call in calls]
+        self.assertIn("sim-test", names, "the UI tests did not run")
+        self.assertEqual(names.count("native-check-post"), 1, "a pass does not post through native-check-post once")
+        self.assertEqual(names[-1], "native-check-post", "the status posts before the checks end")
+        # The head the run started on: the poster refuses a HEAD that moved only when --sha is that one.
+        self.assertEqual(calls[-1].split(), ["native-check-post", "--sha", head])
+
+    def test_native_check_posts_nothing_after_a_failed_check(self):
+        code, out, _, calls = self.native_check(SIM_TEST_EXIT="1")
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("sim-test", [call.split()[0] for call in calls], out)
+        self.assertNotIn("native-check-post", [call.split()[0] for call in calls])
+
+    def test_native_check_in_a_github_job_leaves_the_post_to_the_job_step(self):
+        # The make step holds no GH_TOKEN, and iphone.yml posts in its own step: a post here would fail the job or
+        # post twice.
+        code, out, _, calls = self.native_check(GITHUB_ACTIONS="true")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("native-check-post", [call.split()[0] for call in calls])
+
     def test_ci_runs_the_fast_targets_on_the_pinned_runner(self):
         ci = self.made()[".github/workflows/ios.yml"]
         runners = re.findall(r"runs-on: (\S+)", ci)
@@ -197,7 +253,8 @@ class Starter(unittest.TestCase):
     def assert_pinned(self, ci):
         # Each claude-settings action is pinned to @stable (ruling 68b, owner, 12:27 CST Dec 3 2026: the lint accepts
         # @stable only; a full commit id is not approved). Every other action stays pinned to a full commit id.
-        uses = re.findall(r"uses: (\S+)", ci)
+        # The `uses:` key alone: `statuses: write` ends in the same letters.
+        uses = re.findall(r"(?<![\w-])uses: (\S+)", ci)
         shared = [use for use in uses if use.startswith("swlshiv/claude-settings/")]
         self.assertTrue(shared, "the workflow has no claude-settings action to check the pin of")
         for use in shared:
@@ -282,9 +339,25 @@ class Starter(unittest.TestCase):
         self.assertEqual(len(uploads), 1, "no one step uploads the result bundles")
         self.assertRegex(uploads[0], r"if:.*(failure|always)\(\)", "the upload does not run when the check fails")
         self.assertIn("native/build", uploads[0])
-        # It proves nothing to a merge: it writes no status and holds no write right.
-        self.assertNotRegex(ci, r":\s*write\b|write-all|/statuses", "the job can post a status")
-        self.assertRegex(ci, r"permissions: \{contents: read\}|permissions: \{\}")
+        # Its pass counts: it posts native-check through the one shared poster, for the head it tested.
+        steps = re.split(r"(?m)^      - ", ci)
+        posts = [n for n, step in enumerate(steps) if "native-check-post " in step]
+        self.assertEqual(len(posts), 1, "no one step posts native-check through native-check-post")
+        step = steps[posts[0]]
+        self.assertLess(next(n for n, s in enumerate(steps) if "make native-check" in s), posts[0],
+                        "the status posts before the checks run")
+        self.assertNotRegex(step, r"(?m)^\s*(if|continue-on-error):", "the status can post after a failed check")
+        self.assertRegex(step, r"GH_TOKEN: \$\{\{ github\.token \}\}")
+        # A labeled pull request checks out a merge commit unless told the head. --sha is that same head, never
+        # one read back from the checkout, which would agree with anything.
+        head = r"\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}"
+        checkout = next(s for s in steps if "actions/checkout@" in s)
+        self.assertRegex(checkout, r"\bref: ['\"]?" + head, "the job does not check out the head commit's own tree")
+        self.assertRegex(step, head, "--sha is not the head the job checked out")
+        self.assertNotIn("rev-parse", step)
+        # The status is the one thing the job may write.
+        self.assertEqual(re.findall(r"([\w-]+):\s*write\b", ci), ["statuses"])
+        self.assertNotRegex(ci, r"write-all|/statuses", "the job posts by hand or can write all")
 
     def test_the_screenshot_recipe_puts_the_pictures_in_the_uploaded_folder(self):
         with open(os.path.join(SKILL, "ci.md"), encoding="utf-8") as f:

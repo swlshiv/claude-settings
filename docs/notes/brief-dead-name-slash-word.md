@@ -1,0 +1,1 @@
+- brief-dead-name-slash-word: brief-dead-name lets a dead step or ruling name through when the brief holds a slash word such as `and/or`, or any URL, since `_mentions_another_repo` in hooks/guard_brief.py reads it as another repo. Measured: 7 of 25 judged briefs pass, 4 on a slash word alone. Seen: 2026-12-31 x1

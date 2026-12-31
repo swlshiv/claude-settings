@@ -1,0 +1,1 @@
+- step-line-parent-part-untested: No test feeds `skills/roadmap/build.py` a body naming both a parent and its open part, or re-reads after an uncommitted part was skipped. Named by a builder. Seen: 2026-12-31 x1

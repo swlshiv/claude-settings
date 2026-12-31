@@ -69,6 +69,7 @@ Check for:
 - Shell hook or CI script hardening: flag an unquoted variable expansion. Flag input passed to
   `eval` or to a command with no check on it. Flag a secret or token written as plain text.
 - Size: when the diff reads, saves or draws stored things (a route, a query, a press or a list), or adds a log line, check it against decision `code-holds-at-size`.
+- Step lines: compare each `Step:` line of the pull request body with the step's text and done check. A false `done` is a finding.
 - Scanner tests: when the diff adds or changes code that scans source text, flag it if its tests lack the cases in building-scanner-respects-strings (scanners respect strings).
 - Agent models: a Done item that agents built or reviewed names each agent's role and the model that agent ran.
   Check each role and model it names against the spawn calls you can see. A spawn's model is the one that served it (the

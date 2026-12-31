@@ -1097,6 +1097,34 @@ class StatusBuild(StoreCase):
         self.assertEqual(self.held_status(LIVE), held, "a failed build replaced the old status file")
         self.assertIn("status.json", done.stdout + done.stderr, "nothing says the status file was not rebuilt")
 
+    UNASKED = "step s-one waits on the owner or a trial, and no open item names it"
+
+    def wait_on_owner(self):
+        """s-one turns to a step blocked on the owner after the status file's build, so the next write builds it again."""
+        self.file_built_now()
+        self.on_record({self.STEP: json.dumps({"id": "s-one", "title": "S one", "status": "blocked",
+                                               "wait": {"who": "owner", "text": "the verdict"}}) + "\n"})
+
+    def real_build_lines(self, writes):
+        done = self.store(writes, branch=self.branch)  # the real roadmap build, not the stub
+        self.assertWrote(done)
+        self.assertEqual(self.held_status(self.branch)["build"].get("stepsTree"), self.steps_tree(),
+                         "scope: the status file was not rebuilt. " + done.stdout + done.stderr)
+        return [line for line in (done.stdout + done.stderr).splitlines() if "waits on the owner or a trial" in line]
+
+    def test_a_write_tells_the_writer_of_a_waiting_step_that_no_open_item_names(self):
+        self.wait_on_owner()
+        self.assertEqual(self.real_build_lines([write("set", "items/item-0003", item(3))]), [self.UNASKED])
+
+    def test_a_waiting_step_is_silent_when_an_item_on_the_branch_names_it(self):
+        self.wait_on_owner()
+        self.on_record({"waiting/items/item-0009.json": export_page.canonical(item(9, home="step s-one"))})
+        self.assertEqual(self.real_build_lines([write("set", "items/item-0003", item(3))]), [])
+
+    def test_a_waiting_step_is_silent_when_the_writes_own_item_names_it(self):
+        self.wait_on_owner()
+        self.assertEqual(self.real_build_lines([write("set", "items/item-0003", item(3, home="step s-one"))]), [])
+
     def test_a_status_file_passed_by_hand_wins_over_the_build(self):
         self.file_built_now()
         self.change_a_step()

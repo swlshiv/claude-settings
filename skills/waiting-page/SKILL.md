@@ -318,6 +318,7 @@ extras key `page-writer`; the pick guard uses it when the transcript has no `met
 On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`):
 
 - The writer is the holder of `lease/triage` (`lease show triage`). Never read `ArtifactData get meta/page`: that doc is frozen there.
+- A store write or export that rebuilds the status file may print `step <id> waits on the owner or a trial, and no open item names it`: add an item whose `home` names that step.
 - Each write this file shows as an `ArtifactData` call is a `store_write.py` batch instead: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --writes <file>`. Run it in a checkout whose origin holds the branch and the lease. The code takes the record branch only when it is named `roadmap`. The table in "On a moved repo: git in place of ArtifactData" gives the other forms.
 
 ## Chat first
@@ -427,7 +428,7 @@ timeout of 600000 ms: a shorter one stops the command before the review answers.
 A save on the page, except a "That answers it" press, sends a comment to Claude when the page allows it. The comment wakes the
 sessions that watch the page. Only the page writer reads, routes and closes items. On a `lane` item, the park branch has it tell first. It reads
 the answers at each wake, and at the start of each turn while it has an item open (the writer also
-while `meta/page.parked` is not empty): `ArtifactData list answers`. The writer also runs `mail read --addr repo/<owner>-<repo>` at each turn start and before each doorbell start, since its doorbell (`mail wait --also repo/<owner>-<repo>`, or the git-mail mod) only announces mail and only that read lists the page address's mail. The doorbell never announces the mail of a "That answers it" press; `mail read` lists it. That read is the fallback when no wake comes. A turn start also prints one `mail:` line for page mail to this repo that was already open at the session's previous turn start and is still open, the mail of a "That answers it" press left out. It names no message: tell the triage holder, or take `lease/triage` if it is free. A peer session never
+while `meta/page.parked` is not empty): `ArtifactData list answers`. The writer also runs `mail read --addr repo/<owner>-<repo>` at each turn start and before each doorbell start, since its doorbell (`mail wait --also repo/<owner>-<repo>`, or the git-mail mod) only announces mail and that read lists the page address's mail. The doorbell never announces the mail of a "That answers it" press; `mail read` lists it. That read is the fallback when no wake comes. A turn start also prints one `mail:` line for page mail to this repo that was already open at the session's previous turn start and is still open, the mail of a "That answers it" press left out. It names no message: tell the triage holder, or take `lease/triage` if it is free. A peer session never
 relays an answer's text. It sends only the page URL, the item id and the act, and the receiver checks the answer itself (decision relayed-grant-read-from-page). An answer typed in the chat counts the same. A chat answer to an open item: the
 writer adds the answer and its time to the item's `context`, and the writer closes it. Nothing is
 written to `answers/`, so steps 2 to 4 of "Route and close" skip their delete.

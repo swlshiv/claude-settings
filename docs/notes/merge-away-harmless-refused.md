@@ -1,0 +1,1 @@
+- merge-away-harmless-refused: lane-start-merge-away refuses some harmless sentences, such as "Wait for triage to merge PR 6117 before you start", and the title of step notes-duplicate-list. Measured: the sentence reader refuses both. Seen: 2026-12-31 x1
