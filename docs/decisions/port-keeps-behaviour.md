@@ -13,7 +13,7 @@ Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, 
   - It judges only a call whose `url` is this repo's waiting page (`layout.waiting_page`). A repo with no page is not judged.
   - It judges an item of kind `decision` or `task`. An item with no kind passes.
   - It refuses a port item that has no line starting "Departs from:" or that has `holds`. Each such line must read "<file>:<symbol> — <what changes>", or "main — adds <X>" for a new thing. Backticks around the main side are read, and a path may hold `[id]`, `(group)` and `@`. "none", a main side with no file:symbol, a placeholder or no-change change side, and "main — nothing" are refused, as is a second line that breaks the form.
-  - A port item has field `port` true. With no `port` field, it is an item whose title, context or holds says ported, porting, "port of", "port to", "ports the", redesign, redesigns, redesigned, redesigning, "rewrite of" or "rebuild of". Bare "port" is not a signal.
+  - A port item has field `port` true. With no `port` field, an item is a port item when its title, context or holds says ported, porting, "port of", "port to", "ports the", redesign, redesigns, redesigned, redesigning, "rewrite of" or "rebuild of". Bare "port" is not a signal.
   - `port: false` is the writer's word that the item is not a port.
   - An update is judged on the fields it carries. An unreadable data file passes.
   - It is built against a named incident, the first one below. It landed 2026-10-28.
@@ -21,7 +21,7 @@ Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, 
   - Known limit: the incident's own wording ("Duo version of the web screen", `holds` set, no `port` field) has no port word and passes. The reply judge is the backstop.
   - Known limit: an update cannot see the stored `port` field. The writer carries `port: true` again on each update to a port item.
 - Guard rule `question-departs` (`hooks/question_form.py` `departs_hit`, run by `hooks/guard.py`, `hooks/call_judge.py` and `lint/report_guard.py`) refuses a question to the owner that carries no valid "Departs from: <what on main> — <what changes>" line (owner ruling, 2026-10-30 17:18-17:24 CDT: a question that restates main is not a question).
-  - It judges three things: a chat question box with two or more options, a waiting-page decision set, or an update with `kind` decision and `context`, and an Input Needed item with a pick. It runs after the question form passes. A closed item passes. An update with `context` and no `kind` passes, as under the form, because the stored kind is unseen.
+  - It judges three things. The first is a chat question box with two or more options. The second is a waiting-page decision set, or an update with `kind` decision and `context`. The third is an Input Needed item with a pick. It runs after the question form passes. A closed item passes. An update with `context` and no `kind` passes, as under the form, because the stored kind is unseen.
   - A line may carry a bullet ("- ", "* ") or a bold label, and CRLF endings are read. The separator is " — ", an unspaced "—", " - " or " -- ". Every such line in the text must be valid.
   - It refuses a missing line, an empty line, no separator, an empty side, and a side that is only an angle-bracket placeholder (the template copied).
   - It also refuses a no-change word in the first clause of the change side. That clause ends at the first ";", or is the whole side with none. The words: none, nothing, n/a, no change, no difference, unchanged, stays, keeps, as today, as on main, as before, same as, identical to, already.
@@ -30,7 +30,7 @@ Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, 
   - It is built against a named incident, the third one below. It landed 2026-10-31.
   - Cost: no extra process. The same guard, call-judge and Stop-hook runs read the one predicate, a regex over the text already in hand. It writes no file unless it denies.
   - Known limit: text cannot tell whether a claimed change really differs from main. `call_judge`'s model is the chat backstop.
-- Reply judge (`hooks/reply_judge.py`, a model, never blocks): it judges every Stop with a reply. It flags work blocked on, or an Input Needed item marked blocking, a question about a port, and a port question with no "Departs from:" line. It never flags a question that says how the work departs and is not marked blocking. Cost: one Haiku call per Stop with a reply (unmeasured). <!-- model-row-ok: says when the judge runs, not a table row -->
+- Reply judge (`hooks/reply_judge.py`, a model, never blocks): it judges every Stop with a reply. It flags work blocked on a question about a port. It flags an Input Needed item marked blocking that asks a question about a port. It also flags a port question with no "Departs from:" line. It never flags a question that says how the work departs and is not marked blocking. Cost: one Haiku call per Stop with a reply (unmeasured). <!-- model-row-ok: says when the judge runs, not a table row -->
 
 Incidents:
 

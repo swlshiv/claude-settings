@@ -54,8 +54,8 @@ one paragraph under the subject. `remedy_text()` in `lint/check_silent_undo.py` 
 The CLI and both refusals of `merge/merge.py` `undo_check` (a finding, and an UNKNOWN that carries a finding) print it.
 A refusal for an UNKNOWN with no finding names no drop and prints no remedy.
 
-A deleted debt file has a second escape: a `Retire-run: <slug> -- <run URL>` in the PR body's last paragraph
-that the debt-close check accepts (decision `debt-close-runs-retire`). It excuses only that debt's path, never
+A deleted debt file has a second escape: a `Retire-run: <slug> -- <run URL>` line that the debt-close check
+accepts, in the PR body's last paragraph (decision `debt-close-runs-retire`). It excuses only that debt's path, never
 another file, and only a whole delete, not a rename out of `docs/debts/`. Merge tool only: the CLI and CI pass
 no PR body, as with a `Drops-lines` line in the body; CI's way out is a `Drops-lines` commit trailer. With no
 run reader, or a read that fails, the finding stays. Cost: it runs only in the merge tool, when the scan has a
@@ -71,7 +71,7 @@ an unflagged close gets no run read. It starts no long-lived process.
   line and exits 1. An unreadable history is a plain refusal with no BLOCKED line.
 
 **The history audit runs in parallel.** `--history --jobs N` reads one commit per task (merges first, then the
-first-parent line) in N processes, by default the processors the process may use. The output is that of `--jobs 1`,
+first-parent line) in N processes. By default, N is the number of processors the process may use. The output is that of `--jobs 1`,
 which starts no process. A commit that cannot be read is named and ends the audit as UNKNOWN. Stderr gets one line
 per 100 items, and one for each item that took over 60 s. A line is compared by `ratio()` only when both quick
 ratios, its upper bounds, reach the limit. A process keeps its last 256 `ratio()` results, so a pair among them is
@@ -88,8 +88,8 @@ fail by its timestamp, and a commit-count floor read old main work that a branch
 - The read covers upstream's first-parent commits from the tip down to the fork commit, against
   upstream's tip. Main work before the fork commit is not read, unless the fork point is off upstream's
   first-parent line.
-- A branch cut at main's tip that undoes the tip commit is flagged, a deliberate revert included, which
-  needs the trailer.
+- A branch cut at main's tip that undoes the tip commit is flagged. This includes a deliberate revert,
+  which needs the trailer.
 
 **Required or advisory.** The check is required here, where lanes are short and land through integration
 batches. It is advisory in a repo whose long-lived lanes merge main in and then edit main's lines.
@@ -114,7 +114,7 @@ changed lines are a new edit, so the reversal dial stays at one line until a mea
   is new text beside the old, so the line is not lost, but only in a prose file (.md, .txt, .rst, by lower-cased
   extension). In any other file a negation anywhere in the new line counts (`retry = 3` became
   `retry = 3 if not CI else 0`). Trailing punctuation of the old line is no word.
-  Two more cases keep the plain rule in prose, where a negation anywhere counts: an old line with no word (`}`), and a
+  In two more cases, prose also keeps the plain rule that a negation anywhere counts: an old line with no word (`}`), and a
   new line with a comment opener (`#`, `//`, `--`, `/*`) that the old line lacks, since the old words may
   sit inside a comment.
 - A stale value put back is a reversal, never a rewrite. A similar line excuses a drop only when it
@@ -151,7 +151,7 @@ Rule `drops-lines-trailer` in `hooks/guard.py` refuses a `git push` whose unsent
 
 - The mistake: a lane puts `Drops-lines: <path> -- <reason>` outside the last paragraph of a commit message, or in a last paragraph that holds prose too (PR 3988, merge commit 5a4dc23f81). Git reads no trailer, so the line excuses nothing, and the check above fails in CI.
 - The harm: the lane pays a fix round and a ready run. The hint already names the fault, but only after a pull request exists.
-- The exemption: a misplaced path that a parsed `Drops-lines` trailer elsewhere in the unsent range or the same call already names is not refused, so the fix is one empty commit whose message ends in a clean trailer block. Paths are matched, not line text, so a trailer folded onto a continuation line stays matched. A misplaced line with no `<path> -- <reason>` shape names no path and is never exempt.
+- The exemption: a misplaced path is not refused when a parsed `Drops-lines` trailer elsewhere in the unsent range or the same call already names it. So the fix is one empty commit whose message ends in a clean trailer block. Paths are matched, not line text, so a trailer folded onto a continuation line stays matched. A misplaced line with no `<path> -- <reason>` shape names no path and is never exempt.
 - The refusal embeds the hint line and names no rewrite of a pushed commit. A line with a path gets the empty-commit fix. A line with no `<path> -- <reason>` shape gets a different fix: reword the unpushed message so no line starts with `Drops-lines:`, since an empty commit cannot excuse it. A range with both kinds names both fixes.
 - Not judged: a dry run, a deletion, a push to `main` or `master` (rule `force-push` speaks), a commit whose message the guard cannot read (`-F`, `-C`, `--fixup`, an editor, a `$` substitution with no heredoc body, a PowerShell here-string), and a commit made before a step that may move HEAD. A same-call commit that the guard cannot read is left unjudged alone, and never refused. Of the steps before a push, only `git commit` is read: `git merge -m "<Drops-lines>" origin/main && git push` goes unjudged, and any step between a commit and the push other than `git add`, `git status`, `git diff`, `git log`, `git show`, `cd`, `mkdir`, `true`, `false` or a plain `VAR=value` (a `merge` or an `echo`, say) clears the commits before it. A dry run clears nothing: the commits of the call wait for the next real push. A failed read of the amended tip's sha leaves the push unjudged, never refused. An `--amend` with no `-m` keeps the commit's own message, and that message is read only while the amended tip is in the unsent range. When the tip already sits on a remote ref (pushed earlier, to another branch say) and the amend sets no `-m`, the push is unjudged. So a misplaced line that an unread `-F` commit put there stays through such an amend and a push to a second ref.
 - Known false alarm 1: prose that starts a line with `Drops-lines:` is refused, because the reader cannot tell prose from a lane's line (commit df5c219ac6).

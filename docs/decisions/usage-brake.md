@@ -10,7 +10,7 @@ Owner, 2026-12-13 21:27 CST: "And ya build them": the report that answers a safe
 
 Owner, 2026-12-13 21:38 CST: "Yes, add it": the check for idle sessions.
 
-Owner, 2026-12-06 16:09 CST, typed in the usage-brake lane: "stop at 95% and override lfits probably fits right?" The typed override still lifts a refusal; the lines above replace the number. At the same time he picked "Sessions only" for the session-start line, then 90% and now 85%: every Agent and Task spawn still passes there. On 2026-12-13 13:34 CST, typed in the usage-brake lane, he said: "funnily enough, this specific account does have the 5 hour limit i said none of my accounts would have, are u able to see it // fix it so that even these kinds of accounts will dynamically work?"
+Owner, 2026-12-06 16:09 CST, typed in the usage-brake lane: "stop at 95% and override lfits probably fits right?" The typed override still lifts a refusal; the lines above replace the number. At the same time he picked "Sessions only" for the session-start line. That line was 90% then and is 85% now. Every Agent and Task spawn still passes there. On 2026-12-13 13:34 CST, typed in the usage-brake lane, he said: "funnily enough, this specific account does have the 5 hour limit i said none of my accounts would have, are u able to see it // fix it so that even these kinds of accounts will dynamically work?"
 
 ## The rule
 
@@ -25,7 +25,7 @@ The numbers in this table are the defaults, not the live numbers. The shared set
 | 96 | hardstop | everything | nothing; the typed override lifts it |
 
 - Wind-down: close work lands, far work is saved, committed and marked in the handoff.
-- The level is the higher of the all-models `five_hour` and `seven_day` readings. Per-model windows and `spend_limit` do not count. The same five lines serve both windows: a session pick under his 13:34 CST Dec 13 words, not his ruling. A five-hour window refills often, so it can cross the wind-down line, and send its `/safe-stop` prompt, several times a day. A window whose reset time has passed sets no level, so a refilled five-hour window stops refusing before the next reading. The reading comes from the session's own `session.measure` event, the account that session runs on, never from a shell login: a `claude -p` probe on 2026-12-06 read the other account (98%, while the session's account read 61%). Measured 2026-12-13 13:49 CST, a throwaway mod in a desktop session: `rateLimits` held `five_hour` 31% and `seven_day` 8%.
+- The level is the higher of the all-models `five_hour` and `seven_day` readings. Per-model windows and `spend_limit` do not count. The same five lines serve both windows: a session pick under his 13:34 CST Dec 13 words, not his ruling. A five-hour window refills often, so it can cross the wind-down line, and send its `/safe-stop` prompt, several times a day. A window whose reset time has passed sets no level, so a refilled five-hour window stops refusing before the next reading. The reading comes from the session's own `session.measure` event, so it is for the account that session runs on. It never comes from a shell login: a `claude -p` probe on 2026-12-06 read the other account (98%, while the session's account read 61%). Measured 2026-12-13 13:49 CST, a throwaway mod in a desktop session: `rateLimits` held `five_hour` 31% and `seven_day` 8%.
 
 ## Saved lines
 

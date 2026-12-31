@@ -9,13 +9,13 @@ slug: strict-run
 
 Not copied here. Decision `private-repos-no-ci`, section "Owner rulings on hosted CI", holds them: the 2026-12-22 23:34 CST ruling on "brought to compliance" and the 2026-12-23 00:43 CST ruling on a strict run.
 
-The rulings below are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it: mapped by its `no-rule` and `missing-test` lines, split by its `shared` lines and audit item 18's longest job. `shared` does not count the suites of a `pick_only` part. Under strict it reads every code file, not only recent changes.
+The rulings below are held here. One is in reported words (card 1371, `own-skills-ensure-tests-mapped`, saved on the waiting page 17:47 CST Dec 24, 2026 as a comment, with no option picked): "the CI skill or the compliance check ensures that each repo's tests are split and mapped, so draft and ready runs are effective and quick." The `test-pick` probe grades it. Its `no-rule` and `missing-test` lines grade whether tests are mapped. Its `shared` lines and audit item 18's longest job grade whether tests are split. `shared` does not count the suites of a `pick_only` part. Under strict it reads every code file, not only recent changes.
 
 Owner, 2026-12-24 19:11 CST, typed in the CI speed lane's chat. The question: degen has four server files that each pick more than half of its tests. May it have an exception row, or does it split the shared test class first? On the split: "this shudda been the obvious answer". So a wide `shared` line is fixed by a split, and no exception row is asked for while a split is possible.
 
 Owner, 14:53 CST Dec 26, 2026, typed to the Mac session and relayed by mail a6a0b8400b7f, on the two gaps behind a screen check that waited a fixed six seconds (the finder of fixed waits skipped check tools, and a strict run never looked for a fixed wait in a child): "fix the other two gaps as mentioned here as well, that's a large fault in how compliance check was consturcted". The probe `fixed-wait` closes the second gap.
 
-Owner, 14:57 CST Dec 26, 2026, typed to the Mac session and relayed by mail d1bb3f0769e6, on "I'll send you the full list, along with a change that stops a new rule from slipping through this way": "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". The words answer a list of holes through which a child repo reads in shape while a check is off. So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request: a job that `all-jobs-passed` needs, started by a pull request and the merge queue, red when the check is red, with no input that narrows it. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone. So the item `ci: rollup` runs `child_problems` on the workflow that holds `all-jobs-passed`, and asks for the action's `workflow:` input, so the child's own CI checks its wiring on each change. A rollup written by hand is a gap.
+Owner, 14:57 CST Dec 26, 2026, typed to the Mac session and relayed by mail d1bb3f0769e6, on "I'll send you the full list, along with a change that stops a new rule from slipping through this way": "ull already have my approval to tackle that full list + mechanically resolving it so things dont ever fall out of compliance". The words answer a list of holes through which a child repo reads in shape while a check is off. So the item `ci: shared-checks` counts a call of a shared check only when it runs whole on every pull request. That means: the call is in a job that `all-jobs-passed` needs, a pull request and the merge queue start the job, the job is red when the check is red, and no input narrows the check. A private repo whose CI waits for compliance is judged on `needs:`, inputs and `continue-on-error` alone. So the item `ci: rollup` runs `child_problems` on the workflow that holds `all-jobs-passed`, and asks for the action's `workflow:` input, so the child's own CI checks its wiring on each change. A rollup written by hand is a gap.
 
 Owner, 13:56 CST Dec 27, 2026: "New compliance checks start as warnings; bring me the trial numbers before one refuses a merge." So `fixed-wait` is a warning group (`WARNING_GROUPS` in `lint/compliance_probes.py`): `strict` prints its findings as `warning:` lines and `parent` as one CI warning, and neither counts them. It also lists a `ui-wait`, a UI wait with its own bound, which the finder's `--check` does not fail on. Once he has the numbers and says yes, the group leaves that constant and counts. It adds 13 to 17 s to a strict run on degen (load 6 to 9) and 34 s here (2026-12-27, one run each).
 
@@ -23,7 +23,7 @@ A new hand row starts with `warn` in its marker until he has its trial numbers a
 
 ## Status
 
-Lane 1, the command, lane 2, the exception list, lane 3, the hand readings, lane 4, the CI probe unknowns, and lane 5, the UI row, are built. A strict run can print pass.
+These lanes are built: lane 1 (the command), lane 2 (the exception list), lane 3 (the hand readings), lane 4 (the CI probe unknowns) and lane 5 (the UI row). A strict run can print pass.
 
 Limits of the command:
 
@@ -36,7 +36,7 @@ Limits of the command:
 
 Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST. Not owner rulings. Each may change on his ruling.
 
-- A row a session can read and the tool cannot grade blocks. The owner's words cover only rows the check can never grade.
+- A row blocks when a session can read it and the tool cannot grade it. The owner's words cover only rows the check can never grade.
 - An exception row needs his dated grant, quoted in the row. Decision `compliance-defined` already needs this for a repo's own exemption.
 - A private repo with CI off fails a strict run until its CI-on commit is judged.
 - The command and the list design below are picks too.
@@ -49,12 +49,12 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
   each tracked `.claude/agents/*.md` of the child. `hooks` runs on the parent.
 - Counts each `lag` item as its own miss, so the verdict holds what the start line lists. An exception row names one as `lag: <name>`. Session pick, Dec 24, 2026, after a refuter ("holds with changes"). Not an owner ruling.
 - Leaves `no test on merge` out, in one line, while a private repo has `requiredChecks` "none" and no workflow has a `pull_request` trigger: `ci` already gives that wait as a known gap.
-- Counts a rolled-out mark or extras file that `layout` misses once, under `layout`.
+- Counts once, under `layout`, a rolled-out mark or extras file that `layout` misses.
 - Prints each `pinned on purpose` line. It is a miss unless its comment cites a grant in the form an exception row needs: a date, a time and quoted words. No exception row reaches it.
 - Sets its base from the child's origin/main. An uncommitted child tree is unknown.
 - `facts` reads the repo of the child's origin, never one the caller names. An origin off GitHub is unknown.
 - A checkout that lacks commits of origin/main, behind or diverged, is unknown and names how many. One that is only ahead is judged as it is.
-- A missed group score with ungraded lines shows them under its group line. They add nothing to the miss count: the graded misses count, or the group once when it has none.
+- A missed group score with ungraded lines shows them under its group line. They add nothing to the miss count. The count takes the graded misses, or the group once when it has none.
 - An `unread: N files` note of `words` is unknown.
 - Judges printed scores and item grades, never exit codes.
 - Passes: `in shape`, `pass`, `n/a`, `parent-covered`. Misses: `not rolled out`, `partial`, `out`, `gap`, `known gap`. Unknown: `unknown`, a crash, a probe's own hang stop, or no verdict.
@@ -68,7 +68,7 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 
 Session picks, 2026-12-23 12:00 CST. Not owner rulings.
 
-- Each row of skill `compliance-check`'s probe table and each audit item of `ci-hygiene` carries one marker: `hand`, `probe` or `none`. A row a probe reads only in part is a `hand` row.
+- Each row of skill `compliance-check`'s probe table and each audit item of `ci-hygiene` carries one marker: `hand`, `probe` or `none`. A row that a probe reads only in part is a `hand` row.
 - The readings are the `hand` group of the child's scorecard. The skill holds their form and what strict checks.
 - The row `hand:silent-undo` asks for no unjudged hit, not for no hit: nothing can remove a hit of an old merge. Session pick, 2026-12-24 01:29 CST, after a refuter's read.
 - A reading is stale, and unknown, when a file that its row reads changed since the child commit it names. The row's marker lists those files as git pathspecs under `reads:`. A file that the reading cites counts too. A row with no list is stale after any change. The scorecard never counts. A list too narrow passes a broken row, so a row gets one only when no file outside it can break its answer.
@@ -90,14 +90,14 @@ The reviewer of the child's pull request reads these.
 
 ## This repo, judged as a child
 
-claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, the single items are `PARENT_ITEM_SKIPS`, and a lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
+claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`. The single items are `PARENT_ITEM_SKIPS`. A lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
 
 ## Every code file (test-pick)
 
 Session picks, 2026-12-26, after a refuter read the plan. Not owner rulings. Each may change on his ruling.
 
 - A strict run adds `pick_check.py --every-code-file`. It asks code files, not every path that is not Markdown: whole trees give mostly false `no-rule` lines on icons, images and data files.
-- Code is a language of `lint/code_check_standard.json`, `sql` and `jinja` aside, or what a replay profile's `code` matches. The design folder and the profile's tests are left out.
+- A code file is a file in a language of `lint/code_check_standard.json`, `sql` and `jinja` aside, or a file that a replay profile's `code` matches. The design folder and the profile's tests are left out.
 - No time cap (decision `hang-stop`). The pickers of ios-adblock, home, mailaudit, degen and q_max take many paths in one run. banchi's takes one path per process, so banchi is the longest run. q_max's row needs a picker that knows `--each` (compassdc/q_max pull request 45); an older q_max reads it as a path.
 - Measured 2026-12-27 with `pick_check.py` on a fresh clone of each child (q_max at the head of that pull request), one at a time, on a 4-core machine at load 14 to 17, wall time.
 
@@ -137,7 +137,7 @@ The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list 
 - A row covers its `group: item` in every file of the repo. Only a `test-pick: shared` row names files.
 - An excused line prints as `excepted: <line> (grant <date>)` and is no miss. It also names a listed path that the `shared` line does not print.
 - A `shared` line that names another file, or that was cut to `showing 3 of N`, stays a miss. So does a `test-pick` that skips for no change.
-- Strict fails on: a row name it does not know; a grade that is no miss grade; a repo not in `docs/children.txt`; a grant with no date, time or quoted words; a missing `paths`, or `paths` on any other row; a `test-pick: shared` row not graded `partial`; a file that is not valid JSON; and a stale row of this child, with the remedy "delete the row". A row is stale when its item passes; the next bullet judges a `test-pick: shared` row instead. An item the run could not read is neither excused nor stale, and no row of a group not read whole is stale.
+- Strict fails on: a row name it does not know; a grade that is no miss grade; a repo not in `docs/children.txt`; a grant with no date, time or quoted words; a missing `paths`, or `paths` on any other row; a `test-pick: shared` row not graded `partial`; a file that is not valid JSON; and a stale row of this child, with the remedy "delete the row". A row is stale when its item passes. For a `test-pick: shared` row, the next bullet applies instead. An item the run could not read is neither excused nor stale, and no row of a group not read whole is stale.
 - A `test-pick: shared` row is judged by its own files, since a `shared` line is cut at three files and names no data file that no recent change holds. `strict` passes them to `pick_check.py --also`. The row is in use when one is wide. A narrow or gone file is a miss: take it out of the row. A file that no rule names a test for is a miss of the picker's map. The row is stale when no file is wide, has no rule or had a failed select. A wide file that the `shared` line does not print shows as `exceptions: in use`, unless that line was cut.
 - A row name is known when its group is a probe group, or `hand` with a marked id. A wrong item name in a probe group shows only in its own repo, as a stale row.
 - A child's own exemption, `known exemption` text or `tools/ios-ci-exemption.json`, stays a miss.
@@ -146,7 +146,7 @@ The reader is built. The list is `lint/compliance_exceptions.json`, a JSON list 
 
 - The CI probe reads tracked workflow files, not a repo's runs. So a repo with CI off cannot show a run.
 - A repo's job times come from its past runs first, where it has them. Owner, 2026-12-23 13:55 CST, typed in chat on waiting-page item 1306: "there'll likely first be a plentiful log of past ci runs depending on the repo, and, i think plenty of parts of ci dont need an actual clock to be measured of its ci time". Session's reading: a repo with past runs need not turn CI on only to time a job. `ci-hygiene` audit item 19 says how. Measured 2026-12-23 13:56 CST over REST: each private repo has 400 or more past runs (compassdc/q_max has none; its runs are in the old repo, swlshiv/q_max), and the job times of joyous and degen still read.
-- The CI-on commit is made locally. It holds the triggers, a `merge_group` trigger, and `requiredChecks` from `none` to `first-proof`. Strict runs on that commit. Then it is pushed.
+- The CI-on commit is made locally. It adds the triggers and a `merge_group` trigger, and it changes `requiredChecks` from `none` to `first-proof`. Strict runs on that commit. Then it is pushed.
 - With a `pull_request` trigger present, the probe never reaches the "waits for compliance" known gap. No exception is needed.
 - Unlock: the CI-on pull request cites the strict verdict line. A reviewer reruns strict on the same head. No merge-tool gate is planned: it would be a new guard and needs a grant. The words of 14:57 CST Dec 26, 2026 above name no gate, and those of 13:56 CST Dec 27, 2026 want trial numbers first. Decision `private-repos-no-ci` does not name this step yet.
 
@@ -191,7 +191,7 @@ Each lands alone.
 2. The exception list. A row is added only when one is granted.
 3. Hand-read rows and the audit items are input. Strict can print pass from here.
 4. CI probe unknowns.
-5. One UI row: `ui copy` of the `design` probe. `ste_lint` reads each app screen file. An error is a `gap`, so a miss. The checker is the owner's ruling (decision `plain-prose-lint`, "One checker for screen text"); that an error is a miss is his ruling too (owner, waiting-page card 1364, 2026-12-24 17:47 CST, option A: "Yes"): an app repo passes the strict check only after the wording errors on its screens are fixed.
+5. One UI row: `ui copy` of the `design` probe. `ste_lint` reads each app screen file. An error is a `gap`, so a miss. The checker is the owner's ruling (decision `plain-prose-lint`, "One checker for screen text"). That an error is a miss is his ruling too (owner, waiting-page card 1364, 2026-12-24 17:47 CST, option A: "Yes"): an app repo passes the strict check only after the wording errors on its screens are fixed.
 6. The first private repo: its CI-on commit is judged, then pushed. Whether private repos join the merge queue is open: debt `private-repo-queue-clash`.
 
 ## Open

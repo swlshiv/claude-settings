@@ -68,8 +68,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   Unknown saves the prompt: no path, an unreadable or cut-short transcript, no matching record, or any error.
   An older identical record does not skip a prompt by itself. A conversation record after it, such as its
   reply, makes it an old record. So a typed prompt whose words equal an older check-in is saved when a
-  conversation record follows that check-in, even if the prompt's own record is not yet on disk. The one unsafe case left: a typed prompt whose words equal the newest
-  check-in, with no user or assistant record since, and its own record lands after the hook. A reviewer's
+  conversation record follows that check-in, even if the prompt's own record is not yet on disk. Only one unsafe case is left. It is a typed prompt whose words equal the newest
+  check-in, with no user or assistant record since, when the prompt's own record lands after the hook. A reviewer's
   approximate count (2026-12-06): 0 of 960 owner-typed records in 62 local transcripts repeat an earlier
   harness record's text.
   Tests in `hooks/test_feedback_inbox.py` pin: each harness mark alone (isMeta, promptSource `system`,
@@ -124,13 +124,13 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   Known limits: a record not on disk when the hook runs leaves no key, and the message is judged as before.
   A typed message that opens a turn and stands alone is still a lone message (Departs from: the owner named
   mid-turn messages only).
-  The guard keeps its turn count in `<session_id>.inbox.turns`, beside the inbox. A missing or damaged
-  count makes every saved message this turn's, so it fails toward asking.
+  The guard keeps its turn count in `<session_id>.inbox.turns`, beside the inbox. When the count is missing or damaged,
+  every saved message counts as this turn's. So the guard fails toward asking.
 - **Jot, not solve.** For each burst message, the session writes one or more items: an id, one kind,
   and a home. The work can wait. The jotting cannot.
 - **Spare items.** An item appended later sits under a later heading. A burst message with no items
   takes one spare item from below it: an item whose id minute (`fb-HHMM-`) is the message's heading
-  minute. Its heading is of another minute, not before the message, and its date and local clock time are
+  minute. The spare item's heading is of another minute and is not before the message. The heading's date and local clock time are
   before the message's clock minute on the next calendar day. The id holds no date, so from that minute on
   "2341" could mean either message (owner, 12:58 CST Dec 13 2026, "approved": a late line for a 23:41
   message counts until 23:41 the next day; no chosen number). A later heading of the same minute keeps all
@@ -176,7 +176,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   with no items is reported with the inbox file's path, its heading line and line number, and an
   example item, then each kind's home (`ruling -> <homes>; task -> <homes>; question -> answered; note -> noted;
   standing -> handoff; page -> page:<n>; repo -> repo:<owner>/<name>`, with the closed-note and grant homes in the note's text). Items added in any later turn count, so the session needs no new heading. A home outside
-  its kind's paths is reported as not a tracked home of that kind, with the homes listed. It blocks
+  its kind's paths is reported as not a tracked home of that kind, with the homes listed. The check blocks
   nothing on `stop_hook_active`, so it cannot loop, but it still counts that turn's messages and
   judges repeats (the Repeats bullet). When the session's
   folder is in no git repo, or the layout cannot be read, it checks no ruling or task home and says so
@@ -249,9 +249,9 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   an ArtifactData get, list or query of the waiting page's `items` collection, or a claude-artifacts `db_get`,
   `db_list` or `db_query` of it, after the owner's message.
   Its result must return a document with `n` equal to the number. A read with `out_dir` or `as_file` does
-  not count, because its result lists files. It blocks when neither holds the number. The remedy has two routes. Ask
+  not count, because its result lists files. The guard blocks when neither holds the number. The remedy has two routes. Ask
   the page writer to export the waiting copy into its folder on the record branch and push it, then fetch
-  that branch. Or read the item back from the page. A send the check stood down on skips this check. A copy that
+  that branch. Or read the item back from the page. When the send check stood down on a send, this filing check is skipped for it. A copy that
   cannot be read blocks nothing; a systemMessage starts "Feedback guard: page filing not checked", and
   the send check decides alone (rulings fb-1312-1 and fb-1313-1, the owner's grant for this check; fb-1311-3,
   verify each filing on origin or by read-back). Cost: one `git rev-parse` and one `git grep` of the copy's
@@ -265,14 +265,14 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   `closed` or a non-empty `reply`, and a `replied` or `closed` time at or after the owner's message (Z or an offset
   such as -06:00, both read as instants; a time with no zone reads as UTC). A row with a `waits` key counts only when
   closed, by its `closed` time, since the writer moves `replied` on a change of `waits` too
-  (`skills/waiting-page/stale_pages.py` distrusts it there). Three sources: a read-back of the page's `items` after the
+  (`skills/waiting-page/stale_pages.py` distrusts it there). There are three sources for that answer: a read-back of the page's `items` after the
   message; the waiting copy on `origin/<record branch>` (the same parse that proves the filing, read as of the last
   fetch); and, when the copy's tip holds no item n, the commits after the message that touched its file, since an
   export deletes a closed item and its answer sits in the deleted file's parent (the history read that proves the
-  filing). A chat answer to a page item takes the same clearing. It fails closed: no copy, an unreadable copy or
+  filing). A chat answer to a page item takes the same clearing. The clearing fails closed: no copy, an unreadable copy or
   history, an unparseable time, an answer with no time or an unknown owner time leave the item refused, where the
-  filing check passes on an unreadable copy. An answer with no send clears nothing. The queued sentence of a page
-  item's refusal names the route, in a repo that has a page; a repo item's does not, since it has no page. Cost: a
+  filing check passes on an unreadable copy. An answer with no send clears nothing. In a repo that has a page, the sentence about the queued send in a page
+  item's refusal names the route. A repo item's refusal does not, since it has no page. Cost: a
   held-send refusal in a repo with a page starts the one `git grep` of the copy's items (cached for the Stop) and, for
   each distinct owner time whose tip lacks item n, the history read: two starts (read by `case_held_refusal_git_starts_match_the_docs` in
   `hooks/test_feedback_inbox.py`), cached by time and shared with the filing check. Measured by
@@ -294,10 +294,10 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   items are well-formed, open items whose ids the turn state's `judged` list lacks; a state file
   from before the key counts the items already there as judged. One call per Stop covers all of
   them, through `decision_watch.invoke_model` (`haiku`, no effort; the Stop hook's
-  timeout is the `command-hook-timeout` row, 600 s, by ruling 86e, owner, 01:38 CST Dec 4, 2026: "86e approved and we follow up later". The call's limit is that row less one full hang stop and less the time since the Stop started (decision `outsider-fixed-numbers`, section Judge limits). A timeout leaves a note that repeats were not checked (the app's own cut leaves none), so the call ends before the app's cut. Candidates are cut to 300 characters each, at most 400, roadmap first. Each
+  timeout is the `command-hook-timeout` row, 600 s, by ruling 86e, owner, 01:38 CST Dec 4, 2026: "86e approved and we follow up later"). The call's limit is that row less one full hang stop and less the time since the Stop started (decision `outsider-fixed-numbers`, section Judge limits). A timeout leaves a note that repeats were not checked, and the app's own cut leaves none. For that reason the call ends before the app's cut. Each candidate is cut to 300 characters. There are at most 400 candidates, roadmap first. Each
   source has its own share, so one cannot crowd out the rest: 200 roadmap steps, 100 backlog lines,
   100 inbox blocks. Within a source the share keeps the front: roadmap steps not marked done come
-  first, todo and notes lines go newest (last) line first, and inbox blocks newest first. They are: steps at `refs/remotes/origin/roadmap` (one `git grep`,
+  first, todo and notes lines go newest (last) line first, and inbox blocks newest first. The sources are: steps at `refs/remotes/origin/roadmap` (one `git grep`,
   never fetched); the layout's debt, todo and notes files in the working tree; this inbox's
   blocks. They also include the blocks of the 50 newest other inboxes whose sidecar
   `<sid>.inbox.repo` holds a folder at or under the repo root. Capture writes that sidecar once per
@@ -331,8 +331,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   (a closed item with no step, record or answer behind it) is the related incident, not a measured one.
   Landed 2026-11-02. Cost: the home reads of the guard bullet above, inside the Stop process. No file written. When the folder is in no repo, the check
   passes and a systemMessage names the closed note homes.
-- **An answered question needs a reply.** An open `[question] -> answered` item blocks the Stop when the transcript shows no assistant text after the owner's message that holds it. Any text counts: no model judges whether it answers. The Stop payload's last reply counts too. A closed item is not checked. A missing or unreadable transcript passes. Mistake: a session marks a question answered and sends no answer, so the owner never gets it. Risk kind: likely risk (roadmap step `answered-mark-needs-sent-reply`, relayed and not measured). Cost: one transcript read per Stop that holds such an item, shared with the page check's, not pinned. No process, file or timer.
-- **The audit hold defers the block.** While the compaction-audit hold reads held (`reread_check.audit_held`), the Stop prints the reasons as a systemMessage that says it defers them and blocks nothing, because the hold refuses the Edits and sends that would file the items (owner, 11:26 CST Dec 1, 2026, on "The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.": "yes thats fine approved"). The burst set stays in the turns file, so the first Stop after the hold opens blocks. Cost: at most one flag-file read per Stop, and a transcript read only while the flag reads sent.
+- **An answered question needs a reply.** An open `[question] -> answered` item blocks the Stop when the transcript shows no assistant text after the owner's message that holds the question. Any text counts: no model judges whether it answers. The Stop payload's last reply counts too. A closed item is not checked. A missing or unreadable transcript passes. Mistake: a session marks a question answered and sends no answer, so the owner never gets it. Risk kind: likely risk (roadmap step `answered-mark-needs-sent-reply`, relayed and not measured). Cost: one transcript read per Stop that holds such an item, shared with the page check's, not pinned. No process, file or timer.
+- **The audit hold defers the block.** While the compaction-audit hold reads held (`reread_check.audit_held`), the Stop prints the reasons as a systemMessage that says it defers them, and it blocks nothing, because the hold refuses the Edits and sends that would file the items (owner, 11:26 CST Dec 1, 2026, on "The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.": "yes thats fine approved"). The burst set stays in the turns file, so after the hold opens, the first Stop blocks. Cost: at most one flag-file read per Stop, and a transcript read only while the flag reads sent.
 - **No silent loss.** A malformed item line is a block reason, never a crash. If capture cannot write a
   message, the hook tells the session, so it jots the message by hand.
 - **Compaction.** The compact hook lists open item ids.

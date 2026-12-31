@@ -70,7 +70,7 @@ lint is owed.
    median and range. One run is one sample. No fixed time target (decision `ci-speed-no-time-targets`).
    Job times: `snippets.md`, section 1.
 2. **Check what exists.** Read the current workflow and the log before you build a speedup. The
-   CI step may already run in parallel, or be cached. A `container:` or `services:` key on a Linux job earns its pull only by the container-pays test in decision `ci-container-earns-its-pull` (`platforms.md`, Containers).
+   CI step may already run in parallel, or be cached. A `container:` or `services:` key on a Linux job is worth its image pull only when it passes the container-pays test in decision `ci-container-earns-its-pull` (`platforms.md`, Containers).
 3. **Run slow checks only on their inputs.** Run a slow check after a change to the files it reads.
    Detect the change with `git diff --no-renames` against the base commit (`snippets.md`, section 3a). On a pull
    request, that is `HEAD^1` of the merge commit: the event's `base.sha` goes stale when the base moves. In a merge
@@ -92,7 +92,7 @@ lint is owed.
    that a newer push replaces is cancelled before any job starts, so a red is blamed on a span of pull
    requests until the earlier run finishes. Put the PR draft state in the group, as `snippets.md`,
    section 4 shows. A draft run skips the heavy jobs (step 11), so it must never cancel a ready run.
-   Give a job no group that reads as its workflow's own group. GitHub then fails the job at its start, with no step and no
+   Do not give a job a group that reads the same as its workflow's own group. GitHub then fails the job at its start, with no step and no
    log. In a workflow named `checks`, `${{ github.workflow }}-<ref>` and a job's `checks-<ref>` are one group.
    So start a job's group with text that the workflow's group does not start with, such as `checks-job-`.
    Runners with a low concurrency cap, such as hosted macOS, queue first.
@@ -104,7 +104,7 @@ lint is owed.
    push group. This applies to a workflow-level group with `cancel-in-progress: true`. Key label runs
    (`labeled` and `unlabeled`) on `github.run_id`, so each has a group of its own. Key every other event
    on the ref, so a push still cancels the older run. Or leave both actions out of that workflow's
-   `pull_request` types. A label run that skips jobs must not cancel a run that did them. In a job that only a
+   `pull_request` types. A label run that skips jobs must not cancel a run that ran those jobs. In a job that only a
    label starts, test `github.event.label.name`, so another label does not start it again. Do not put the event action in the key: `opened` and `synchronize` would then
    split into different groups, and a push would not cancel the opened run. GitHub's group rules, such
    as a new queued run replacing the pending one, are at
@@ -116,7 +116,7 @@ lint is owed.
    decision `hang-stop`). Each workflow sets `defaults.run.shell` to a line that runs `bin/hang-shell`. A child repo
    takes that line from `snippets.md`, "Hang stop in a child repo". The hang shell stops a
    step that has no output and no CPU, or only repeated lines, for 600 s, and the run reads red. A composite action's run step
-   gets the same stop. A third-party `uses:` step gets none. One stall still ends: a workflow with `actions/checkout` sets
+   gets the same stop. A third-party `uses:` step gets none. One kind of stall is still stopped: a workflow with `actions/checkout` sets
    git's silence stop in its top-level `env:` (the same snippet), so a fetch that gets no byte for 600 s ends and checkout
    tries again. It ends a dead connection, never a slow download. A step whose line finds no `bin/hang-shell` gets a
    `::warning::` and no stop. A silent loop that keeps starting short processes is not stopped. It runs
@@ -230,13 +230,13 @@ lint is owed.
     51517345949: a Windows guard job had 25 s of start in 1222 s, so it halves well. A 1067 s suite beside it was
     one case, so the runner's shard flag cannot cut it. When such a case walks a list, give it a shard value of its
     own and cut the list. Each item must still be checked whole in its one shard. Put the new shard in a job
-    that has room and already does the same setup, so the cut adds no job. That job's setup steps then wait on
-    either suite's scope flag, and each suite step keeps its own.
+    that has room and already does the same setup, so the cut adds no job. That job's setup steps then run on
+    either suite's scope flag, and each suite step keeps its own flag.
     Before you build, work out what each cut is worth. Take the job times of several runs of one kind. Scale the
     jobs you plan to cut. Read the longest job that is left in each run. Stop where the next cut gains little.
-    Example: over 8 queue runs of claude-settings (51499989065 to 51517345949), a model of five cuts took the middle of the
-    longest jobs from 20.1 to 16.6 min. Then measure: the longest job took 15.9 min in one full run with the cuts
-    (51541447150) and 16.5 min in another (51531221546). After each cut, take the step times of a full run again and place the suites by them, because the room moves. Here the Windows wrappers suite fell from 551 s (run 51585886390) to 76 s (run 51608325092), so placement by the old times no longer held. A child repo compares only runs that started the same jobs.
+    Example: over 8 queue runs of claude-settings (51499989065 to 51517345949), a model of five cuts took the middle value of the
+    longest job times from 20.1 to 16.6 min. Then measure: the longest job took 15.9 min in one full run with the cuts
+    (51541447150) and 16.5 min in another (51531221546). After each cut, take the step times of a full run again and place the suites by them, because the free room in each job changes. Here the Windows wrappers suite fell from 551 s (run 51585886390) to 76 s (run 51608325092), so placement by the old times no longer held. A child repo compares only runs that started the same jobs.
     Expect less than the model says, and judge a cut on five full runs or more. One suite on one kind of runner can take
     half as long again in the next run: a Windows half took 534 to 881 s over 8 full queue runs of claude-settings
     (51643829403 to 51655933441). There a model gave 12.9 min for the longest job. Eight full runs after the cuts
@@ -275,7 +275,7 @@ lint is owed.
     A step that only keeps a measurement, a trace or a log for later takes `continue-on-error: true`. A step whose
     file a later job needs does not take it, and whoever reads such a file treats a missing one as missing, never as zero.
     A step that runs only on a red job does not need it.
-16. **Guard every split.** Write a shard of a job that a tool reads by its exact check name (the merge tool's `checks`, `push-skip`'s suite jobs) as its own job, never as a matrix (`snippets.md`, section 21). A split-job guard pins each suite's CI step `if:`, `shell:` and
+16. **Guard every split.** When a tool reads a job by its exact check name (the merge tool's `checks`, `push-skip`'s suite jobs), write each shard of that job as its own job, never as a matrix (`snippets.md`, section 21). A split-job guard pins each suite's CI step `if:`, `shell:` and
     `!cancelled()`, and no env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
     that each case runs in exactly one shard, and that the shard total equals the number of jobs. A
@@ -327,7 +327,7 @@ lint is owed.
 20. **Skip a push whose tree a PR run already proved.** The `push-skip` job runs the shared action
     `actions/push-skip`. It says skip only when the push tree equals the head tree of a merged PR
     (a `batch-*` PR or a lone lane) whose run passed, or when a merge queue run of the pushed commit itself
-    passed: every suite job passed. A step that scope skipped does not stop the skip.
+    passed: every suite job passed. A step that was skipped by scope does not stop the push skip.
     A direct push, an admin merge with no green run, a tree mismatch and any read error run everything. A schedule or
     dispatch run never skips. A suite a narrowed PR run left out is not run on main until a later change touches it, or until
     the daily full run. The action finds a job by its exact check name, so a matrix job (`suite (1)`) or a called
@@ -495,7 +495,7 @@ The other composite actions in `actions/`, in the same home:
 
 - `claude-md-cites`: fails a run when a unit of the caller's rule files (`CLAUDE.md`, `.claude/**/*.md`,
   `docs/rules/**/*.md`, and the Markdown files of `skills/ci-hygiene/`) copies claude-settings record text instead of naming the record. On a pull request it also
-  fails when a record and a rule unit that cites it change without each other (probe group `aligned`), unless
+  fails when a record and a rule unit that cites it change, one without the other (probe group `aligned`), unless
   the PR body has `Rules checked: <record> — no change`. It reads the PR body from the event through env. The
   caller needs checkout first, at `fetch-depth: 0`, and must not skip it on a docs-only change: records are `.md`.
   It also fails on a rule file that replaces a shared rule on the same question, and on a claude-settings record whose
@@ -597,7 +597,7 @@ pipe, and of item 16 only that a comment is there.
 14. Can each check step turn its job red? Run `grep -nE "\| *(tail|head)" .github/workflows/*.y*ml`. A `run:` that pipes a
     check into `tail` or `head` without `set -o pipefail` is a no. Run `grep -nE -e "continue-on-error" -e "\|\| *true" .github/workflows/*.y*ml`.
     A check step with `continue-on-error`, or with a `|| true` that can hide the check's own failure, is a no, unless a
-    comment or a record says that it is advisory. A `|| true` on a log print, a count, or a read that a later line fails
+    comment or a record says that it is advisory. A `|| true` on a log print, a count, or a read that a later line checks and fails
     on is no finding. Read each hit. A version print that decides no verdict is not a finding. <!-- hand:ci-pipe-exit reads: * -->
 15. Does an audit step run in CI, with a pinned version? Run
     `grep -n "zizmor" .github/workflows/*.y*ml`, then read each zizmor step to the next `- ` step line. A
@@ -616,7 +616,7 @@ pipe, and of item 16 only that a comment is there.
 19. For each run kind (draft, ready, merge queue, daily), is the job that the run waits on to end measured over
     several runs (step 1, `snippets.md`, section 1), and is it split where that ends the run sooner (step 15), or explained? Read the times
     from the repo's past runs first, also when its CI is off now. A job that plainly does little needs
-    no clock. If a job's commands changed since those runs, say what the change adds. A job that the
+    no timing. If a job's commands changed since those runs, say what the change adds. A job that the
     run waits on, with one run as its sample, or with no split and no reason, is a no. <!-- hand:ci-longest-job -->
 20. Does each of these keep item 7: a remote reusable workflow that a job calls, and a tracked action that no
     job uses? Read its jobs or steps. n/a with neither. A third-party action has no hang stop, and that is no
@@ -627,7 +627,7 @@ pipe, and of item 16 only that a comment is there.
     and name the job for each. One with no job is a no. <!-- hand:ci-coverage reads: * :!*.md -->
 23. Where a scope output narrows a queue run: does an unread or empty diff, or a failed match command, turn everything
     on, does the script treat merge_group as a diff event, and does a check compare each path list with the files the
-    suite loads, both ways? A strict run reads this row as `unknown - no reading` until the row is read, and that is meant.
+    suite loads, both ways? A strict run reads this row as `unknown - no reading` until the row is read. That is intended.
     <!-- hand:ci-queue-narrowing n/a -->
 24. In a public repo, does no job run on a self-hosted runner? Read each `runs-on:`, its matrix and its variables. One that
     does passes only where a record holds the owner's grant for it, and

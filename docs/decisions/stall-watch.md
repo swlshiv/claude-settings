@@ -2,13 +2,13 @@
 
 ## The ruling
 
-The session learns within minutes that a background command stalled, and diagnoses the cause. The Stop-time check lists stalled shells and agents, and never stops a command. For a background agent past its age, it blocks a Stop until a check-in names the agent, once per run of Stops (the age rule below).
+The session learns within minutes that a background command stalled, and diagnoses the cause. The Stop-time check lists stalled shells and agents, and never stops a command. For a background agent past the age limit, it blocks a Stop until a check-in names the agent, once per run of Stops (the age rule below).
 When the stall is reported, the stuck command keeps running. Reason: a `playwright install` hung unnoticed behind a
 stale cache lock, and the report names the lock file. A stop on a timer would kill a slow but healthy job
 and lose the state that explains the stall. A polling timer in the session is refused by the `waiter`
 guard rule, so the watcher does the waiting and the session is told once.
 
-The session stall watch reports and never stops; a stop on a hang in CI and lane lint is decision `hang-stop`, which protects a healthy job by the output-and-CPU rule and keeps the evidence by printing the tree and tail first.
+The session stall watch reports and never stops. Decision `hang-stop` covers a stop on a hang in CI and lane lint. That stop protects a healthy job by the output-and-CPU rule, and keeps the evidence by printing the tree and tail first.
 
 `hooks/stall_watch.py` does it.
 
@@ -28,7 +28,7 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
   and never scans the command text. A parent dies before it can start another child. A job with no child
   (builtins only) lists its own pid. The table lists the same processes. Two limits: an orphan (`(sleep N &); sleep N`) is adopted by
   init and not listed, and a TERM trap that returns respawns a loop body (SIGKILL ends it).
-- A planned pause is quiet by design, so the job's quiet limit grows by its length. The grown limit covers the whole job, not only the pause: a later silent stretch in the same job waits it too. The pause is the one `sleep` with a
+- A planned pause is quiet by design, so the job's quiet limit grows by the length of the pause. The grown limit covers the whole job, not only the pause: a later silent stretch in the same job also gets the grown limit. The pause is the one `sleep` with a
   command after it, anywhere in the background command: the one pause that the `waiter` guard allows
   (`guard_stream.waiter_verdict`). Its length is the sum of the operands (`sleep 5m 30s` is 330 s); an
   operand that expands (`sleep $X`) counts 600 s (consultant's pick). A `sleep` with nothing after it or piped
@@ -50,7 +50,7 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
   calls this session's, and exits 2 at once for any other pid. A pid is this session's in three cases. It
   descends from the session root. Or its walk reaches init with this session's tag on the pid or an
   ancestor below init. Or it has PPID 1 and a descendant holds the tag. The last covers the STALL report's first pid, the
-  untagged stub. It also owns a foreign PPID-1 process with a descendant this session started; the harm
+  untagged stub. The last case also counts a foreign PPID-1 process as this session's, when it has a descendant this session started. The harm
   is a wait, never a signal. Unmeasured: a stub adopted by a subreaper (PPID above 1, such as
   `systemd --user`) reads foreign, so the helper exits 2 on it. The descendant scan skips the helper's own chain and stops at depth 8 or 512 pids. Exit
   0 when the pid ends, 124 at the timeout (default 540 s), 3 when a liveness read fails (unknown, never
@@ -73,8 +73,8 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
   the beat file, so a redirect of stdout hides only the first. The merge
   tool also prints `merge: waiting on ...` while it waits on checks, and while GitHub still shows the head before
   the push. `verdict` prints a `still running` line to stderr every 120 seconds, so a pipe on stdout does not hide it.
-  It also appends the line to the beat file, which the hook names next to its log, exports to the job as
-  `STALL_WATCH_BEAT`, and passes to the watcher as `--beat`. The watcher relays the file's new bytes to its
+  It also appends the line to the beat file. The hook names that file next to its log, exports it to the job as
+  `STALL_WATCH_BEAT`, and passes it to the watcher as `--beat`. The watcher relays the file's new bytes to its
   own output, the harness output file. So a redirect in the command (`2>&1 | grep`, `2>/dev/null`)
   hides the line from neither the watcher nor the Stop check.
   `hooks/test_guard.py` does the same. It prints a stderr line and appends to `STALL_WATCH_BEAT` at most once
@@ -133,7 +133,7 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
   kept). The wrapper creates both files and opens both before the job starts. The watcher inherits those
   handles, so a job that ends at once loses no output, and the STALL report reads its tail from the
   handle. An EXIT trap in the job does the removal. The job runs as a `( )` subshell because bash 3.2
-  (macOS `/bin/sh` and `/bin/bash`) runs an EXIT trap at a subshell's normal end only there. Limits: an original that execs drops the trap, and
+  (macOS `/bin/sh` and `/bin/bash`) runs an EXIT trap at a subshell's normal end only in that kind of subshell. Limits: an original that execs drops the trap, and
   so does one that sets its own EXIT trap. The exec'd command replaces the job's subshell and keeps its pid, so
   the report still lists one process. A stalled job of that kind leaves its two files. A job killed before it can run its
   trap leaves them too. A job that never stalls is cleaned by the wrapper after `wait`. The report's
@@ -144,7 +144,7 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
 
 When a turn ends, a Stop hook runs `hooks/stall_watch.py --stop`. It reads the session transcript and
 lists each open background shell and background agent that has been quiet longer than the age.
-For a shell, the signal is its output file, and each log its
+For a shell, the signal is its output file. Each log that its
 command names must be quiet too. A relative log resolves against the call record's `cwd`, after any sure `cd` the command makes (`named_logs`, above). A shell whose
 output file is not found is listed as unknown. It prints one systemMessage that tells the model to stop
 the shell or tell the owner. A job whose read raises gets one `unread` row, and it hides no other job's rows. A job is listed once per crossing, at the first Stop after its stall crossed (see below).
@@ -175,7 +175,7 @@ never reported (the watcher counts CPU as life). A builtin spin in the job's she
 watcher only: in a hook-wrapped job `tree_cpu` (home `hooks/_nowindow.py`) counts the job subshell, so Stop does not list it. Limit: a job
 dropped as busy at its crossing Stop has used up its one listing, so a job busy and then hung is never listed by
 Stop (the watcher still catches a hook-wrapped one). Limit (partial fix): one 1.5 s sample at whole-second `ps` resolution
-reliably spares only CPU-bound jobs; a job at about 25% CPU can still be listed as quiet. No total time
+reliably spares only CPU-bound jobs; a job at about 25% CPU can still be listed as quiet. No total-time limit applies
 (decision `hang-stop`): `lsof` stops on silence (`hooks/limits.json`, row `hook-read-silence-seconds`). Each `ps` call keeps
 `TOOL_TIMEOUT` (5 s), because the hang stop itself reads `ps`, and the first `ps` with no answer ends the check.
 A check that ends early returns none, and every job is listed as before. The Stop entry sets no `timeout`, so the app cuts it only at its command-hook limit (`hooks/limits.json`, row `command-hook-timeout`). Cost: no process
@@ -202,8 +202,8 @@ call or not, with its transcript found or not. The launch time is set from the l
 An agent with no readable launch time does not block, and its row says so (`launch time unread`). The block names each such agent,
 `Agent "<description>" (<id>) has run <N> min and has not finished.`, and adds `; it is waiting on its own background work`
 when its summary ends with the waiting text. It then gives `AGENT_CHECKIN_REMEDY`: set one one-time check-in, at most 30 minutes
-ahead, whose text names the id, then stop. In a desktop session (its records say `"entrypoint": "claude-desktop"`) it gives `AGENT_CHECKIN_REMEDY_DESKTOP` instead, which names no `send_later`: the timer is CronCreate with `recurring` false, or ScheduleWakeup where CronCreate is not there (`DESKTOP_CHECKIN_TOOLS` in `hooks/shared_names.py`, built into `DESKTOP_TIMER`). A check-in clears the agent when it fires at or after the crossing (its age's start, the launch or the latest resume, plus
-`AGENT_LONG`), its text names the id as a whole token (`checked_in`), its result was not an error, and it is set at most `AGENT_CHECKIN_AHEAD` (30 minutes, the remedy's limit) ahead of its call (A13c to A13f). Its fire time is its call time plus that lead, so a check-in set before the crossing counts when it fires after it, and one that fires before it does not. This fire-time rule is a consultant's pick (05:50 CST Nov 25, 2026), undoable by the owner's one-letter reverse. `delay_minutes`, `delaySeconds` (divided by 60) and `at` each set how far ahead, read on any check-in tool (`checkin_minutes_ahead`); the largest reading counts. A value that does not read is no reading: an unreadable `at` keeps the other readings, so a `delay_minutes` of 180 with an unreadable `at` does not count (A18h). `delaySeconds` 3600 does not count, and 1500 counts (A18i, A18j). A check-in with none of these counts, and a CronCreate check-in is read by the fire time its result gives, rounded to whole minutes (A13c, A18k). With no fire time in the result it counts whatever its cron schedule (A18g). Any check-in tool in
+ahead, whose text names the id, then stop. In a desktop session (its records say `"entrypoint": "claude-desktop"`) it gives `AGENT_CHECKIN_REMEDY_DESKTOP` instead, which names no `send_later`: the timer is CronCreate with `recurring` false, or ScheduleWakeup where CronCreate is not there (`DESKTOP_CHECKIN_TOOLS` in `hooks/shared_names.py`, built into `DESKTOP_TIMER`). A check-in clears the agent when all four of these are true. It fires at or after the crossing (its age's start, which is the launch or the latest resume, plus
+`AGENT_LONG`). Its text names the id as a whole token (`checked_in`). Its result was not an error. It is set at most `AGENT_CHECKIN_AHEAD` (30 minutes, the remedy's limit) ahead of its call (A13c to A13f). Its fire time is its call time plus that lead, so a check-in set before the crossing counts when it fires after it, and one that fires before it does not. This fire-time rule is a consultant's pick (05:50 CST Nov 25, 2026), undoable by the owner's one-letter reverse. `delay_minutes`, `delaySeconds` (divided by 60) and `at` each set how far ahead, read on any check-in tool (`checkin_minutes_ahead`); the largest reading counts. A value that does not read is no reading: an unreadable `at` keeps the other readings, so a `delay_minutes` of 180 with an unreadable `at` does not count (A18h). `delaySeconds` 3600 does not count, and 1500 counts (A18i, A18j). A check-in that has none of these fields still counts, and a CronCreate check-in is read by the fire time its result gives, rounded to whole minutes (A13c, A18k). With no fire time in the result it counts whatever its cron schedule (A18g). Any check-in tool in
 `CI_CHECKIN_TOOLS` counts, bare or on the claude-code-remote server (`checkin_tool`; another server's same-named tool does not). The remedy names `send_later`, or the desktop timer above. An error result voids the check-in it answers. The block is set at
 each Stop until a check-in clears the agent. But `stop()` returns at once when `stop_hook_active` is true, and the run after
 a block carries that flag. So one block is not repeated within the same run of Stops. The next Stop that is not such a run checks again.
