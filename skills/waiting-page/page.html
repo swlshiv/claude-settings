@@ -1642,7 +1642,9 @@ body.sheet-open { overflow: hidden; }
 .keybox input[aria-invalid="true"] { border-color: var(--due); }
 .keybox .btn { min-height: 48px; white-space: nowrap; }
 .keybox .btn[aria-disabled="true"] { background: var(--chip); color: var(--muted); border-color: var(--line); cursor: default; }
-.keybox .kclose { position: absolute; top: 4px; right: 4px; min-height: 44px; }
+.keybox .kclose { position: absolute; top: 16px; right: 16px; min-height: 44px;
+  /* Narrow, where it floats over the words: drawn 32px tall so it ends above the line under the heading, and still pressed over 44px. */
+  @container (width < 640px) { min-height: 32px; padding-block: 0; &::after { content: ""; position: absolute; inset: -7.5px 0; } } }
 .keybox:has(.kclose:not([hidden])) h2 { padding-inline-end: 72px; }
 /* Alone on the page: one narrow column. */
 .nokey .keybox { max-width: 35rem; margin-inline: auto; }
