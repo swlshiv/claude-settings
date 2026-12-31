@@ -131,6 +131,11 @@ def tick(seconds):
 def hang(what):
     """Stand silent and idle, so the hang stop ends this command (the case sets VERDICT_HANG_SECONDS)."""
     put("hung", what)
+    # This many new lines, one a second. Each restarts the command's own stop and not the stop above it, which cannot
+    # read them. They differ by a letter, since the hang stop reads two lines that differ by digits as one repeated.
+    for n in range(int(os.environ.get("FAKE_HANG_SAYS", "0"))):
+        time.sleep(1)
+        print("stuck " + chr(ord("a") + n), file=sys.stderr, flush=True)
     time.sleep(600)
 
 def shoot(udid, target, display=""):
@@ -200,6 +205,8 @@ elif name == "sim-test":
         sys.exit(130)
     if "--" in args:
         cmd = args[args.index("--") + 1:]
+        if os.environ.get("FAKE_HOLD"):  # as the real sim-test does: the command runs under bin/hang-shell
+            cmd = [os.environ["FAKE_HOLD"], "--", *cmd]
         os.execvp(cmd[0], cmd)
     print("sim-test: holding UDID-%s as pid %d for 300s" % (role, os.getpid()), flush=True)
     time.sleep(60)
@@ -948,7 +955,11 @@ class ScreenCheck(unittest.TestCase):
 
         # A command that the hang stop ends stops the whole run: no second try, no further picture, no next device.
         # The pictures taken stay and the device is put back. The screenshot and the deep link of one picture each.
+        # "hold": the hung command wrote for a while first, so the hang stop of sim-test's hold ends the worker before its own does.
+        hold = {"FAKE_HANG_SHOT": BRAVO_KEY + "|pro|light", "FAKE_HANG_SAYS": "6",
+                "FAKE_HOLD": os.path.join(ROOT, "bin", "hang-shell")}
         for label, fake, hung in (
+            ("hold", hold, ["xcrun", "simctl", "io"]),
             ("screenshot", {"FAKE_HANG_SHOT": BRAVO_KEY + "|pro|light"}, ["xcrun", "simctl", "io"]),
             ("link", {"FAKE_HANG_LINK": BRAVO_KEY}, ["xcrun", "simctl", "openurl"]),
         ):
@@ -957,8 +968,8 @@ class ScreenCheck(unittest.TestCase):
             self.assertTrue(case.read("hung"), "the run never reached the hanging command:\n" + out)
             self.assertNotEqual(code, 0, out)
             calls = case.calls()
-            after = calls[next(at for at, c in enumerate(calls) if c[:3] == hung and BRAVO_KEY in
-                               (c[-1] if label == "link" else case.read("hung"))) + 1:]
+            last = BRAVO_KEY if label == "link" else "pro-light-bravo.png"
+            after = calls[next(at for at, c in enumerate(calls) if c[:3] == hung and c[-1].endswith(last)) + 1:]
             with self.subTest("hang-ends-the-run", command=label):
                 self.assertEqual([c for c in after if c[:3] == ["xcrun", "simctl", "io"]], [],
                                  "a screenshot ran after the hang:\n" + out)
