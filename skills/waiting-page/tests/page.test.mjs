@@ -23370,3 +23370,61 @@ for (const [when, start] of [
     assert.equal(await focused(page), "the selected Questions tab", "focus did not land on the selected tab after the save");
   });
 }
+
+// ---------------------------------------------------------------- fixed bars after a scroll in a Home Screen web app
+// On iOS in a Home Screen web app, WebKit can leave fixed bars mid-screen after a scroll, with the visual viewport off the layout one.
+// The page answers by scrolling 1px down and back. A desktop browser never gets into that state, so the visual viewport is faked.
+// __vv holds what the fake reads: how far it is off the top, how much shorter than the window it is, and its zoom.
+const fakeViewport = () => {
+  window.__vv = { offsetTop: 0, short: 0, scale: 1 };
+  const vv = new EventTarget();
+  for (const [name, read] of Object.entries({ offsetTop: () => window.__vv.offsetTop, offsetLeft: () => 0, height: () => window.innerHeight - window.__vv.short, width: () => window.innerWidth, scale: () => window.__vv.scale })) Object.defineProperty(vv, name, { get: read });
+  Object.defineProperty(window, "visualViewport", { configurable: true, value: vv });
+  window.__nudges = [];
+  const scrollBy = window.scrollBy.bind(window);
+  // The nudge puts the fake viewport right, as it does the real one, so the scroll events the nudge itself raises find nothing to mend.
+  window.scrollBy = (...a) => {
+    if (a[0] === 0 && Math.abs(a[1]) === 1) { window.__nudges.push(a[1]); if (a[1] === -1) Object.assign(window.__vv, { offsetTop: 0, short: 0 }); }
+    scrollBy(...a);
+  };
+};
+const VIEWPORT_CHANGES = {
+  "a scroll": () => window.dispatchEvent(new Event("scroll")),
+  "a resize": () => window.dispatchEvent(new Event("resize")),
+  "a focus change": () => { const b = document.getElementById("tabQ"); b.focus(); b.blur(); },
+};
+// The nudges one change leads to, once the page's own wait has run out on the fake clock.
+async function nudgesAfter(page, change, state) {
+  await page.clock.runFor(1000);
+  await page.evaluate((s) => { Object.assign(window.__vv, { offsetTop: 0, short: 0, scale: 1 }, s); window.__nudges.length = 0; }, state);
+  await page.evaluate(VIEWPORT_CHANGES[change]);
+  await page.clock.runFor(1000);
+  return page.evaluate(() => window.__nudges.slice());
+}
+const openViewport = (t) => open(t, { init: fakeViewport, timers: true, viewport: { width: 390, height: 500 } });
+
+for (const change of Object.keys(VIEWPORT_CHANGES)) {
+  test(`fixed bars: after ${change} that leaves the visual viewport off, the page scrolls 1px down and back once`, async (t) => {
+    for (const [label, state] of [["its top is off the window's", { offsetTop: 40 }], ["it is shorter than the window", { short: 60 }]]) {
+      await t.test(label, async (st) => {
+        const page = await openViewport(st); if (!page) return;
+        assert.deepEqual(await nudgesAfter(page, change, state), [1, -1], `after ${change}, with ${label}, the page did not scroll 1px down and back once`);
+      });
+    }
+  });
+}
+
+test("fixed bars: the page does not scroll with a field in focus, when zoomed, or with the viewport normal", async (t) => {
+  const off = { offsetTop: 40, short: 60 };
+  for (const [label, state, field] of [["a field has focus", off, true], ["the page is zoomed", { ...off, scale: 2 }, false], ["the viewport is off by no more than the slack", { offsetTop: 0.5, short: 1 }, false]]) {
+    await t.test(label, async (st) => {
+      const page = await openViewport(st); if (!page) return;
+      if (field) await page.locator(`#n-${DECISION.id}`).focus();
+      // A scroll, not a focus change: that one would take the focus off the field.
+      assert.deepEqual(await nudgesAfter(page, "a scroll", state), [], `the page scrolled though ${label}`);
+      // The same page does nudge once that is gone, so the empty answer above is not a page that never nudges.
+      if (field) await page.locator(`#n-${DECISION.id}`).blur(); // scope-ok: the field is the case's own setup, not a property of the page
+      assert.deepEqual(await nudgesAfter(page, "a scroll", off), [1, -1], `control, after "${label}": the page does not scroll with the viewport off`);
+    });
+  }
+});
