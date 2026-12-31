@@ -2242,14 +2242,23 @@ class RouteRepo:
         self.recipes, (self.needs, _) = make_recipes(expanded), make_prerequisites(expanded)
 
     def runs_argument(self, script, number):
-        """True when the tracked `script` runs its argument `number` as a command."""
+        """True when the tracked `script` runs its argument `number` as a command: as `$N` itself, or through a variable
+        that a plain assignment (`name=$N`) gave it, in a function or a subshell too."""
         rel = posixpath.normpath(script)
         text = read(self.root, rel) if rel in self.files else None
-        asked = ("$%d" % number, "${%d}" % number)
+        held = {"$%d" % number, "${%d}" % number}
+        asked = set(held)
         for group in command_words("\n".join(uncommented(text or ""))):
             at = resolve_command(group)
-            if at is not None and group[at] in asked:
-                return True
+            if at is not None:
+                if group[at] in asked:
+                    return True
+                continue
+            # A group with no command word only sets variables. `name=value cmd` sets none for the shell.
+            for word in group:
+                name, mark, value = word.partition("=")
+                if mark and value in held and name.isidentifier():
+                    asked |= {"$" + name, "${%s}" % name}
         return False
 
 
