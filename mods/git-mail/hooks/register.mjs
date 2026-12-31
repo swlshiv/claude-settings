@@ -27,7 +27,8 @@ let staleId = '' // after /clear: the id the host may still answer until the new
 let fault = '' // why the check that runs now failed
 let answered = false // bin/mail answered in the check that runs now
 let failingSince = null // when the current run of failed checks began
-let failedLast = 0 // when the last failed check ran
+let failedLast = 0 // when the last failed check ended
+let began = 0 // when the check that runs now started, 0 before it read the clock
 let alerted = false // that run already has its alert
 
 export function register(on) {
@@ -85,11 +86,13 @@ async function check($) {
   const mine = turns
   fault = ''
   answered = false
+  began = 0
   try {
     const id = await $.session.id()
     if (ended || !id || id === staleId) return
     if (id !== tipFor) { tipFor = id; tip = '' }
     const now = await $.clock.now()
+    began = now
     const shared = await $.store.get(TIP_KEY)
     if (tip && shared && shared.tip === tip && now - shared.at >= 0 && now - shared.at < FRESH_MS) return
     const out = await mail($, ['peek', '--session', id, ...(tip ? ['--tip', tip] : [])])
@@ -124,7 +127,9 @@ async function judge($) {
     return
   }
   const now = await $.clock.now()
-  if (failingSince === null || now - failedLast > RUN_GAP_MS) failingSince = now
+  const start = began || now
+  // The gap is the quiet time between two checks: a slow check's own run is not part of it.
+  if (failingSince === null || start - failedLast > RUN_GAP_MS) failingSince = start
   failedLast = now
   if (alerted || ended || now - failingSince < ALERT_AFTER_MS) return
   alerted = true

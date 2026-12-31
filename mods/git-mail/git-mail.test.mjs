@@ -31,7 +31,7 @@ const answers = argv => ({ exitCode: 0, stdout: argv.includes('peek') ? JSON.str
 let loads = 0
 
 // A fake host with only the calls the mod makes, started once through session.start.
-async function mailHost({ env = ENV, python = answers, submitFails = false } = {}) {
+async function mailHost({ env = ENV, python = answers, submitFails = false, drop = '' } = {}) {
   const h = { now: NOW, submitFails, hooks: {}, beats: [], calls: [], submits: [], logs: [], screen: [], store: new Map() }
   const $ = {
     env: { get: async k => env[k] },
@@ -42,8 +42,8 @@ async function mailHost({ env = ENV, python = answers, submitFails = false } = {
     },
     store: { get: async k => h.store.get(k), set: async (k, v) => { h.store.set(k, v) } },
     session: { id: async () => ID, cwd: async () => '/home/u/repo' },
-    process: { run: async argv => { h.calls.push(argv); return python(argv) } },
-    prompt: { submit: async o => { if (h.submitFails) throw new Error('no session to take the prompt'); h.submits.push({ ...o }); return {} } },
+    process: { run: async argv => { h.calls.push(argv); return python(argv, h) } },
+    prompt: { submit: async o => { if (h.submitFails) throw new Error('no session to take the prompt'); h.submits.push({ ...o }); return drop ? { drop } : {} } },
     ui: { log: (text, o) => { h.logs.push(String(text)); if (o?.to !== 'debug') h.screen.push(String(text)) } },
   }
   const { register } = await import(pathToFileURL(REGISTER).href + '?case=' + ++loads)
@@ -145,6 +145,21 @@ await test('mail: two lone faults with a long gap between them, a working turn o
   h.now = NOW + 60 * 60_000
   await tickBeat(h)
   same([h.screen.length, h.submits.length], [0, 0], 'quiet')
+})
+
+await test('mail: checks that each run long, as against a hung mailbox, are one run of failures', async () => {
+  const h = await mailHost({ python: (argv, host) => { host.now += 31_000; return BROKEN() } })
+  for (let beat = 0; beat < 6; beat++) {
+    h.now = NOW + beat * 90_010 // the first beat after a check of two 31 s tries
+    await tickBeat(h)
+  }
+  same(h.screen, [sharedAlert('mail unknown: x')], 'alerted')
+})
+
+await test('mail: a host that drops every mail prompt is a failed doorbell', async () => {
+  const h = await mailHost({ drop: 'busy' })
+  await minutes(h, 6)
+  same(h.screen, [sharedAlert('mail prompt dropped: busy')], 'on screen')
 })
 
 await test('mail: a crash keeps its cause in the alert when the other interpreter is missing', async () => {
