@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-30T19:30:33-06:00",
+  "id": "ready-run-wait-needs-checkin",
+  "title": "A turn cannot end waiting on a ready run with no check-in",
+  "why": "A mistake with no guard yet.",
+  "source": "Mac session local_4d5e8286, mail dfbc5b732557, Dec 30",
+  "note": "Pull request 6000 waited 1 h 46 min: no check-in was set after merge --ready (mail dfbc5b732557). Step ci-wait-stop-needs-checkin is done, so find why it did not fire here."
+}

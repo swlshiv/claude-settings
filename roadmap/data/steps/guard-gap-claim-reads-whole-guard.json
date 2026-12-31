@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-30T19:30:33-06:00",
+  "id": "guard-gap-claim-reads-whole-guard",
+  "title": "A reported guard gap is measured against the whole guard",
+  "why": "A mistake with no guard yet.",
+  "source": "Mac session local_4d5e8286, mail dfbc5b732557, Dec 30",
+  "note": "A session reported a gap from one check function, not the whole guard, and the owner answered two cards (1444, 1446) on wrong measures (mail dfbc5b732557)."
+}

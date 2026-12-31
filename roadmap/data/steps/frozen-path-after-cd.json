@@ -1,12 +1,12 @@
 {
- "repo": "swlshiv/claude-settings",
- "phase": "next",
- "blockedBy": [],
- "status": "blocked",
- "updatedAt": "2026-12-30T17:06:02-06:00",
- "id": "frozen-path-after-cd",
- "title": "The guard refuses the other commands that change live files after a cd",
- "why": "Waits for the owner's answer on the waiting page.",
- "source": "Mac session 1fdd9747, mail 1324a6e9471a, Dec 28",
- "note": "Reported: dd, touch, rsync, perl -pi, sort -o, unlink and inline python3 pass after cd into the live copy. Card 1446 replaces 1444. Relay the answer to local_4d5e8286-9e6f-43a3-b01f-95a8880b48ad by mail. Owner, page, 16:52 CST Dec 30: item 1446 b, \"No, keep as it is\": the guard is not widened for the other commands."
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "doing",
+  "updatedAt": "2026-12-30T19:30:33-06:00",
+  "id": "frozen-path-after-cd",
+  "title": "The guard refuses the other commands that change live files after a cd",
+  "why": "His answer, card 1446 b, is filed in pull request 6125.",
+  "source": "Mac session 1fdd9747, mail 1324a6e9471a, Dec 28",
+  "note": "Card 1446 b (16:52 CST Dec 30): \"No, keep as it is\". The guard is not widened. Pull request 6125 records it (mail dfbc5b732557); close this step when 6125 merges."
 }
