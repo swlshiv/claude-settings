@@ -131,6 +131,10 @@ def shoot(udid, target, display=""):
     now = [pose(udid), get("theme-" + udid)]
     screen = get("screen-" + udid)
     tick(float(os.environ.get("FAKE_CLOCK", "0")))
+    if screen and screen == os.environ.get("FAKE_KILL_SCREEN"):
+        put("killed", screen)
+        os.kill(os.getppid(), signal.SIGKILL)  # a cancelled job: nothing of the command runs after this
+        sys.exit(1)
     if now == os.environ.get("FAKE_FAIL_SHOT", "").split("|"):
         put("failed", "|".join(now))
         sys.exit(1)
@@ -208,6 +212,8 @@ elif name == "hinge":
         put("angle", ANGLES[rest[0]])
 elif name == "xcrun":
     cmd, rest = args[1], args[2:]
+    if cmd == os.environ.get("FAKE_SLOW"):  # this simctl command takes 45 s of the synthetic clock
+        tick(45)
     plain = [a for a in rest if not a.startswith("--")]
     if cmd == "launch":
         udid = plain[0]
@@ -462,6 +468,69 @@ class ScreenCheck(unittest.TestCase):
         with self.subTest("failed-take-listed"):
             self.assertEqual(len(listed), 2, "the failed take is not listed: " + line)
 
+        # Each picture says its own line when it is done, with the seconds and takes that the `timed:` line lists.
+        case = Case("progress-lines")
+        code, out = case.run(*pro, FAKE_CLOCK="10", FAKE_TAKES=json.dumps({BRAVO_KEY + "|pro|light": late}))
+        self.assertEqual(code, 0, out)
+        line, listed = self.timed(out)
+        self.assertEqual(len(listed), 3, "not the home screen and two pictures: " + line)
+        for picture, (seconds, takes) in zip(("pro-light-alpha.png", "pro-light-bravo.png"), listed[1:]):
+            with self.subTest("picture-line", picture=picture):
+                done = self.done_lines(out, picture)
+                self.assertEqual(len(done), 1, "not one line with the seconds and takes of %s:\n%s" % (picture, out))
+                self.assertEqual(int(done[0][1]), int(takes), done[0])
+                self.assertAlmostEqual(float(done[0][0]), float(seconds), delta=0.5, msg=done[0])
+
+        # A run that is killed in the second picture still shows that the first one was done.
+        if hasattr(signal, "SIGKILL"):
+            case = Case("progress-killed")
+            code, out = case.run(*pro, FAKE_KILL_SCREEN=BRAVO_KEY)
+            self.assertEqual(case.read("killed"), BRAVO_KEY, "the run never reached the second picture:\n" + out)
+            self.assertNotEqual(code, 0, out)
+            with self.subTest("killed-run"):
+                self.assertNotIn("timed:", out, "the kill left the end of the run to report")
+                self.assertEqual(len(self.done_lines(out, "pro-light-alpha.png")), 1,
+                                 "the killed run does not show the picture it had done:\n" + out)
+
+        # A command over 30 s is named with its seconds, and one of 30 s is not.
+        for seconds, named in (("30", False), ("31", True)):
+            case = Case("progress-slow-" + seconds)
+            code, out = case.run(*pro, "--screen", "alpha", FAKE_CLOCK=seconds)
+            self.assertEqual(code, 0, out)
+            slow = [x for x in out.splitlines() if "xcrun simctl io" in x]
+            with self.subTest("slow-screenshot", seconds=seconds):
+                if named:
+                    self.assertEqual(len(slow), len(case.takes(".home.png") + case.takes("pro-light-alpha.png")),
+                                     "not one line for each slow screenshot:\n" + out)
+                    self.assertRegex(slow[0], r"\b31(\.\d)? ?s\b")
+                else:
+                    self.assertEqual(slow, [], "a command of 30 s is named:\n" + out)
+
+        # Any command, not the screenshot alone: the install here, and the build.
+        case = Case("progress-slow-install")
+        code, out = case.run(*pro, "--screen", "alpha", FAKE_CLOCK="0", FAKE_SLOW="install")
+        self.assertEqual(code, 0, out)
+        with self.subTest("slow-install"):
+            self.assertRegex(out, r"(?m)^screen-check: [^\n]*xcrun simctl install[^\n]*\b45(\.\d)? ?s\b")
+            self.assertNotIn("xcrun simctl io", out, "a quick command is named")
+        case = Case("progress-slow-build",
+                    build='mkdir -p build/Fixture.app && echo 100 > "$FAKE_STATE/clock"')
+        code, out = case.run(*pro, "--screen", "alpha", FAKE_CLOCK="0")
+        self.assertEqual(code, 0, out)
+        with self.subTest("slow-build"):
+            self.assertRegex(out, r"(?m)^screen-check: [^\n]*(compile-queue|build)[^\n]*\b100(\.\d)? ?s\b")
+
+    def done_lines(self, out, picture):
+        """(seconds, takes) of each line that names `picture` with both."""
+        found = []
+        for line in out.splitlines():
+            if picture in line and "xcrun" not in line and "timed:" not in line:
+                seconds = re.search(r"\b(\d+(?:\.\d+)?) ?s\b", line)
+                takes = re.search(r"\b(\d+) takes?\b", line)
+                if seconds and takes:
+                    found.append((seconds.group(1), takes.group(1)))
+        return found
+
     def assert_left_as_found(self, case, angle, theme):
         self.assertEqual(case.read("angle"), angle, "the Duo's fold was not restored")
         for udid in ("UDID-duo", "UDID-pro"):
@@ -703,7 +772,8 @@ class ScreenCheck(unittest.TestCase):
                 self.assertEqual(len(case.takes("pro-light-alpha.png")), still, out)
                 self.assertRegex(out, r"pro-light-bravo\.png[^\n]*\b%d\b|\b%d\b[^\n]*pro-light-bravo\.png" % (tries, tries),
                                  "no line names the picture and its tries")
-                self.assertNotIn("pro-light-alpha.png", out, "a picture drawn at once is named")
+                self.assertNotRegex(out, r"(?m)^screen-check: pro-light-alpha\.png: \d+ takes$",
+                                    "a picture drawn at once has a note of its takes")
                 self.assertIsNotNone(case.pictures(out), "the last line names no folder:\n" + out)
                 self.assertEqual(sorted(os.listdir(case.folder)),
                                  ["plan.json", "pro-light-alpha.png", "pro-light-bravo.png"], "an extra file stays")

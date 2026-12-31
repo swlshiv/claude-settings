@@ -22,8 +22,9 @@
   (debt `silent-undo-rebase-no-merge`).
 - **Lost quote.** The branch deletes a decision record whole, and an owner quote or a guard's mistake and harm
   line of that record is in no place that stays. Owner quote: a span in straight or curly double quotes, outside
-  code spans and fences, in a unit (a paragraph, list item or table row) that the owner-date readers match
+  fences, in a unit (a paragraph, list item or table row) that the owner-date readers match
   (`_OWNER_DATE` in `hooks/question_form.py`, `OWNER_CITE` in `hooks/answered_claims.py`, imported, never copied).
+  A quote mark inside a code span opens and closes nothing. A code span inside a quote is part of the quote.
   Mistake and harm unit (rule `building-guard-needs-mistake-or-grant`): a unit that holds a `Mistake` or `Harm` label (`Mistake:`,
   `Mistake it stops:`, `**Mistake**:`, also after a sentence), or sits under a heading that names one. A fence that never
   closes hides nothing after it, and a stray quote mark opens no span.

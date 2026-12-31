@@ -1008,17 +1008,21 @@ def quotes_in(unit):
     """The double-quoted spans of a unit (curly quotes are already straight), each emitted at its closer, so an inner pair
     of marks leaves the outer span whole. A mark opens a span only after a non-word character and before a non-space one,
     and closes the latest open span only after a non-space and before a non-word one. So a stray mark (the inch mark in
-    `5" monitor`) opens nothing, and a stray opener stays on the stack unclosed and reads nothing."""
+    `5" monitor`) opens nothing, and a stray opener stays on the stack unclosed and reads nothing. A mark inside a code
+    span opens and closes nothing. A quote keeps the code spans inside it, as a surviving place holds them."""
     spans, opened = [], []
-    for i, ch in enumerate(unit):
+    marks = CODE_SPAN.sub(lambda m: "`" * len(m.group(0)), unit)  # same length, so a position reads both
+    for i, ch in enumerate(marks):
         if ch != '"':
             continue
-        before, after = unit[i - 1] if i else " ", unit[i + 1] if i + 1 < len(unit) else " "
+        before, after = marks[i - 1] if i else " ", marks[i + 1] if i + 1 < len(marks) else " "
         if opened and not before.isspace() and not after.isalnum():
-            spans.append(norm(unit[opened.pop() + 1:i]))
+            start = opened.pop() + 1
+            if WORD.search(marks[start:i].replace("`", " ")):  # a span of code alone is no quote
+                spans.append(norm(unit[start:i]))
         elif not before.isalnum() and not after.isspace():
             opened.append(i)
-    return [q for q in spans if WORD.search(q)]
+    return spans
 
 
 def protected_units(text, readers):
@@ -1033,7 +1037,7 @@ def protected_units(text, readers):
         if under or LABEL.search(unit):
             found.append((unit, None, None))
         if owner_dates(unit, readers)[0]:
-            found += [(unit, q, time_marks(unit, readers)) for q in quotes_in(CODE_SPAN.sub(" ", unit))]
+            found += [(unit, q, time_marks(unit, readers)) for q in quotes_in(unit)]
     return found
 
 

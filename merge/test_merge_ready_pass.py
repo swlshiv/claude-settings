@@ -1249,6 +1249,10 @@ class DraftReady(tm.DraftReady):
         self.assertNotEqual(merge.ready_load_word().word, "ci", "control: a quiet Mac leaves its ready rows to GitHub")
         load_stand_in(self, per_cpu=0.5, limit=4.0, memory_critical=True)
         self.assertEqual(merge.ready_load_word().word, "ci", "at critical memory pressure and 0.5 per CPU the ready rows still run here")
+        load_stand_in(self, per_cpu=0.5, limit=4.0, compressed=40.0)
+        load = merge.ready_load_word()
+        self.assertEqual(load.word, "ci", "with compressed memory at 40% and 0.5 per CPU the ready rows still run here")
+        self.assertIn("compressed memory", merge.ready_busy_text(load), "the line does not name compressed memory")
 
     def idle_with_unfinished_checks_run(self, touched):
         """busy_wait_with_quick_checks on an idle Mac whose head has an unfinished `checks` run. open_worktree is watched, never stopped, so a run that goes on runs its row."""
