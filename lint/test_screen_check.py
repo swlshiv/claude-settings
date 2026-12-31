@@ -9,6 +9,7 @@ theme, so a passing run also shows that poses and themes are never compared with
 The contract: `screen-check [--list] [--screen NAME] [--pose P] [--theme T]` in a repo with .claude/screens-ios.json. Exit 0 only when
 every picture is there. The last line of a run names the picture folder.
 """
+import glob
 import importlib.machinery
 import importlib.util
 import json
@@ -127,6 +128,16 @@ def tick(seconds):
     if os.environ.get("FAKE_CLOCK"):
         put("clock", str(float(get("clock", "0")) + seconds))
 
+def hang(what):
+    """Stand silent and idle, so the hang stop ends this command (the case sets VERDICT_HANG_SECONDS)."""
+    put("hung", what)
+    # This many new lines, one a second. Each restarts the command's own stop and not the stop above it, which cannot
+    # read them. They differ by a letter, since the hang stop reads two lines that differ by digits as one repeated.
+    for n in range(int(os.environ.get("FAKE_HANG_SAYS", "0"))):
+        time.sleep(1)
+        print("stuck " + chr(ord("a") + n), file=sys.stderr, flush=True)
+    time.sleep(600)
+
 def shoot(udid, target, display=""):
     now = [pose(udid), get("theme-" + udid)]
     screen = get("screen-" + udid)
@@ -135,6 +146,8 @@ def shoot(udid, target, display=""):
         put("killed", screen)
         os.kill(os.getppid(), signal.SIGKILL)  # a cancelled job: nothing of the command runs after this
         sys.exit(1)
+    if [screen] + now == os.environ.get("FAKE_HANG_SHOT", "").split("|"):
+        hang("|".join([screen] + now))
     if now == os.environ.get("FAKE_FAIL_SHOT", "").split("|"):
         put("failed", "|".join(now))
         sys.exit(1)
@@ -192,6 +205,8 @@ elif name == "sim-test":
         sys.exit(130)
     if "--" in args:
         cmd = args[args.index("--") + 1:]
+        if os.environ.get("FAKE_HOLD"):  # as the real sim-test does: the command runs under bin/hang-shell
+            cmd = [os.environ["FAKE_HOLD"], "--", *cmd]
         os.execvp(cmd[0], cmd)
     print("sim-test: holding UDID-%s as pid %d for 300s" % (role, os.getpid()), flush=True)
     time.sleep(60)
@@ -232,6 +247,8 @@ elif name == "xcrun":
         if get("running-" + rest[0]):
             print("%s\t0\tUIKitApplication:com.example.fixture[1]" % os.environ["FAKE_LIVE_PID"])
     elif cmd == "openurl":
+        if rest[1] == os.environ.get("FAKE_HANG_LINK"):
+            hang(rest[1])
         put("screen-" + rest[0], rest[1])
         put("running-" + rest[0], "1")  # a link starts the app too
     elif cmd == "install":
@@ -366,6 +383,10 @@ class Case:
         return [at for at, c in enumerate(self.calls())
                 if c[:3] == ["xcrun", "simctl", "io"] and os.path.basename(c[-1]) == picture]
 
+    def out_folders(self):
+        """The picture folders that the runs made, found without the run's last line."""
+        return glob.glob(os.path.join(glob.escape(self.dir), "tmp", "screen-check-*"))
+
     def pictures(self, out):
         """The pngs under the folder the last line names, or None when that line names no folder."""
         last = (out.strip().splitlines() or [""])[-1]
@@ -491,13 +512,26 @@ class ScreenCheck(unittest.TestCase):
                 self.assertNotIn("timed:", out, "the kill left the end of the run to report")
                 self.assertEqual(len(self.done_lines(out, "pro-light-alpha.png")), 1,
                                  "the killed run does not show the picture it had done:\n" + out)
+            # The command that was running is on file and was printed before it ran.
+            running = case.calls()[-1]
+            self.assertEqual(running[:3], ["xcrun", "simctl", "io"], "the kill did not come in a screenshot")
+            with self.subTest("killed-run-log"):
+                log = os.path.join(case.out_folders()[0], "commands.log")
+                self.assertTrue(os.path.isfile(log), "no commands.log in the picture folder")
+                with open(log, encoding="utf-8") as f:
+                    last = (f.read().splitlines() or [""])[-1]
+                self.assertEqual([a for a in running if a not in last], [],
+                                 "the last line of commands.log is not the running command: " + last)
+            with self.subTest("killed-run-line"):
+                self.assertTrue([x for x in out.splitlines() if all(a in x for a in running)],
+                                "no line names the running command:\n" + out)
 
         # A command over 30 s is named with its seconds, and one of 30 s is not.
         for seconds, named in (("30", False), ("31", True)):
             case = Case("progress-slow-" + seconds)
             code, out = case.run(*pro, "--screen", "alpha", FAKE_CLOCK=seconds)
             self.assertEqual(code, 0, out)
-            slow = [x for x in out.splitlines() if "xcrun simctl io" in x]
+            slow = [x for x in out.splitlines() if "xcrun simctl io" in x and re.search(r" ran \d", x)]
             with self.subTest("slow-screenshot", seconds=seconds):
                 if named:
                     self.assertEqual(len(slow), len(case.takes(".home.png") + case.takes("pro-light-alpha.png")),
@@ -512,7 +546,7 @@ class ScreenCheck(unittest.TestCase):
         self.assertEqual(code, 0, out)
         with self.subTest("slow-install"):
             self.assertRegex(out, r"(?m)^screen-check: [^\n]*xcrun simctl install[^\n]*\b45(\.\d)? ?s\b")
-            self.assertNotIn("xcrun simctl io", out, "a quick command is named")
+            self.assertNotRegex(out, r"xcrun simctl io[^\n]* ran \d", "a quick command is named as slow")
         case = Case("progress-slow-build",
                     build='mkdir -p build/Fixture.app && echo 100 > "$FAKE_STATE/clock"')
         code, out = case.run(*pro, "--screen", "alpha", FAKE_CLOCK="0")
@@ -703,7 +737,7 @@ class ScreenCheck(unittest.TestCase):
         code, out = case.run(FAKE_SKIP_SHOT="%s|half|dark" % ALPHA_KEY)
         self.assertEqual(case.read("skipped"), "%s|half|dark" % ALPHA_KEY, "the run never reached the missing picture:\n" + out)
         self.assertNotEqual(code, 0, "exit 0 with a picture missing:\n" + out)
-        self.assertRegex(out, r"(?i)(fail|miss|no picture)[^\n]*alpha|alpha[^\n]*(fail|miss|no picture)")
+        self.assertIn("missing: half-dark-alpha.png", out)
 
         # One screenshot that fails is tried once more, at the first take or after a good one.
         one = ("--pose", "pro", "--theme", "light", "--screen", "bravo")
@@ -770,13 +804,14 @@ class ScreenCheck(unittest.TestCase):
                 self.assertEqual(code, 0, "a picture that was drawn late failed:\n" + out)
                 self.assertEqual(len(case.takes("pro-light-bravo.png")), tries, "not taken until it held still:\n" + out)
                 self.assertEqual(len(case.takes("pro-light-alpha.png")), still, out)
-                self.assertRegex(out, r"pro-light-bravo\.png[^\n]*\b%d\b|\b%d\b[^\n]*pro-light-bravo\.png" % (tries, tries),
+                self.assertRegex(out, r"(?m)^screen-check: pro-light-bravo\.png: %d takes$" % tries,
                                  "no line names the picture and its tries")
                 self.assertNotRegex(out, r"(?m)^screen-check: pro-light-alpha\.png: \d+ takes$",
                                     "a picture drawn at once has a note of its takes")
                 self.assertIsNotNone(case.pictures(out), "the last line names no folder:\n" + out)
                 self.assertEqual(sorted(os.listdir(case.folder)),
-                                 ["plan.json", "pro-light-alpha.png", "pro-light-bravo.png"], "an extra file stays")
+                                 ["commands.log", "plan.json", "pro-light-alpha.png", "pro-light-bravo.png"],
+                                 "not the pictures, the plan and the command log alone")
 
         # ios-adblock's set: after two late pictures, a third one that is drawn late has its retakes while the hold,
         # read on the synthetic clock, has the time.
@@ -917,6 +952,33 @@ class ScreenCheck(unittest.TestCase):
         self.assertIn("the install of", out)
         with self.subTest("raise"):
             self.assert_timed_after_restore(out)
+
+        # A command that the hang stop ends stops the whole run: no second try, no further picture, no next device.
+        # The pictures taken stay and the device is put back. The screenshot and the deep link of one picture each.
+        # "hold": the hung command wrote for a while first, so the hang stop of sim-test's hold ends the worker before its own does.
+        hold = {"FAKE_HANG_SHOT": BRAVO_KEY + "|pro|light", "FAKE_HANG_SAYS": "6",
+                "FAKE_HOLD": os.path.join(ROOT, "bin", "hang-shell")}
+        for label, fake, hung in (
+            ("hold", hold, ["xcrun", "simctl", "io"]),
+            ("screenshot", {"FAKE_HANG_SHOT": BRAVO_KEY + "|pro|light"}, ["xcrun", "simctl", "io"]),
+            ("link", {"FAKE_HANG_LINK": BRAVO_KEY}, ["xcrun", "simctl", "openurl"]),
+        ):
+            case = Case("hang-" + label, theme="dark")
+            code, out = case.run(VERDICT_HANG_SECONDS="5", **fake)
+            self.assertTrue(case.read("hung"), "the run never reached the hanging command:\n" + out)
+            self.assertNotEqual(code, 0, out)
+            calls = case.calls()
+            last = BRAVO_KEY if label == "link" else "pro-light-bravo.png"
+            after = calls[next(at for at, c in enumerate(calls) if c[:3] == hung and c[-1].endswith(last)) + 1:]
+            with self.subTest("hang-ends-the-run", command=label):
+                self.assertEqual([c for c in after if c[:3] == ["xcrun", "simctl", "io"]], [],
+                                 "a screenshot ran after the hang:\n" + out)
+                self.assertEqual([c for c in calls if c[0] == "sim-test" and "duo" in c[:3]], [],
+                                 "the next device ran after the hang:\n" + out)
+            with self.subTest("hang-keeps-and-restores", command=label):
+                self.assertTrue(os.path.isfile(os.path.join(case.out_folders()[0], "pro-light-alpha.png")),
+                                "the picture taken before the hang is gone")
+                self.assert_left_as_found(case, "180.0", "dark")
 
     def assert_timed_after_restore(self, out):
         self.assertIn("restore took", out)
