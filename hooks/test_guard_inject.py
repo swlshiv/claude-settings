@@ -1418,9 +1418,9 @@ sys.stdout.write(text + ("" if text.endswith("\n") else "\n"))
 '''
 
 
-def step_store(c, rulings=None):
+def step_store(c, rulings=None, why=STEP_WHY):
     """Point this case's origin/roadmap at one step and its rulings: one by step slug, one named in the step's note."""
-    step = {"title": STEP_TITLE, "why": STEP_WHY, "source": STEP_SOURCE, "status": "ready",
+    step = {"title": STEP_TITLE, "why": why, "source": STEP_SOURCE, "status": "ready",
             "note": "Coordinator note: started from the page. r-note governs."}
     if rulings is None:
         rulings = {"r-slug": fixture.entry("r-slug", step=STEP_SLUG, quote=QUOTE_SLUG),
@@ -1430,10 +1430,10 @@ def step_store(c, rulings=None):
     fixture.point_ref(c.repo, fixture.STORE_REF, files, c.folder)
 
 
-def fill_case(c, rulings=None):
+def fill_case(c, rulings=None, why=STEP_WHY):
     c.stub(RUN_OUT)
     c.role_table(FILL_ROLE_TABLE)
-    step_store(c, rulings)
+    step_store(c, rulings, why)
 
 
 def guard_run(c, payload, pre="", cap=120, **env):
@@ -1574,11 +1574,14 @@ def fill_says_unknown_for_an_unreadable_ruling():
             + expect("unknown" in added.lower(), "the fill does not say the rulings are unknown")
 
 
-def pr_run(c, mode, typed, sleep=0, other_repo="", outside=""):
+def pr_run(c, mode, typed, sleep=0, other_repo="", outside="", no_branch=False):
     """A builder spawn of `typed` with a stub gh first on PATH and no gh shim under HOME. With `other_repo`, a
     create_session on that repo from this checkout instead. With `outside` ("Agent" or "create_session"), that call
-    comes from a folder in no checkout and names no repo, while the guard's own process still stands in this one."""
+    comes from a folder in no checkout and names no repo, while the guard's own process still stands in this one.
+    `no_branch` removes the record branch, so no step or ruling can be read."""
     fill_case(c)
+    if no_branch:
+        c.git("update-ref", "-d", fixture.STORE_REF)
     c.git("remote", "add", "origin", "https://github.com/%s.git" % LANE_REPO)
     bin_dir, home, log = (os.path.join(c.folder, name) for name in ("bin", "home", "gh.log"))
     os.makedirs(bin_dir)
@@ -1620,7 +1623,8 @@ def fill_pr_adds_the_changed_files_and_the_branch_step():
             + expect("skills/project-ops/scripts/brief_from_step.py" in added, "the changed file was not added") \
             + expect(STEP_TITLE in added, "the step named by the head branch was not added") \
             + other_repo_pr_problems() \
-            + no_checkout_pr_problems()
+            + no_checkout_pr_problems() \
+            + pr_rulings_unknown_problems()
 
 
 def other_repo_pr_problems():
@@ -1648,6 +1652,30 @@ def no_checkout_pr_problems():
             problems += expect("pulls/7" not in read, "%s with no checkout: gh read the pull request: %r" % (tool, read[:200]))
             problems += expect("brief_from_step.py" not in sent,
                                "%s with no checkout: another repo's changed file was added" % tool)
+    return problems
+
+
+def unknown_rulings(added, reason):
+    """True when one line of the fill says the step or its rulings are unknown and names a reason `reason` matches."""
+    return any(re.search(r"(?i)\b(step|rulings?)\b", line) and re.search(r"(?i)\bunknown\b", line)
+               and re.search("(?i)" + reason, line) for line in added.splitlines())
+
+
+def pr_rulings_unknown_problems():
+    """A PR line that can add no ruling says the rulings are unknown, and why: the head branch names a step but the
+    repo is another one, the record branch cannot be read, or the pull request read fails."""
+    problems = []
+    for where, mode, options, reason in (("another repo", "ok", {"other_repo": "octo/other"}, r"repo|checkout"),
+                                         ("no record branch", "ok", {"no_branch": True},
+                                          r"record branch|roadmap|step file|origin/"),
+                                         ("failed PR read", "fail", {}, r"github|read failed|not read")):
+        with Case() as c:
+            hook, _, sent = pr_run(c, mode, PR_TYPED, **options)
+            added = added_to(sent, PR_TYPED)
+            problems += kept_first(hook, sent, PR_TYPED, where)
+            problems += expect(unknown_rulings(added, reason),
+                               "%s: no line says the rulings are unknown and why: %r" % (where, added[:400]))
+            problems += expect("none found" not in added.lower(), "%s: an unread step reads as none found" % where)
     return problems
 
 
@@ -1726,7 +1754,22 @@ def fill_that_fails_keeps_the_typed_brief_and_prints_one_line():
         return kept_first(hook, sent, TYPED, "failed fill") \
             + expect(added_to(sent, TYPED).strip() == "", "a failed fill added text") \
             + expect(bool(block_of(sent)), "the prior-work block was lost") \
-            + expect(len(lines) == 1, "want one stderr line for the failed fill, got %r" % lines[:3])
+            + expect(len(lines) == 1, "want one stderr line for the failed fill, got %r" % lines[:3]) \
+            + fill_that_would_trip_a_check_problems()
+
+
+def fill_that_would_trip_a_check_problems():
+    """A step whose why claims what main does, with no probe, would trip brief-claim-has-probe. The call is not
+    refused, the step's parts stay out, and the brief tells the agent so, with the command that prints them."""
+    with Case() as c:
+        fill_case(c, why="On main, `bin/brief` passes `--round 9`.")
+        hook, _, sent = fill_run(c, TYPED)
+        added = added_to(sent, TYPED)
+        command = "~/.claude/bin/brief %s --role builder" % STEP_SLUG
+        return kept_first(hook, sent, TYPED, "tripped check") \
+            + expect(STEP_TITLE not in sent, "the step's parts were added though they trip a check") \
+            + expect("not added" in added.lower(), "the brief does not say the step's parts were not added: %r" % added) \
+            + expect(command in added, "the brief does not give the command %r" % command)
 
 
 @case
