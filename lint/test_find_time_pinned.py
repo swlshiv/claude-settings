@@ -674,6 +674,7 @@ class SwiftCategoriesTest(FinderCase):
             '        app.buttons["Go"].waitForExistence(timeout: 3)',
             "        XCTWaiter().wait(for: [exp], timeout: 2)",
             "        fulfillment(of: [exp], timeout: 2)",
+            "        XCTAssertTrue(ready)",
             "    }",
             # A repeat-while whose clock bound sits in the closing test, after the traps a scanner must pass.
             '    let note = "open /* and // and # in a string"',
@@ -708,6 +709,11 @@ class SwiftCategoriesTest(FinderCase):
             ("!literal &&", "wait-cap"), ("!named &&", "wait-cap"), ("!shared &&", "wait-cap"),
         ))
         self.assertEqual(code, 0, "a wait-cap or a ui-wait fails --check (exit %d)" % code)
+        own = {f["line"] for f in out["findings"] if f.get("own_bound")}
+        self.assertEqual(own, {lineno(text, needle) for needle in (
+            "wait(for: [exp], timeout: 5)", "waitForExpectations(timeout: 3)", "XCTWaiter().wait(for:",
+            "fulfillment(of:", "!literal &&", "!named &&")},
+            "a file with both an assert and a timeout marks the wrong lines own_bound")
 
 
 class SwiftCleanTest(FinderCase):
@@ -3602,6 +3608,23 @@ class UIWaitTest(FinderCase):
         self.assertNotIn("ui-wait", [cat for _, cat in listed(out, "AppUITests/UIWait.swift")],
                          "UIWait.swift itself is listed as ui-wait")
 
+    def test_the_file_uiwait_swift_holds_no_own_bound(self):
+        text = src(
+            "func poll() {",
+            "    let started = ProcessInfo.processInfo.systemUptime",
+            "    repeat { step() } while !a && ProcessInfo.processInfo.systemUptime - started < 60",
+            "    while !b && ProcessInfo.processInfo.systemUptime - started < 60 {",
+            "        step()",
+            "    }",
+            "}",
+        )
+        for path in ("AppUITests/UIWait.swift", "AppUITests/MyUIWait.swift"):
+            self.put(path, text)
+        _, out = self.report()
+        own = {(f["path"], f["line"]) for f in out["findings"] if f.get("own_bound")}
+        self.assertEqual(own, {("AppUITests/MyUIWait.swift", 3), ("AppUITests/MyUIWait.swift", 4)},
+                         "UIWait.swift is marked own_bound, or the file beside it is not")
+
     def test_check_exits_as_today_with_only_ui_waits(self):
         self.put(self.PATH, ui_src('        app.buttons["a"].waitForExistence(timeout: 5)'))
         proc = run(self.root, "--check", "--json")
@@ -4348,6 +4371,174 @@ class CappedPollSwiftJsTest(TableCase):
                 "for (let i = 0; i < 50; i++) {", "// if (ready) break;", 'log("if (ready) return; //");',
                 "log(`", "if (ready) break;", "`);", JS_NAP, "}"),
         }))
+
+
+class OwnBoundTest(FinderCase):
+    """Which lines carry `own_bound`. A table maps a row name to (source, needles of the lines that carry it). A row
+    with no needle holds a shared bound or no bound of its own."""
+
+    maxDiff = None
+
+    def assert_own(self, *tables):
+        """Each table is (path pattern, rows). One run answers every table, so one diff names every wrong row."""
+        rows = [(path % name, text, needles) for path, table in tables for name, (text, needles) in table.items()]
+        for rel, text, _ in rows:
+            self.put(rel, text)
+        _, out = self.report()
+        self.assertEqual(out["unread"], [], "a fixture is not read")
+        got = {rel: sorted(f["line"] for f in out["findings"] if f["path"] == rel and f.get("own_bound"))
+               for rel, _, _ in rows}
+        self.assertEqual(got, {rel: sorted(lineno(text, n) for n in needles) for rel, text, needles in rows})
+
+    def test_a_swift_loop_head_that_holds_its_own_clock_bound(self):
+        since = "Date().timeIntervalSince(started)"
+        self.assert_own(
+            ("tests/%sTests.swift", {
+                "while_with_a_sleep": (swift_func(
+                    "let started = Date()", "while !done && %s < 60 {" % since, SWIFT_NAP, "}"), ["while !done"]),
+                "while_with_a_yield": (swift_func(
+                    "let deadline = Date().addingTimeInterval(60)", "while !done && Date() < deadline {",
+                    "await Task.yield()", "}"), ["while !done"]),
+                "while_with_the_clock_alone": (swift_func(
+                    "let started = ProcessInfo.processInfo.systemUptime",
+                    "while ProcessInfo.processInfo.systemUptime - started < 5 {", "step()", "}"), ["while Process"]),
+                "a_shared_bound": (swift_func(
+                    "let started = Date()", "while !done && %s < UIWait.hang {" % since, SWIFT_NAP, "}"), []),
+                "a_loop_on_progress": (swift_func("while !done && seen.count < 64 {", "step()", "}"), []),
+                "a_loop_only_in_text": (swift_func(
+                    'let note = "open /* and // and # in a string"', 'let doc = """',
+                    "while %s < 61 { step() }" % since, '"""', "// while %s < 62 { step() }" % since,
+                    "/* while %s < 63 { step() } */" % since, 'let lone = "don\'t"'), []),
+            }))
+
+    def test_a_js_loop_head_that_holds_its_own_clock_bound(self):
+        self.assert_own(
+            ("tests/%s.test.js", {
+                "while_with_a_sleep": (js_func(
+                    "const start = Date.now();", "while (!done && Date.now() - start < 60000) {", JS_NAP, "}"),
+                    ["while (!done"]),
+                "for_with_no_sleep": (js_func(
+                    "const deadline = Date.now() + 60000;", "for (; !done && Date.now() < deadline;) {",
+                    "await tick();", "}"), ["for (;"]),
+                "a_shared_bound": (js_func(
+                    "const start = Date.now();", "while (!done && Date.now() - start < HANG) {", JS_NAP, "}"), []),
+                "a_loop_on_progress": (js_func("while (!done && seen.length < 64) {", "step();", "}"), []),
+                "a_loop_only_in_text": (js_func(
+                    'const note = "open /* and // and # in a string";', "const doc = `",
+                    "while (Date.now() - start < 61000) {}", "`;", "// while (Date.now() - start < 62000) {}",
+                    "/* while (Date.now() - start < 63000) {} */", "const el = <p>Don't</p>;"), []),
+            }))
+
+    def test_a_python_loop_head_that_holds_its_own_clock_bound(self):
+        def py(*lines):
+            return src("import time", "from shared import HANG", "BOUND = 60", "def test_it():", *lines)
+
+        self.assert_own(
+            ("tests/test_%s.py", {
+                "a_deadline": (py("    deadline = time.monotonic() + BOUND", "    while time.monotonic() < deadline:",
+                                  "        step()"), ["while time"]),
+                "elapsed_time": (py("    start = time.monotonic()",
+                                    "    while not done() and time.monotonic() - start < 60:",
+                                    "        time.sleep(0.1)"), ["while not"]),
+                "a_shared_bound": (py("    deadline = time.monotonic() + HANG", "    while time.monotonic() < deadline:",
+                                      "        step()"), []),
+            }))
+
+    def test_an_own_number_on_the_other_side_of_the_clock(self):
+        def closing(start, test):
+            return swift_func(start, "repeat { step() } while !done && %s" % test)
+
+        now = "let started = Date()"
+        continuous = "let started = ContinuousClock.now"
+        dispatch = "let started = DispatchTime.now()"
+        self.assert_own(
+            ("tests/%sTests.swift", {
+                name: (closing(start, test), ["repeat"] if own else []) for name, start, test, own in (
+                    ("start_plus_a_number", now, "Date() < started + 60", True),
+                    ("adding_time_interval", now, "Date() < started.addingTimeInterval(60)", True),
+                    ("continuous_clock", continuous, "ContinuousClock.now < started + .seconds(60)", True),
+                    ("dispatch_time", dispatch, "DispatchTime.now() < started + .seconds(60)", True),
+                    ("since_now", "let deadline = Date(timeIntervalSinceNow: 60)", "Date() < deadline", True),
+                    ("a_time_interval", now, "Date().timeIntervalSince(started) < TimeInterval(60)", True),
+                    ("start_plus_the_shared_bound", now, "Date() < started + UIWait.hang", False),
+                )
+            }),
+            ("tests/%s.test.js", {
+                "start_plus_a_number": (js_func(
+                    "const start = Date.now();", "do { step(); } while (!done && Date.now() < start + 60000);"),
+                    ["do {"]),
+                "start_plus_a_shared_name": (js_func(
+                    "const start = Date.now();", "do { step(); } while (!done && Date.now() < start + HANG);"), []),
+            }))
+
+    def test_an_offset_beside_a_shared_bound_is_not_an_own_number(self):
+        self.assert_own(
+            ("tests/%sTests.swift", {
+                "offset": (swift_func(
+                    "let started = Date()",
+                    "repeat { step() } while !done && Date().timeIntervalSince(started) + 1 < UIWait.hang"), []),
+            }),
+            ("tests/%s.test.js", {
+                "offset": (js_func(
+                    "const start = Date.now();", "do { step(); } while (!done && Date.now() - start + 1 < HANG);"), []),
+            }))
+
+    def test_a_parameter_or_a_reassigned_default_is_not_the_outer_number(self):
+        self.assert_own(
+            ("tests/%s.test.js", {
+                "a_parameter_shadows_the_constant": (src(
+                    "const T = 5000;", "function w(T) { return waitFor(ready, { timeout: T }); }",
+                    "await waitFor(other, { timeout: T });"), ["waitFor(other"]),
+            }),
+            ("tests/test_%s.py", {
+                "a_default_that_is_reassigned": (src(
+                    "from shared import load", "def f(p, timeout=5):", "    timeout = load()",
+                    "    p.wait(timeout=timeout)", "def g(p, limit=30):", "    p.join(timeout=limit)"), ["p.join"]),
+            }))
+
+    def test_an_own_number_under_a_class_name_a_shorthand_or_a_default(self):
+        self.assert_own(
+            ("tests/test_%s.py", {
+                "a_class_constant": (src(
+                    "from shared import HANG", "class C:", "    LIMIT = 30", "    SHARED = HANG",
+                    "    def m(self, p):", "        p.wait(timeout=self.LIMIT)", "        p.join(timeout=C.LIMIT)",
+                    "        p.poll(timeout=self.SHARED)"), ["p.wait", "p.join"]),
+            }),
+            ("tests/%sTests.swift", {
+                "a_type_constant": (src(
+                    "struct S {", "    static let limit = 60.0", "    func waits() {", "        let started = Date()",
+                    "        repeat { step() } while !done && Date().timeIntervalSince(started) < S.limit",
+                    "    }", "}"), ["repeat"]),
+            }),
+            ("tests/%s.test.js", {
+                "a_shorthand": (src("const timeout = 3000;", "await waitFor(ready, { timeout });"), ["waitFor"]),
+                "a_shared_shorthand": (src(
+                    'import { timeout } from "./shared";', "await waitFor(ready, { timeout });"), []),
+                "a_parameter_default": (src(
+                    "function w(limit = 60000) { return waitFor(ready, { timeout: limit }); }"), ["function w"]),
+                "a_braceless_do": (js_func(
+                    "const deadline = Date.now() + 60_000;", "do step(); while (!done && Date.now() < deadline);"),
+                    ["do step"]),
+            }))
+
+    def test_a_playwright_config_limit_is_not_an_own_wait_cap(self):
+        config = src(
+            "import { defineConfig } from '@playwright/test';",
+            "export default defineConfig({",
+            "  timeout: 60_000,",
+            "  expect: { timeout: 10_000 },",
+            "  webServer: {",
+            "    command: 'serve',",
+            "    timeout: 240_000,",
+            "  },",
+            "});",
+        )
+        self.assert_own(
+            ("tests/%s/offline.config.ts", {"offline": (config, [])}),
+            ("tests/%s/served.config.ts", {"served": (config, [])}),
+            ("tests/%s.spec.ts", {
+                "an_assertion_limit_in_a_spec": (src("await expect(row).toBeVisible({ timeout: 10_000 });"), ["expect"]),
+            }))
 
 
 def listened(*timer):
