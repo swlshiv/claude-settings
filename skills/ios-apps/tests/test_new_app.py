@@ -282,9 +282,25 @@ class Starter(unittest.TestCase):
         self.assertEqual(len(uploads), 1, "no one step uploads the result bundles")
         self.assertRegex(uploads[0], r"if:.*(failure|always)\(\)", "the upload does not run when the check fails")
         self.assertIn("native/build", uploads[0])
-        # It proves nothing to a merge: it writes no status and holds no write right.
-        self.assertNotRegex(ci, r":\s*write\b|write-all|/statuses", "the job can post a status")
-        self.assertRegex(ci, r"permissions: \{contents: read\}|permissions: \{\}")
+        # Its pass counts: it posts native-check through the one shared poster, for the head it tested.
+        steps = re.split(r"(?m)^      - ", ci)
+        posts = [n for n, step in enumerate(steps) if "native-check-post " in step]
+        self.assertEqual(len(posts), 1, "no one step posts native-check through native-check-post")
+        step = steps[posts[0]]
+        self.assertLess(next(n for n, s in enumerate(steps) if "make native-check" in s), posts[0],
+                        "the status posts before the checks run")
+        self.assertNotRegex(step, r"(?m)^\s*(if|continue-on-error):", "the status can post after a failed check")
+        self.assertRegex(step, r"GH_TOKEN: \$\{\{ github\.token \}\}")
+        # A labeled pull request checks out a merge commit unless told the head. --sha is that same head, never
+        # one read back from the checkout, which would agree with anything.
+        head = r"\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}"
+        checkout = next(s for s in steps if "actions/checkout@" in s)
+        self.assertRegex(checkout, r"\bref: ['\"]?" + head, "the job does not check out the head commit's own tree")
+        self.assertRegex(step, head, "--sha is not the head the job checked out")
+        self.assertNotIn("rev-parse", step)
+        # The status is the one thing the job may write.
+        self.assertEqual(re.findall(r"([\w-]+):\s*write\b", ci), ["statuses"])
+        self.assertNotRegex(ci, r"write-all|/statuses", "the job posts by hand or can write all")
 
     def test_the_screenshot_recipe_puts_the_pictures_in_the_uploaded_folder(self):
         with open(os.path.join(SKILL, "ci.md"), encoding="utf-8") as f:
