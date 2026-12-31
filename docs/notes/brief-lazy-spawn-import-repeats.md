@@ -1,0 +1,1 @@
+- brief-lazy-spawn-import-repeats: `brief_dead_name_check` in hooks/guard_brief.py imports SPAWN_TOOLS again inside the function (line 649, comment "lazy: a later family"). Line 38 of the same file already imports it at top level, so the comment is false and the import repeats it. Read at origin/main b6d9d7f. Fix: drop the lazy import. Seen: 2026-12-31 x1
