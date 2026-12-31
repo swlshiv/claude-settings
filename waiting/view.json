@@ -775,7 +775,7 @@
       "about": 1469,
       "answered": "2026-12-31T04:31:00Z",
       "at": "2026-12-31T04:30:40.410Z",
-      "dismissed": "2026-12-31T04:31:30.420Z",
+      "dismissed": "2026-12-31T04:35:54.685Z",
       "id": "ask-myb2fxuii0",
       "read": "2026-12-31T04:31:00Z",
       "reply": "What this is for: the Status tab should list your Claude sessions and what each is doing: working, waiting on you, stopped or failed. Today it cannot see that across your accounts, so it shows only sessions that hold a step or an open pull request.\n\nHow c would work: each session keeps one small note in git. When it starts a turn the note says working. When it ends a turn the note says waiting on you, or done. The tab reads all the notes. So you would open it and see, for example, tools lane: waiting on you since 22:05; CI lane: working.\n\nWhy it needs your yes: your rule lets tracking run only when someone asks for the result. This would run by itself, so it is an exception to that rule.\n\nWhat it costs: two small saves to git per turn. Nothing on each tool call, and no program left running.\n\nWhat can go wrong: a session idle for longer than the days the tab shows drops off it. A session that dies in the middle of a turn would probably still read working until it ages out. It is not built yet, so its real cost is not measured.\n\nYour other choices: a saves on every change of state, which needs a check on every tool call and breaks your rule much harder. b saves nothing, and the tab keeps saying Sessions not read.\n\nI recommend c.",
@@ -789,6 +789,15 @@
       "read": "2026-12-31T04:33:00Z",
       "reply": "A quiet session drops off because each note is filed under the day it was written, and the tab reads only the last few days (how many is not chosen yet). Say it reads 3 days: a session that asked you something 5 days ago is no longer listed, though it is still waiting for you.\n\nA dead session still reads working because the note says working when a turn starts and is changed only when the turn ends. If the session crashes or its computer shuts off in between, nobody writes the ending, so the tab keeps saying working until the note is too old to be read.\n\nNone of this is built, so both are what I expect from the design, and the cost of the two saves per turn is not measured.",
       "text": "\"What can go wrong: a session idle for longer than the days the tab shows drops off it. A session that dies in the middle of a turn would probably still read working until it ages out. It is not built yet, so its real cost is not measured.\n\" explain this"
+    },
+    "ask-myb2n6ikvt": {
+      "answered": "2026-12-31T04:44:00Z",
+      "at": "2026-12-31T04:36:18.236Z",
+      "id": "ask-myb2n6ikvt",
+      "re": "ask-myb2hmuhl0",
+      "read": "2026-12-31T04:44:00Z",
+      "reply": "Mostly yes. A session waiting for you can be kept on the tab however old it is, though one you abandoned would then stay until something clears it. A dead session still reading working is only partly fixable, because a note alone cannot tell it from a long turn. Neither fix is designed in detail or tested.",
+      "text": "this sounds fixable with good planning?"
     }
   },
   "groups": {
@@ -1183,7 +1192,7 @@
     "sessions-save-state-to-git": {
       "added": "2026-12-30T17:17:00-06:00",
       "alone": true,
-      "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run when a session changes state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): a probe and a refuter found the first design needs a step on every tool call and a new process for each save.\nBased on (notes): the second probe found the app's session list already holds live states, but only for one account.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save its own state.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.",
+      "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run when a session changes state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): a probe and a refuter found the first design needs a step on every tool call and a new process for each save.\nBased on (notes): the second probe found the app's session list already holds live states, but only for one account.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save its own state.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.\nHow c works: each session keeps one small note in git that says working when a turn starts, and waiting on you or done when it ends, and the tab reads the notes.\nWhat can go wrong with c: the tab reads only the last few days (number not chosen), so a session quiet for longer drops off it even while it waits for you; a session that dies mid-turn keeps reading working until its note is too old.\nCan planning fix that: mostly; a waiting note can be kept however old it is, but then an abandoned one stays until cleared, and a dead session reading working is only partly fixable.\nNone of c is built or tested, so these are expectations and its cost is not measured.",
       "dismissed": "2026-12-31T04:29:52.825Z",
       "home": "step page-moves-off-artifacts",
       "kind": "decision",
