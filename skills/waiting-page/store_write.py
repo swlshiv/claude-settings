@@ -570,16 +570,18 @@ def pass_on(top, commit, docs, writes):
         slugs = {name for row in items for name in stale_pages.home_step_names(row["data"].get("home"))
                  if ruled_store.STEP_SLUG.match(name)}
         files = ruled_store.step_files_at(top, commit, slugs) if slugs else {}
-        unknown, noted = [], []
+        unknown = []
         answered, notify, undelivered, unchecked = stale_pages.judge_answers(
-            items, answers, receipts, None, None, files, question_form._page_repo(top), unknown, noted)
+            items, answers, receipts, None, None, files, question_form._page_repo(top), unknown)
         for line in answered + notify + undelivered + unknown:
             if line.startswith(PASSED_ON):
                 print(line)
-        # only for an answer these writes saved: a later write to its item does not repeat the line
+        # the line counts every unread noted answer of the store, and prints only when these writes saved one of them:
+        # a later write to its item does not repeat it
         saved = {write["doc_id"] for write in writes if write["collection"] == "answers"}
-        noted = [pair for pair in noted if pair[0] in saved]
-        if noted:
+        noted = stale_pages.noted_answers(*([{"id": key, "data": docs[name][key]} for key in sorted(docs[name])]
+                                            for name in JUDGED_DOCS))
+        if saved.intersection(key for key, _ in noted):
             print(stale_pages.fan_out_line(noted))
         if unchecked:
             print("note: the store commit holds no step file, so no step lane was checked")
