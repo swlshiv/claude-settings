@@ -153,6 +153,8 @@ not a list), an unreadable `woke`, an answer with no readable `at`
 or a compared receipt with no readable `read` prints an `unknown:` line and exits 2.
 The mode reads no clock and has no time bound: what it lists depends on the saved files alone. `woke` is the writer's
 own optional field in meta/page. The incident: an answer that sat unread 10.5 h (owner's report).
+When a listed answer holds a written note (carries_note), the run prints one line, last before any unknown line:
+`fan-out: <count> unread written note(s), items <n>, ...`, then how to hand those notes to agents (FAN_OUT_LINE).
 A listed answer on an item with a non-empty `lane` ends its parentheses with `, lane <slug>`, so the wake can message that lane.
 An answer already routed is not listed: its item has a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at` (the busy-lane path), and a receipt with a `read` at or after the answer's `at` exists (the routing session writes it at routing time). A routed answer with no such receipt is listed as usual.
 Two more lines, after the answer lines and before the delivery lines:
@@ -272,6 +274,10 @@ DESIGN_BODY = re.compile(r'(<script type="application/json" id="designData">)(.*
 TEMPLATE_IN_GIT = "skills/waiting-page/page.html"
 GIT_TIMEOUT = 30
 WAIT_CAP = 50  # most gh calls one --items run makes
+WORKFLOW_FROM = 4  # unread written notes from which the fan-out line asks for one Workflow, so many notes run as one job
+FAN_OUT_LINE = ("fan-out: %d unread written note(s), items %s. A pick with no note gets no agent. A single quick look (one command, one known file): "
+                "do it yourself. 1 to %d notes that need facts: one agent each, all in one turn. %d or more: one Workflow, one agent per note; "
+                "if Workflow is refused, use agents.")
 DELIVERY_CUTOFF = "2026-12-07T09:43:00Z"  # 03:43 CST Dec 7: an answer given at or before it had no way to record a send, so it never reads answer-undelivered
 FOUND_BULLET = "- An item found false"  # the start of the SKILL.md bullet that holds the found-false rule; the printed cite names the section holding it
 FOUND_DONE = ("done", "dropped", "done-obsolete")  # the step statuses that make an item's premise moot; a folded step waits on purpose, so it is not one
@@ -1350,7 +1356,8 @@ def pass_on_lines(items, answers, receipts, asks, woke, woke_text):
         except ValueError as err:
             unknown.append("unknown: %s" % err)
         page_repo = _page_repo(folder)
-    lines, notify, undelivered, unchecked = judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown)
+    noted = []
+    lines, notify, undelivered, unchecked = judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown, noted)
     # An open item whose lane wait is flagged (`holdsLane` true) names its lane, whatever its `waits`. `holds` alone is a merge or PR wait: no lane to name.
     for r in entries(items):
         item = data(r)
@@ -1358,6 +1365,8 @@ def pass_on_lines(items, answers, receipts, asks, woke, woke_text):
             lines.append("lane-missing %s (item %s, owner %s)" % (r.get("id"), item.get("n", "?"), item.get("owner", "?")))
     found, bad = ask_lines([(r.get("id"), r.get("data")) if isinstance(r, dict) else (None, r) for r in asks])
     lines += notify + undelivered + found
+    if noted:
+        lines.append(FAN_OUT_LINE % (len(noted), ", ".join(map(str, noted)), WORKFLOW_FROM - 1, WORKFLOW_FROM))
     unknown += ["unknown: ask %s is not an object" % k for k in bad]
     note = ""
     if unchecked and reader:  # with no reader, the unknown line above says why nothing was checked
@@ -1405,12 +1414,13 @@ def store_mode(argv):
     return 1 if lines else 0
 
 
-def judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown):
+def judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown, noted=None):
     """What is left to pass on, for docs in memory: the one judge of --unread and of the store writer (store_write.pass_on).
     `items`, `answers` and `receipts` are lists of {"id", "data"}. `woke` is the parsed time of `woke_text`, or None.
     `files` is {step id: (parsed value, error text)}, or None when no step folder can be read. `page_repo` is the repo of
     those steps. -> (the answer-unread and answer-needs-reply lines, the notify-step-lane lines, the answer-undelivered
-    lines, the homes whose step lane went unchecked). Each thing that cannot be read adds an `unknown:` line to `unknown`."""
+    lines, the homes whose step lane went unchecked). Each thing that cannot be read adds an `unknown:` line to `unknown`.
+    With a list `noted`, the item number of each answer-unread answer that carries a note (carries_note) is added to it."""
     entries = lambda rows: [r for r in rows if isinstance(r, dict)]
     data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
     item_data = {}
@@ -1466,6 +1476,8 @@ def judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, u
                     key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"],
                     "before wake %s" % woke_text if woke is not None else "before wake: none recorded",
                     ", lane %s" % lane if isinstance(lane, str) and lane else ""))
+                if noted is not None and carries_note(data(r)):
+                    noted.append(item.get("n", "?"))
         if asks_back(item, data(r)):
             reply_at = parse_utc(item.get("replied")) if item.get("replied") is not None else None
             if item.get("replied") is not None and reply_at is None and has_text(item.get("reply")):
