@@ -404,7 +404,7 @@ Fork PRs run code you did not write. Apply these to a public repo. See `snippets
   `permissions` block sets every scope it does not name to `none`.
 - Keep one CI run per batch (step 8). Free minutes do not remove queue time. Each run costs `gh`
   calls on the shared token.
-- Others can read a trace, a log or a screenshot that a public run uploads. Scan it first (`platforms.md`, Releases
+- Others can read a trace, a log or a screenshot that a public run uploads. Scan it for secrets first (`platforms.md`, Releases
   and secrets).
 - Avoid a self-hosted runner. Where the owner's record allows one, the guard is the approval setting for fork pull
   requests, never a `runs-on` expression (decision `mac-runner-try`; `platforms.md`, Mac runners).

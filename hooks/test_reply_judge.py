@@ -2416,6 +2416,13 @@ def case_prompt_flags_a_state_claim_with_no_read():
           "or a tool result",
           has_pin(sentences, ("never flag", "not flag"), ("state claim",), ("cit",), ("path:line", "command", "tool result")),
           sentences)
+    # A cause stated as fact with no check of it (owner, card 1466): the judge notes it. "because" holds "cause", so the
+    # pins name "a cause" and "stated cause".
+    check("cause prompt: one sentence flags a reply that states a cause as fact with no check of it named in the reply",
+          has_pin(sentences, ("also flag",), ("states a cause",), ("fact",), ("no check",),
+                  ("path:line", "tool result")), sentences)
+    check("cause prompt: one sentence never flags a cause the reply marks unchecked, assumed or unmeasured",
+          has_pin(sentences, ("never flag",), ("a cause",), ("unchecked",), ("assumed",), ("unmeasured",)), sentences)
     # The absence demand rides only a prompt with a full Reads list, since the judge sees the commands that ran only
     # through that list. These pins therefore read a prompt that carries one read: a full list, not a partial one.
     absence_run = run_hook(ABSENCE_REPLY, answer=OK_ANSWER, transcript=read_records([read_of("hooks/reply_judge.py")]))
@@ -2435,6 +2442,8 @@ def case_prompt_flags_a_state_claim_with_no_read():
     # The judge calls an absence finding an absence claim in its reason: the word the note's correction line keys on.
     check("absence prompt: one sentence tells the judge to call an absence finding an absence claim in its reason",
           has_pin(absence, ("absence claim",), ("reason", "there")), absence)
+    check("cause prompt with reads: one sentence never flags a stated cause that an entry of the list backs",
+          has_pin(absence, ("never flag",), ("stated cause",), ("list",)), absence)
 
 
 

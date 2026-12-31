@@ -145,19 +145,30 @@ def _start(args, kwargs):
 VERDICT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "bin", "verdict")
 
 
+def _load_script(name, path):
+    """A script with no .py name, as a module. Compiled here, with no import loader. A loader can cache bytecode beside the script
+    (hooks/launch_guard.py patches get_code to write one), and the install test reads a bin/__pycache__ as a file that did not land."""
+    import types
+
+    module = types.ModuleType(name)
+    module.__file__ = path
+    with open(path, "rb") as handle:
+        code = compile(handle.read(), path, "exec", dont_inherit=True)
+    exec(code, module.__dict__)
+    return module
+
+
 def load_verdict():
     """bin/verdict as a module, loaded by path since it has no .py name: the one home of the hang check, for a caller that watches
     its own child under it (bin/hang-shell, merge/merge.py)."""
-    import types
+    return _load_script("verdict", VERDICT_PATH)
 
-    # Compiled here, with no import loader. A loader can cache bytecode beside the script (hooks/launch_guard.py patches
-    # get_code to write one), and the install test reads a bin/__pycache__ as a file that did not land.
-    module = types.ModuleType("verdict")
-    module.__file__ = VERDICT_PATH
-    with open(VERDICT_PATH, "rb") as handle:
-        code = compile(handle.read(), VERDICT_PATH, "exec", dont_inherit=True)
-    exec(code, module.__dict__)
-    return module
+
+def load_sim_lease(hooks=None):
+    """bin/sim-lease as a module: the one loader for the guard (hooks/guard_simulator.py) and the compile queue. `hooks` is the
+    folder bin/ sits beside (guard_core.HOOKS_HOME), for a caller that may load this file from hooks/guard.d/<id>/."""
+    bin_dir = os.path.join(hooks, "..", "bin") if hooks else os.path.dirname(VERDICT_PATH)
+    return _load_script("sim_lease", os.path.join(bin_dir, "sim-lease"))
 
 
 # The disk stop's one home (decision machine-load-brake, a running job stops on a full disk): the words of the DISK line, the pattern

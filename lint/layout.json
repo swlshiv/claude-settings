@@ -151,7 +151,7 @@
     "private": "private-solo",
     "default": "unknown"
   },
-  "privacy-stance": "Only secrets are private: keep tokens, keys, passwords and certificates out. Names, private repo names, local paths, work tool and work item names, and lessons or examples from private repos are fine in any repo, a public one too: never call them private or hold work back for them (decision public-paths-no-scrub).",
+  "privacy-stance": "Only secrets are private: keep tokens, keys, passwords and certificates out. Names, private repo names, local paths, work tool and work item names, and lessons or examples from private repos are fine in any repo, a public one too: never call them private or hold work back for them. In a public repo or on the owner's Mac, never raise, propose or add privacy work the owner did not ask for (decision public-paths-no-scrub).",
   "cautions": {
     "unknown": {
       "facts": [
@@ -160,7 +160,7 @@
       "acts": [
         "Read each file before you commit it or publish it.",
         "{privacy-stance}",
-        "Warn the owner before a client's personal data or an email address lands there.",
+        "Warn the owner before a home address, email address or phone number lands there.",
         "Ask the owner for the repo's visibility and never guess it, then name \"visibility\" in .claude/layout-extras.json to set the level."
       ]
     },
@@ -172,7 +172,7 @@
       "acts": [
         "Read each file before you commit it or publish it.",
         "{privacy-stance}",
-        "Warn the owner before a client's personal data or an email address lands there."
+        "Warn the owner before a home address, email address or phone number lands there."
       ]
     },
     "private-solo": {

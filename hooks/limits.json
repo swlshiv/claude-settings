@@ -313,6 +313,26 @@
       "verified": true
     },
     {
+      "id": "load-shows-seconds",
+      "value": 60,
+      "unit": "s",
+      "imposer": "the kernel's load average",
+      "source": "https://man7.org/linux/man-pages/man3/getloadavg.3.html, getloadavg(3), DESCRIPTION: \"The system imposes a maximum of 3 samples, representing averages over the last 1, 5, and 15 minutes, respectively.\"",
+      "date": "2026-12-30",
+      "source_kind": "outside-doc",
+      "note": "The 1-minute window. The compile queue starts no next build until the last one is this old (StartHold in hooks/guard_load_brake.py)."
+    },
+    {
+      "id": "load-settles-seconds",
+      "value": 300,
+      "unit": "s",
+      "imposer": "the kernel's load average",
+      "source": "https://man7.org/linux/man-pages/man3/getloadavg.3.html, getloadavg(3), DESCRIPTION: \"The system imposes a maximum of 3 samples, representing averages over the last 1, 5, and 15 minutes, respectively.\"",
+      "date": "2026-12-30",
+      "source_kind": "outside-doc",
+      "note": "The 5-minute window. Until the last build start is this old, the start hold judges the larger of the 1-minute and 5-minute loads."
+    },
+    {
       "id": "load-per-cpu-darwin",
       "value": 4.0,
       "unit": "load per CPU",
@@ -322,7 +342,7 @@
       "source": "owner, 23:48 CST Dec 9 2026: \"1. 4 and 8 approved\" (4 is the Busy limit, 8 the Full limit); it replaces 5 and 10 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: \"(for this mac specifically btw obviously, ...)\". The rows are keyed by platform: darwin, and cloud (load-per-cpu-cloud, no Full row); per-machine settings (23:48 CST Dec 9) are not built",
       "date": "2026-12-09",
       "source_kind": "owner-ruling",
-      "note": "The 5-minute load average per CPU at which the one load brake (hooks/guard_load_brake.py load_verdict) reads the CPU as Busy (over). Over is at or above the limit. Windows and local Linux have no row, so they judge no CPU. No step-down machinery: the owner decides a different value after it runs a while."
+      "note": "The 5-minute load average per CPU at which the one load brake (hooks/guard_load_brake.py load_verdict) reads the CPU as Busy (over). The compile queue's start hold (StartHold) also judges the 1-minute average by this row while the last build start is young. Over is at or above the limit. Windows and local Linux have no row, so they judge no CPU. No step-down machinery: the owner decides a different value after it runs a while."
     },
     {
       "id": "load-per-cpu-cloud",
