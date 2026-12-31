@@ -83,6 +83,7 @@ def install_path(*parts):
 
 from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
 import cut_list  # noqa: E402  the one home of a cut list's total line
+from pick_options import CHAT_OPTION_LINE, LABEL_TAG, OPTION_KEY, _PICK_TAG, _TAG_AFTER_KEY  # noqa: E402  the home of the form's option patterns
 from own_session import _CREATED_ID as SESSION_ID, local_session_id  # noqa: E402  the one home of the cloud and local session id shapes
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, WIDENING_DEFINITION  # noqa: E402  the one home of the gh logins and the widening definition
 
@@ -2180,17 +2181,6 @@ LETTER_KEYS_REASON = ("Each option's key is the letter the page shows for its po
                       "label carries no letter of its own: the page's key is the only letter, so a label "
                       "never opens with a tag such as B: or Option B.")
 
-# A label's opening letter tag. Incident, Nov 1 16:12 CST: options keyed a-d carried the labels "B: ...",
-# "D: ...", "A: ...", "C: ...", so the owner's answer letter named two options. Only an opening tag counts:
-# `X:` `X)` `X.` `X]` before a space or end, `(X)`, `[X]`, a spaced dash after X, or the words "Option X". A
-# letter word ("A rail"), "A/B", "AI-first", "B2B" and "E.g." are text, not tags.
-LABEL_TAG = re.compile(r"""^\s*(?:\*\*)?(?:
-    (?i:option)\s+(?P<word>[A-Za-z])(?![\w-])
-    |\((?P<paren>[A-Za-z])\)
-    |\[(?P<square>[A-Za-z])\]
-    |(?P<plain>[A-Za-z])(?:\*\*)?(?:[:).\]](?=[\s*]|$)|\s[\u2014\u2013-]\s)
-    )""", re.X)
-
 
 def _letter_of(index: int) -> str:
     """The lowercase form of the page's letterOf for position `index`."""
@@ -2356,13 +2346,6 @@ def frozen_letters_hit(op: str, data) -> str:
 # too, whatever the id (CHAT_LOOSE_CITE, read by `_cites`).
 PAGE_ITEM_CITE = re.compile(r"Page item(?:[ \t]*:|[ \t]+(?=[^\s*_`]*[-\d]))[ \t*_`]*([^\s*_`]+)", re.I)
 CHAT_LOOSE_CITE = re.compile(r"Page item[ \t]+[ \t*_`]*([^\s*_`]+)", re.I)
-# An option line opens with its letter as "a)", "a.", "a:", "**A**", "**A** <dash> ", "**a**)", "A <dash> " or
-# "Option A:", then the text. After `)` the space may be left out ("a)Blue"). A spaced dash after a bold letter is the
-# separator, not text, so "**A** \u2014 Blue" reads as "Blue".
-CHAT_OPTION_LINE = re.compile(
-    r"^[ \t>*-]*\**(?:[Oo]ption[ \t]+)?\(?([A-Za-z])"
-    r"(?:\*\*[).:][ \t]+|\)\**[ \t]*|[.:]\**[ \t]+|\*\*[ \t]+(?:[\u2014\u2013-][ \t]+)?|[ \t]+[\u2014\u2013-][ \t]+)"
-    r"(\S.*)$", re.M)
 # A line of one letter, a space and text ("A Blue"). It is no option line: reading it as one would read prose as
 # options. A page option's letter that opens such a line, with no option line of its own, is noted.
 CHAT_BARE_LINE = re.compile(r"^[ \t>*-]*\**\(?([A-Za-z])[ \t]+(\S.*)$", re.M)
@@ -4114,8 +4097,6 @@ CONSULT_EXEMPT_REASONS = ("meaning", "test")  # his meaning, or a test only he c
 # `Owner-only: <reason word>` inside a labelled line, as the whole declaration: a reason with more words after it is free text.
 OWNER_ONLY_LINE = re.compile(r"\bOwner-only:[ \t]*(\w+)[ \t]*(?=[).;,\n]|$)", re.I | re.M)
 REFUTER_CITE = re.compile(r"\bRefuter:[ \t]*([\w-]+)", re.I)  # `Refuter: <agent id>`; the id must be a finished run (consult_gap)
-_TAG_AFTER_KEY = re.compile(r"^([ \t>]*(?:[-*+][ \t]+)?(?:\*\*|\()?\d*[A-Za-z])[ \t]*\((?:my pick|recommended|pick)\)", re.I)
-_PICK_TAG = re.compile(r"\((?:my pick|recommended|pick)\)", re.I)  # the writer's lean, no part of an option's name
 _NUMBERED_OPTION = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?\d{1,2}[.)][ \t]+(\S.*)$")
 _LABEL_END = re.compile(r"\s+(?:—|--?)\s+|\bGain:|[;.](?:\s|$)")  # where an option line stops being its label
 
@@ -4280,12 +4261,6 @@ def folded_in(text, label) -> bool:
 
 
 # ------------------------------------------------------------------ option keys: one letter, one question
-
-# The key of an option line: `a)`, `(a)`, `a.`, `a:`, `**a**`, `**a)**`, with a bullet and a digit prefix (`1a`)
-# allowed. The line must go on with text, so a sentence that opens with a one-letter word is no key. A bullet with
-# a colon (`- a: 3 files`) is a list item, never a key.
-OPTION_KEY = re.compile(r"^[ \t]*(?P<bullet>[-*+][ \t]+)?(?:\*\*|\()?(?P<key>\d*[A-Za-z])(?P<close>\)|\.|:|\*\*)"
-                        r"(?:\*\*)?[ \t]+\S", re.M)
 
 
 def _option_keys(reply) -> list:
