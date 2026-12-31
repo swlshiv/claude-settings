@@ -1,0 +1,1 @@
+- merge-away-wording-passes: lane-start-merge-away passes some wordings that hand a lane's merge to another session, such as "Triage will do the merge" and "The merge is handled by triage" (`_MERGE_AWAY` in hooks/guard_lane_start.py). Measured: both pass the sentence reader. Seen: 2026-12-31 x1
