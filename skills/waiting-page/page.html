@@ -844,6 +844,8 @@ body.sheet-open { overflow: hidden; }
 .sv .id, .sv .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .sv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .readat { font-size: 14px; color: var(--muted); min-width: 0; }
+/* The line about the read time takes its own row under it at every width. */
+.sv-head > .asof { flex-basis: 100%; margin: 0; padding: 0; }
 .readat summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
 .readat ul { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
 .readat li { overflow-wrap: anywhere; }
@@ -924,6 +926,8 @@ body.sheet-open { overflow: hidden; }
 
 .box { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
 .asof { font-size: 13px; color: var(--muted); padding: 0 14px 8px; }
+/* .asof comes after .unk in this sheet, so an unknown stamp would read muted; it keeps --due. */
+.asof.unk { color: var(--due); }
 .ask { display: flex; gap: 8px; align-items: flex-start; background: var(--ground); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 13px var(--mono); color: var(--ink); }
 .ask span { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 12em; overflow: auto; }
 .copy { flex: none; min-height: 44px; padding: 0 12px; border-radius: var(--r); background: var(--acc); color: var(--on-acc); font: 600 14px var(--body); }
@@ -996,8 +1000,6 @@ body.sheet-open { overflow: hidden; }
 .bx-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .bx-h .ct { font: 600 13px var(--mono); color: var(--muted); }
 .bx-h .asof { margin-left: auto; padding: 0; }
-/* .asof comes after .unk in this sheet, so an unknown stamp would read muted; it keeps --due. */
-.bx-h .asof.unk { color: var(--due); }
 .bx-lead { padding: 8px 14px; font-size: 13.5px; color: var(--muted); }
 .landed .day h3 { font-size: 13.5px; padding: 6px 14px; }
 .landed ul { list-style: none; margin: 0; padding: 0; }
@@ -7626,12 +7628,14 @@ function readAt() {
 function stepsLine() {
   if (!hosted || !liveGot) return "";
   const unk = (text) => `<p class="asof unk">${RING} ${text}</p>`;
-  const unknown = (why) => unk(`It is not known if this list is current, because ${why}.`);
-  if (typeof B?.stepsTree !== "string") return unknown("the status file does not say which step files it was built from");
-  if (!liveGot.tree) return unknown("the live read did not say which step files there are now");
-  if (B.stepsTree === liveGot.tree) return '<p class="asof">No step file has changed since.</p>';
-  const built = when(B.builtAt);
-  return unk(`Steps changed since ${built ? esc(fmt(built.toISOString())) : "the status file's build"}: Open items is older than the step files.`);
+  const unknown = (why) => unk(`Not known if Open items is current: ${why}.`);
+  if (typeof B?.stepsTree !== "string") return unknown("the status file names no step files");
+  // A read that failed whole has no time; one that answered without the tree does.
+  if (!liveGot.at) return unknown("the live read failed");
+  if (!liveGot.tree) return unknown("the live read gave no step files");
+  const built = when(B.builtAt), since = built ? esc(fmt(built.toISOString())) : "the status file's build";
+  if (B.stepsTree === liveGot.tree) return `<p class="asof">No step file has changed since ${since}.</p>`;
+  return unk(`Steps changed since ${since}: Open items is older than the step files.`);
 }
 const headHtml = () => readAt() + stepsLine();
 
