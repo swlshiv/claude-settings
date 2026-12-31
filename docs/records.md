@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 2283a6bfda644428982cf449a35b03244d62ad80
+Built from commit 23565fb17db20699509fdf995e520bcc3dfa25ce
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -744,6 +744,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lane-lint-hub-cost` | A change to a widely imported module makes lane lint pick most of the suites, and each picked CI step runs whole. | [`docs/debts/lane-lint-hub-cost.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-lint-hub-cost.md) |
 | `lane-model-recheck` | Lane sessions run Sonnet for now. | [`docs/debts/lane-model-recheck.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-model-recheck.md) |
 | `lane-mutate-output-dropped` | `mutate_run_check` in the merge tool runs each mutation shard and keeps only the counts it parses from the output. | [`docs/debts/lane-mutate-output-dropped.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/lane-mutate-output-dropped.md) |
+| `late-confirm-reads-wrong-base` | `confirm_merged` takes the pull request's `merge_commit_sha` as its merge commit, and that commit's first parent as the base before the merge. | [`docs/debts/late-confirm-reads-wrong-base.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/late-confirm-reads-wrong-base.md) |
 | `layout-kind-repeats-extras` | When `lint/layout.json` gains a kind that a rolled-out repo already lists in its `.claude/layout-extras.json`, `layout.kinds()` refuses that repo's extras file and ste_lint exits 2 on every lane there. | [`docs/debts/layout-kind-repeats-extras.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/layout-kind-repeats-extras.md) |
 | `layout-legacy-repos` | The layout's `legacy-repos` map lets two named repos keep their `todo` kind in a place of their own: q_max at `specs/todo.md`, home at `records`. | [`docs/debts/layout-legacy-repos.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/layout-legacy-repos.md) |
 | `layout-writer-key-stale` | The extras key `page-writer` holds the page writer's session id, or none. | [`docs/debts/layout-writer-key-stale.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/layout-writer-key-stale.md) |
