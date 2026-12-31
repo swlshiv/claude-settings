@@ -153,8 +153,8 @@ not a list), an unreadable `woke`, an answer with no readable `at`
 or a compared receipt with no readable `read` prints an `unknown:` line and exits 2.
 The mode reads no clock and has no time bound: what it lists depends on the saved files alone. `woke` is the writer's
 own optional field in meta/page. The incident: an answer that sat unread 10.5 h (owner's report).
-When an item answer holds a written note (carries_note) or a follow-up's message, and no receipt has a `read` at or after
-the owner last wrote, whatever the wake, the run prints one line, last before any unknown line: `fan-out: <count> unread written note(s), items <n>, ...`, then how to hand those notes to
+When an item answer holds a written note (carries_note) or a follow-up's message, no receipt has a `read` at or after
+the owner last wrote and the item has not settled it (settled_note), whatever the wake, the run prints one line, last before any unknown line: `fan-out: <count> unread written note(s), items <n>, ...`, then how to hand those notes to
 agents (FAN_OUT_LINE). That line alone also exits 1.
 A listed answer on an item with a non-empty `lane` ends its parentheses with `, lane <slug>`, so the wake can message that lane.
 An answer already routed is not listed: its item has a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at` (the busy-lane path), and a receipt with a `read` at or after the answer's `at` exists (the routing session writes it at routing time). A routed answer with no such receipt is listed as usual.
@@ -1420,9 +1420,21 @@ def fan_out_line(noted):
     return FAN_OUT_LINE % (len(noted), ", ".join(str(n) for _, n in noted), WORKFLOW_FROM - 1, WORKFLOW_FROM)
 
 
+def settled_note(item, asked):
+    """True when the item already answers what the owner wrote last, at `asked` (a parsed time). A closed item does unless
+    he wrote after both its `replied` and its `closed`; with neither time to compare, it does. An open item does when its
+    reply is at or after `asked`; with `waits`, `replied` is not trusted, since a wait moves it too."""
+    if item.get("status") == "closed":
+        ended = [t for t in map(parse_utc, (item.get("replied"), item.get("closed"))) if t is not None]
+        return not ended or asked <= max(ended)
+    if "waits" in item:
+        return False
+    return reply_newer_than(item, asked) or (has_text(item.get("reply")) and parse_utc(item.get("replied")) == asked)
+
+
 def noted_answers(items, answers, receipts):
-    """(answer id, item number) for each item answer that holds the owner's written words (a note, or a follow-up's message)
-    and has no receipt `read` at or after he last wrote (asked_at), whatever the wake: the save that wakes a writer is newer
+    """(answer id, item number) for each item answer that holds the owner's written words (a note, or a follow-up's message),
+    has no receipt `read` at or after he last wrote (asked_at) and is not settled by its item (settled_note), whatever the wake: the save that wakes a writer is newer
     than `woke`. The arguments are lists of {"id", "data"}, as judge_answers takes them, which names an unreadable `at`."""
     entries = lambda rows: [r for r in rows if isinstance(r, dict)]
     data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
@@ -1439,7 +1451,9 @@ def noted_answers(items, answers, receipts):
         if answer.get("act") in ("park", "close") or not (carries_note(answer) or message):
             continue
         asked = asked_at(answer)
-        if asked is not None and not any(t is not None and t >= asked for t in reads.get(key, [])):
+        if asked is None or settled_note(item_data[key], asked):
+            continue
+        if not any(t is not None and t >= asked for t in reads.get(key, [])):
             found.append((key, item_data[key].get("n", "?")))
     return found
 
