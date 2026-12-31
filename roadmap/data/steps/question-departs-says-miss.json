@@ -1,14 +1,14 @@
 {
  "id": "question-departs-says-miss",
  "title": "The Departs line refusal says what missed",
- "status": "doing",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "owner": "triage",
  "blockedBy": [],
  "why": "A session retried 15 times because the refusal showed only a fixed paragraph.",
  "source": "mail d6231ecf3bef, ofci_capitalization page writer, 2026-12-30",
- "note": "Placed ahead of nothing. Go: card 1458 ruling, plumbing gap. Message text only, no verdict change; the word list stays with debt departs-word-list-limits. Done check: red then green case in hooks/test_question_form.py or hooks/test_guard_pages.py.",
+ "note": "Placed ahead of nothing. Go: card 1458 ruling, plumbing gap. Message text only, no verdict change; the word list stays with debt departs-word-list-limits. Done check: red then green case in hooks/test_question_form.py or hooks/test_guard_pages.py. Done check green on main: #6215.",
  "ask": "Show the specific miss (no separator, empty side, no-change word, no label) in the question-departs refusal.",
- "updatedAt": "2026-12-31T02:54:00-06:00"
+ "updatedAt": "2026-12-31T04:51:41-06:00"
 }
