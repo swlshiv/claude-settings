@@ -3,9 +3,16 @@
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the brief-claim probe
 scan (rule brief-claim-has-probe), the prior-work search check on a spawn (rule spawn-searches-existing-builds), the
 destructive-git scan of a brief (rule brief-destructive-git), the dead-name check on a start (rule brief-dead-name), and the reader the brief printer shares
-(spawn_brief_hits).
+(spawn_brief_hits). `hit` refuses the dead-name rule.
 Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
 here; guard.py's header lists the earlier ones.
+
+Rule index:
+  brief-dead-name  deny. An Agent, Task or create_session brief with a whole `Step:` or `Ruling:` line outside fences
+                   that names a step with no file on the record branch, or a ruling that neither the record branch nor
+                   main holds, after one fetch. A failed read or fetch passes, and so do `Step: none`, a
+                   `Lane brief:` slug, a start on another repo and a blind, refuter or audit brief. An override lifts
+                   it. (decision lane-brief-from-step)
 """
 # INSTALL_ID = "uninstalled"
 
@@ -17,8 +24,8 @@ import sys
 from git_reads import checkout_repo, fetch_remote, silence_window
 from guard_agent_spawn import WORKFLOW_TOOL, role_key, spawn_inputs
 from guard_core import (
-    PRIOR_WORK_EXEMPT_ROLES, REFUTER_ROLE, _segment_cd_target, _segment_git_c_target, lint_dir, segment_tokens,
-    shell_abs, split_segments,
+    PRIOR_WORK_EXEMPT_ROLES, REFUTER_ROLE, _segment_cd_target, _segment_git_c_target, lint_dir, refuse,
+    segment_tokens, shell_abs, split_segments,
 )
 from guard_merge import prior_work_agent_hit, prior_work_lane_hit, spawn_role_of
 from guard_rule9 import SPAWN_TOOLS, script_agent_calls
@@ -554,6 +561,13 @@ def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
     line, name, place, held = found
     closest = difflib.get_close_matches(name, sorted(held), n=1, cutoff=0)[0]
     return BRIEF_DEAD_NAME_REASON % (line, name, place, closest), name
+
+
+def hit(call):
+    """Refuse a start that names a dead step or ruling (rule brief-dead-name)."""
+    dead = brief_dead_name_check(call.tool, call.tool_input, call.cwd)
+    if dead:
+        refuse(call.tool, "deny", "brief-dead-name", dead[0], dead[1][:120])
 
 
 def spawn_brief_hits(tool_input, transcript, tool: str = "Agent", session: str = "") -> list:
