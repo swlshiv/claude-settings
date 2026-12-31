@@ -160,9 +160,12 @@ def rulings_block(slug, step, repo, ref, typed=""):
 
 
 def _typed_already(entry, typed):
-    """True when `typed` already holds the entry's quote, or its ruling where it has no quote, word for word."""
-    words = str(entry.get("quote") or "").strip() or str(entry.get("ruling") or "").strip()
-    return bool(words) and words in typed
+    """True when `typed` already holds the entry's whole ruling line, or names its id. The quote alone does not count:
+    a short one, such as "approved", sits in almost any brief."""
+    if ruling_line(entry)[2:] in typed:
+        return True
+    name = str(entry.get("id") or "")
+    return bool(name) and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(name), typed) is not None
 
 
 def files_block(step):
@@ -492,8 +495,9 @@ PR_LINE = re.compile(r"PR:\s*#?(\d+)\.?")
 STEP_BRANCH = "lane/"
 READ_ONLY_ROLES = ("plan", "explore", "reviewer", "design-reviewer")
 # (the line that shows the typed brief has the part, the note for a brief that lacks it).
+PUSH_NOTE = "No push line: push nothing, and report it."
 NOTES = (
-    (r"Push(?: to)?\s*:", "No push line: push nothing, and report it."),
+    (r"Push(?: to)?\s*:", PUSH_NOTE),
     (r"Fences?\s*:", "No fences line: change only what the task names, and report anything else."),
     (r"(?:##\s*Done[- ]check|(?:Done[- ]check|Check|Proof)\s*:)",
      "No check line: run a check that shows the change works, and report it. Claim nothing no check showed."),
@@ -602,36 +606,45 @@ def role_lines(typed, agent):
     return out
 
 
-def start_fill(typed, agent, root, repo_name="", hang=None):
+def step_and_pr(typed):
+    """(slug, number) of the brief's `Step:` and `PR:` lines, None for a line it lacks. A brief that was filled already
+    reads as having neither. No process and no file."""
+    if ADDED in typed:
+        return None, None
+    lines = _outside_fences(typed)
+    return (next((m.group(1) for m in map(STEP_LINE.fullmatch, lines) if m), None),
+            next((int(m.group(1)) for m in map(PR_LINE.fullmatch, lines) if m), None))
+
+
+def start_fill(typed, agent, root, repo_name="", hang=None, lane=False):
     """(text to add after the typed brief, or "", error lines). `agent` is the agent type, lower case, "" for none;
-    `root` is the repo's top folder, or None; `repo_name` is the owner/name a cloud start names, "" for `root`'s own.
+    `root` is the repo's top folder, or None; `repo_name` is the owner/name a cloud start names, "" for `root`'s own;
+    `lane` is true for a lane start, which gets no push note.
     Raises NoStep when a `Step:` line's step cannot be read, so the brief stays as typed. A brief with no `Step:` or
     `PR:` line gets nothing and starts no process."""
-    if ADDED in typed:
-        return "", []
-    lines = _outside_fences(typed)
-    slug = next((m.group(1) for m in map(STEP_LINE.fullmatch, lines) if m), None)
-    number = next((int(m.group(1)) for m in map(PR_LINE.fullmatch, lines) if m), None)
+    slug, number = step_and_pr(typed)
     if slug is None and number is None:
         return "", []
     named = slug if slug and slug.lower() != "none" else None
     records, errors, ref = [], [], None
-    if named or number:
-        if not root:
+    if named and not root:
+        if not number:
             raise NoStep("no repo to read the records of")
+        records.append("Step %s: unknown (no checkout of its repo here)" % named)
+    if root and (named or number):
         try:
             ref = default_ref(root)
         except NoStep:
             if named:
                 raise
-    if named:
+    if named and root:
         records += step_parts(typed, named, root, ref)
     if number:
         found, errors = pr_parts(typed, number, root, repo_name, ref, bool(named), hang)
         records += found
     notes = []
     if agent not in READ_ONLY_ROLES:
-        notes = [note for pattern, note in NOTES if not _has(typed, pattern)]
+        notes = [note for pattern, note in NOTES if not _has(typed, pattern) and not (lane and note == PUSH_NOTE)]
         if not named and not number and not _has(typed, r"(?:##\s*Rulings|Lane brief:)"):
             notes.append(NO_STEP_NOTE)
     out = []
