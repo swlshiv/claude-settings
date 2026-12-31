@@ -15,6 +15,16 @@
       "followup": true,
       "item": "mail-answer-before-stop",
       "label": "A: Yes",
+      "messages": [
+        {
+          "at": "2026-12-31T05:00:26.770Z",
+          "text": "let me know if there's more nuance to this than just this but yes sounds far better than no"
+        },
+        {
+          "at": "2026-12-31T05:02:24.310Z",
+          "text": "mail nobody takes is not covered?"
+        }
+      ],
       "n": 1484,
       "note": "let me know if there's more nuance to this than just this but yes sounds far better than no",
       "optionId": "yes"
@@ -1069,8 +1079,8 @@
       "rankWhy": "A lane waits on it and you asked for this gap to be fixed tonight.",
       "recommended": "a",
       "ref": "decision mailbox-core-waits (git mail work waits); PR 6160 (printed tell-the-sender reminders)",
-      "replied": "2026-12-31T05:00:43Z",
-      "reply": "Recorded as yes, and the fixing lane is told. The fine print: only the session that took the request is stopped, once; mail sent as news holds nobody, so the sender's side is the choice to ask for an answer; \"not done yet\" counts; a session that dies is not caught; mail nobody takes is not covered. A yes lifts your git mail hold for this one check.",
+      "replied": "2026-12-31T05:03:00Z",
+      "reply": "Right, a mail nobody takes is not covered: the check only sees what a session has taken, and a session that never runs again never takes it. A refuter counted 50 such mails still open, 22 of them requests, some since Nov 12. It could be covered from the other side, by telling the sender their request is still untaken; that is queued as a roadmap step and not designed or measured. Say \"yes\" if you want it built.\nThe rest of the fine print: only the taker is stopped, once; news mail holds nobody; \"not done yet\" counts; a session that dies after taking is not caught. A yes lifts your git mail hold for this one check.",
       "repo": "swlshiv/claude-settings",
       "short": "answer requests first",
       "shown": [

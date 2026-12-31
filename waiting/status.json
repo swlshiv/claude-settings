@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T05:01:44+00:00",
+    "builtAt": "2026-12-31T05:03:24+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -835,7 +835,7 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "5be3d6ad7d"
+        "read": "bd19b4dcbb"
       },
       {
         "home": "origin/main",
@@ -870,7 +870,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "5be3d6ad7d"
+        "read": "bd19b4dcbb"
       },
       {
         "home": null,
@@ -891,7 +891,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "682204fcca9f8eaff105e36fa04db9c3f9d7bf6f"
+    "stepsTree": "91d00a8a8574b3ec288ffce9bcfae54986f8e5d6"
   },
   "meta": {
     "advisor": {
@@ -42818,6 +42818,19 @@
       "title": "a handoff or restart brief states rules as the owner's with no quote and no time (source of one such line: restart",
       "updatedAt": "2026-12-20T16:33:31-06:00",
       "why": "a handoff or restart brief states rules as the owner's with no quote and no time (source of one such line: restart brief of 09:56 Nov 30, inbox item fb-0956-5)"
+    },
+    "untaken-mail-sender-told": {
+      "blockedBy": [],
+      "id": "untaken-mail-sender-told",
+      "note": "Waits for the owner's go; not designed or measured.",
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "owner asked on card 1484, 23:02 CST Dec 30",
+      "status": "todo",
+      "title": "Tell the sender when their mail request stays untaken",
+      "updatedAt": "2026-12-30T23:03:00-06:00",
+      "why": "The check of card 1484 sees only taken mail. A refuter counted 50 mails open and untaken (22 requests), some since Nov 12."
     },
     "until-past-date-means-recheck": {
       "blockedBy": [],

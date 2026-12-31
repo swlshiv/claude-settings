@@ -4,6 +4,16 @@
   "followup": true,
   "item": "mail-answer-before-stop",
   "label": "A: Yes",
+  "messages": [
+    {
+      "at": "2026-12-31T05:00:26.770Z",
+      "text": "let me know if there's more nuance to this than just this but yes sounds far better than no"
+    },
+    {
+      "at": "2026-12-31T05:02:24.310Z",
+      "text": "mail nobody takes is not covered?"
+    }
+  ],
   "n": 1484,
   "note": "let me know if there's more nuance to this than just this but yes sounds far better than no",
   "optionId": "yes"
