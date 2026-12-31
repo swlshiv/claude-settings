@@ -1440,21 +1440,22 @@ def step_store(c, rulings=None, why=STEP_WHY):
     fixture.point_ref(c.repo, fixture.STORE_REF, step_files(rulings, why), c.folder)
 
 
-def record_origin(c, tip=fixture.STORE_REF, reachable=True):
-    """Give this case's repo an origin named LANE_REPO that git reads from a bare repo in the case folder, whose record
-    branch is `tip`. The tracking ref origin/roadmap does not move, so only a fetch brings what `tip` adds. With
-    `reachable` False the bare repo is not there, so a fetch fails. The extras file names the repo, since git's
-    rewritten URL does not."""
-    url = "https://github.com/%s.git" % LANE_REPO
-    bare = os.path.join(c.folder, "origin.git")
+def record_origin(c, tip=fixture.STORE_REF, reachable=True, repo=None, name=LANE_REPO):
+    """Give `repo` (this case's repo when None) an origin named `name` that git reads from a bare repo in the case
+    folder, whose record branch is `tip`. The tracking ref origin/roadmap does not move, so only a fetch brings what
+    `tip` adds. With `reachable` False the bare repo is not there, so a fetch fails. The extras file names the repo,
+    since git's rewritten URL does not."""
+    repo = repo or c.repo
+    url = "https://github.com/%s.git" % name
+    bare = os.path.join(c.folder, name.replace("/", "-") + ".git")
     if reachable:
         subprocess.run(["git", "init", "-q", "--bare", bare], check=True, capture_output=True)
-        c.git("push", "-q", bare, "%s:refs/heads/roadmap" % tip)
-    c.git("config", "url.%s.insteadOf" % bare, url)
-    c.git("remote", "add", "origin", url)
-    os.makedirs(os.path.join(c.repo, ".claude"), exist_ok=True)
-    with open(os.path.join(c.repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
-        json.dump({"kinds": {}, "roadmap": {"github": LANE_REPO}}, handle)
+        fixture.git(repo, "push", "-q", bare, "%s:refs/heads/roadmap" % tip)
+    fixture.git(repo, "config", "url.%s.insteadOf" % bare, url)
+    fixture.git(repo, "remote", "add", "origin", url)
+    os.makedirs(os.path.join(repo, ".claude"), exist_ok=True)
+    with open(os.path.join(repo, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+        json.dump({"kinds": {}, "roadmap": {"github": name}}, handle)
 
 
 def fill_case(c, rulings=None, why=STEP_WHY):
@@ -1849,6 +1850,12 @@ def fetches(log):
     return [p for p in started(log) if os.path.basename(p[0]).startswith("git") and "fetch" in p]
 
 
+def fetches_in(log, folder):
+    """The fetches the spy saw run in `folder`."""
+    own = os.path.realpath(folder)
+    return [p for p in fetches(log) if "-C" in p and os.path.realpath(p[p.index("-C") + 1]) == own]
+
+
 def start_call(c, tool, typed):
     """A start of `typed` by `tool`, in a repo that has its origin already."""
     import shared_names
@@ -1866,8 +1873,7 @@ def refused_problems(c, tool, typed, dead, closest):
     if not denied(hook):
         return ["%s: a brief that names %r was not refused" % (tool, dead)]
     reason = hook.get("permissionDecisionReason", "")
-    own = os.path.realpath(c.repo)
-    found = [p for p in fetches(log) if "-C" in p and os.path.realpath(p[p.index("-C") + 1]) == own]
+    found = fetches_in(log, c.repo)
     return expect(reason.startswith(DEAD_RULE + ":"), "%s: refused by another rule: %r" % (tool, reason[:200])) \
         + expect(closest in reason, "%s: the refusal does not print %r: %r" % (tool, closest, reason[:400])) \
         + expect(len(found) == 1 and "roadmap" in found[0],
@@ -2005,6 +2011,23 @@ def fill_of_a_step_or_ruling_the_shared_home_may_hold_passes():
         fill_case(c)
         record_origin(c)
         problems += refused_problems(c, "Agent", "Step: prune-the-fed\nDo the task.", "prune-the-fed", STEP_SLUG)
+    with Case() as c:
+        fill_case(c)
+        record_origin(c)
+        shared_records(c)
+        home = os.path.join(c.folder, "pointer")
+        newer = {"roadmap/data/steps/%s.json" % NEW_SLUG: json.dumps({"title": "Sweep", "status": "ready"})}
+        fixture.point_ref(home, "refs/heads/newer-record", newer, c.folder)
+        record_origin(c, tip="refs/heads/newer-record", repo=home, name="octo/shared")
+        log = os.path.join(c.folder, "procs.txt")
+        hook, _, _ = guard_run(c, start_call(c, "Agent", "Step: %s\nDo the task." % NEW_SLUG), spawn_spy(log))
+        where = "step the shared home's fetch brings"
+        problems += passed_problems(hook, where)
+        problems += expect(len(fetches_in(log, home)) == 1,
+                           "%s: want one fetch in the shared home, got %r" % (where, fetches(log)))
+        held = subprocess.run(["git", "-C", home, "cat-file", "-e",
+                               "%s:roadmap/data/steps/%s.json" % (fixture.STORE_REF, NEW_SLUG)], capture_output=True)
+        problems += expect(held.returncode == 0, "%s: the shared home's record branch does not hold %s" % (where, NEW_SLUG))
     return problems
 
 
@@ -2022,6 +2045,8 @@ def fill_of_a_name_the_fetch_brings_passes():
                 files.update(fixture.ruling_files({"r-new": fixture.entry("r-new")}))
                 fixture.point_ref(c.repo, "refs/heads/newer-record", files, c.folder)
                 record_origin(c, tip="refs/heads/newer-record")
+                if typed.startswith("Ruling:"):  # with no shared home an unknown ruling passes unjudged
+                    shared_records(c)
                 if single:
                     c.git("config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
                 log = os.path.join(c.folder, "procs.txt")
