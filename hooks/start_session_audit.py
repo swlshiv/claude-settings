@@ -29,7 +29,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import own_session  # noqa: E402  the one home of the local id shape
-from shared_names import SETTINGS_REPO, lane_head_refs  # noqa: E402  the one home of the repo name and the lane branch names
+from shared_names import NAMED_LANE, SETTINGS_REPO, lane_head_refs  # noqa: E402  the repo name and the lane names
 
 
 # A session id such as session_abc, or a local id (own_session._LOCAL_ID, the one home of that shape). The field name
@@ -80,8 +80,6 @@ def lane_from_prompt(tool_input):
     return bool(lines) and guard_merge._BRIEF_MARKER_LINE.match(lines[0]) is not None
 
 
-# A brief that makes its reader a lane in its own words, where no Lane brief line says it.
-NAMED_LANE = re.compile(r"\byou are (?:a|the) lane\b|^\W*role: *(?:a )?lane\b", re.IGNORECASE | re.MULTILINE)
 # The command that puts a checkout on a lane branch. A `lane/` name alone is no match: it may be another lane's branch.
 LANE_BRANCH_SWITCH = re.compile(r"\bgit (?:switch|checkout)(?: -\S+)* " + re.escape(lane_head_refs("")[1]) + r"\S")
 

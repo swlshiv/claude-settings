@@ -6,4 +6,4 @@
 
 **Decision.** `start-session-not-pretooluse` (start_session is not judged at PreToolUse). `start-checks-after-call` (the start checks run in the started session).
 
-**Retire.** The owner or the app makes a refusal before the start possible without the start card (anthropics/claude-code#103832 fixed, the public bug on that card), and the matcher lists `start_session` again. Closed when `lint/test_settings_matcher.py` allows that matcher, and a guard case refuses an unread-handoff start before the call.
+**Retire.** The session-board mod refuses a start before the call, with no start card (it does so for load and for the prompt, decision `session-board-mod-limits`). Closed when the mod refuses an unread-handoff start, and a case in `mods/session-board/session-board.test.mjs` shows it.
