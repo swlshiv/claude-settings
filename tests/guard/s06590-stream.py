@@ -905,12 +905,13 @@ STE_CHECKOUT = os.path.join(ROOT, "stecheckout")  # a checkout whose lint/ holds
 OWN_REPO = os.path.join(ROOT, "ownrepo")  # another repo: its own lint/own_check.py, and no lint/pytest.py
 
 
-def guard_d_copy_build(folder, name, with_lint=False):
+def guard_d_copy_build(folder, name, with_lint=False, with_tools=False):
     """A copy install, laid out as install.sh's land_guard_set lays it: every module under
     hooks/guard.d/<id>/, guard.py and guard_*.py stamped with <id>, and the stamped guard.py beside that
     folder, in hooks/. The stamped modules come from _reload_copy, the one home of a stamped set. With
     with_lint, the install's lint/ and skills/waiting-page/page.html sit beside hooks/, as install.sh lands
-    them; without it, no lint/ is beside the copy at all."""
+    them; without it, no lint/ is beside the copy at all. With with_tools, its bin/ and janitor/ sit beside
+    hooks/ the same way."""
     source, _good = _reload_copy(name, STREAM_COPY_ID)
     hooks = os.path.join(folder, "hooks")
     shutil.rmtree(folder, ignore_errors=True)
@@ -919,6 +920,9 @@ def guard_d_copy_build(folder, name, with_lint=False):
     for entry in os.listdir(source):
         shutil.copy(os.path.join(source, entry), set_dir)
     shutil.copy(os.path.join(source, "guard.py"), hooks)
+    for tools in ("bin", "janitor") if with_tools else ():
+        shutil.copytree(os.path.join(REPO, tools), os.path.join(folder, tools),
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     if with_lint:
         shutil.copytree(os.path.join(REPO, "lint"), os.path.join(folder, "lint"),
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))

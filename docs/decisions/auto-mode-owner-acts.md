@@ -139,7 +139,7 @@ Why: the guard's remedy (`guard_branch_worktree.BRANCH_DELETE_DENY_REASON`) hand
 
 Owner grant, typed in lane lease-push-c-and-d, 2026-11-07 13:28 CST: `go: add the "Own Branch Lease Push" entry to settings.json autoMode.allow, as drafted in lane lease-push-c-and-d`.
 
-The entry also has an "Own Branch Lease Push, refspec form": the same two forms typed with a source, `origin <src>:<branch>`, where `<src>` is a local branch, `HEAD` or a commit sha. Its Never covers adds a `+` before either ref and an empty `<src>` (a delete).
+The entry also has an "Own Branch Lease Push, refspec form": the same two forms typed with a source, `origin <src>:<branch>`, where `<src>` is a local branch, `HEAD` or a commit sha. Its Never covers adds a `+` before either ref and an empty `<src>` (a delete) (read settings.json, the `autoMode.allow` entry that starts "Own Branch Lease Push, refspec form").
 
 A lease push to a lane's own branch loses nothing the lane did not write. It is allowed only when this session pushed the same branch to the same remote earlier, and the push is one of:
 
@@ -198,7 +198,7 @@ Owner, 2026-12-25 00:45 CST, typed in lane off-artifacts' chat: "I think you jus
 - Cause: the connector's own tool permissions, on claude.ai. Owner, 14:19 CST the same day: "Ok i added more permisiosns go try". The same call then ran in the same session, with no change to `settings.json`. So a session needs both: this rule, and the tool allowed at https://claude.ai/customize/connectors. A new Claude account, or a connector connected again, may need the second step again.
 - The tool can read, create, change and delete anything in the owner's Cloudflare account, and an allow rule cannot tell a read from a change. So the rule fails the test "can be undone, or loses nothing". The owner was told this in the same chat, before the merge.
 - The filing session's bound, not the owner's words: a session only reads with it, unless the owner names the change. No check reads that bound. No deploy of the waiting page rests on this rule (decision `page-moves-off-claude-artifacts`).
-- Agents: every agent file withholds the Cloudflare server, and rule `agent-mcp-kind` refuses an agent's `execute` whatever its file (decision `agent-no-remote-tools`).
+- Agents: no agent file withholds a Cloudflare tool. Rule `agent-mcp-kind` refuses an agent's `execute` whatever its file (decision `agent-no-remote-tools`).
 - Never covers: any other Cloudflare tool, or the server-level form.
 - Undo: remove the line from `settings.json`.
 

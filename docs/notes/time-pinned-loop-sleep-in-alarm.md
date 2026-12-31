@@ -1,0 +1,1 @@
+- time-pinned-loop-sleep-in-alarm: `lint/find_time_pinned.py:3298` caps every sleep inside an alarm span (`:3113`), so a loop's sleep inside a Swift alarm task reads as wait-cap, not sleep. A probe run showed the same loop reads as sleep when it stands alone. Likely to hit: unmeasured. Found by a probe run, not from a record. Seen: 2026-12-30 x1

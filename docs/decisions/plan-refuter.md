@@ -29,8 +29,31 @@ The ask. Owner, 2026-11-25 10:02 CST: that rule, as prose. Owner, 2026-12-07 18:
 pland refute round before being asked to me?" They had not. Owner, 2026-12-17 10:14 CST: "wait this hasn't been landed yet?
 land it then?" The last ask is the go for the guard below.
 
-Practice, not ruled: the refuter gets one pick, the question, its options and the session's lean, word for word, and nothing
-else. It runs the refuter's model, as decision `agent-model-cap` sets it.
+Owner, 2026-12-30 19:48 CST: he wants the whole process done before he sees a question, so his time goes to his pick and
+not to finding options. His words: "that whole process done ahead of time" (ruling `own-question-process-done-ahead`,
+waiting-page card 1478). The ruling covers every question to him, in the question box and on the page. It rules five points:
+
+- Count real cases before he sees a question.
+- Refute and work through every question before he sees it.
+- Offer only strong, well thought out options, each one able to be the pick. No options for the sake of options.
+- Make what he must decide very clear. Ask far more yes/no questions and combination (multi-tick) questions.
+- Split a complex question into several yes/no questions.
+
+Not ruled: the mechanics a session uses to meet the ruling. In this order:
+
+1. Count. When the question rests on how things behave, count real cases. A count from a command goes on the card as
+   `Based on (measured): <the count, the command it ran, its time and its commit>`. A count read from a file goes on the card as
+   `Based on (read): <the count, and the file it came from>`.
+2. Keep only options that could be the pick.
+3. Shape the question. The form of each card is decision `question-form`.
+4. The reader reads the finished question, its options and its lean, word for word, and nothing else, before he sees
+   it. The reader is the consultant when one is reachable, else one refuter (rule `consult-before-ask`, first paragraph
+   of this section). A refuter runs the model that decision `agent-model-cap` sets. The guard below still checks the cite.
+5. On a `revise` or `refuted` verdict, or a consultant's objection, the session fixes the question or drops it. The
+   reader then reads the fixed question before he sees it. A clash goes to the orchestrator, and to the owner when it
+   stakes a rule, money or an act that cannot be undone (section "The ruling").
+
+The lean is the session's recommendation. His pick is his answer.
 
 Practice, not ruled (Sim Manager's pick, not an owner ruling; roadmap step `refuter-runs-guard-on-main`, filed by Triage): a refuter or reviewer runs the guard on main for any premise about that guard's verdict, before it agrees.
 Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-ok`) was built on the premise that main refuses a plain `merge --review-record`; nobody ran the guard, and main never did.

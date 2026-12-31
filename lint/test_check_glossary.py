@@ -392,6 +392,16 @@ class CodeNameTests(Fixture):
 
     def test_backticked_slug_in_markdown_fails(self):
         self.red("docs/notes.md", "See `handover-notes-record` for why.\n", "docs/notes.md:1", "handover")
+        # A slug that `recorded` names cites a record, so it is not read. The same slug it does not name still is.
+        spec = importlib.util.spec_from_file_location("glossary_under_test", MODULE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        table = module.rows(HEAD + ROWS)
+        for known, found in (({"handover-notes-record"}, 0), (set(), 1)):
+            with self.subTest(recorded=known):
+                problems = module.code_problems("docs/notes.md", "See `handover-notes-record` for why.\n", table,
+                                                recorded=known.__contains__)
+                self.assertEqual(len(problems), found, problems)
 
     def test_slug_key_in_json_fails(self):
         self.red("lint/x.json", '{"bundle-it-now": {"kind": "check"}}\n', "lint/x.json:1")

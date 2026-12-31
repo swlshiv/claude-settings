@@ -2,7 +2,7 @@
 
 ## The ruling
 
-The session-board mod (`mods/session-board`, commands `/board` and `/safe-stop`) gives one view of all
+The session-board mod (`mods/session-board`, commands `/board`, `/brake`, `/safe-stop` and `/intercom`) gives one view of all
 sessions and a safe stopping point, with no typing of "status?" into each one. Reason: each record is
 small. It holds names and counts, no prompt and no file content. `/safe-stop` is in
 `safe-stop-queues-one-prompt`.
@@ -32,8 +32,8 @@ Privacy:
 - The mod stores no prompt text, no file content, and no folder path. The files-touched figure is a count.
 - The recent list holds the tool name, plus a file name for file tools only. A Bash command and an MCP
   tool give the tool name only.
-- A name that looks secret shows as "(secret file)". The rule copies the plain-diff secret filter
-  (`plain-diff-mod-limits`).
+- A name that looks secret shows as "(secret file)". The rule copies the base-name rules of the
+  plain-diff secret filter (`plain-diff-mod-limits`), so `.kube/config` shows as `config`.
 - The mod shows no cost figure. The figure from `$.session.usage()` was unreliable.
 
 Safety of the session: every host call sits in a try and a failure logs one line prefixed
@@ -42,7 +42,7 @@ its work. An ask clears when its tool call returns. A git read that began before
 
 ## The question-box check
 
-session-board holds three guards. Rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Rule `usage-brake` is the second (section "The usage brake" below). Rule `load-brake` is the third (section "The load brake at a session start" below). Every other hook in the mod observes only.
+session-board holds four refusing rules. Rule `question-box-while-work` refuses AskUserQuestion while this session's own work runs, or once it has started another session (`questions-go-to-owner`, questions go to the owner). Rule `usage-brake` is the second (section "The usage brake" below). Rule `load-brake` is the third (section "The load brake at a session start" below). Rule `agent-mcp-kind` is the fourth: it refuses an agent's MCP call that the guard's matcher does not name (decision `agent-no-remote-tools`). Every other hook in the mod observes only, save the `tool.describe` hook (section "The Agent tool's description" below).
 
 - **Agents.** The host's agent list, read once per box. A pending, running or waiting agent counts. The asking loop does not count itself.
 - **Background tasks.** A background command or workflow counts. A Bash call whose result names a background task adds it, and a Workflow call adds its task. Its task notice removes it. A TaskStop call removes its task too (see "A missed notice" below). A missed notice holds the box until Claude runs TaskStop on that id or the session ends. A monitor does not count: it watches for as long as the session lives.
@@ -56,6 +56,14 @@ Why: Oct 26, a UI session waited on a question box while its background agents f
 Risk kind: incident, per `building-guard-needs-mistake-or-grant`. Landed 2026-10-27.
 
 Cost, per `outcomes-mechanize-rules`: process starts, none on a box allowed after a good read, and none for counting a session start. Otherwise one python start per `guard.log` line, which is a refusal, or a box allowed because the list was unknown; `mods/session-board/session-board.test.mjs` pins one line per refusal. Files written: that one line (unmeasured). How often: once per AskUserQuestion call (unmeasured). No timer and no watcher; the agent list is read inside the check. `mods/session-board/session-board.test.mjs` (the "question box" cases) pins the zero starts on an allowed box and one `guard.log` line per refusal.
+
+## The Agent tool's description
+
+The mod's `tool.describe` hook cuts two sentences from the Agent tool's description, each on its own if present: the one that begins "Do the work yourself when it is a handful of tool calls", and "When in doubt, don't spawn." (`AGENT_CUT_SENTENCES` in `mods/session-board/hooks/lib.mjs`). All other text passes unchanged, and no rule is added. A sentence that the host rewords passes through.
+
+Why: owner ruling, 2026-12-30 19:10 CST, waiting-page item 1472, option a (step `items-get-own-agent`): a mod that already runs cuts the two sentences.
+
+Cost, per `outcomes-mechanize-rules`: process starts, none. Files written: none. How often: when the host asks for the Agent tool's description (unmeasured). `mods/session-board/session-board.test.mjs` (the "agent description" cases) pins the cut and the pass-through.
 
 ## The usage brake
 

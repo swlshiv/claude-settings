@@ -1,0 +1,1 @@
+- screen-list-broken-symlink: screen_list in lint/compliance_probes.py tests os.path.exists on the picture config. A broken symlink fails that test, so screen_list returns None and the "iphone pictures" item is left out. A child with a broken link gets no gap for it. Seen: 2026-12-28 x1

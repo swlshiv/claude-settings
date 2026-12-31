@@ -6,8 +6,8 @@ for every other MCP call of an agent. Both read `judgment`, and the lists it rea
 Rule index:
   agent-mcp-kind       deny. A call by an agent (the payload carries a non-empty agent_id) to an MCP tool that is neither
                        a read nor an act on shared_names.AGENT_ACTS, or is on AGENT_CARD_TOOLS, judged on the name as sent. The claude-code-remote
-                       outward tools stay with agent-no-remote-tools. The session's own call passes. Judged before
-                       agent-no-mcp-tools. An override lifts the guard's refusal. None lifts the mod's (`mod_ask`).
+                       outward tools stay with agent-no-remote-tools. The session's own call passes.
+                       An override lifts the guard's refusal. None lifts the mod's (`mod_ask`).
 """
 # INSTALL_ID = "uninstalled"
 
@@ -64,8 +64,7 @@ def judgment(tool: str, tool_input) -> str:
 
 
 def early_hit(call):
-    """Rule agent-mcp-kind on the name as sent. guard.py runs this ahead of agent-no-mcp-tools, so an agent reads this
-    remedy. The main session passes. An override lifts it."""
+    """Rule agent-mcp-kind on the name as sent. The main session passes. An override lifts it."""
     if not call.payload.get("agent_id"):
         return
     tool = call.payload.get("tool_name") or ""

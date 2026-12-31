@@ -7,7 +7,7 @@ owner something on purpose. This step reads only the input, so it holds when gua
 
 An MCP tool (`tool_name` starting `mcp__`) is judged first, before any read of the command. A call by an agent (a
 non-empty `agent_id`) gets a deny decision with AGENT_NO_MCP_REASON, with no allow-list read: a prompt only appears when no allow
-entry covers the call, and an agent cannot answer it (rule agent-no-mcp-tools in hooks/guard.py, decision
+entry covers the call, and an agent cannot answer it (rule agent-no-mcp-tools, which this hook alone enforces; decision
 agent-no-remote-tools). A main session's call, an empty `agent_id`, or a call that an active override for that rule
 lifts is not answered here, so the normal prompt shows (in auto mode, the refusal).
 

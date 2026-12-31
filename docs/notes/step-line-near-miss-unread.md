@@ -1,0 +1,1 @@
+- step-line-near-miss-unread: `skills/roadmap/step_line.py` neither reads nor lists a `left` line written as `- Step:`, `**Step:**` or `step:`, or one cut off by `<!--` in the `done` text, so a `done` line for that step in the same body closes it. Probed by a review, not met. Seen: 2026-12-30 x1

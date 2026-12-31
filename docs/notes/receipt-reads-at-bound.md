@@ -1,0 +1,1 @@
+- receipt-reads-at-bound: the page test "six comment receipts at rest" (skills/waiting-page/tests/page.test.mjs) counts exactly its bound, `CHANGE_READS` (24 layout reads), on the still page of pull request 6107. One more read per Send turns it red, and so may a machine whose fonts change the height of a receipt. Its message then names who read. Seen: 2026-12-30 x1

@@ -1,0 +1,1 @@
+- exception-row-warning-unused: The strict loop in lint/compliance_probes.py skips a warning group (WARNING_GROUPS, "fixed-wait") and adds it to exceptions.unread_groups, so its exception rows are never judged. A child's exception row for fixed-wait is accepted and changes nothing, and no line says so. Seen: 2026-12-28 x1

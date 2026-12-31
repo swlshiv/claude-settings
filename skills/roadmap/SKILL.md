@@ -46,8 +46,8 @@ This skill never calls `Artifact` for a page.
 
 On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`), the Status tab takes a file, not a page write:
 
-1. Build to a scratch path outside the record checkout: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live <live file> --items-from <scratch>/waiting --status-json <scratch file>`. `<scratch>/waiting` is the `waiting` folder of `origin/roadmap`, from `git archive` (skill waiting-page, "On a moved repo: git in place of ArtifactData"). `--items-from` needs `--live`. `<live file>` is what `live_file.py` writes ("Live work"). Add `sessions` and `landedPulls` to it as "Live work" says, or the stalled steps and lane holds read unknown. It holds no `items`: the store's items take that place.
-2. The lease holder commits it: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --status <scratch file>`. It commits `waiting/status.json` only when a field other than `build.builtAt` changed.
+1. No hand build is needed for the steps. `store_write.py` builds `waiting/status.json` into its own commit when a write finds `roadmap/data/steps` changed since the file's `build.stepsTree` (`export_page.py` does the same in a repo not yet moved). That build has no live file, so it reads no session, pull or item.
+2. To put live work in the file, the lease holder builds it by hand, to a scratch path outside the record checkout: `python3 ~/.claude/skills/roadmap/build.py --repo <checkout> --live <live file> --items-from <scratch>/waiting --status-json <scratch file>`. `<scratch>/waiting` is the `waiting` folder of `origin/roadmap`, from `git archive` (skill waiting-page, "On a moved repo: git in place of ArtifactData"). `--items-from` needs `--live`. `<live file>` is what `live_file.py` writes ("Live work"). Add `sessions` and `landedPulls` to it as "Live work" says, or the stalled steps and lane holds read unknown. It holds no `items`: the store's items take that place. Then commit it: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --status <scratch file>`. It commits `waiting/status.json` only when a field other than `build.builtAt` changed.
 
 Neither step calls ArtifactData.
 
@@ -212,8 +212,8 @@ unknown (<why>)`, and build.py exits 0; the page's stalled block then reads not 
 open item row with no `lane` key reads the items unknown, so a publisher that does not send `lane` never
 passes for zero stalled items.
 
-build.py also prints `ready not started: <id> (<age>h)` for each step with status `todo` or `ready` and
-phase `now`. The step needs no live lane (the same test as above), no open pull that names it (the pair line
+build.py also prints `ready not started: <id> (<age>h)` for each step with status `todo` or `ready`, or
+`blocked` with `wait.who` `session`, and phase `now`. The step needs no live lane (the same test as above), no open pull that names it (the pair line
 names the two), and no valid `paused` field. No open item homed on it may lack a lane. The age is whole hours from `updatedAt` to the live read, or `(age unknown)` when `updatedAt`
 is missing or has no zone. The same list rides in the build info (`window.ROADMAP_BUILD.ready`). No page draws it yet.
 One function, `next_act`, gives each ready step and each stalled step `id`, `act`, `owner` and `age`. A ready
@@ -221,7 +221,7 @@ step's act is `start lane`. The owner is the step's `owner` field, else `coordin
 A ready step more than `READY_AGE_LIMIT_HOURS` (24, unmeasured) old prints
 `ready over limit: <id> (start lane; owner <owner>; age <N>h)`, and build.py exits 1, as on a stalled step. A step
 with no age is never over. A `todo` or `ready` step that has landed on main (a `Step:` trailer or a `landedPulls` row) is not listed: it has
-no lane to start, and the landed upkeep rows name it. A `todo` or `ready` step with a missing or wrongly cased phase
+no lane to start, and the landed upkeep rows name it. A `blocked` step that waits on a session stays listed. A `todo` or `ready` step with a missing or wrongly cased phase
 prints `ready not started: unknown (<id> has no usable phase)` and is not listed. Every build prints
 `ready not started count: <N>`, zero included, or `ready not started count: unknown (<why>)` when a phase is unusable.
 With no usable live read, or main unread (no step can be shown landed), the list and the count each read

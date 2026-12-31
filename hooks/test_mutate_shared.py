@@ -1382,6 +1382,55 @@ class GuardTimeoutTests(unittest.TestCase):
         self.assertEqual(errors, [], "run_suite raised once the stop killed its group: %r" % (errors,))
 
 
+# A run whose main thread waits on a worker's child. The stop signal is aimed at a side thread, as the system may
+# deliver it: the main thread's wait is not interrupted, so the Python handler cannot run until that wait ends.
+SIDE_THREAD_STOP = """\
+import os, signal, sys, threading, time
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, sys.argv[1])
+import mutate_guard, mutate_shared
+pidfile = sys.argv[2]
+CHILD = "import os, sys, time; open(sys.argv[1], 'w').write(str(os.getpid())); time.sleep(120)"
+def child():
+    return mutate_shared.run_in_group([sys.executable, "-c", CHILD, pidfile], os.path.dirname(pidfile), beat=False)
+def aim():
+    while not (os.path.exists(pidfile) and os.path.getsize(pidfile)):
+        time.sleep(0.02)
+    signal.pthread_kill(threading.get_ident(), signal.SIGTERM)
+with mutate_guard.stop_on_signals():
+    with ThreadPoolExecutor(1) as pool:
+        run = pool.submit(child)
+        threading.Thread(target=aim, daemon=True).start()
+        run.result()
+"""
+
+
+@unittest.skipUnless(hasattr(signal, "pthread_kill"), "a POSIX signal to one thread")
+class SideThreadStopTests(unittest.TestCase):
+    def test_a_stop_signal_on_a_side_thread_ends_the_run_and_its_child(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        pidfile = os.path.join(folder, "pid")
+        script = os.path.join(folder, "side_stop.py")
+        write_files(folder, {"side_stop.py": SIDE_THREAD_STOP})
+        run = subprocess.Popen([sys.executable, script, HOOKS, pidfile], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        def end_both():  # this case's own processes
+            run.kill()
+            run.wait()
+            if os.path.exists(pidfile) and os.path.getsize(pidfile):
+                with contextlib.suppress(ProcessLookupError), open(pidfile) as handle:
+                    os.kill(int(handle.read()), signal.SIGKILL)
+
+        self.addCleanup(end_both)
+        try:
+            # A cap for a stuck run, wide enough for two Python starts on a loaded runner; its child sleeps far past it.
+            code = run.wait(timeout=TIMEOUT_RUN_LIMIT * 6)
+        except subprocess.TimeoutExpired:
+            code = None
+        self.assertEqual(code, 128 + signal.SIGTERM, "the stop signal did not end the run (None: it hung)")
+
+
 class FakeChildProc:
     """The child `run_in_group` starts. `during` runs inside its first wait, while the run is in the live set; it returns
     True to leave the wait timed out. `ended` is what poll() tells."""

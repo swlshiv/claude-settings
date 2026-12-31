@@ -1,5 +1,6 @@
 """The guard's prior-work block: it writes the hits of a prior-work search into a build spawn's prompt
-(rule spawn-searches-existing-builds, decision of the same name).
+(rule spawn-searches-existing-builds, decision of the same name). It also adds the parts a typed brief lacks to an
+Agent, Task or create_session start (fill_brief; the parts come from skills/project-ops/scripts/brief_from_step.py).
 
 This family refuses nothing. guard_handoff.audit_flag_clear_after_allow calls `inject(payload)` once judge() has let a call
 through, and prints the input it leaves in guard_core.CALL_REWRITE. The words searched are picked from the brief
@@ -11,6 +12,8 @@ Cost, only on an allowed Agent or Task spawn of a role neither exempt nor blind,
 that names work. With no saved result for those words: one process (bin/item-search, which starts its own), one unnamed
 temporary file for its output, the session's one cache file, and one lock file, which it removes. With a saved result: no
 process and one file read. A search that overruns also reads the process table, to end its whole tree.
+The fill starts no process on a brief with no `Step:` or `PR:` line. A `Step:` line costs four git reads. A `PR:` line
+costs two gh reads, and the same four git reads for a step.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -22,10 +25,10 @@ import re
 import sys
 
 import guard_core
-from git_reads import checkout_repo
+from git_reads import checkout_repo, silence_window
 from local_time import FILL_TOKENS
 from guard_merge import brief_search_words, ready_budget_left, spawn_role_of
-from shared_names import (APP_SENDS, LANE_BRIEF_LINE, LANE_GRANT_MARKER, is_lane_create_session, lane_brief_first_line,
+from shared_names import (APP_SENDS, CREATE_SESSION_TOOL, LANE_BRIEF_LINE, LANE_GRANT_MARKER, is_lane_create_session, lane_brief_first_line,
                           lane_lease_lead, lane_source_repo, lane_switch_line, step_lease_name)
 from shared_names import lane_mail_line
 
@@ -273,15 +276,95 @@ def _spawn_target(tool_input):
     return ("prompt", words) if words else None
 
 
+def _repo_root(cwd):
+    """The top folder of the checkout that holds `cwd`, or None. No process."""
+    if not isinstance(cwd, str) or not cwd:
+        return None
+    import question_form  # its root walk; lazy, as the brief printer loads it
+    return question_form._git_root_of(cwd)
+
+
+def _fill_target(tool, tool_input, spawn_tools):
+    """The agent type ("" for a cloud start or a spawn with none) when a start gets the brief's missing parts, else
+    None: another call, or an exempt, blind or audit brief."""
+    if tool not in spawn_tools and tool != CREATE_SESSION_TOOL:
+        return None
+    prompt = tool_input.get("prompt")
+    if not isinstance(prompt, str) or not prompt.strip():
+        return None
+    role = spawn_role_of(tool_input) if tool in spawn_tools else ""
+    if role in guard_core.PRIOR_WORK_EXEMPT_ROLES:
+        return None
+    from blind_brief import is_blind  # the one home of the blind tag
+    from guard_agent_spawn import marker_hits
+    return None if is_blind(prompt, role) or ("audit", None) in marker_hits(prompt) else role
+
+
+def fill_brief(payload, spawn_tools) -> None:
+    """Add the parts a typed brief lacks after its text, in guard_core.CALL_REWRITE (brief_from_step.start_fill). The
+    filled text is judged as typed text is, since the fill refuses nothing: when it would break a brief check the typed
+    text passes, a note that the parts were not added stands in its place; when it would change a round or model marker,
+    nothing is added. A failed fill leaves the brief as typed, with one stderr line."""
+    tool, tool_input = payload.get("tool_name"), payload.get("tool_input")
+    try:
+        agent = _fill_target(tool, tool_input, spawn_tools)
+        if agent is None:
+            return
+        scripts = os.path.join(os.path.dirname(guard_core.lint_dir()), "skills", "project-ops", "scripts")
+        if scripts not in sys.path:
+            sys.path.append(scripts)
+        import brief_from_step
+        cwd, prompt = payload.get("cwd"), tool_input["prompt"]
+        # Before checkout_repo, which can start git: a brief with neither line starts no process.
+        if brief_from_step.step_and_pr(prompt) == (None, None):
+            return
+        root, named = _repo_root(cwd), ""
+        if tool == CREATE_SESSION_TOOL:
+            named = lane_source_repo(tool_input)
+            # The records are read in this checkout, so a start on another repo has none to read here.
+            if named and (checkout_repo(cwd) or "").lower() != named.lower():
+                root = None
+        added, errors = brief_from_step.start_fill(prompt, agent, root, named, hang=silence_window(),
+                                                   lane=is_lane_create_session(tool, tool_input))
+        for error in errors:
+            print("brief fill: " + error, file=sys.stderr)
+        if not added:
+            return
+        filled = next(iter(guard_core.CALL_REWRITE), tool_input)
+        new = dict(filled, prompt=prompt + "\n\n" + added)
+        if tool in spawn_tools:
+            from guard_agent_spawn import marker_scan
+            from guard_brief import spawn_brief_hits
+            rules = lambda call: {hit[0] for hit in spawn_brief_hits(call, "", tool)}  # noqa: E731
+            before = rules(filled)
+            broke = rules(new) - before
+            if broke:
+                print("brief fill not added: it would change the %s check" % ", ".join(sorted(broke)), file=sys.stderr)
+                slug = brief_from_step.step_and_pr(prompt)[0]
+                new = dict(filled, prompt=prompt + "\n\n" + brief_from_step.withheld_note(added, slug))
+                broke = rules(new) - before
+            if broke or marker_scan(new["prompt"]) != marker_scan(prompt):
+                print("brief fill not added: it would change the %s check" % (", ".join(sorted(broke)) or "marker"),
+                      file=sys.stderr)
+                return
+        guard_core.CALL_REWRITE[:] = [new]
+    except Exception as error:
+        print("brief fill not added: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)
+
+
 def inject(payload) -> None:
     """Put the block after the text of a call in guard_core.CALL_REWRITE: the prompt of an Agent or Task spawn neither
     exempt nor blind (_spawn_target), or the text of a lane start or lane brief (lane_target). It searches words picked
     from that text, and a text with none gets no block. The input judge() filled there keeps its other fields. A cwd in
-    no git repo gets no search. A search that does not finish still adds a block that says so."""
+    no git repo gets no search. A search that does not finish still adds a block that says so.
+    The brief's missing parts go in first (fill_brief), so both share the call's one rewrite; the words searched stay the
+    typed text's."""
     from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
     tool, tool_input, cwd = payload.get("tool_name"), payload.get("tool_input"), payload.get("cwd")
     if not isinstance(tool_input, dict):
         return
+    fill_brief(payload, SPAWN_TOOLS)
     target = _spawn_target(tool_input) if tool in SPAWN_TOOLS else lane_target(tool, tool_input, cwd)
     git = target and _git_folder(cwd)
     if not git:

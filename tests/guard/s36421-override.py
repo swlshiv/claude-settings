@@ -412,7 +412,7 @@ LOG_CHECKS_EXTRA.append(("override: settings.json denies neither pkill nor killa
 
 
 # The refusal of an Opus spawn above its row is liftable (an override lifts it like any other refusal of
-# agent-model-cap), while the same rule's ask on a settings write stays outside every override (ov_role_acts
+# agent-model-cap). A typed override also lifts the same rule's ask on a settings write (ov_role_acts
 # and ov_cap_shell_acts below). Each story first wants the refusal with no override.
 OV_OPUS_SPAWN = {"prompt": "Review the diff for typos.", "model": "opus",
                  "subagent_type": "general-purpose"}

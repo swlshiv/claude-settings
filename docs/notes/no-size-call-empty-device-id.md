@@ -1,0 +1,1 @@
+- no-size-call-empty-device-id: no_size_call in lint/test_sim_test.sh greps '^simctl ui [^ ]+ content_size'. A call with an empty device id leaves two spaces, so the pattern does not match and the test passes it. A text-size call with no device id is not caught. Seen: 2026-12-28 x1

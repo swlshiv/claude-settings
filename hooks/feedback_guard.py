@@ -340,9 +340,10 @@ LINK_FORM = "https://claude.ai/artifact/%s"  # the form the reason names, with t
 TEXT_LINK = re.compile(r"""https://[^\s<>()\[\]{}"'`|\\]+""")
 ONCE_HOME = "once:"  # the home prefix of a [note] that records a one-shot approval: `once:<act>`
 STANDING_HOMES = "a [ruling] item whose home is a tracked file, or a [page] item `page:<n>` with its send"
-GRANT_HOMES = ("a [ruling] item whose home is a tracked file, a [page] item `page:<n>` with its send, a"
-               " [note] item `-> %s` when the words are no grant, or a [note] item `-> %s<act>` for a one-shot"
-               " grant" % (NOT_A_GRANT, ONCE_HOME))
+GRANT_HOMES = ("a [note] item `-> %s<act>` for a one-shot grant (one that other sessions need also gets a"
+               " roadmap/rulings/ entry that names its step: mail triage), a [ruling] item whose home is a tracked"
+               " file, a [page] item `page:<n>` with its send, or a [note] item `-> %s` when the words are no"
+               " grant" % (ONCE_HOME, NOT_A_GRANT))
 BULLET = re.compile(r"[ \t]*(?:[-*+\u2022]|\d+[.)])[ \t]+\S")
 
 
@@ -745,7 +746,8 @@ class Homes:
             if not any(rel == h or rel.startswith(h + "/") for h in homes):
                 return ("%s [%s]: %s is not a tracked %s home. %s homes: %s. The handoff and memory are no home%s"
                         % (item_id, kind, rel, kind, kind.capitalize(), ", ".join(homes),
-                           ". A task may instead name `step:<slug>`" if kind == "task" else ""))
+                           ". A task may instead name `step:<slug>`" if kind == "task" else
+                           ". A one-time yes is a [note] `-> %s<act>`" % ONCE_HOME))
         return None
 
     def prefetch(self, blocks):

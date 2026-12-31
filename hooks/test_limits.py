@@ -319,6 +319,8 @@ MAIN_KINDS = {
     "hook-stop-reason-table-chars": "outside-code",
     "hook-system-message-table-chars": "outside-code",
     "hook-text-chars": "outside-doc",
+    "load-settles-seconds": "outside-doc",
+    "load-shows-seconds": "outside-doc",
     "load-per-cpu-cloud": "owner-ruling",
     "load-per-cpu-darwin": "owner-ruling",
     "load-per-cpu-full-darwin": "owner-ruling",

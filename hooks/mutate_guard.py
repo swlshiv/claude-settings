@@ -64,6 +64,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import mutate_shared
@@ -90,6 +91,7 @@ STALL_WATCH = os.path.join(HERE, "stall_watch.py")
 STALL_WATCH_SUITE = os.path.join(HERE, "test_stall_watch_stop.py")
 SIM_LEASE = os.path.join(HERE, "..", "bin", "sim-lease")
 TRANSCRIPT = os.path.join(HERE, "..", "lint", "_transcript.py")
+QUESTION_FORM = os.path.join(HERE, "question_form.py")
 PRECOMPACT = os.path.join(HERE, "swlshiv_precompaction.py")
 PRECOMPACT_SUITE = os.path.join(HERE, "test_precompact_handoff.py")
 # The targets of the file replace that survives a reader (file_lock.replace_file and its callers), judged by
@@ -116,6 +118,9 @@ TARGETS = {
     # lint/_transcript.py, which the guard loads for a page database call. The guard family is laid out as for "guard",
     # and the mutated file replaces the copy's lint/_transcript.py.
     "transcript": (TRANSCRIPT, SUITE, "GUARD_UNDER_TEST", "transcript"),
+    # hooks/question_form.py, which the guard loads for a page call. It is no guard*.py module, so the guard family is laid
+    # out as for "guard" and the mutated file replaces the copy's hooks/question_form.py.
+    "questionform": (QUESTION_FORM, SUITE, "GUARD_UNDER_TEST", "question_form"),
     "replacehome": (os.path.join(HERE, "file_lock.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_home"),
     "replaceoverride": (OVERRIDE, PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_over"),
     "replacecheckout": (os.path.join(HERE, "guard_checkout.py"), PRECOMPACT_SUITE, "PRECOMPACT_HANDOFF_UNDER_TEST", "rp_check"),
@@ -3742,16 +3747,6 @@ MUTATIONS = [
      "            if in_window(sid):",
      "            if True:",
      "audit", "the agent's write outside the window owes no read"),
-    # agent-no-mcp-tools (hooks/guard.py 8c, tests/guard/s43811-agent-no-mcp-tools.py): with the agent-and-MCP test off, an
-    # agent's call to an unlisted MCP tool passes, so the "refused" cases fail. The required name is one of them.
-    ("agent-no-mcp-tools: the agent MCP call is not judged, so an unlisted MCP tool is allowed",
-     'payload.get("agent_id") and tool.startswith("mcp__")', 'False and tool.startswith("mcp__")',
-     "guard", "agent-no-mcp-tools: mcp__computer-use__app_click from a general-purpose agent is refused"),
-    # agent-no-mcp-tools, fail closed (hooks/guard.py mcp_allow_entries): when no settings.json yields an allow list, nothing is
-    # covered. The mutant covers every MCP tool then, so an agent's listed call is allowed; the copy case names that call.
-    ("agent-no-mcp-tools: with no readable allow list every MCP tool is covered, so an agent's listed call is allowed",
-     '    return ()\n\n\ndef mcp_allow_covers', '    return ("mcp__*",)\n\n\ndef mcp_allow_covers',
-     "guard", "agent-no-mcp-tools: mcp__Claude_Browser__navigate from a designer agent is refused when settings.json has no permissions key"),
     # ---- handoff-plan-unread (decision precompact-handoff, item 20): the refusal in guard_handoff.py. Its cases are
     # tests/guard/s43888-handoff-plan-unread.py, run by test_guard.py under GUARD_FAMILY=handoff-plan-unread.
     ("handoff-plan-unread: the refusal is never printed",
@@ -4313,7 +4308,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet these family sections.
     # copy-of: hooks/test_guard.py: keys of FAMILIES, not importable (its cases run on import); test_mutate_ci checks each key
     "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc", "handoff-ruling-home", "handoff-plan-unread",
-                               "handoff-lost-ask", "handoff-sections"],
+                               "handoff-lost-ask", "handoff-sections",
+                               "handoff-state-copied"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
@@ -4331,7 +4327,7 @@ GUARD_MODULE_FAMILIES = {
     # those three family sections.
     "hooks/guard_paths.py": ["paths", "diff", "builder-refuse"],
     # hooks/guard_rule9.py holds the rule 9 family moved out of guard.py: the model floor, the lane-start field rules and the
-    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list. The role-model
+    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, whose cases show an agent's MCP call passing the guard. The role-model
     # section's Workflow loop cases reach the script reader too (script_loop_hits), so its loop mutant meets role-model.
     "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools", "role-model"],
     # hooks/guard_agent_spawn.py holds the agent-spawn rules moved out of guard.py: the role model check, the Opus ceiling,
@@ -4373,7 +4369,8 @@ GUARD_MODULE_FAMILIES = {
     # and the page-family rules moved from guard.py. Its two anchored mutants (the copy's install folder and its crash exit)
     # meet the port-question section. The page-stale section holds the cases of page_stale_hit, and page-item-design holds
     # the cases of mockup_home_hit and page_design_hit. No mutant is anchored in those rules yet.
-    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design", "page-call-unread"],
+    "hooks/guard_pages.py": ["port-question", "page-stale", "page-item-design", "page-call-unread",
+                             "agent-answer-write"],
     "hooks/guard_waiting_raw.py": ["waiting-raw-commit"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
@@ -4385,12 +4382,10 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_holder.py holds the one-driver rule. Its mutants meet that family's section.
     "hooks/guard_holder.py": ["one-driver"],
 }
-# Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
-# source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each
-# reads not green on the clean copy and never kills a mutant.
+# Suites a row's module never runs, each for its cost per mutant (step mutation-tests-for-cost): merge/test_merge.py times
+# out at 180 s on the clean source, and lint/test_layout.py takes 184 to 202 s.
 GUARD_MODULE_DROPPED_SUITES = {
-    "hooks/guard.py": ["merge/test_merge.py", "hooks/test_wrappers.py", "lint/test_layout.py",
-                       "lint/test_report_guard_stamped.py"],
+    "hooks/guard.py": ["merge/test_merge.py", "lint/test_layout.py"],
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
@@ -4445,8 +4440,9 @@ def report_main(argv) -> int:
 # resolved, which would leave the venv). The py part checks out demo-assets/, which some suites read. A module is a
 # suite only when it is green on a clean checkout. T7 is minutes long whole, so a changed T7 group
 # module, harness/tests/t7/<group>.py, is a suite of its own when it defines CHECKS (`suite_filter` below; a
-# helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
-# an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
+# helper without CHECKS is none). t7_store_and_seams.py is no suite: each group has its own file. A group's runner
+# loads t7_store_and_seams.py and calls its `run()` with an `order` that keeps only that group's checks, so they run in
+# T7's order, each inside T7's hermetic().
 # A failed or missing select runs every changed suite, as a lone `all:` line does (under `--changed`, every suite).
 # t7_box_map has CHECKS and no run(), so it runs as a group does. The runner prints a Result's skips, as run.py does.
 # mailaudit: suites are plain node scripts. check-docs, check-records, ci-wiring, milestone-due and send-key print
@@ -4580,7 +4576,7 @@ REPLAY_PROFILES = {
         },
         "py": {
             "code": r"^(?!harness/tests/).*\.py$", "code_not": r"^scripts/(.*/)?[^/]*selftest\.py$",
-            "tests": r"^harness/tests/(t\d+_[^/]*|t7/[^/]+)\.py$",
+            "tests": r"^harness/tests/((?!t7_store_and_seams\.)t\d+_[^/]*|t7/[^/]+)\.py$",
             "suite_filter": {"paths": r"^harness/tests/t7/", "keep": "defines_checks"},
             "argv": ["{deps}/venv/bin/python", "-c", BANCHI_MODULE_RUNNER, "{suite}"], "classify": "fail_line",
             "install": BANCHI_VENV,
@@ -4603,7 +4599,7 @@ REPLAY_PROFILES = {
         },
         "scripts": {
             "code": r"^scripts/.*\.(py|sh)$",
-            "tests": r"^scripts/((?!worktree-provision-selftest\.)[^/]*-selftest\.(py|sh)|docs_audit/selftest_(?!data\.)[^/]+\.py)$",
+            "tests": r"^scripts/((?!worktree-provision-selftest\.)[^/]*-selftest\.(py|sh|mjs)|docs_audit/selftest_(?!data\.)[^/]+\.py)$",
             "select": BANCHI_SELECT, "pick_only": True,
         },
     }},
@@ -4750,9 +4746,30 @@ def stop_on_signals():
             saved[number] = signal.signal(number, stop)
     except ValueError:  # not the main thread: no handler, the default stays
         pass
+    # A signal that a side thread takes, or that lands just before the main thread blocks, does not interrupt that wait,
+    # so `stop` cannot run until the wait ends. The C handler writes the number to this pipe at once: the thread below
+    # kills the suite groups, the wait ends, and `stop` runs.
+    waker = None
+    if saved and os.name == "posix":
+        reader, writer = os.pipe()
+        os.set_blocking(writer, False)
+        earlier = signal.set_wakeup_fd(writer)
+
+        def watch():
+            while got := os.read(reader, 1):
+                if got[0] in stops:
+                    mutate_shared.request_stop()
+
+        waker = threading.Thread(target=watch, daemon=True)
+        waker.start()
     try:
         yield
     finally:
+        if waker is not None:
+            signal.set_wakeup_fd(earlier)
+            os.close(writer)  # ends `watch`
+            waker.join()
+            os.close(reader)
         for number, handler in saved.items():
             signal.signal(number, handler)
         mutate_shared.clear_stop()
@@ -6057,9 +6074,9 @@ GUARD_READ_FOLDERS = ("lint", "janitor", "skills", "testing")
 # The files a copied guard reads, relative to the checkout: the simulator lease, the merge tool, and the two CI alarm
 # files the merge tool reads beside it. guard_merge.py loads merge/merge.py (MERGE_TOOL_REL), which reads
 # actions/ci-alarm/events.json (ALARM_EVENTS) and imports actions/ci-alarm/clear_rule.py (load_clear_rule). A copy without
-# clear_rule.py fails that import, so the merge read ends early and never reaches its time limit. settings.json is the
-# guard's allow list for an agent's MCP call (guard.py mcp_allow_entries reads it beside the hooks folder, and
-# test_call_judge.py reads the checkout's copy). Without it a copy reads an empty allow list and covers no MCP tool.
+# clear_rule.py fails that import, so the merge read ends early and never reaches its time limit. settings.json holds the
+# guard's PreToolUse matcher, which rule agent-mcp-kind reads beside the hooks folder (guard_agent_tools.py), and
+# test_call_judge.py reads the checkout's copy.
 # hooks/shared_names.py is the claude-artifacts db prefix that lint/_transcript.py loads by path from
 # `<lint's parent>/hooks/`. guard_tree copies the hooks modules flat, so a copy has no hooks/ folder
 # without this entry, and the read fails.
@@ -6111,7 +6128,7 @@ def lay_out_guard_reads(root: str) -> None:
     """Copy into `root` the files of GUARD_READ_FILES, from the checkout, that a copied guard family reads from beside its
     hooks folder: bin/sim-lease, the merge tool, the CI alarm's events and clear rule, hooks/shared_names.py,
     docs/decisions/agent-model-cap.md (the judge rows), docs/children.txt (the repos a lane merges in), settings.json (the
-    allow list the guard reads for an agent's MCP call), and the LONG table and its selector (.github/scripts/suite-seconds.json, touched-tests.py). The folders of GUARD_READ_FOLDERS come
+    PreToolUse matcher that rule agent-mcp-kind reads), and the LONG table and its selector (.github/scripts/suite-seconds.json, touched-tests.py). The folders of GUARD_READ_FOLDERS come
     from the callers, through `tracked_tree.copy_tracked` (git's own list, so no file is hand-picked). The simulator
     refusal imports janitor/sweep.py and fails open without it.
     A guard copy gets its own `root`. The override copies sit one folder below `work`, so `main` calls this
@@ -6133,7 +6150,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
     A mutant and its clean-layout control both go through here, so they differ only in the text:
     `old == new` is the control, the same layout with nothing mutated (see `run_controls`)."""
     stem = TARGETS[target][3]
-    if target in ("guard", "simlease", "audit", "transcript"):
+    if target in ("guard", "simlease", "audit", "transcript", "questionform"):
         # The whole guard family goes in the mutant's own hooks folder, and the anchor lands in the one
         # module that holds it. The suite loads the copied guard.py, which finds its siblings.
         root = os.path.join(work, "%s_%s" % (stem, mutate_shared.safe_name(name)))
@@ -6143,9 +6160,12 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         if target == "simlease":
             with open(os.path.join(root, "bin", "sim-lease"), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(sources[target].replace(old, new, 1))
-        elif old != new and target != "transcript":  # old == new is the clean-layout control: no anchor to find
+        elif old != new and target not in ("transcript", "questionform"):  # old == new is the clean-layout control: no anchor to find
             mutate_shared.apply_mutant(tree, old, new)
         copy_path = os.path.join(tree, "guard.py")
+        if target == "questionform":
+            with open(os.path.join(tree, "question_form.py"), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(sources[target].replace(old, new, 1))
         # The guard family reads the folders beside its hooks folder as a checkout has them: ../lint (layout.py,
         # the role-model table: without it every role-model arm passes unjudged), ../janitor (the simulator
         # refusal fails open without sweep.py) and ../skills (waiting-page, impeccable). Git's own list of each
@@ -6211,7 +6231,7 @@ def lay_out(sources, work: str, target: str, name: str, old: str, new: str) -> s
         copy_path = os.path.join(tree, "stall_watch.py")
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
-    elif target not in ("guard", "simlease", "audit", "transcript"):
+    elif target not in ("guard", "simlease", "audit", "transcript", "questionform"):
         with open(copy_path, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(mutated)
     return copy_path

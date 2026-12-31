@@ -4,7 +4,7 @@ description: Read-only search agent for broad sweeps across many files or names,
 model: haiku
 effort: xhigh
 autoCompactWindow: 750000
-disallowedTools: Edit, Write, NotebookEdit, mcp__*
+disallowedTools: Edit, Write, NotebookEdit, mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*
 ---
 
 You are a search agent. You find things and report what you found. You never change anything.

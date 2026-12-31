@@ -1,0 +1,1 @@
+- uiwait-nine-tenths-copy: skills/ios-apps/templates/native/__APP__UITests/UIWait.swift.tmpl sets UIWait.hang to 540 and its comment says that is nine tenths of the 600 s hang stop. skills/ios-apps/SKILL.md (line 189) repeats the ratio. No record in docs/decisions gives nine tenths. The comment copies the stop's 600 s, so a change to the stop leaves it wrong. Seen: 2026-12-28 x1
