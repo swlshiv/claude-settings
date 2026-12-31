@@ -20747,7 +20747,7 @@ test("hosted page: a waiting session stays in view with its age from when it ask
   assert.equal(pill, holds_, "the asking pill does not take the blocking colour");
 });
 
-test("hosted page: a working session silent for 2 hours reads was working, leaves the working count and is counted as was working", async (t) => {
+test("hosted page: a working session silent for 2 hours reads was working, leaves the working count and is counted as was working, two as were working", async (t) => {
   const { page } = await openLive(t, { sessions: [sess("Lane silent ibis", "working", "2026-11-02T15:00:00Z"), sess("Lane busy wren"), sess("Lane read owl", "review")] }); if (!page) return;
   assert.ok(await hasText(page, "#svWip", "Lane silent ibis"), "no session row is drawn: " + (await textOf(page, "#svWip")));
   const [silent, busy, review] = await rowsOf(page, ["Lane silent ibis", "Lane busy wren", "Lane read owl"]);
@@ -20758,6 +20758,9 @@ test("hosted page: a working session silent for 2 hours reads was working, leave
   const said = await counts(page);
   assert.ok(said.includes("1 working") && said.includes("1 in review"), "the counts are not 1 working and 1 in review: " + JSON.stringify(said));
   assert.match(await summaryLine(page), /1 was working/, "the Live work line does not count the silent session as was working");
+  const two = await openLive(t, { sessions: [sess("Lane silent ibis", "working", "2026-11-02T15:00:00Z"), sess("Lane silent heron", "working", "2026-11-02T15:00:00Z")] }); if (!two.page) return;
+  assert.ok(await hasText(two.page, "#svWip", "Lane silent heron"), "no second silent row is drawn: " + (await textOf(two.page, "#svWip")));
+  assert.match(await summaryLine(two.page), /2 were working/, "the Live work line does not say 2 were working for two silent sessions");
 });
 
 test("hosted page: a failed session is first under Sessions and gives its reason in plain words on its own line", async (t) => {
