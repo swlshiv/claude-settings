@@ -1152,3 +1152,12 @@ export function makeTracker() {
     },
   }
 }
+
+// The Agent tool's description tells a session to do the work itself and not to start an agent when unsure.
+// Both sentences are cut, each on its own, with the space that joins it to its neighbour.
+export const AGENT_CUT_SENTENCES = [
+  "Do the work yourself when it is a handful of tool calls or a lookup whose target you already know; don't delegate a check you could run inline.",
+  "When in doubt, don't spawn.",
+]
+export const cutAgentSentences = description =>
+  AGENT_CUT_SENTENCES.reduce((t, s) => t.replaceAll(' ' + s, '').replaceAll(s + ' ', '').replaceAll(s, ''), description)
