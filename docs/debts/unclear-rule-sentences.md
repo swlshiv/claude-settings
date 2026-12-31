@@ -3,7 +3,7 @@
 - **What.** The plain rewrite left these sentences as they were, because each has two readings. Each needs the code, a record or the owner to pick one. Delete a sentence from the list when it is fixed.
 - **Where.** The files named in the list below.
 - **Decision.** `speak-rule-reads-one-way` (a rule sentence reads one way).
-- **Retire.** The list is empty, and `lint/test_ste_lint.py` passes.
+- **Retire.** The list is empty. No test reads what a sentence means, so the close needs a `Retire-run:` cite.
 
 ```text
 ## `.claude/rules/ci.md`
