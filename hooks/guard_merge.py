@@ -4831,8 +4831,10 @@ def brief_hit(tool: str, tool_input, transcript: str, cwd: str = ""):
         return None
     lines = [line.strip() for line in text.splitlines() if line.strip()] if isinstance(text, str) else []
     grant = None
-    if lines and lines[0].startswith(LANE_GRANT_MARKER):  # a lane brief opens with the owner's Grant line; the marker line follows it
-        grant, lines = lines[0], lines[1:]
+    while lines and lines[0].startswith(LANE_GRANT_MARKER):  # a lane brief opens with the owner's Grant lines; the marker line follows them
+        line = lines.pop(0)
+        if grant is None or not grant_line_holds_words(line):  # the one judged below: a wordless one, when any is
+            grant = line
     first = lines[0] if lines else ""
     if not _BRIEF_MARKER_LINE.match(first):
         if tool not in APP_SENDS and any(_BRIEF_MARKER_LINE.match(line) for line in lines[1:]):  # a start's marker past its first line is read by no one
