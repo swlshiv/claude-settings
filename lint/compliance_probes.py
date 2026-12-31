@@ -82,6 +82,7 @@ ios: drift from the iOS standard of skills/ios-apps, one item per line: the make
   one that turns on an `if:`, a command or a Make variable that cannot be resolved. The CI checks of a private repo
   with `merge.requiredChecks` "none" and no pull_request workflow are a known gap that waits for compliance.
   The `ci` group reads the same one fact: whether any tracked workflow has a pull_request trigger.
+  For both, a workflow whose only pull_request trigger is a named label (label_only) has none.
 excel: a repo with a tracked workbook or VBA file, one item per line: its declared kind (`excel` in
   .claude/layout-extras.json) and its use of the shared hidden-starts and excel-checks actions in a workflow. An
   action that is not in this checkout's actions/ folder yet, or a file that cannot be read, is unknown, never pass.
@@ -2330,7 +2331,7 @@ def probe_ios(root):
     else:
         passed = ([IOS_RUNNER] if on_pin else []) + ["%s (SDK stated in %s)" % (r, where) for r, where in stated.items()]
         item("ci runner", "pass" if pinned else "gap", "; ".join(passed) if pinned else "no workflow runs on macOS", flows, absent=True)
-    on_pr = [f for f in flows if PULL_REQUEST.search(text[f])]
+    on_pr = [f for f in flows if PULL_REQUEST.search(text[f]) and not label_only(text[f])]
     package_wants = (("runs the package tests", tests_package),) * bool(packages)
     compile_wants = (("compiles the app", compiles_app),)
     ready, gated, unshaped, opaque = [], [], [], []
@@ -4643,19 +4644,33 @@ def ci_waiting(root, files):
     return declared == ["private", "none"]
 
 
+def label_only(text):
+    """True when one uncommented workflow starts on a pull request only for a named label: its one pull_request type is
+    `labeled`, and each job has a named-label `if:` test that keeps it off with no label. It is no pull request
+    workflow."""
+    events, names = ci_triggers(text), ci_job_names(text)
+    if events is None or events.get("pull_request") != ["labeled"] or not names:
+        return False
+    flow = CiWorkflow(text, ("labeled",), True)
+    return all(any(test.search(flow.condition(job) or "") for test in (LABEL_TEST, ADDED_LABEL_TEST))
+               and flow.runs(job, "pull_request", False) is False for job in names)
+
+
 def ci_off(root, files):
-    """True when CI waits for compliance here: no tracked workflow has a pull_request trigger, and ci_waiting. A repo whose
-    CI runs on pull requests keeps its gaps. CannotRun when the child waits and a workflow's `on:` is not read."""
+    """True when CI waits for compliance here: no tracked workflow has a pull_request trigger, label_only ones aside, and
+    ci_waiting. A repo whose CI runs on pull requests keeps its gaps. CannotRun when the child waits and a workflow's `on:`
+    is not read."""
     unread = None
     for rel in files:
         if not WORKFLOW.match(rel):
             continue
         text = read(root, rel)
-        events = None if text is None else ci_triggers("\n".join(
-            line.rstrip() for line in uncommented(text.lstrip("\ufeff"))))
+        if text is not None:
+            text = "\n".join(line.rstrip() for line in uncommented(text.lstrip("\ufeff")))
+        events = None if text is None else ci_triggers(text)
         if events is None:
             unread = rel
-        elif "pull_request" in events:
+        elif "pull_request" in events and not label_only(text):
             return False
     if not ci_waiting(root, files):
         return False

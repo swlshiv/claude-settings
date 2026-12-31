@@ -66,8 +66,8 @@ A workflow that a session starts by hand (decision `iphone-runs-in-two-places`).
 `all-jobs-passed` does not need it. Its job says `runs-on: xcode-27`, for the Duo. Its steps: the checkout, XcodeGen,
 `actions/sim-boot` with `devices: duo pro`, then `mkdir -p "$RUNNER_TEMP/shots"` and
 `TMPDIR="$RUNNER_TEMP/shots" DUO_FOLD_WORK="$RUNNER_TEMP/duo-fold" screen-check` (the repo's `.claude/screens-ios.json`,
-`SKILL.md`, "Checking an app's screens"), then an upload of `$RUNNER_TEMP/shots/screen-check-*`. The folder must exist,
-or the pictures land elsewhere. `DUO_FOLD_WORK` keeps the hinge clone out of it.
+`SKILL.md`, "Checking an app's screens"), then an upload step with `path: ${{ runner.temp }}/shots/screen-check-*`
+(a `path:` expands no shell variable) and `if-no-files-found: error`. The folder must exist, or the pictures land elsewhere. `DUO_FOLD_WORK` keeps the hinge clone out of it.
 A label may start it too. A label's run marks the pull request's head,
 so a red one blocks the merge: prefer the start by hand.
 
