@@ -196,7 +196,7 @@ Unmeasured: whether the Mac build has the same values; whether a scheduled-task 
   check stops the taker once and names each mail request it took and did not answer. A reply that says "not done yet,
   waiting on X" counts. An inform is not held. `mail take` of another session's request prints the owed line, and the
   report guard (`mail_answer_problem`) reads it: the turn's takes, less the ids a sent `mail send --re <id>` names. A
-  correction rewrite is not checked, so each request stops its taker once. Cost: one pass over the turn's records inside
+  correction rewrite is not checked, so each request stops its taker once. Cost: two passes over the transcript records inside
   the Stop guard that already runs, with no process and no file, as
   `lint/test_report_guard.py::MailRequestNeedsAnswer::test_the_check_starts_no_process` pins.
 - Fit the caps: one request and one reply per exchange. The desktop cap counts `SendMessage` sends to

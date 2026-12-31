@@ -2982,10 +2982,26 @@ def mail_claim_problem(records, turn, text):
         + ". A `sent` line proves a push only: until the take, the sentence that claims it says `sent, not yet received`")
 
 
-def mail_answer_problem(records, turn):
-    """The refusal when `turn` took a mail request that no sent reply names, else ''. Only the turn's takes are judged, and
-    a stop_hook_active rewrite is not checked, so each request stops its taker once. No file, no process."""
-    owed = mail_owed_ids(turn)
+def _since_closed_turn(records):
+    """The records from the last message that came after a closing reply. A skill's text or a peer note that lands between
+    two tool calls ends no turn here, so a take before it is still judged."""
+    start, closed = 0, False
+    for i, rec in enumerate(records):
+        if rec.get("isSidechain"):
+            continue
+        if closed and is_incoming(rec) and not is_stop_feedback(rec):
+            start, closed = i, False
+        elif rec.get("type") == "assistant":
+            closed = not any(True for _ in tool_uses(rec))
+        elif rec.get("type") == "user":
+            closed = False
+    return records[start:]
+
+
+def mail_answer_problem(records):
+    """The refusal when this turn took a mail request that no sent reply names, else ''. Only the turn's takes are judged,
+    and a stop_hook_active rewrite is not checked, so each request stops its taker once. No file, no process."""
+    owed = mail_owed_ids(_since_closed_turn(records))
     if not owed:
         return ""
     answered = mail_answered_ids(records)
@@ -5934,7 +5950,7 @@ def _stop_hook():
         print("mail receipt guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
               % type(exc).__name__, file=sys.stderr)
     try:
-        relay.append(mail_answer_problem(records, turn))
+        relay.append(mail_answer_problem(records))
     except Exception as exc:
         print("mail answer guard: UNKNOWN, the check did not run (%s), so no take was judged."
               % type(exc).__name__, file=sys.stderr)

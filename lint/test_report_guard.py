@@ -10518,7 +10518,7 @@ class MailRequestNeedsAnswer(unittest.TestCase):
         return [human("take it")] + bash_call(command, out, OWNER_AT, "tu_take", error) + list(more)
 
     def problem(self, records):
-        return RG.mail_answer_problem(records, records)
+        return RG.mail_answer_problem(records)
 
     def reply(self, re_id=MAIL_ID, out="sent 0123456789ab to cloud/session_abc", error=False):
         return bash_call("~/.claude/bin/mail send --to cloud/session_abc --kind reply --re %s --body-file a.md" % re_id,
@@ -10540,7 +10540,14 @@ class MailRequestNeedsAnswer(unittest.TestCase):
             self.assertEqual(self.problem(records), "")
 
     def test_only_the_turns_takes_are_judged(self):
-        self.assertEqual(RG.mail_answer_problem(self.records(), []), "")
+        self.assertEqual(self.problem(self.records(assistant_text("Done."), human("next"))), "")
+
+    def test_a_skill_text_or_a_peer_note_after_the_take_keeps_it_held(self):
+        skill = {"type": "user", "isSidechain": False, "isMeta": True,
+                 "message": {"role": "user", "content": "a skill's text"}}
+        for more in (skill, peer_msg("a note")):
+            with self.subTest(record=more["message"]["content"][:20]):
+                self.assertIn(MAIL_ID, self.problem(self.records(more)))
 
     def test_the_check_starts_no_process(self):
         with mock.patch("subprocess.Popen", side_effect=AssertionError("a process started")):
