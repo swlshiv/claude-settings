@@ -1,14 +1,14 @@
 {
  "id": "delegation-after-fixes",
  "title": "What else makes a session hand work to subagents",
- "status": "doing",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "owner": "triage",
  "blockedBy": [],
  "why": "No general check fits the cost limits; the blockers from the incident are fixed.",
  "source": "delegation lane report, 2026-12-30 23:15 CST; debt delegation-prose-only",
- "note": "Waits on his card.",
- "updatedAt": "2026-12-31T01:10:00-06:00",
+ "note": "Waits on his card. Unfiled review nits: an older follow-up is not counted; no test pins waits/closed in settled_note; the line does not say only the page writer follows it; asks text not counted. Done check green on main: #6219.",
+ "updatedAt": "2026-12-31T04:34:46-06:00",
  "lane": "session_01CTP6d4BPmKCNYvPn8SboCH"
 }
