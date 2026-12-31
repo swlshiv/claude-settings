@@ -1,0 +1,1 @@
+- status-tab-6mb-no-cache: Each opening of the claude-settings Status tab loads 6.3 MB (1.9 MB gzipped), with no caching. Measured once, in headless Chromium, on 2026-12-31; not re-measured. Related: decision page-moves-off-claude-artifacts (a 4.7 MB designs block, found at a republish). Seen: 2026-12-31 x1
