@@ -4383,7 +4383,7 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_holder.py": ["one-driver"],
 }
 # Suites a row's module never runs, each for its cost per mutant (step mutation-tests-for-cost): merge/test_merge.py times
-# out at 180 s on the clean source, and lint/test_layout.py takes 184 to 202 s on a free machine and killed none of 6 measured mutants.
+# out at 180 s on the clean source, and lint/test_layout.py takes 184 to 202 s.
 GUARD_MODULE_DROPPED_SUITES = {
     "hooks/guard.py": ["merge/test_merge.py", "lint/test_layout.py"],
 }
