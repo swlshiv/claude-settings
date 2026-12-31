@@ -1,12 +1,12 @@
 {
-  "repo": "swlshiv/claude-settings",
-  "phase": "next",
-  "blockedBy": [],
-  "status": "doing",
-  "updatedAt": "2026-12-30T19:30:33-06:00",
-  "id": "frozen-path-after-cd",
-  "title": "The guard refuses the other commands that change live files after a cd",
-  "why": "His answer, card 1446 b, is filed in pull request 6125.",
-  "source": "Mac session 1fdd9747, mail 1324a6e9471a, Dec 28",
-  "note": "Card 1446 b (16:52 CST Dec 30): \"No, keep as it is\". The guard is not widened. Pull request 6125 records it (mail dfbc5b732557); close this step when 6125 merges."
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "blockedBy": [],
+ "status": "done",
+ "updatedAt": "2026-12-30T20:38:00-06:00",
+ "id": "frozen-path-after-cd",
+ "title": "The guard refuses the other commands that change live files after a cd",
+ "why": "His answer, card 1446 b, is filed in pull request 6125.",
+ "source": "Mac session 1fdd9747, mail 1324a6e9471a, Dec 28",
+ "note": "Card 1446 b (16:52 CST Dec 30): \"No, keep as it is\". The guard is not widened. Pull request 6125 records it (mail dfbc5b732557); close this step when 6125 merges. 6125 merged 19:30 CST Dec 30. Done check green on main: #6125."
 }
