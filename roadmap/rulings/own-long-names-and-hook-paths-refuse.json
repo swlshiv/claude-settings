@@ -1,0 +1,11 @@
+{
+ "id": "own-long-names-and-hook-paths-refuse",
+ "at": "2026-12-31T01:29:46-06:00",
+ "title": "Relative hook paths and new long record names refuse a merge; old long names are fixed on touch",
+ "ruling": "Card 1493: both checks may refuse a merge in other repos (added long names only). Old long names are also corrected when touched, and especially during a compliance check run.",
+ "quote": "id prefer old ones are also corrected as they're touched upon and/or especially during. aocmpliance check run id imagine they'd get shrinked on the spot as part of full compliance?",
+ "source": "waiting page card 1493, a+b, saved 01:29 CST Dec 31",
+ "status": "open",
+ "supersedes": [],
+ "step": "trial-warn-two-refuse"
+}
