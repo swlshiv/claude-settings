@@ -8,7 +8,10 @@
   "blockedBy": [],
   "why": "Your Mac lagged while agents ran checks that GitHub could run.",
   "source": "ruling own-busy-load-sends-work-to-github; waiting page card 1492",
-  "note": "Lane started 00:4x CST Dec 31. Done: PR #6194 and #6237",
+  "note": "Lane started 00:4x CST Dec 31. Done: PR #6194 and #6237 Done check green on main: #6237",
   "ask": "Owner, 00:41 CST Dec 31: anything that can be pushed onto github in times of load should somehow be tied to the brake to auto send it to github mechanically.",
-  "updatedAt": "2026-12-31T13:28:54+00:00"
+  "updatedAt": "2026-12-31T07:30:46-06:00",
+  "settled": [
+    6237
+  ]
 }

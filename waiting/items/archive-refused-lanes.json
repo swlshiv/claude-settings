@@ -1,7 +1,7 @@
 {
   "added": "2026-12-31T06:35:00-06:00",
   "alone": true,
-  "context": "The record-writes lane and the stale-facts lane are finished. A guard refuses my archive of both.\nWhy yours: only you can archive them in the app or lift the guard (measured 2026-12-31, archive_session on the record-writes lane refused by lane-closes-after-records at 06:29 CST).",
+  "context": "The record-writes, stale-facts and busy-machine lanes are finished. A guard refuses my archive of all three.\nWhy yours: only you can archive them in the app or lift the guard (measured 2026-12-31, archive_session on the busy-machine lane refused by lane-closes-after-records at 07:30 CST).",
   "home": "archive-guard-blocks-finished-lanes",
   "kind": "task",
   "links": [
@@ -12,6 +12,10 @@
     {
       "label": "Stale-facts lane",
       "url": "https://claude.ai/code/session_01CTP6d4a6kk4pLArPwJN4zd"
+    },
+    {
+      "label": "Busy-machine lane",
+      "url": "https://claude.ai/code/session_01CTP6d4uPsk9dt47PwTodda"
     }
   ],
   "minutes": 1,
@@ -21,11 +25,11 @@
   "rankWhy": "Nothing is stopped; it only tidies your session list.",
   "ref": "step archive-guard-blocks-finished-lanes (the archive guard refuses finished lanes)",
   "repo": "swlshiv/claude-settings",
-  "short": "Archive two lanes",
+  "short": "Archive three lanes",
   "status": "open",
   "steps": [
     "Open each link below and archive the session.",
-    "Or type this line to me: override lane-closes-after-records"
+    "Or type this line to me once for each lane: override lane-closes-after-records"
   ],
-  "title": "Archive two finished lanes"
+  "title": "Archive three finished lanes"
 }

@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T13:24:14+00:00",
+    "builtAt": "2026-12-31T13:30:55+00:00",
     "landed": {
       "brief-pointer-from-bin-brief": [
         "#6172"
@@ -843,12 +843,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "9dc40df282"
+        "read": "53cf7a4556"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "51df6a21ea"
+        "read": "a1e2436647"
       },
       {
         "home": null,
@@ -878,7 +878,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "04f9cf077c"
+        "read": "ddfc6540df"
       },
       {
         "home": null,
@@ -899,7 +899,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "1cb8c9b8264281448a7b2081cd92b01907df6fdf"
+    "stepsTree": "7460d7d417238059904439892e1a1701b2e0b162"
   },
   "meta": {
     "advisor": {
@@ -1052,8 +1052,8 @@
       "timebox": "Mon Oct 19"
     },
     "page-built": {
-      "at": "2026-12-31T04:51:12-06:00",
-      "blob": "8cd2ed4ebae9b4db160abcd46f103fc587a9ef90"
+      "at": "2026-12-31T07:23:26-06:00",
+      "blob": "d7173fa6348f895163f43189350c4642e224d4df"
     },
     "phases": {
       "design": {
@@ -1198,7 +1198,7 @@
       }
     },
     "settled": {
-      "since": "2026-12-31T13:18:53Z"
+      "since": "2026-12-31T13:29:16Z"
     }
   },
   "steps": {
@@ -2372,14 +2372,14 @@
     "archive-guard-blocks-finished-lanes": {
       "blockedBy": [],
       "id": "archive-guard-blocks-finished-lanes",
-      "note": "Lanes: stale-facts session_01CTP6d4a6kk4pLArPwJN4zd, record-writes session_01CTP6d3r2gfu6Vr2KpzVneX. Read which branch and repo the guard means before changing it.",
+      "note": "Lanes: stale-facts session_01CTP6d4a6kk4pLArPwJN4zd, record-writes session_01CTP6d3r2gfu6Vr2KpzVneX. Read which branch and repo the guard means before changing it. 07:30 CST Dec 31: also refused for the busy-brake lane. All three lanes list session-mailbox as a second repo, so the guard may be looking for the lane branch there (not read in the guard code).",
       "owner": "triage",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "Triage, 06:29 CST Dec 31",
       "status": "todo",
       "title": "The archive guard refuses two finished lanes",
-      "updatedAt": "2026-12-31T12:34:12+00:00",
+      "updatedAt": "2026-12-31T13:30:25+00:00",
       "why": "Guard lane-closes-after-records cannot confirm a branch in the lane record, so finished lanes stay open."
     },
     "archive-guard-counts-workflow-reads": {
@@ -4679,14 +4679,17 @@
       "ask": "Owner, 00:41 CST Dec 31: anything that can be pushed onto github in times of load should somehow be tied to the brake to auto send it to github mechanically.",
       "blockedBy": [],
       "id": "busy-brake-sends-to-github",
-      "note": "Lane started 00:4x CST Dec 31.",
+      "note": "Lane started 00:4x CST Dec 31. Done: PR #6194 and #6237 Done check green on main: #6237",
       "owner": "triage",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
+      "settled": [
+        6237
+      ],
       "source": "ruling own-busy-load-sends-work-to-github; waiting page card 1492",
-      "status": "doing",
+      "status": "done",
       "title": "Under load, the brake sends what GitHub can run to GitHub",
-      "updatedAt": "2026-12-31T00:41:30-06:00",
+      "updatedAt": "2026-12-31T07:30:46-06:00",
       "why": "Your Mac lagged while agents ran checks that GitHub could run."
     },
     "busy-file-across-batches": {
@@ -15807,6 +15810,19 @@
       "title": "I3 child-repo debts with no Retire line (fold into I1 wiring)",
       "updatedAt": "2026-12-05T19:17:17-06:00",
       "why": "I3 child-repo debts with no Retire line (fold into I1 wiring) [gate: waits Q2] Owner words kept: loose-file leftovers, owner 21:43 CST Nov 28 \"approved\" Plan: group-plans/unplaced-buckets-a.md Plans: group-plans/loose-file-candidates.md"
+    },
+    "idle-compaction-on": {
+      "blockedBy": [],
+      "id": "idle-compaction-on",
+      "note": "",
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "stale_pages home-not-step, 07:23 CST Dec 31",
+      "status": "todo",
+      "title": "Idle compaction is switched on",
+      "updatedAt": "2026-12-31T13:24:31+00:00",
+      "why": "Card 1452 on the page asks the owner about it and its home step did not exist."
     },
     "idle-lane-archive": {
       "note": "Done: #1312 merged in batch #1365 at 16:36 CST Nov 6.\nNov 6 11:38 CST (owner chat, via coordinator): page item 274 a, \"A is fine the batch runner keeps archiving more automatically\". The lane rewrites decision session-tiers: the batch runner archives from the worked-out list after each merge, and the topic test goes.\nNov 6 11:35 CST (coordinator): lane [ended:lane:-idle-lane-archive] builds a command that lists archivable lanes for the batch runner, and rewrites that stale sentence in decision session-tiers. Owner 14:20 CST Nov 18 typed `override 15m` in the coordinator's chat (page item 973, answered, valid to 14:35 CST): the coordinator archived ten lanes under it, each result SESSION_STATUS_ARCHIVED. Process-only: a one-time override covering no other act.",
