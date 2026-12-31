@@ -20,9 +20,8 @@ family than its role's row in the role table (pin_row_problem), each agent body 
 model in fixed text or gives a report header a model slot with no line that names the source (body_problems),
 each agent file with no `model:` pin, or an empty one (pin_missing_problem: it would run on the session model; skill files
 carry no pin and are exempt), each agent file whose `effort:` differs from the first word of its role's Effort cell, or has
-none while the row names an effort level (pin_effort_problem; a row whose cell is no level, such as `model default`, is not compared), each agent file that can reach an MCP tool it may not (session_tools_problem: frontmatter
-`disallowedTools` must name `mcp__*`, or `tools` must be an allow-list with no MCP name; the designer and the design-reviewer need only the
-claude-code-remote server withheld), and the model record
+none while the row names an effort level (pin_effort_problem; a row whose cell is no level, such as `model default`, is not compared), each agent file that can reach a session server tool or a remote desktop computer tool
+(session_tools_problem: the patterns of WITHHELD_MCP), and the model record
 docs/decisions/agent-model-cap.md when its `lane` row's effort cell does not start
 with the guard's LANE_EFFORT.
 
@@ -42,6 +41,7 @@ subject is a role, judge or session and that says which model it runs is red, un
 it, every model word it states is quoted, or it sits under a history heading. The model record itself, which holds the table, is not read, and an HTML comment ends no sentence. A source, config or Markdown file that cannot be read is unknown (exit 2). A stale exception (its file, word, scope, sentence or row gone) is red.
 """
 import ast
+import fnmatch
 import glob
 import importlib.util
 import json
@@ -63,13 +63,9 @@ _spec.loader.exec_module(_guard)
 import guard_agent_spawn as _spawn  # noqa: E402  the one reader of the judge rows, beside the role rows (hooks/guard_agent_spawn.py)
 HAIKU_ROLES = tuple(role.lower() for role in _guard.HAIKU_ROLES)
 LANE_EFFORT = _guard.LANE_EFFORT
-REMOTE_SERVER = _guard.REMOTE_SERVER
-# Every MCP tool, as an agent file's `disallowedTools` writes it. The designer, the design-reviewer and the two catch-all
-# agents (general-purpose, claude) keep the built-in
-# browser pane (agents/designer.md), so they withhold the outward servers (the remote server and the others their files
-# list) and not `mcp__*`. The guard still refuses an agent's simulator call (rule agent-no-mcp-tools).
-MCP_GLOB = "mcp__*"
-MCP_KEEPING_ROLES = ("designer", "design-reviewer", "general-purpose", "claude")
+# The MCP tools every agent file withholds: the two session servers and the remote desktop's computer tools. The guard
+# judges every other MCP call of an agent (decision agent-no-remote-tools).
+WITHHELD_MCP = ("mcp__ccd_session__*", "mcp__start-lane__*", "mcp__remote-devices__computer_*")
 LANE_RECORD = os.path.join(*layout.path(ROOT, "decisions").split("/"), "agent-model-cap.md")
 LANE_ROW = re.compile(r"^\|\s*lane\b[^|]*\|[^|]*\|\s*([^|]*?)\s*\|\s*$", re.M)
 MODEL_KEY = re.compile(r"^model\s*:\s*(.*)$", re.IGNORECASE)
@@ -154,31 +150,27 @@ def pin_missing_problem(text: str) -> str:
 
 
 def session_tools_problem(text: str) -> str:
-    """Why the agent can reach an MCP tool it may not, or "" when it cannot. Every role but the four in MCP_KEEPING_ROLES
-    withholds every MCP tool (rule agent-no-mcp-tools): `disallowedTools` holds MCP_GLOB, or `tools` is an allow-list with
-    no MCP name. The four keep the browser pane and the simulator, so this check requires the claude-code-remote server withheld:
-    `disallowedTools` names the whole server (`<server>__*` or the bare name), or `tools` is an allow-list with no entry
-    for it. MCP_GLOB covers the server too. A deny of one remote tool leaves the rest reachable, so it does not count."""
+    """Why the agent can reach a tool of WITHHELD_MCP, or "" when it cannot. For each pattern, `disallowedTools` covers it
+    (the pattern, its server as a bare name or `<server>__*`, or `mcp__*`), or `tools` is an allow-list with no entry that
+    reaches it."""
     keys = _guard.frontmatter_keys(frontmatter(text) or [])
     field = unread_list(keys)
     if field:
         return "the %s list sits below its key, which this check does not read. Write it on the key's line" % field
-    denied = tokens(scalar(keys.get("disallowedTools", "")))
-    if MCP_GLOB in denied:
+    denied = set(tokens(scalar(keys.get("disallowedTools", ""))))
+    allowed = tokens(scalar(keys["tools"])) if "tools" in keys else None
+    reached = []
+    for pattern in WITHHELD_MCP:
+        server = pattern.rsplit("__", 1)[0]
+        if denied & {pattern, server, server + "__*", "mcp__*"}:
+            continue
+        if allowed is None or any(item == server or fnmatch.fnmatchcase(item, pattern)
+                                  or fnmatch.fnmatchcase(pattern, item) for item in allowed):
+            reached.append(pattern)
+    if not reached:
         return ""
-    keeps = scalar(keys.get("name", "")).lower() in MCP_KEEPING_ROLES
-    if keeps and (REMOTE_SERVER in denied or REMOTE_SERVER + "__*" in denied):
-        return ""
-    if "tools" in keys:
-        allowed = tokens(scalar(keys["tools"]))
-        if keeps and any(item == REMOTE_SERVER or item.startswith(REMOTE_SERVER + "__") for item in allowed):
-            return "the tools allow-list names the %s server. No agent role needs it" % REMOTE_SERVER
-        if not keeps and any(item.startswith("mcp__") for item in allowed):
-            return "the tools allow-list names an MCP tool. An agent cannot answer a permission prompt, so it holds none"
-        return ""
-    if keeps:
-        return "frontmatter `disallowedTools` must name %s__* (or the agent needs a `tools` allow-list with no entry for it)" % REMOTE_SERVER
-    return "frontmatter `disallowedTools` must name %s, so the agent reaches no MCP tool (or it needs a `tools` allow-list with no MCP name)" % MCP_GLOB
+    return ("the agent reaches %s. Name each in frontmatter `disallowedTools`, or use a `tools` allow-list with no "
+            "entry for it" % ", ".join(reached))
 
 
 def body_chunks(text: str):

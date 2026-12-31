@@ -373,6 +373,11 @@ refuse("rm-prompt: an agent's MCP call is denied when the only override is for a
      grants=((OTHER_SESSION, 0),))
 refuse("rm-prompt: an agent's MCP call is denied once its timed override has ended", MCP_TOOL, MCP_INPUT,
      grants=((SESSION, -30),))
+# The reason says why the call waits on no one, what the spawner does next and the record that holds the rule.
+CASES.append({"name": "rm-prompt: the agent deny says why, the next step and decision agent-no-remote-tools",
+              "kind": "reason", "stdin": mcp_payload(MCP_TOOL, MCP_INPUT), "real_home": False, "grants": (), "block": ()})
+REASON_FRAGMENTS = ("answer a permission prompt", "reads the source", "to a file",
+                    "decision agent-no-remote-tools")
 # GREEN CONTROLS: each prints nothing on the old hook too. Each keeps the new branch from answering a call the owner must answer.
 silent("rm-prompt: a main session's MCP call gets no answer", raw=mcp_payload(MCP_TOOL, MCP_INPUT, agent_id=None, agent_type=None))
 silent("rm-prompt: a main session run with --agent (agent_type, no agent_id) gets no answer",
@@ -519,6 +524,15 @@ def check(case):
         if out.strip():
             return False, "expected no output, got %s" % out.strip()[:120]
         return True, "no output, exit 0"
+    if case["kind"] == "reason":
+        try:
+            message = json.loads(out)["hookSpecificOutput"]["decision"]["message"]
+        except (ValueError, KeyError, TypeError):
+            return False, "expected a deny with a message, got %r" % out[:120]
+        missing = [part for part in REASON_FRAGMENTS if part not in message]
+        if missing:
+            return False, "the deny message lacks %r" % missing
+        return True, "the deny message says why, the next step and the record"
     if case["kind"] == "deny":
         return check_refusal(out)
     if case["kind"] == "auto":
