@@ -23,7 +23,11 @@ This tool lists the ones that do. It fixes none, and it writes nothing. Each fin
   closing test compares a clock is one, on the line of its `while`; so is a `while` or `for` whose head test
   compares a clock with the file's own number. `--json` marks `own_bound` on a wait-cap whose bound is a number
   the file writes (a literal, a name, class constant or parameter default bound to one, or a clock plus one). A
-  shared bound, a poll interval, a runner config's limit and `UIWait.swift` are not marked.
+  shared bound, a poll interval, a runner config's limit and `UIWait.swift` are not marked. Two Swift shapes are
+  wait-caps too. A timer, `asyncAfter(deadline: .now() + N)`, whose callback only fails a waiter (XCTFail and the like,
+  `resume(throwing:)`, or a call passed `false` alone). And an upper bound on a time read through `min`: a name set
+  from `min(...)` of a clock difference, or from a function of the file that reads a clock difference and returns a
+  `.min()`. The second is on the assert's line and is always `own_bound`, its budget shared or not.
 - ui-wait: a UI wait whose bound is not exactly `UIWait.hang`, the one shared hang bound. `waitForExistence(timeout:)`
   and `waitForNonExistence(timeout:)` are UI waits in any Swift file. `wait(for:timeout:)`, `XCTWaiter().wait` and
   `fulfillment(of:timeout:)` are UI waits in a file whose code names `XCUI...` or that lies under a folder whose name
@@ -3544,6 +3548,79 @@ def own_bound(body, forwarded):
     return False
 
 
+_SWIFT_ASYNC_AFTER = re.compile(r"\.\s*asyncAfter\s*\(")
+_SWIFT_DEADLINE = re.compile(r"\s*(?:wallDeadline|deadline)\s*:\s*(?:(?:Dispatch(?:Wall)?Time)?\s*\.\s*now\s*\(\s*\))\s*\+(.*)", re.S)
+_SWIFT_INTERVAL = re.compile(r"\.\s*(?:seconds|milliseconds|microseconds|nanoseconds)\s*\((.*)\)", re.S)
+_SWIFT_GIVES_UP = re.compile(r"[\w$.?!]+\(\s*(?:returning\s*:\s*)?false\s*\)|[\w$.?!]+\.\s*resume\s*\(\s*throwing\s*:.*\)",
+                             re.S)
+
+
+def swift_fail_timers(m):
+    """(position, delay) of each `asyncAfter` whose trailing closure does nothing but fail a waiter."""
+    for hit in _SWIFT_ASYNC_AFTER.finditer(m):
+        close = find_close(m, hit.end() - 1)
+        brace = re.compile(r"\s*\{").match(m, close + 1) if close >= 0 else None
+        end = find_close(m, brace.end() - 1) if brace else -1
+        args = split_args(m, hit.end(), close) if end >= 0 else []
+        delay = _SWIFT_DEADLINE.fullmatch(m, *args[0]) if args else None
+        if not delay:
+            continue
+        head = _SWIFT_CLOSURE_HEAD.match(m, brace.end(), end)
+        body = statements(m, head.end() if head else brace.end(), end)
+        if body and all(whole_call(m, _SWIFT_FAILS, a, b) or _SWIFT_GIVES_UP.fullmatch(m, a, b) for a, b in body):
+            yield hit.end(), delay.group(1).strip()
+
+
+_SWIFT_SET = re.compile(r"(?<![\w$.])([A-Za-z_]\w*)\s*(?:\[[^\]\n]*\]\s*)?(?::[^=\n{}()]*)?(?<![<>=!+*/&|^-])=(?!=)\s*")
+_SWIFT_MIN = re.compile(r"(?:Swift\s*\.\s*)?min\s*\(")
+_SWIFT_LAST_MIN = re.compile(r"\.\s*min\s*\(\s*\)")
+_SWIFT_SUBTRACTS = re.compile(r"[\w$\])]\s*-(?![->=])")
+
+
+class MinReads:
+    """The times of a masked Swift text that reach a value through a minimum: a name set from `min(...)` of a clock
+    difference, and a function of the file that reads a clock difference and returns a `.min()`. `Lang` follows
+    neither, so these warn and fail no check."""
+
+    def __init__(self, lang):
+        m = self.m = lang.m
+        self.call, self.names = None, {}
+        if not SWIFT_CLOCK.search(m):
+            return
+        helpers = set()
+        for func in _SWIFT_FUNC.finditer(m):
+            brace = header_brace(m, func.end())
+            close = find_close(m, brace) if brace >= 0 else -1
+            if (close >= 0 and _SWIFT_SCALAR.search(m, func.end(), brace) and SWIFT_CLOCK.search(m, brace, close)
+                    and (_SINCE.search(m, brace, close) or _SWIFT_SUBTRACTS.search(m, brace, close))
+                    and any(_SWIFT_LAST_MIN.search(m, a, b)
+                            for a, b in swift_function_returns(m, brace, close + 1) or ())):
+                helpers.add(func.group(1))
+        if helpers:
+            self.call = re.compile(r"(?:(?<![\w$.])|(?<=self\.)|(?<=Self\.))(?<!func )(?:%s)(?![\w$])\s*[({]"
+                                   % "|".join(sorted(helpers)))
+        declared = declarations(m, SWIFT_DECL)
+        scopes = block_ranges(m, [d[1] for d in declared])
+        for hit in _SWIFT_SET.finditer(m):
+            name, at = hit.group(1), hit.end()
+            least = _SWIFT_MIN.match(m, at)
+            if not (self.call and self.call.match(m, at)) and not (least and any(
+                    lang.duration(a, b) == "later"
+                    for a, b in split_args(m, least.end(), find_close(m, least.end() - 1)))):
+                continue
+            seen = [scopes[pos] for other, pos, _, _ in declared
+                    if other == name and scopes[pos][0] <= hit.start() < scopes[pos][1] and pos <= hit.start(1)]
+            scope = max(seen) if seen else block_ranges(m, [hit.start()])[hit.start()]
+            self.names.setdefault(name, []).append(scope + (hit.start(),))
+
+    def reads(self, a, b):
+        """True when the value m[a:b] holds such a time."""
+        if self.call and self.call.search(self.m, a, b):
+            return True
+        return any(s <= hit.start() < e and pos < hit.start()
+                   for hit in _READ.finditer(self.m, a, b) for s, e, pos in self.names.get(hit.group(), ()))
+
+
 def scan_swift(text, rel=""):
     comments = []
     m = mask_swift(text, comments)
@@ -3572,6 +3649,13 @@ def scan_swift(text, rel=""):
                 if judged and caps.written(slept, mm.start()):
                     hits.add(mm.start(), OWN_CAP)
 
+    for pos, delay in swift_fail_timers(m):
+        hits.add(pos, "wait-cap")
+        interval = _SWIFT_INTERVAL.fullmatch(delay)
+        if judged and caps.written(interval.group(1) if interval else delay, pos):
+            hits.add(pos, OWN_CAP)
+
+    least = MinReads(lang)
     asserts = []  # (match, asserted range, its close)
     for mm in SWIFT_ASSERT.finditer(m):
         close = find_close(m, mm.end() - 1)
@@ -3590,6 +3674,9 @@ def scan_swift(text, rel=""):
         if pos not in bracketed and (swift_asserted(lang, mm, a, b, close)
                                      or any(ms_budget(m, *bound) for bound in bounds)):
             hits.add(pos, "elapsed-assert")
+        elif pos not in bracketed and any(least.reads(*value) for value, _ in bounds):
+            hits.add(pos, "wait-cap")
+            hits.add(pos, OWN_CAP)
 
     for mm in re.finditer(r"(?<![\w.])measure\s*[({]|(?<![\w])self\s*\.\s*measure\s*[({]|executionTimeAllowance"
                           r"|\.timeLimit\s*\(", m):

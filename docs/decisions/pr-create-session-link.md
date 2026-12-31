@@ -25,7 +25,7 @@ Question: may a session open a pull request whose body does not name that sessio
 
 Mistake: an agent opens a pull request and leaves the line out. Harm: the pull request does not name its session, so no one on another machine can find the session that opened it, and a standing session's cloud confirm of a draft is refused late, after review and CI, until the body is edited. The check moves that refusal to creation, where the fix costs one retry. Risk kind: named incident, count not measured.
 
-Cost: no `gh` call, and no merge tool load. A create by MCP reads two env variables. A shell call from a session with an id that holds the word `create` is parsed once more, and a create reads its body file. None of these is pinned. A refusal appends one line to the guard log, which `lint/guard_log_report.py` reads, not pinned. No process outlives the call.
+Cost: no `gh` call, and no merge tool load. A create by MCP reads two env variables. A shell call that holds the word `create`, from a session with an id, is parsed once more, and a create reads its body file. None of these is pinned. A refusal appends one line to the guard log, which `lint/guard_log_report.py` reads, not pinned. No process outlives the call.
 
 Kind: build
 Plan: docs/decisions/pr-create-session-link.md#the-ruling (all)

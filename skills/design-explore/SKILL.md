@@ -31,8 +31,8 @@ worktree (`parallelism-each-own-checkout`).
   primary action. The orchestrator picks directions that differ from each other.
 
 A designer, and the orchestrator, renders a mockup with the shared tool
-(`shoot --file <html> --out <folder>`, or `shoot --url <url> --out <folder>`), never by a `file:` navigate in the built-in browser pane (the guard rule `agent-browser-file-open` refuses an agent's call; decision `browser-prompts-are-the-apps`) and never with a bare Playwright, Puppeteer or Chrome launch: on macOS
-that asks the owner for the keychain password, and the guard rule `browser-keychain` refuses it (decision
+(`shoot --file <html> --out <folder>`, or `shoot --url <url> --out <folder>`). Never render a mockup by a `file:` navigate in the built-in browser pane (the guard rule `agent-browser-file-open` refuses an agent's call; decision `browser-prompts-are-the-apps`). Never render it with a bare Playwright, Puppeteer or Chrome launch. On macOS
+that launch asks the owner for the keychain password, and the guard rule `browser-keychain` refuses it (decision
 `render-browser-no-keychain`).
 
 ## Default mix

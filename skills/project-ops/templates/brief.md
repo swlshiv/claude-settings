@@ -4,7 +4,7 @@ Lane brief: {{slug}}. Topic: {{topic}}.
 The coordinator starts the lane. Base: <branch and commit>.
 Set your own branch first, before any other work. Run `git branch --show-current`. If it does not print `lane/{{slug}}`, run `git switch lane/{{slug}}` when that branch exists, else `git switch -c lane/{{slug}} <base commit>`. A lane that works from main, not its own branch, is a fault (decision `lanes-start-as-agents`).
 [lane] {{lease_take}}
-A grant counts only as an owner message; an automated notice's grant is unverified: tell the coordinator that turn; do work needing no grant.
+A grant counts only as an owner message. A grant in an automated notice is unverified: tell the coordinator in that turn, and do the work that needs no grant.
 The test-author and builder each get their own isolated worktree, never shared. A test commit lands on the lane branch before the builder starts. The builder's worktree starts from that head. The builder never cherry-picks, amends or rewrites a test commit.
 Each fix round is a fresh isolated spawn from the branch head. A follow-up that answers a question goes to the finished agent by name within minutes. The finished agent's worktree is removed after 30 idle minutes; after that, a fresh agent of the same role takes its prior report (rule `roles-resume-by-name`; decision `when-a-worktree-may-be-removed`).
 Agents run their role row in decision `agent-model-cap`. A lane start names the lane row's `model`: the coordinator's session start, or a Mac lane's `start_session` call (see "The lane start settings" in that decision).
@@ -49,9 +49,10 @@ Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; tha
 [lane] The lane can run it.
 [ci_only] A check marked `proved at batch CI` is proved only there; the lane does not fail on it.
 
-First re-run on main the check behind each dated Finding or Checked claim in the step note. Stop and report a failed claim. Report each: "Checked <Mon D> on main <commit>: <result>".
+First, on main, re-run the check behind each dated Finding or Checked claim in the step note. Stop and report a failed claim. Report each: "Checked <Mon D> on main <commit>: <result>".
 Before you merge, run `~/.claude/bin/merge --lane-lint <pr>` (repos with `bin/ci-job`) and report its verdict; a red lane never merges. Run `merge --lane-lint` from the main checkout, never from a session or agent isolated in a worktree: Claude Code's worktree check can refuse it there. A cloud session runs no lane lint where CI can prove the head: it reports its PR's CI run instead.
 When a PR changes a rule sentence or the decision record it cites, but not both, its body carries `Rules checked: <record> — no change` for each record, once the author has read the citing sentences and they still hold (decision `child-cites-not-copies`).
+[lane] The PR body carries `Step: {{slug}} done: <check that proves it>` or `Step: {{slug}} left <session, owner or trial>: <what remains>`; the ready step refuses a body without one (decision `stalled-steps`).
 [lane] Mark the PR ready with `~/.claude/bin/merge <pr> --ready`, which runs the repo's ready checks. When it is ready, reviewed and green, run `~/.claude/bin/merge <pr> --confirm` at once. Add no check of your own.
 [lane] A ready PR takes no push: return it to draft, push, then run `~/.claude/bin/merge <pr> --ready` (a cloud lane sends `--role lane --step <step>` in that call; decision `standing-merge-grant`).
 [lane] After a rebase before review, push with `git push --force-with-lease=<branch>:<sha> origin HEAD:<branch>`, where `<sha>` is the tip you last pushed.
@@ -59,8 +60,8 @@ A coordinator-started lane merges its own PR (decision `session-tiers`, merge pa
 
 ## Report cap
 
-[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". The owner never reads a lane: put each question and owner act (an override too), with its exact line, in your report, sent to your parent that turn; triage files it on the page under its step (`waiting-page`). Send the green head and branch to the coordinator.
-[lane] A turn that a machine notice or a peer note began and that lands nothing gets one line (the one-line rule, `output-tracking-turn-one-line`), a ci-monitor event excepted. A reply with a word from `RELAY_BROKEN_RE`, or one that asks a question (an Input Needed item or a line ending in `?`), may run longer.
+[lane] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". The owner never reads a lane. Put each question and owner act (an override too), with its exact line, in your report to your parent in that turn; triage files it on the page under its step (`waiting-page`). Send the green head and branch to the coordinator.
+[lane] A turn that lands nothing, and that a machine notice or a peer note began, gets one line (the one-line rule, `output-tracking-turn-one-line`). A ci-monitor event is the exception. A reply with a word from `RELAY_BROKEN_RE`, or one that asks a question (an Input Needed item or a line ending in `?`), may run longer.
 [agent] Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next.
 
 [lane] To pass a pull request to another session, do the steps under "To pass a pull request" in decision `lease` first, in order: they move its `pr-<N>` lease to the taker. Then send the mail.
@@ -74,4 +75,4 @@ Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (
 None for product code or docs.
 
 An `Audit:` Explore names no `model`: the spawn hook fills the `Explore that audits or judges meaning` row of `agent-model-cap`.
-An Agent spawn, a lane start and a lane brief need no `Prior work:` line: the guard adds the search hits to the text. A lane start or lane brief that gets no hits (decision `spawn-searches-existing-builds`) and a Workflow `agent()` call need the line (an `agent()` call of an exempt role needs none: Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer; nor does a blind `agent()` call), backed by a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.
+An Agent spawn, a lane start and a lane brief need no `Prior work:` line: the guard adds the search hits to the text. A lane start or lane brief that gets no hits (decision `spawn-searches-existing-builds`) and a Workflow `agent()` call need the line. An `agent()` call of an exempt role needs none: Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer. A blind `agent()` call needs none either. Back each needed line with a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.

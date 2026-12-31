@@ -243,6 +243,7 @@ LOAD_STAND_IN = (
     "mock.patch.object(guard_load_brake, 'read_load_per_cpu', lambda: float(os.environ.get('CHEAP_LOAD', '0.5'))).start()\n"
     "mock.patch.object(guard_load_brake, 'cpu_limit', lambda platform=None, mode=None: 4.0).start()\n"  # the darwin Busy row, on every platform
     "mock.patch.object(guard_load_brake, '_read_memory_critical', lambda: os.environ.get('CHEAP_MEMORY_CRITICAL') == '1').start()\n"
+    "mock.patch.object(guard_load_brake, '_read_compressed_share', lambda: None, create=True).start()\n"
 )  # the load a --diff run reads: CHEAP_LOAD per CPU (quiet unless a case sets it), and one limit on every platform
 CPU_DISK_STAND_IN = (
     "import os, runpy, sys\n"

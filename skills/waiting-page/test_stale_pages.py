@@ -2491,6 +2491,54 @@ def output_lines(out):
     return [line for line in out.splitlines() if line.strip()]
 
 
+PLAIN_PICK_NOTE = "I like A but explain why"  # a written note on a plain pick
+
+
+def fan_out_lines(out):
+    """The lines that tell the session how to hand the written notes to agents."""
+    return [line for line in output_lines(out) if "Workflow" in line]
+
+
+def but_fan_out(out):
+    """The output lines without the fan-out line, for a case about the other lines."""
+    return [line for line in output_lines(out) if line not in fan_out_lines(out)]
+
+
+def noted_picks(numbers, note=PLAIN_PICK_NOTE):
+    """(items, answers): one open item and one pick answer with `note` for each item number."""
+    items = [item_entry("item-%d" % n, "open", n=n, owner="ops") for n in numbers]
+    answers = [pick_answer_entry("item-%d" % n, EARLY) for n in numbers]
+    for answer, n in zip(answers, numbers):
+        answer["data"].update(n=n, note=note)
+    return items, answers
+
+
+MESSAGE_AT = "2026-11-05T02:50:00Z"  # a follow-up message sent after the answer's `at`, EARLY
+
+
+def followup_picks(numbers, note, text=PLAIN_PICK_NOTE):
+    """(items, answers) as noted_picks, each answer a follow-up with one message of `text`, sent at MESSAGE_AT."""
+    items, answers = noted_picks(numbers, note=note)
+    for answer in answers:
+        answer["data"].update(followup=True, messages=[{"text": text, "at": MESSAGE_AT}])
+    return items, answers
+
+
+REPLIED_EARLIER = "2026-11-05T02:45:00Z"  # a reply after EARLY and before MESSAGE_AT
+
+
+def settled_picks():
+    """(items, answers, receipts) of noted answers the writer owes nothing: two closed items, one with a reply and one without,
+    and an open item whose reply is as new as the last message, with an older receipt."""
+    replied_items, replied = noted_picks((901,))
+    silent_items, silent = noted_picks((902,))
+    open_items, told = followup_picks((903,), PLAIN_PICK_NOTE)
+    replied_items[0]["data"].update(status="closed", reply="Because.", replied=LATER_REPLY)
+    silent_items[0]["data"].update(status="closed")
+    open_items[0]["data"].update(reply="Because.", replied=MESSAGE_AT)
+    return replied_items + silent_items + open_items, replied + silent + told, [receipt_entry("item-903", read=EARLY)]
+
+
 class FolderCase(unittest.TestCase):
     """A folder of saved store files, one folder per case. The store modes share this base: the run-folder temp, the file writer, the unknown check and the tree."""
     FOLDER = "folder"
@@ -2812,7 +2860,7 @@ FU_ANSWER = "2026-12-13T12:00:00Z"  # a follow-up pick, and its first message
 FU_SECOND = "2026-12-13T12:40:00Z"  # the owner's second message on the same follow-up
 FU_READ = "2026-12-13T12:50:00Z"  # the writer's reply, and its receipt's read, after both messages
 FU_WAKE = "2026-12-13T13:00:00Z"  # the writer's previous wake, after the reply
-UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|notify-step-lane \S+ \(|notify-lane \S+ \(|answer-undelivered \S+ \(|unread: clean$|unknown: |note: ")  # the mode's own line shapes; notify-lane matches too, so a run that prints the old name reaches the rename check, not the shape check
+UNREAD_LINE = re.compile(r"answer-unread \S+ \(|answer-needs-reply \S+ \(|lane-missing \S+ \(|notify-step-lane \S+ \(|notify-lane \S+ \(|answer-undelivered \S+ \(|unread: clean$|unknown: |note: |(?=.*\bWorkflow\b)(?=.*\bagents?\b)")  # the mode's own line shapes; notify-lane matches too, so a run that prints the old name reaches the rename check, not the shape check
 
 
 def good_files(meta=None):
@@ -3070,6 +3118,107 @@ class UnreadStale(FolderCase):
         rc, out = self.run_unread()
         expected = [unread_line("item-%03d" % i, i, "ops", EARLY) for i in range(count) if i % 3]
         self.assertEqual((rc, output_lines(out)), (1, expected), "a full store did not list each unread answer, in order: " + out[:300])
+
+    def assert_fan_out(self, out, numbers):
+        """One fan-out line: it gives the count of noted answers and each item number."""
+        lines = fan_out_lines(out)
+        self.assertEqual(len(lines), 1, "want one fan-out line for %d noted answers: %s" % (len(numbers), out))
+        self.assertRegex(lines[0], r"\bagents?\b", "the fan-out line does not say agent")
+        for n in list(numbers) + [len(numbers)]:
+            self.assertRegex(lines[0], r"\b%d\b" % n, "the fan-out line does not give %d" % n)
+
+    def test_unread_written_notes_print_one_fan_out_line(self):
+        for count in (1, 3, 4, 40):  # 40 is a count no wording of the rule holds
+            with self.subTest(notes=count):
+                numbers = range(201, 201 + count)
+                items, answers = noted_picks(numbers)
+                self.clear_store()
+                self.store(items=items, answers=answers)
+                rc, out = self.run_unread()
+                self.assert_fan_out(out, numbers)
+                self.assertEqual((rc, but_fan_out(out)),
+                                 (1, [unread_line("item-%d" % n, n, "ops", EARLY) for n in numbers]),
+                                 "the fan-out line changed the other lines or the exit code: " + out)
+
+    def test_the_fan_out_line_names_only_unread_answers_with_a_written_note(self):
+        items, answers = noted_picks((301, 302, 303, 304, 305))
+        answers[1]["data"]["note"] = ""  # a pick with no note
+        answers[3]["data"]["act"] = "close"  # "That answers it": carries_note says no note
+        self.store(items=items, answers=answers, receipts=[receipt_entry("item-303", read=EARLY)])
+        _rc, out = self.run_unread()
+        self.assert_fan_out(out, (301, 305))
+        for n in (302, 303, 304):
+            self.assertNotRegex(fan_out_lines(out)[0], r"\b%d\b" % n, "the fan-out line names an item with no unread note")
+
+    def test_a_noted_answer_newer_than_woke_prints_the_fan_out_line(self):
+        # The save that wakes the writer of an unmoved repo is newer than its `woke`.
+        items, answers = noted_picks((601,))
+        answers[0]["data"]["at"] = "2026-11-05T13:20:00Z"  # after WOKE
+        self.store(items=items, answers=answers)
+        _rc, out = self.run_unread()
+        self.assert_fan_out(out, (601,))
+
+    def test_a_new_follow_up_message_on_a_read_answer_prints_the_fan_out_line(self):
+        items, answers = followup_picks((701,), PLAIN_PICK_NOTE)
+        self.store(items=items, answers=answers, receipts=[receipt_entry("item-701", read=EARLY)])  # read before the message
+        _rc, out = self.run_unread()
+        self.assert_fan_out(out, (701,))
+
+    def test_a_note_held_only_in_messages_prints_the_fan_out_line(self):
+        items, answers = followup_picks((702,), "")
+        self.store(items=items, answers=answers)
+        _rc, out = self.run_unread()
+        self.assert_fan_out(out, (702,))
+
+    def assert_settled_is_silent(self, n):
+        """The settled answer of item `n` (settled_picks), alone in the store, prints no fan-out line."""
+        items, answers, receipts = ([r for r in rows if r["id"] == "item-%d" % n] for rows in settled_picks())
+        self.store(items=items, answers=answers, receipts=receipts)
+        _rc, out = self.run_unread()
+        self.assertEqual(fan_out_lines(out), [], "a settled note was counted: " + out)
+
+    def test_a_note_on_a_closed_item_with_a_reply_is_not_counted(self):
+        self.assert_settled_is_silent(901)
+
+    def test_a_note_on_a_closed_item_with_no_reply_is_not_counted(self):
+        self.assert_settled_is_silent(902)
+
+    def test_a_note_replied_to_at_its_last_message_is_not_counted(self):
+        self.assert_settled_is_silent(903)
+
+    def test_a_follow_up_message_newer_than_the_reply_is_counted(self):
+        for n, status in ((904, "closed"), (905, "open")):
+            with self.subTest(status):
+                items, answers = followup_picks((n,), PLAIN_PICK_NOTE)
+                items[0]["data"].update(status=status, reply="Because.", replied=REPLIED_EARLIER)
+                self.clear_store()
+                self.store(items=items, answers=answers, receipts=[receipt_entry("item-%d" % n, read=EARLY)])
+                _rc, out = self.run_unread()
+                self.assert_fan_out(out, (n,))
+
+    def test_no_unread_written_note_prints_no_fan_out_line(self):
+        items, answers = noted_picks((401, 402), note="")
+        noted_items, noted = noted_picks((403,))
+        told_items, told = followup_picks((404,), PLAIN_PICK_NOTE)
+        blank_items, blank = followup_picks((405,), "", text=" ")
+        closed_items, closed = followup_picks((406,), "")
+        closed[0]["data"]["act"] = "close"
+        for why, store, code in (("pick-only answers", {"items": items, "answers": answers}, 1),
+                                 ("a read noted answer", {"items": noted_items, "answers": noted,
+                                                          "receipts": [receipt_entry("item-403", read=EARLY)]}, 0),
+                                 ("a read noted answer newer than woke", {"items": noted_items, "answers": [dict(noted[0], data=dict(noted[0]["data"], at=LATE))],
+                                                                          "receipts": [receipt_entry("item-403", read=LATE)]}, 0),
+                                 ("a follow-up read after its message", {"items": told_items, "answers": told,
+                                                                         "receipts": [receipt_entry("item-404", read=MESSAGE_AT)]}, None),
+                                 ("a follow-up with blank words", {"items": blank_items, "answers": blank}, None),
+                                 ("a follow-up closed by That answers it", {"items": closed_items, "answers": closed}, None),
+                                 ("an empty store", {}, 0)):
+            with self.subTest(why):
+                self.clear_store()
+                self.store(**store)
+                rc, out = self.run_unread()
+                # None: the other lines of that store, and so its exit code, are not this case's subject
+                self.assertEqual((rc if code is not None else None, fan_out_lines(out)), (code, []), "%s printed a fan-out line: %s" % (why, out))
 
     def test_an_empty_store_is_clean(self):
         self.store()
@@ -3520,7 +3669,7 @@ class UnreadStale(FolderCase):
             self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops", waits=WAITS, reply="Red, not grey.", replied=LATER_REPLY)],
                        answers=[none_answer_entry("colour-pick", EARLY, "Which shade?")])
             rc, out = self.run_unread()
-            self.assertEqual((rc, output_lines(out)), (1, [unread_line("colour-pick", 143, "ops", EARLY), needs_reply_line("colour-pick", 143, "ops", EARLY)]),
+            self.assertEqual((rc, but_fan_out(out)), (1, [unread_line("colour-pick", 143, "ops", EARLY), needs_reply_line("colour-pick", 143, "ops", EARLY)]),
                              "a none question on an item that waits was cleared by a reply newer than the answer: " + out)
         with self.subTest(case="full store"):  # a full page of waiting items, each with a newer reply and a none question: each one is listed
             count = 120
@@ -3530,7 +3679,7 @@ class UnreadStale(FolderCase):
             rc, out = self.run_unread()
             expected = [line for i in range(count)
                         for line in (unread_line("item-%03d" % i, i + 1, "ops", EARLY), needs_reply_line("item-%03d" % i, i + 1, "ops", EARLY))]
-            self.assertEqual((rc, output_lines(out)), (1, expected), "a full store of waiting items with a newer reply did not list each none question, in order: " + out[:300])
+            self.assertEqual((rc, but_fan_out(out)), (1, expected), "a full store of waiting items with a newer reply did not list each none question, in order: " + out[:300])
 
     def test_a_none_question_on_an_item_that_waits_is_cleared_only_by_a_receipt_read_at_or_after_the_answer(self):
         with self.subTest(case="receipt read at the answer's time"):  # `read` at `at` clears the line, so the comparison is inclusive
@@ -3543,7 +3692,7 @@ class UnreadStale(FolderCase):
             self.store(items=[item_entry("colour-pick", "open", n=143, owner="ops", waits=WAITS, reply="Red, not grey.", replied=LATER_REPLY)],
                        answers=[none_answer_entry("colour-pick", EARLY, "Which shade?")], receipts=[receipt_entry("colour-pick", read="2026-11-05T02:00:00Z")])
             rc, out = self.run_unread()
-            self.assertEqual((rc, output_lines(out)), (1, [unread_line("colour-pick", 143, "ops", EARLY), needs_reply_line("colour-pick", 143, "ops", EARLY)]),
+            self.assertEqual((rc, but_fan_out(out)), (1, [unread_line("colour-pick", 143, "ops", EARLY), needs_reply_line("colour-pick", 143, "ops", EARLY)]),
                              "a receipt read before the answer cleared a none question on an item that waits: " + out)
         with self.subTest(case="full store"):  # a full page of waiting items, each with a receipt read at its answer: none is listed
             count = 120
@@ -3568,7 +3717,7 @@ class UnreadStale(FolderCase):
             rc, out = self.run_unread(env=self.step_env({STEP_ID: lane_step(LANE_B)}))
             self.assertEqual(rc, 1, "exit %d, want 1: %s" % (rc, out))
             self.assert_no_old_notify(out)
-            self.assertCountEqual(output_lines(out), [unread_line("colour-pick", 143, "triage", EARLY), notify_line(LANE_B, "colour-pick")],
+            self.assertCountEqual(but_fan_out(out), [unread_line("colour-pick", 143, "triage", EARLY), notify_line(LANE_B, "colour-pick")],
                                   "the answer on a laned step did not name its lane beside its plain line: " + out)
             self.assertNotIn(NOTE, out, "the run printed the answer's note: " + out)
         with self.subTest(case="a full store, every third item on a laned step"):
@@ -6106,6 +6255,45 @@ class StoreRun(FolderCase):
             os.environ.pop(FOUND_ENV, None)
             _code, _out, starts, error = self.run_main("--store", self.folder)
         self.assertEqual((starts, error), ([], ""), "a store run with no wait and no step folder started a process")
+
+    def test_a_store_run_prints_one_fan_out_line_until_the_notes_are_read(self):
+        numbers = (501, 502, 503, 504)
+        items, answers = noted_picks(numbers)
+        docs = {"items": {r["id"]: r["data"] for r in items}, "answers": {r["id"]: r["data"] for r in answers}}
+        self.write_waiting(docs)
+        r = self.store_run()
+        lines = fan_out_lines(r.stdout)
+        self.assertEqual(len(lines), 1, "want one fan-out line: " + r.stdout + r.stderr)
+        self.assertRegex(lines[0], r"\bagents?\b", "the fan-out line does not say agent")
+        for n in numbers + (len(numbers),):
+            self.assertRegex(lines[0], r"\b%d\b" % n, "the fan-out line does not give %d" % n)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        for r_id in docs["answers"]:
+            self.put("receipts", r_id, json.dumps({"read": EARLY}))
+        r = self.store_run()
+        self.assertEqual(fan_out_lines(r.stdout), [], "read answers printed a fan-out line: " + r.stdout)
+
+    def test_a_store_run_counts_the_notes_held_in_follow_up_messages(self):
+        told_items, told = followup_picks((801,), PLAIN_PICK_NOTE)  # read before its message
+        new_items, new = followup_picks((802,), "")  # never read, its note only in messages
+        docs = {"items": {r["id"]: r["data"] for r in told_items + new_items}, "answers": {r["id"]: r["data"] for r in told + new},
+                "receipts": {"item-801": {"read": EARLY}}}
+        self.write_waiting(docs)
+        r = self.store_run()
+        lines = fan_out_lines(r.stdout)
+        self.assertEqual(len(lines), 1, "want one fan-out line: " + r.stdout + r.stderr)
+        for part in (r"\b2 unread\b", r"\b801\b", r"\b802\b"):
+            self.assertRegex(lines[0], part, "the fan-out line does not count both follow-up notes")
+
+    def test_a_store_run_counts_no_settled_note(self):
+        items, answers, receipts = settled_picks()
+        live_items, live = noted_picks((906,))
+        self.write_waiting({name: {r["id"]: r["data"] for r in rows} for name, rows in
+                            (("items", items + live_items), ("answers", answers + live), ("receipts", receipts))})
+        r = self.store_run()
+        lines = fan_out_lines(r.stdout)
+        self.assertEqual(len(lines), 1, "want one fan-out line: " + r.stdout + r.stderr)
+        self.assertRegex(lines[0], r"\b1 unread\b.*\b906\b", "the fan-out line counts a settled note")
 
     def test_a_woke_in_meta_page_hides_no_answer(self):
         docs = {"items": {"q": {"n": 3, "kind": "decision", "status": "open", "owner": "triage"}},

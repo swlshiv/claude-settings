@@ -23,7 +23,7 @@ shards, simulators on a GitHub Mac, screenshots for a session with no Mac, and s
 | Swift language mode | 6.0 in the project, and `swift-tools-version` 6 or later in each package, with no language mode 5. | `swift 6` |
 | Lowest iOS | iOS 26, unless a phone that must run the app is older. Write the reason in the repo either way. | by hand |
 | Fast checks on every PR | CI pins the macOS image by the SDK the apps need. Today that is `macos-26` (or a larger runner of it), which holds the iOS 26.5 SDK. It runs the package tests and compiles every app on each pull request. It skips drafts and docs-only changes. A newer SDK may be on a preview image, labelled `xcode-<N>` (`ci.md`); the repo writes the SDK beside the label. An app that needs a newer SDK than any image holds adds `tools/ios-ci-exemption.json`, `{"sdk": "...", "reason": "..."}` (both non-empty strings, tracked in git), and compiles on the Mac through `make native-check`. The form waives the app compile only: the package tests and a pull-request workflow stay required on every PR, and `ci runner` stays a gap with no macOS workflow. The probe grades `ci checks` `pass` with `exempt: <sdk>` when it used the waiver. A broken, untracked or unreadable form is a gap. | `ci runner`, `ci checks` |
-| Slow tests (UI, full suite) | Once per batch, through `make native-check`, on the Mac or a GitHub Mac (decision `iphone-runs-in-two-places`). Its UI tests run through the shared `sim-test`, and not on a pull request's CI. A GitHub Mac run posts no `native-check` status yet. A GitHub Mac runs the full suite at a milestone (decision `swift-tests-at-milestones`). `sim-test` passes `-collect-test-diagnostics never`, so a failed test starts no diagnose. | `slow tests`, `test diagnostics` |
+| Slow tests (UI, full suite) | Once per batch, through `make native-check`, on the Mac or a GitHub Mac (decision `iphone-runs-in-two-places`). Its UI tests run through the shared `sim-test`, and not on a pull request's CI. A repo that asks for the `native-check` status takes it from either place (`ci.md`). A GitHub Mac runs the full suite at a milestone (decision `swift-tests-at-milestones`). `sim-test` passes `-collect-test-diagnostics never`, so a failed test starts no diagnose. | `slow tests`, `test diagnostics` |
 | Colours and spacing | One `tokens/tokens.json` per app. The Swift is generated from it, never typed by hand, and CI checks that it is current. | by hand |
 | Test style | Swift Testing for new tests, XCTest for UI tests. Old tests are not rewritten in bulk: an old test is updated only when a change has to edit it. | by hand |
 
@@ -43,7 +43,7 @@ this repo (the `compliance-check` skill runs it). The hand row `ios-by-hand` of 
 | `phone` | `ios-ship install`: a Release build on the phone | Mac |
 | `testflight` | `ios-ship testflight`: archive and upload; `--export-only [--method debugging\|release-testing]` exports an .ipa | Mac |
 
-No run on a GitHub Mac posts a `native-check` status yet: where a repo's gate asks for it, only the Mac run counts.
+A pass on either counts: `native-check-post` posts the `native-check` status (`ci.md`, "What runs where").
 
 To install from CI with no Mac beside the phone, a repo's workflow calls `actions/phone-install` of this repo, pinned
 at `@stable`, on a Linux job. A Mac job first builds the .ipa (`testflight --export-only --method release-testing`). The
@@ -213,8 +213,8 @@ It also writes one UI test, `tokens/tokens.json` with its generator and the gene
 the CI workflows (`ios.yml` and `iphone.yml`) and the `tools/ios-ship.json` entry. Then:
 
 1. Run `compile-queue run -- make native-check` on the Mac, or start the `iphone` workflow (by hand, or with the label
-   `iphone-ci`) to run it on a GitHub Mac (decision `iphone-runs-in-two-places`). That run posts no `native-check`
-   status yet.
+   `iphone-ci`) to run it on a GitHub Mac (decision `iphone-runs-in-two-places`). A pass there posts the `native-check`
+   status on the head. On the Mac, commit and push first: else the checks can pass with no status posted.
 2. Add a 1024 px icon to `native/Tally/Assets.xcassets/AppIcon.appiconset`. App Store Connect
    refuses an app with no icon.
 3. Register the bundle ID on the Apple team, then run `make phone`.

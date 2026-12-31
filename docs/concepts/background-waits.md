@@ -7,6 +7,7 @@ Background-waits covers how a session starts, watches, waits on or stops a backg
 - record: stall-watch
 - record: background-needs-end-note
 - record: fg-bash-while-bg
+- record: long-jobs-run-in-agents
 - record: agents-wait-with-monitor
 - record: ci-wait-reads-run-status
 - record: ci-wait-cap-guard

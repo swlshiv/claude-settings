@@ -2,7 +2,7 @@
 
 ## The ruling
 
-A recovery control exists for the moment its own precondition is false. Make it depend on that same state, and
+A recovery control exists for the moment its own precondition is false. If you make it depend on that same state,
 the guard refuses it exactly when it is needed. CLAUDE.md states the rule. Two behaviors in this repo
 already follow it:
 
@@ -13,8 +13,8 @@ already follow it:
   read that exits 0. Exit 1 (local `main` holds a commit that `origin/main` lacks), exit 128 (no local `main` or no
   `origin/main`) and a read that did not run keep main's verdict, the refusal. Lane orchestrator ruling (process-only):
   a failed read keeps today's verdict. Any other `-C` or `-B` name stays refused.
-- **The clone is not frozen.** Rule 7 freezes `hooks`, `lint`, `agents` and `state` under the config
-  directory, and the live pinned checkout `<clone>-live` and the stamped worktree
+- **The clone is not frozen.** Rule 7 freezes these: `hooks`, `lint`, `agents` and `state` under the config
+  directory; the live pinned checkout `<clone>-live`; and the stamped worktree
   `<clone>-live-<12 hex>` that the pin link points at now. An older stamped worktree stays writable, so
   the install can move it aside. A pin counts only when a clone sits beside it (merge-reinstalls-from-main,
   ruling 1). `cp` may copy a frozen file OUT to a path outside the frozen set, since that only reads it.

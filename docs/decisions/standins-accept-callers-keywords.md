@@ -14,7 +14,7 @@ Harm: one CI run of the merge jobs (13,404 job-seconds on a like run), and a ret
 
 What it does: `check_standins` in `lint/check_standin_signatures.py` reads each paired test and product file with the Python `ast` module. It reports a stand-in that does not accept a keyword, or a positional count, that the product passes to the patched name. A stand-in with `**kwargs` accepts every keyword. Remedy on a finding: build the stand-in through the file's helper, or give it `**kwargs`.
 
-It also reports a stand-in parameter with no default that a product call does not pass. One such call is enough. A call with `*args` or `**kwargs` is not read for this. A function that no product call names plainly gives no such finding. Remedy on this finding: give the parameter a default. On 2026-12-23, `hooks/lease.py` stopped passing `timeout` to `_git`, and stand-ins in `hooks/test_lease.py` that still required it raised TypeError in CI's full suite.
+It also reports a stand-in parameter with no default that a product call does not pass. One such call is enough. A call with `*args` or `**kwargs` is not read for this. When no product call names a function plainly, that function gives no such finding. Remedy on this finding: give the parameter a default. On 2026-12-23, `hooks/lease.py` stopped passing `timeout` to `_git`, and stand-ins in `hooks/test_lease.py` that still required it raised TypeError in CI's full suite.
 
 Not judged: a form it cannot judge is counted in one `N stand-ins not judged` line, never skipped in silence. Those forms are starred targets, string targets, `patch.multiple`, `new_callable`, `**kwargs` dicts, plain assignment, and `setattr`.
 

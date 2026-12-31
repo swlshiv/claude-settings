@@ -2052,7 +2052,7 @@ add("writing rule: every type gets the rule's live sentence", "custom", fn=writi
 
 
 def writing_cost_check():
-    """The writing line reads CLAUDE.md once, starts no process and writes no file (decision restated-text-follows-home)."""
+    """The writing line reads CLAUDE.md once and starts no process (decision restated-text-follows-home)."""
     code = ("import subprocess, sys; sys.path[:0] = [%r, %r]; import guard_pointer, rule_audit\n"
             "seen, real = [], rule_audit.read\n"
             "def read(path): seen.append(path); return real(path)\n"

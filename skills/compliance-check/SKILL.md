@@ -67,8 +67,8 @@ Some groups read the tree, not a rule prefix. Each comes after the rule groups:
 - `Facts`: each `Facts:` line in the child's records, read against GitHub (`probes.md`, Facts).
 - `Test-pick`: the `ci-hygiene` test-pick check on the child, which runs the child's own `select` (`probes.md`,
   Test pick). A repo it cannot grade is `unknown`.
-- `Fixed-wait`: each file with a fixed sleep, a wall-clock assert, a test retry or a UI wait with its own bound, of
-  all the child's files that `lint/find_time_pinned.py` reads (`probes.md`, Verification). A warning only: `strict` counts none of it.
+- `Fixed-wait`: of all the child's files that `lint/find_time_pinned.py` reads, each file with a fixed sleep, a
+  wall-clock assert, a test retry or a UI wait with its own bound (`probes.md`, Verification). A warning only: `strict` counts none of it.
 - `Tool versions`: the tool versions the child states, against what its CI sets (`probes.md`, Tool versions).
 - `Caution`: listing only, for the owner to prune. It has no grade, so it goes in the report and never into `scorecard`. Run `python3 <parent>/lint/layout.py caution <child>`
   and print the level it resolves. Then list each rule in the child's `CLAUDE.md` and `.claude/rules/` that
@@ -155,18 +155,18 @@ one `warning: hand: <id>: ...` line and counts as neither a miss nor an unknown:
 
 The `waiter-loops` reading cites every line with `sleep` in the child's files that `WAITER_FILES` names
 (`lint/compliance_probes.py`), tests and the scorecard aside. A loop that runs for the life of a service
-that the repo ships is no waiter: the reading also cites the file that starts it as a service. A loop that ends when an
-awaited condition holds is a waiter, in a service too. With no such file, the service exception does not apply.
+that the repo ships is no waiter: the reading also cites the file that starts it as a service. With no such file, the
+service exception does not apply. A loop that ends when an awaited condition holds is a waiter, in a service too.
 A reading is stale, and unknown, when a file that its row's `reads:` holds, or that the reading cites, changed since
-`child`, the scorecard aside. A row with no `reads:` is stale after any change. It is also stale when the row's text
-changed since `parent` and some change did not raise `w`. Strict names each row to read again.
+`child`, the scorecard aside. A row with no `reads:` is stale after any change. A reading is also stale when the row's text
+changed since `parent` and at least one of those changes did not raise `w`. Strict names each row to read again.
 
 To edit a hand row in the parent:
 
 - A new or wider question: change the text and leave `w` alone.
 - Adding or dropping `warn` changes no question, so no reading goes stale.
 - Wording only: raise `w` by one (`w1` first), once per pull request, and only when the pull request changes no question in the row.
-- A new row: its marker takes `warn` (decision `strict-run`, "The owner's rulings"). Add `reads:` only when no file outside it can break the answer, and add a sample path to `SHIPPED_SAMPLES` in `lint/test_compliance_probes.py`. In doubt, leave `reads:` out.
+- A new row: its marker takes `warn` (decision `strict-run`, "The owner's rulings"), and `WARNING_STEPS` in `lint/compliance_probes.py` names the roadmap step that waits for its verdict, as for any new warning check. Add `reads:` only when no file outside it can break the answer, and add a sample path to `SHIPPED_SAMPLES` in `lint/test_compliance_probes.py`. In doubt, leave `reads:` out.
 
 The reviewer of the child's pull request runs strict again on the same head, and reads each hand row again.
 
@@ -180,7 +180,7 @@ One line per group, in the order of step 2, then Layout, Design, Copies, iOS, Ex
 
 Each finding cites a file or a command result. A group with mixed probes takes its worst
 known score, and lists each unknown probe after it. Layout, Design, iOS, Excel, Words, Supersede, CI, Test-pick, Tool versions and Facts list each item under the
-group line, with its own grade, so one score never hides a finding. A child with no extras file, or one without `"rolled-out": true`,
+group line, with its own grade, so one score never hides a finding. A child with no extras file, or with an extras file without `"rolled-out": true`,
 scores Layout `not rolled out`, not `out`, and its preview lines feed the roll-out lane. Under the group lines, name each parent rule
 that no probe and no mechanism covers.
 
@@ -191,8 +191,8 @@ Group, Score, Gold standard, Gap, Source. Gold standard is `in shape`.
 Write each item line after its group line. An indented item line, `- <item>: <grade> - <finding> (<source>)`, becomes its own row
 after the group row above it. Its grade is the one the probe prints, such as pass, gap, partial, known gap, unknown or n/a, not a group score. An indented line with no grade
 becomes a row scored `finding`. Raw probe output works too: each probe prints its group line first, then its
-item lines. The script keeps every other line, and every item line above the first group line, under
-Notes and drops none.
+item lines. The script keeps under Notes every other line, and every item line above the first group line.
+It drops none.
 
 ## 5. Plan
 

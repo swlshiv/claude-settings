@@ -41,6 +41,8 @@ on a picture taken with the app not running, on a picture byte-identical to the 
 two screens whose pictures are byte-identical in one pose and theme, when the Duo's outer screen shows the app neither
 after its first close nor after a second one, and when a simulator cannot be put back. It judges nothing else: the session opens the pictures
 and gives a verdict per screen. The `timed:` line prints the median of whole pictures, to their last take.
+As it goes, it says one line when each picture's takes end (name, takes, seconds) and one naming each command, the build
+included, that ran over SLOW seconds, once that command ends.
 INT, TERM and HUP go to the running child, and screen-check waits for that child's clean-up.
 
 Before it moves the Duo, a run reads its angle with `"$HINGE" -d <udid> get` (HINGE unset: the hinge duo-fold pins),
@@ -51,7 +53,11 @@ more read only while the size differs),per fold one duo-fold, per picture a term
 screenshots with a sleep between two, and a `launchctl list` (and one openurl for a deep link), and per pose and theme one
 home-screen picture of STILL screenshots. A failed screenshot adds one more. A retake adds a sleep and a screenshot, and a retaken picture of an app one more
 `launchctl list`.
-It writes the pictures and one plan file in the new folder, and no log.
+A command of a device's run that the hang stop ends stops the whole run: no second try, no further picture, no next
+device. The pictures taken stay and the device is put back.
+
+It writes the pictures, one plan file and COMMANDS_LOG in the new folder. Each command of a device's run is printed and
+added to that log before it starts, so a cancelled run still names the running one.
 """
 import argparse
 import hashlib
@@ -83,8 +89,11 @@ ANGLES = {"folded": 0, "half": 90, "open": 180}
 PAUSE = "1"  # seconds between two takes of one picture
 STILL = 3  # takes in a row that are one file, for a picture that holds still
 RETAKES = 10  # of one picture beyond STILL, at most
+SLOW = 30  # seconds; a command that ran longer is named. It stops nothing.
 TEXT_SIZE = "large"  # the text size of every picture; bin/sim-test holds the same name (its TEXT_SIZE)
 TEXT_READS = 5  # reads of the text size back, at most, PAUSE apart
+COMMANDS_LOG = "commands.log"  # in the picture folder
+HUNG_EXIT = 75  # a worker's exit code after a hang: the run starts no further device
 STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3",
               "--cellularBars", "4")  # a fixed clock, so one screen shot twice is one picture
 # The rows at the top of a picture that are the status bar's: 62 pt, the top safe-area inset of a Dynamic Island iPhone,
@@ -98,8 +107,33 @@ class Stop(Exception):
     """A refusal that ends the run, with its one-line reason."""
 
 
+class Hung(Stop):
+    """The hang stop ended a command."""
+
+
+commands_log = None  # the path of COMMANDS_LOG, set by the worker
+
+
 def say(text):
     print("screen-check: %s" % text, file=sys.stderr, flush=True)
+
+
+def record(args):
+    """Say a command and add it to the log before it starts. A log that cannot be written stops no command."""
+    line = " ".join(args)
+    say("+ " + line)
+    if commands_log:
+        try:
+            with open(commands_log, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError as e:
+            say("cannot write %s: %s" % (commands_log, e))
+
+
+def say_slow(args, began):
+    seconds = time.monotonic() - began
+    if seconds > SLOW:
+        say("%s ran %.1f s" % (" ".join(args), seconds))
 
 
 def tool(name):
@@ -166,12 +200,18 @@ def file_name(shot):
 
 
 def command(args, quiet=False):
-    """(exit 0?, stdout) of one command, stopped only on a hang."""
+    """(exit 0?, stdout) of one command, stopped only on a hang, which raises Hung."""
+    record(args)
+    began = time.monotonic()
     try:
         r = _nowindow.run(args, capture_output=True, text=True, hang=_nowindow.hang_seconds_default())
+    except _nowindow.ChildHung as e:
+        raise Hung("%s: %s" % (" ".join(args), e))
     except (OSError, _nowindow.subprocess.SubprocessError) as e:
         say("%s: %s" % (args[0], e))
         return False, ""
+    finally:
+        say_slow(args, began)
     if r.returncode != 0 and not quiet:
         say("%s failed (exit %d): %s" % (" ".join(args), r.returncode, (r.stderr or "").strip()[-400:]))
     return r.returncode == 0, r.stdout or ""
@@ -197,6 +237,7 @@ class Device:
     def __init__(self, udid, app, bundle, out):
         self.udid, self.app, self.bundle, self.out = udid, app, bundle, out
         self.failed = []
+        self.hung = False
         self.appearance = None
         self.angle_before = None
         self.folded_yet = False
@@ -366,8 +407,16 @@ class Device:
             steps.append(("the Duo is not back to %s" % self.angle_before,
                           [tool("duo-fold"), self.udid, self.angle_before]))
         done = set()
-        threads = [threading.Thread(target=lambda state=state, args=args: command(args)[0] and done.add(state))
-                   for state, args in steps]
+
+        def step(state, args):
+            try:
+                if command(args)[0]:
+                    done.add(state)
+            except Hung as e:  # the other steps go on
+                self.hung = True
+                say(str(e))
+
+        threads = [threading.Thread(target=step, args=one) for one in steps]
         for thread in threads:
             thread.start()
         for thread in threads:
@@ -415,6 +464,8 @@ class Device:
             if self.launch(shot["screen"]):
                 takes, running, _ = self.still(file_name(shot), path, display,
                                                lambda empty, now: empty or now == home, of_app=True)
+                seconds, tried = self.timed[-1].split("/")  # `takes` is 0 after a failed screenshot
+                say("%s: %s takes in %s s" % (file_name(shot), tried, seconds))
             if not takes:
                 if os.path.exists(path):
                     os.remove(path)
@@ -446,6 +497,8 @@ def on_signal(signum, _frame):
 
 def worker(plan_path, role):
     """The command `sim-test --hold` runs: it takes the pictures of one device and puts the device back."""
+    global commands_log
+    commands_log = os.path.join(os.path.dirname(plan_path), COMMANDS_LOG)
     udid = os.environ.get("SIM_TEST_UDID")
     if not udid:
         raise Stop("SIM_TEST_UDID is not set: the worker runs under `sim-test --hold`")
@@ -458,12 +511,17 @@ def worker(plan_path, role):
     try:
         device.start(role == "duo")
         device.shoot(shots)
+    except Hung as e:
+        device.hung = True
+        device.failed.append(str(e))
     finally:
         ignore_signals()  # sim-test sends a second TERM; the restore goes on
         device.restore()
         device.say_times(len(shots))  # here, so a run that was stopped or raised says its times too
     for line in device.notes + device.failed:
         say(line)
+    if device.hung:
+        return HUNG_EXIT
     return 1 if device.failed else 0
 
 
@@ -560,9 +618,11 @@ def child(args, **kwargs):
     """The exit code of a child that cleans up after itself. A signal goes on to it, and this waits for it to end:
     subprocess.run would kill it a quarter of a second after a Ctrl-C."""
     received = []
+    began = time.monotonic()
     proc = _nowindow.Popen(args, **kwargs)
     with _nowindow.forward_signals(proc, SIGNALS, grace=None, received=received):  # sim-test bounds its own clean-up
         code = proc.wait()
+    say_slow(args, began)
     if received:
         raise SystemExit(128 + received[0])  # nothing after a signalled child starts
     return code
@@ -585,6 +645,8 @@ def run(root, config, shots):
                           sys.executable, SELF, "--worker", plan_path, "--device", role])
             if code != 0:
                 failed.append("the %s run failed (exit %d)" % (role, code))
+            if code in (HUNG_EXIT, _nowindow.HANG_EXIT):  # the worker's stop, or the hold's on the whole worker
+                break
     failed += judge(out, shots)
     for line in failed:
         say(line)

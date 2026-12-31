@@ -47,7 +47,7 @@ Version 1 to 2 removes the line references (`:26-36`) that version 1 map lines c
 3. **Review.** Run the same command until it is green. Then run
    `node ~/.claude/skills/plain-english-map/scripts/map-picture.mjs` from the repository root and read the page.
    It writes `map.html` in a new folder under the system temp folder and prints the path.
-   Give a path to write there instead. The command refuses a path inside the repository.
+   To write the page somewhere else, give a path. The command refuses a path inside the repository.
    Then run `node ~/.claude/skills/plain-english-map/scripts/map-stale.mjs` to rank the map lines whose file
    changed after the line. Read the worst ones first. It is advice: it always exits 0.
 
@@ -70,8 +70,8 @@ With no match it prints `no map line for <arg>` and exits 1.
   when the file name without `.md` is the id or starts with the id and `-`. A run of digits compares by value: `D7` names `D007-x.md`.
 - **A non-code map line.** A decision record or a debt record (a `.md` file directly in `decisionsDir` or in the debts folder, except `notes.md` and `README.md`) names a file by a backticked token that equals a tracked path exactly.
   A bare name, a prefix or a suffix names nothing. A tracked non-code file that a record names needs a map line under `## Code files`, like a code file (MAP1, still filtered by `mapPaths`).
-  A record, a `docs/map/` page and `map.config.json` need none, and a code file needs no ids. Its decisions line carries the id of each naming decision record: the leading match of `decisionIdPattern` on the record's file name.
-  A record whose file name has no such id adds none. Its debts line is `  - Debts: ` + the slug (the file name without `.md`) of each debt record that names it, in backticks, joined by `, `. A slug that names no debt record fails.
+  A record, a `docs/map/` page and `map.config.json` need none, and a code file needs no ids. The non-code file's decisions line carries the id of each decision record that names it: the leading match of `decisionIdPattern` on the record's file name.
+  A record whose file name has no such id adds none. The non-code file's debts line is `  - Debts: ` + the slug (the file name without `.md`) of each debt record that names it, in backticks, joined by `, `. A slug that names no debt record fails.
   The debts folder is the `debts` kind of `lint/layout.json` in the claude-settings root: no config key sets it. The skill reads the file in its own process and starts no `python3`.
 - **A tested-by line.** Indented under a map line directly in `## Code files`, with no deeper heading between: `  - Tested by: ` + each test path from the repository root in backticks, joined by `, `.
   The line is optional: a map line with no tested-by line passes. MAP11 checks each test the line names.
@@ -100,7 +100,7 @@ With no match it prints `no map line for <arg>` and exits 1.
 - `scripts/map-upgrade.mjs` is the upgrade command, and holds the list of upgrade steps.
 - `scripts/lib/map-config.mjs` reads and checks `map.config.json`. It is the one home of the validator.
 - `scripts/lib/` also holds `decisions.mjs` (which record an id names, which ids a file cites, and which files a record names), `import-reader.mjs`, `lazy-typescript.mjs` and `source-text.mjs`.
-- `scripts/lib/fact-readers.mjs` reads the value of each fact line: JSON, TypeScript and JavaScript by their parsers, Python through `py-facts.py` (one `python3` start for a run), and any other language by a line regex. It also answers MAP11's `loads` read: the files a test imports (no type-only import) and the files a string in its code equals. MAP9 and MAP11 share the one call of a run. Each fails when a reader cannot run: an unknown read is never a pass.
+- `scripts/lib/fact-readers.mjs` reads the value of each fact line: JSON, TypeScript and JavaScript by their parsers, Python through `py-facts.py` (one `python3` start for a run), and any other language by a line regex. It also answers MAP11's `loads` read: the files that a test imports (no type-only import) and the files whose path equals a string in the test's code. MAP9 and MAP11 share the one call of a run. Each fails when a reader cannot run: an unknown read is never a pass.
 - `scripts/lib/lazy-typescript.mjs` loads the `typescript` package from the `node_modules` of claude-settings, which `install.sh` fills with `npm ci`. Through the install link, the host installs nothing. A copy of the skill outside the clone finds no `typescript`: the error says to run the skill from its install link, or to install `typescript` in the host.
 - `assets/page.html` is the page template.
 - `tests/` holds the skill's tests and a small fixture repository. Run `compile-queue run -- node --test` in that folder.

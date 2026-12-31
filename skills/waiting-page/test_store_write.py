@@ -1097,6 +1097,34 @@ class StatusBuild(StoreCase):
         self.assertEqual(self.held_status(LIVE), held, "a failed build replaced the old status file")
         self.assertIn("status.json", done.stdout + done.stderr, "nothing says the status file was not rebuilt")
 
+    UNASKED = "step s-one waits on the owner or a trial, and no open item names it"
+
+    def wait_on_owner(self):
+        """s-one turns to a step blocked on the owner after the status file's build, so the next write builds it again."""
+        self.file_built_now()
+        self.on_record({self.STEP: json.dumps({"id": "s-one", "title": "S one", "status": "blocked",
+                                               "wait": {"who": "owner", "text": "the verdict"}}) + "\n"})
+
+    def real_build_lines(self, writes):
+        done = self.store(writes, branch=self.branch)  # the real roadmap build, not the stub
+        self.assertWrote(done)
+        self.assertEqual(self.held_status(self.branch)["build"].get("stepsTree"), self.steps_tree(),
+                         "scope: the status file was not rebuilt. " + done.stdout + done.stderr)
+        return [line for line in (done.stdout + done.stderr).splitlines() if "waits on the owner or a trial" in line]
+
+    def test_a_write_tells_the_writer_of_a_waiting_step_that_no_open_item_names(self):
+        self.wait_on_owner()
+        self.assertEqual(self.real_build_lines([write("set", "items/item-0003", item(3))]), [self.UNASKED])
+
+    def test_a_waiting_step_is_silent_when_an_item_on_the_branch_names_it(self):
+        self.wait_on_owner()
+        self.on_record({"waiting/items/item-0009.json": export_page.canonical(item(9, home="step s-one"))})
+        self.assertEqual(self.real_build_lines([write("set", "items/item-0003", item(3))]), [])
+
+    def test_a_waiting_step_is_silent_when_the_writes_own_item_names_it(self):
+        self.wait_on_owner()
+        self.assertEqual(self.real_build_lines([write("set", "items/item-0003", item(3, home="step s-one"))]), [])
+
     def test_a_status_file_passed_by_hand_wins_over_the_build(self):
         self.file_built_now()
         self.change_a_step()
@@ -1322,6 +1350,67 @@ class PassOnNoSteps(MailSide):
         said = (done.stdout + done.stderr).splitlines()
         self.assertTrue([line for line in said if line.startswith("note: ") and "no step lane was checked" in line],
                         "nothing says the step lanes went unchecked: %r" % said)
+
+
+class CaptureFanOut(MailSide):
+    """A captured save with a written note says how to hand the note to an agent. A moved repo's writer runs no other check per save."""
+
+    def seed(self):
+        docs = super().seed()
+        for n in (41, 42, 43, 44, 45):
+            docs["items/item-%04d" % n] = item(n)
+        # a noted answer the writer has read: no count takes it
+        docs["answers/item-0045"] = answer(45, GIVEN, choice="a", note="why?")
+        docs["receipts/item-0045"] = {"read": "2026-12-10T00:05:00.000Z"}
+        # noted answers on settled items, none with a receipt that covers it: no count takes them
+        for n, changes in ((46, {"status": "closed", "reply": "Because.", "replied": "2026-12-10T00:05:00.000Z"}),
+                           (47, {"status": "closed"}),
+                           (48, {"reply": "Because.", "replied": "2026-12-10T00:05:00.000Z"})):
+            docs["items/item-%04d" % n] = item(n, **changes)
+            docs["answers/item-%04d" % n] = answer(n, GIVEN, choice="a", note="why?")
+        return docs
+
+    def capture_answer(self, mid, n, body):
+        done = self.take(self.mail(mid, "answer", body, re="item-%04d" % n))
+        self.assertTaken(done, mid)
+        return [line for line in (done.stdout + done.stderr).splitlines() if "Workflow" in line]
+
+    def test_a_captured_noted_answer_prints_one_fan_out_line_once(self):
+        body = answer(41, GIVEN, choice="a", note="I like A but explain why")
+        lines = self.capture_answer("ans-noted", 41, body)
+        self.assertEqual(len(lines), 1, "the capture of a noted answer printed no single fan-out line: %r" % lines)
+        self.assertRegex(lines[0], r"\b41\b", "the fan-out line does not give the item number")
+        self.assertRegex(lines[0], r"\bagents?\b", "the fan-out line does not say agent")
+        self.assertEqual(self.capture_answer("ans-noted-again", 41, body), [], "the same save taken twice printed a second line")
+
+    def test_each_captured_noted_answer_counts_every_unread_note(self):
+        for count, n in enumerate((41, 42, 43, 44), 1):
+            lines = self.capture_answer("ans-%d" % n, n, answer(n, GIVEN, choice="a", note="why?"))
+            self.assertEqual(len(lines), 1, "take %d printed no single fan-out line: %r" % (count, lines))
+        self.assertRegex(lines[0], r"\b4 unread\b", "the fourth take does not count four unread notes")
+        for n in (41, 42, 43, 44):
+            self.assertRegex(lines[0], r"\b%d\b" % n, "the fourth take does not name item %d" % n)
+        self.assertNotRegex(lines[0], r"\b45\b", "the fan-out line names a read answer")
+
+    def test_a_capture_counts_no_settled_note(self):
+        lines = self.capture_answer("ans-live", 41, answer(41, GIVEN, choice="a", note="why?"))
+        self.assertEqual(len(lines), 1, "the capture printed no single fan-out line: %r" % lines)
+        self.assertRegex(lines[0], r"\b1 unread\b.*\b41\b", "the fan-out line counts a settled note")
+
+    def test_a_captured_follow_up_newer_than_the_reply_on_a_closed_item_is_counted(self):
+        body = answer(46, GIVEN, choice="a", note="why?", followup=True,
+                      messages=[{"text": "and this?", "at": "2026-12-10T00:10:00.000Z"}])
+        lines = self.capture_answer("ans-follow", 46, body)
+        self.assertEqual(len(lines), 1, "the follow-up printed no single fan-out line: %r" % lines)
+        self.assertRegex(lines[0], r"\b46\b", "the fan-out line does not name the followed-up item")
+
+    def test_a_captured_answer_with_no_unread_note_prints_no_fan_out_line(self):
+        read = write("set", "receipts/item-0043", {"read": "2026-12-10T00:05:00.000Z"})
+        self.assertWrote(self.store([read]))
+        for why, mid, n, note in (("a pick with no note", "ans-plain", 42, ""), ("a read answer", "ans-read", 43, "why?")):
+            with self.subTest(why):
+                lines = self.capture_answer(mid, n, answer(n, GIVEN, choice="a", note=note))
+                self.assertEqual(lines, [], "%s printed a fan-out line" % why)
 
 
 class Capture(MailSide):

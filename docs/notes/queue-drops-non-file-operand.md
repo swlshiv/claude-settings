@@ -1,0 +1,1 @@
+- queue-drops-non-file-operand: 01:23 CST Dec 31, review of PR 6194: `test_file_run` (`hooks/compile_queue.py`) drops a `-m pytest` or `-m unittest` operand that is no file, so `<test file> <folder>` counts as one file and a busy run is refused, though GitHub does not run the folder; `--collect-only` reads as a test run. `override load-brake` runs it. Seen: 2026-12-31 x1
