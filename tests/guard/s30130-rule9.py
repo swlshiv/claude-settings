@@ -51,7 +51,7 @@ def lane_cost_check(label, body, want_git, want_decision):
 
 lane_cost_check("lane start cost: a non-lane create_session starts no git process",
                 {"tool_name": LANE_TOOL, "session_id": "lane-cost-triage", "cwd": LANE_REPO,
-                 "tool_input": {"prompt": "/effort high", "tags": ["cs-build:triage"]}}, 0, "allow")
+                 "tool_input": {"prompt": NOT_A_LANE + "\n/effort high", "tags": ["cs-build:triage"]}}, 0, "allow")
 lane_cost_check("lane start cost: a Read call starts no git process",
                 {"tool_name": "Read", "session_id": "lane-cost-read", "cwd": LANE_REPO,
                  "tool_input": {"file_path": os.path.join(LANE_REPO, "README.md")}}, 0, "allow")
