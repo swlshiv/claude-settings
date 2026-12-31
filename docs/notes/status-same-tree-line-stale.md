@@ -1,1 +1,1 @@
-- status-same-tree-line-stale: On the Status tab, "No step file has changed since." can stay on screen after a step file changes. The page reads /live only on a tab press or a key save, and that line shows no read time. Seen: 2026-12-31 x1
+- status-same-tree-line-stale: On the Status tab, "No step file has changed since then." can stay on screen after a step file changes. The page reads /live only on a tab press or a key save, and that line shows no read time. Seen: 2026-12-31 x1

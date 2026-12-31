@@ -844,8 +844,10 @@ body.sheet-open { overflow: hidden; }
 .sv .id, .sv .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .sv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
 .readat { font-size: 14px; color: var(--muted); min-width: 0; }
-/* The line about the read time takes its own row under it at every width. */
-.sv-head > .asof { flex-basis: 100%; margin: 0; padding: 0; }
+/* The line about the read time takes its own row under it at every width. It holds its rows while empty, so no box below moves
+   when the live read answers: the longest message needs two rows in a narrow column. */
+.sv-head > .asof { flex-basis: 100%; margin: 0; padding: 0; min-height: 1lh; }
+@container (max-width: 600px) { .sv-head > .asof { min-height: 2lh; } }
 .readat summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
 .readat ul { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 4px; font-size: 13.5px; }
 .readat li { overflow-wrap: anywhere; }
@@ -7624,17 +7626,18 @@ function readAt() {
 }
 
 /* The line under the read time: is Open items as new as the step files? It needs the step tree of the file and of the live read, so
-   it says nothing before that read answers. */
+   its row stays empty until that read answers. */
 function stepsLine() {
-  if (!hosted || !liveGot) return "";
+  if (!hosted) return "";
+  if (!liveGot) return '<p class="asof"></p>';
   const unk = (text) => `<p class="asof unk">${RING} ${text}</p>`;
   const unknown = (why) => unk(`Not known if Open items is current: ${why}.`);
   if (typeof B?.stepsTree !== "string") return unknown("the status file names no step files");
   // A read that failed whole has no time; one that answered without the tree does.
   if (!liveGot.at) return unknown("the live read failed");
   if (!liveGot.tree) return unknown("the live read gave no step files");
+  if (B.stepsTree === liveGot.tree) return '<p class="asof">No step file has changed since then.</p>';
   const built = when(B.builtAt), since = built ? esc(fmt(built.toISOString())) : "the status file's build";
-  if (B.stepsTree === liveGot.tree) return `<p class="asof">No step file has changed since ${since}.</p>`;
   return unk(`Steps changed since ${since}: Open items is older than the step files.`);
 }
 const headHtml = () => readAt() + stepsLine();
