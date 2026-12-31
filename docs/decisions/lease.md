@@ -64,7 +64,7 @@ Owner, card 1414, pick g (21:04 CST Dec 27, 2026): "sounds good, mechanize the p
 - **A plain `lease take`** removes `by: code` from the holder's own lease, so a merge keeps it. It replaces another holder's lease that has the mark. A take of a `step-` name gives back the holder's other leases that have the mark.
 - **Once:** code tries once per checkout and branch, and again after a merge run in the clone drops files or gives a lease back. So a session that gives back its step and then edits on the same branch takes none until such a run.
 
-**Cost.** Git starts for the whole first call, measured on git 2.43 on Dec 31, 2026; no test pins them. A take on an edit: 23, two of them pushes; with three hats and another step held by others, 31. A take on an agent spawn: 10, one push. No step known: 3. Step held by another: 6. A hat held: 5. A repeat edit starts none. An edit, spawn or commit in another repo starts none. A plain take of a `step-` name adds no read; each lease it gives back costs one push. No timer and no long-lived process.
+**Cost.** Git starts for the whole first call, measured on git 2.43 on Dec 31, 2026; `test_the_git_starts_of_a_first_call_stay_within_the_stated_cost` (`hooks/test_guard_edit_lease.py`) pins them. A take on an edit: 23, two of them pushes; with three hats and another step held by others, 31. A take on an agent spawn: 10, one push. No step known: 3. Step held by another: 6. A hat held: 5. A repeat edit starts none. In another repo, this module starts none. Other guard rules still start git on a commit. A plain take of a `step-` name adds no read; each lease it gives back costs one push. No timer and no long-lived process.
 
 ## A merge updates the step lease
 
