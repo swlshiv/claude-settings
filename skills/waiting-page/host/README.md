@@ -11,6 +11,7 @@ Only the program of commit cfa6f660 is deployed, as the test page, with the thre
 - `core.mjs`: `route(request, env, deps)`. `POST /send` checks the device key, then writes the file. `GET /` serves the
   page (page rules below) and `GET /form` a bare send form. Web globals only, so plain node runs it in `core.test.mjs`. Its default export is the Worker entry.
 - `POST /undo` (undo rules below).
+- `POST`, `GET` and `DELETE /file?addr=` (file rules below).
 - `GET /chat`, `GET /threads` and `POST /chat/send`: the chat view (chat view rules below). `chat.html` is its page.
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
 - `GET /live?addr=[&list=&after=]`: the Status tab's live lists (live rules below).
@@ -33,8 +34,9 @@ Only the program of commit cfa6f660 is deployed, as the test page, with the thre
 | `style-src 'unsafe-inline'` | the page's `<style>` and the style attributes it writes |
 | `style-src https://fonts.googleapis.com` | the font stylesheet |
 | `font-src https://fonts.gstatic.com` | the font files |
-| `img-src data:` | the repo's icon |
-| `connect-src 'self'` | `/state`, `/status`, `/live`, `/mail`, `/send`, `/undo` |
+| `img-src data: blob:` | the repo's icon, and a picture of an ask |
+| `media-src blob:` | a video of an ask |
+| `connect-src 'self'` | `/state`, `/status`, `/live`, `/mail`, `/send`, `/undo`, `/file` |
 
 - Objects, framing, `base-uri` and `form-action` are `'none'`. Cite, for the table and this line: core.mjs `servePage`; no test covers objects; core.test.mjs "GET / sends a policy that lets only nonce'd scripts run and keeps the key on this origin, with a new nonce each load".
 
@@ -98,6 +100,16 @@ Only the program of commit cfa6f660 is deployed, as the test page, with the thre
 - A 409 on the DELETE with the mail still open reads it again and deletes once more. A second 409 gets 503. Cite: core.mjs `deleteOpenMail`; core.test.mjs "a 409 on the DELETE with the mail still open is retried once, and the retry gives 200" and "a second 409 on the DELETE gets 503, with no third DELETE". A 404 on the DELETE takes the same path. Cite: core.test.mjs "POST /undo of a mail taken between the read and a DELETE answered 404 gets 409, with no second DELETE", which covers only the re-read that finds the mail in `done/`. No test covers a 404 on the DELETE with the mail still open.
 - A DELETE that was lost in flight, or answered 502 or 504, gets 502 naming the id and saying the undo may have gone through. The same undo again gets 404 when it did. Cite: core.mjs `undo`; core.test.mjs "a DELETE that is answered 502 gets 502 that names the id and says the undo may have gone through".
 - A failed file read gets 502 and no DELETE. Cite: core.mjs `deleteOpenMail`; core.test.mjs "POST /undo whose file read is answered 500 gets 502 and deletes nothing".
+
+## File rules
+
+A file of an ask. Cite: core.mjs `fileRoute`; the `file:` cases of core.test.mjs.
+
+- The device key, then the address, then the id, are checked before any call to GitHub. An id is 40 lowercase hex.
+- `POST /file?addr=` takes the body of GitHub's blob create, `{"content":<base64>,"encoding":"base64"}`, and passes it on unread. It needs a length (411), at most the base64 of `FILE_MAX` and a little (413), and an address that takes sends (403). It writes a blob, a tree with the one path `file`, a commit with no parent and the ref `refs/page-files/<commit>`, and replies `{"id":<commit>}`. A failed step gets 502 and no id.
+- `GET /file?addr=&id=` streams `file` at that commit as `application/octet-stream` with `nosniff`. A mail commit has no such path.
+- `DELETE /file?addr=&id=` removes that ref. It needs an address that takes sends, as an undo does. A ref already gone is a success.
+- `GET /` puts `fileMax` in `hostConfig`. A page with none shows no attach control.
 
 ## Read rules
 
