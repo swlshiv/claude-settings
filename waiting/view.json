@@ -1,15 +1,5 @@
 {
   "answers": {
-    "draft-runs-every-reached-test": {
-      "at": "2026-12-31T04:29:32.257Z",
-      "choice": "a",
-      "followup": true,
-      "item": "draft-runs-every-reached-test",
-      "label": "A: Yes",
-      "n": 1481,
-      "note": "how can i lock this answer in, verify it's working well fora couple of days vs deciding if it needs to be reverted?",
-      "optionId": "yes"
-    },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
       "choice": "none",
@@ -785,10 +775,20 @@
       "about": 1469,
       "answered": "2026-12-31T04:31:00Z",
       "at": "2026-12-31T04:30:40.410Z",
+      "dismissed": "2026-12-31T04:31:30.420Z",
       "id": "ask-myb2fxuii0",
       "read": "2026-12-31T04:31:00Z",
       "reply": "What this is for: the Status tab should list your Claude sessions and what each is doing: working, waiting on you, stopped or failed. Today it cannot see that across your accounts, so it shows only sessions that hold a step or an open pull request.\n\nHow c would work: each session keeps one small note in git. When it starts a turn the note says working. When it ends a turn the note says waiting on you, or done. The tab reads all the notes. So you would open it and see, for example, tools lane: waiting on you since 22:05; CI lane: working.\n\nWhy it needs your yes: your rule lets tracking run only when someone asks for the result. This would run by itself, so it is an exception to that rule.\n\nWhat it costs: two small saves to git per turn. Nothing on each tool call, and no program left running.\n\nWhat can go wrong: a session idle for longer than the days the tab shows drops off it. A session that dies in the middle of a turn would probably still read working until it ages out. It is not built yet, so its real cost is not measured.\n\nYour other choices: a saves on every change of state, which needs a check on every tool call and breaks your rule much harder. b saves nothing, and the tab keeps saying Sessions not read.\n\nI recommend c.",
       "text": "i need more elaboration"
+    },
+    "ask-myb2hmuhl0": {
+      "answered": "2026-12-31T04:33:00Z",
+      "at": "2026-12-31T04:31:59.465Z",
+      "id": "ask-myb2hmuhl0",
+      "re": "ask-myb2fxuii0",
+      "read": "2026-12-31T04:33:00Z",
+      "reply": "A quiet session drops off because each note is filed under the day it was written, and the tab reads only the last few days (how many is not chosen yet). Say it reads 3 days: a session that asked you something 5 days ago is no longer listed, though it is still waiting for you.\n\nA dead session still reads working because the note says working when a turn starts and is changed only when the turn ends. If the session crashes or its computer shuts off in between, nobody writes the ending, so the tab keeps saying working until the note is too old to be read.\n\nNone of this is built, so both are what I expect from the design, and the cost of the two saves per turn is not measured.",
+      "text": "\"What can go wrong: a session idle for longer than the days the tab shows drops off it. A session that dies in the middle of a turn would probably still read working until it ages out. It is not built yet, so its real cost is not measured.\n\" explain this"
     }
   },
   "groups": {
@@ -870,65 +870,6 @@
     }
   },
   "items": {
-    "draft-runs-every-reached-test": {
-      "added": "2026-12-30T20:30:00-06:00",
-      "alone": true,
-      "context": "Goal: fewer pull requests thrown out of the merge queue, with no test dropped.\nProblem (rule): in 17 of 36 real queue breaks the draft had found the failing test and skipped it, so should drafts run it, which your Dec 24 pick leaves to the queue?\nBased on (notes): debt reached-suite-red-in-queue counts 17 of 36 real breaks from Dec 25 to 30.\nBased on (ruling): ruled:own-draft-keeps-edited-tests (2026-12-24), card 1371, a draft run keeps edited tests only; it may be stale, made before the Dec 25 to 30 count.\nBased on (ruling): decisions/draft-until-reviewed (2026-12-13) keeps reached tests that are not edited off drafts.\nDeparts from: main leaves a reached, unedited test to the merge queue \u2014 a draft runs it too, on Linux.\nWaiting on: the wider draft run; the CI speed lane acts next.\nA yes reverses your Dec 24 pick on card 1371.\nDoes something come out elsewhere? Yes, from drafts: an edited test can now run twice on Linux in one draft (128 of the last 400 merges), and the second run is removed whichever you pick.\nThe merge queue keeps its full run, because other changes land in between. Nothing here runs on your computer.\nThe old 4 minute line is gone, because it was a fixed limit: long tests are split over more jobs instead.\nFigures from the CI speed lane, Dec 30, long tests split: with tests reached by changed code and docs, the new jobs end at 14.2 minutes in the middle case and 23.7 for the slowest fifth, at 85 and 142 runner minutes. With code alone: 11.4 and 19.7 minutes, 49 and 118 runner minutes. A whole draft waits 17.8 and 22.4 minutes today (127 drafts). The job times are a floor: they assume even jobs and no set-up time.",
-      "dismissed": "2026-12-31T04:30:44.535Z",
-      "home": "step draft-runs-reached-tests",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-31T04:29:32.257Z",
-        "choice": "a",
-        "followup": true,
-        "note": "how can i lock this answer in, verify it's working well fora couple of days vs deciding if it needs to be reverted?"
-      },
-      "n": 1481,
-      "options": [
-        {
-          "gain": "Breaks like those 17 show on the draft that caused them, before they hold up other pull requests.",
-          "how": "A draft also runs each reached test that no draft job runs yet, except the guard suite, the main merge tool test file and browser tests.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "Each draft uses about 85 more runner minutes in the middle case, and the slowest fifth wait at least 24 minutes against 22 today.",
-          "source": "(measured 2026-12-30, CI speed lane replay: new jobs end 14.2 and 23.7 min; a whole draft today 17.8 and 22.4 min)"
-        },
-        {
-          "gain": "Drafts stay as light as now.",
-          "how": "Drafts stay as they are.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "Those breaks still show first in the merge queue.",
-          "source": "docs/debts/reached-suite-red-in-queue.md"
-        }
-      ],
-      "rank": 16,
-      "rankAt": "2026-12-30T20:30:00-06:00",
-      "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
-      "recommended": "a",
-      "ref": "step draft-runs-reached-tests (replaces card 1456)",
-      "replied": "2026-12-31T04:30:29Z",
-      "reply": "Locked in: your yes is filed as a ruling and the CI speed lane is told to build it, as one pull request so it can be taken out again. To check it: two days after it merges I bring you three figures against today. Reached tests breaking the merge queue: 17 in 6 days today, about 3 a day, so two days with none is a clear sign. Whole draft wait: 17.8 minutes in the middle case, 22.4 for the slowest fifth. Extra runner minutes. Then you say keep or revert.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Drafts run reached tests?",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should a draft pull request also run every test that your change reaches?",
-      "why": "It catches the breaks early and drops no test."
-    },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
       "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): The merge tool does not name a red daily run in this repo (merge/merge_host.py:1106).\nDeparts from: main reads no daily run when the page writer wakes \u2014 it reads the newest one, in place of the note you picked.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
@@ -1391,7 +1332,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T04:29:32.257Z",
+    "lastSend": "2026-12-31T04:32:06.202Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -1405,10 +1346,6 @@
     }
   },
   "receipts": {
-    "draft-runs-every-reached-test": {
-      "filed": "2026-12-31T04:30:29Z",
-      "read": "2026-12-31T04:30:29Z"
-    },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
     },

@@ -1,0 +1,9 @@
+{
+  "answered": "2026-12-31T04:33:00Z",
+  "at": "2026-12-31T04:31:59.465Z",
+  "id": "ask-myb2hmuhl0",
+  "re": "ask-myb2fxuii0",
+  "read": "2026-12-31T04:33:00Z",
+  "reply": "A quiet session drops off because each note is filed under the day it was written, and the tab reads only the last few days (how many is not chosen yet). Say it reads 3 days: a session that asked you something 5 days ago is no longer listed, though it is still waiting for you.\n\nA dead session still reads working because the note says working when a turn starts and is changed only when the turn ends. If the session crashes or its computer shuts off in between, nobody writes the ending, so the tab keeps saying working until the note is too old to be read.\n\nNone of this is built, so both are what I expect from the design, and the cost of the two saves per turn is not measured.",
+  "text": "\"What can go wrong: a session idle for longer than the days the tab shows drops off it. A session that dies in the middle of a turn would probably still read working until it ages out. It is not built yet, so its real cost is not measured.\n\" explain this"
+}
