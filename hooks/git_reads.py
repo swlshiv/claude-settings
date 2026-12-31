@@ -717,6 +717,19 @@ def ref_from_files(top: str, ref: str):
         return None  # an unread file is no answer, never a wrong one
 
 
+def ref_absent(top: str, ref: str) -> bool:
+    """True when the files show that TOP's clone holds no REF. False when it holds one, or only git can tell. No git is
+    spawned."""
+    try:
+        common = _common_dir_from_files(top)
+        keys = None if common is None else _config_keys(os.path.join(common, "config"))
+        if keys is None or "refstorage" in keys or os.path.exists(os.path.join(common, *ref.split("/"))):
+            return False
+        return _ref_from_files(common, ref) is None
+    except Exception:
+        return False
+
+
 def tips_from_files(top: str, ref: str):
     """(the commit of TOP's branch, the commit of REF), read from files alone, or None: a detached or unborn HEAD, no
     REF, or a layout or file that only git can read. No git is spawned."""
