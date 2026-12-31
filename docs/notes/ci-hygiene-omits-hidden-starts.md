@@ -1,0 +1,1 @@
+- ci-hygiene-omits-hidden-starts: `skills/ci-hygiene/SKILL.md` lists "The opt-in templates of that decision" and leaves out hidden-starts, which decision `opt-in-ci-templates-composite` lists. The same gap is on main. Not likely to hit. Seen: 2026-12-30 x1
