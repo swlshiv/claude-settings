@@ -76,6 +76,8 @@ import git_reads  # noqa: E402  the one home of the fetch retry on a ref-lock lo
 import own_session  # noqa: E402  the one reader of a body's session line (hooks/own_session.py), which --own judges by
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import _nowindow  # noqa: E402  the one home of a child start with no console window (hooks/_nowindow.py); merge.py puts hooks/ on sys.path
+sys.path.append(os.path.join(HERE, "..", "skills/roadmap"))
+import step_line  # noqa: E402  the one reader of a body's `Step:` lines (skills/roadmap/step_line.py)
 
 BASE = "origin/main"
 STATES = ("in-ci", "next-in-line", "queued")
@@ -679,8 +681,8 @@ def live_heads(root, members):
 
 
 def own_rows(root, numbers):
-    """The members of --build --own. -> ([the listed numbers, sorted], {number: head sha}, {number: {"act", "base", "ready"}}), "ready" being whether merge.ready_batch_numbers
-    takes it. Raises ReadError, naming every cause, when this session has no id, when the read fails, or when a listed PR is no open PR or its body lacks this session's link
+    """The members of --build --own. -> ([the listed numbers, sorted], {number: head sha}, {number: {"act", "base", "ready", "steps"}}), "ready" being whether merge.ready_batch_numbers
+    takes it and "steps" the body's valid `Step:` lines. Raises ReadError, naming every cause, when this session has no id, when the read fails, or when a listed PR is no open PR or its body lacks this session's link
     (own_session.own_session_link: take_out_refusal lets a local session with no lease through, so it is not used). One refusal ends the whole run: a batch built from part of
     the list is not the list the session asked for."""
     if not own_session.own_body_id():
@@ -701,7 +703,8 @@ def own_rows(root, numbers):
         raise ReadError("; ".join(refused) + "; --own builds nothing")
     ready = set(merge.ready_batch_numbers(rows, pulls))
     acts = {r["number"]: r["act"] for r in rows}
-    state = {n: {"act": acts.get(n), "base": by_number[n]["base"]["ref"], "ready": n in ready} for n in sorted(set(numbers))}
+    state = {n: {"act": acts.get(n), "base": by_number[n]["base"]["ref"], "ready": n in ready,
+                 "steps": step_line.valid(by_number[n].get("body"))} for n in sorted(set(numbers))}
     return sorted(state), {d["number"]: d["head"]["sha"] for d in pulls}, state
 
 
@@ -884,6 +887,9 @@ def build(args, heads, members, own):
     print(f"branch {branch} at {tip}")
     print("integration PR body (the session pushes the branch and opens the draft):")
     print("\n".join(merge.freeze_lines(args.name, {m: heads[m] for m in built}, dropped=sorted(m for m, _detail in left), base=base)))
+    stated = [line for m in built for line in own[m]["steps"]]  # the ready step reads them on the integration PR (decision stalled-steps)
+    if stated:
+        print("\n" + "\n".join(stated))
     return 2 if unknown else 1 if left else 0
 
 

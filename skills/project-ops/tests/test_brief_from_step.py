@@ -512,6 +512,9 @@ class StepFields(BriefCase):
         self.assertIn(TITLE, task, "the step title is not in Task")
         self.assertIn(WHY, task, "the step's why is not in Task")
         self.assertIn(SOURCE, out, "the step's source is not in the brief")
+        # the exact body line the lane writes, with this step's id (decision stalled-steps)
+        for form in ("Step: %s done:" % SLUG, "Step: %s left" % SLUG):
+            self.assertIn(form, out, "the lane brief does not print the line form %r" % form)
 
     def test_files_and_done_check_are_markers_the_tool_does_not_invent(self):
         step = step_doc()
@@ -952,6 +955,21 @@ class TaskBriefs(BriefCase):
                 named = [part.strip() for part in self.not_given(self.typed("reviewer", flag, value)).split(",")]
                 self.assertIn(other, named, "a reviewer brief with only %s does not name %s" % (flag, other))
                 self.assertNotIn(flag[2:], named, "the given %s is named as not given" % flag)
+
+    def test_the_pull_requests_step_lines_reach_its_reviewer_brief(self):
+        """The reviewer compares each `Step:` line of the body with the step (decision stalled-steps), so the brief of a `PR:` line holds them."""
+        module = load_module()
+        import ci_wake  # the one home of a gh read, on the path once the module is loaded
+        lines = ["Step: toast-stays done: the toast case is green", "Step: toast-colour left session: the dark theme"]
+        body = "Why this change.\r\n\r\n%s\r\n\r\n```\r\nStep: fenced done: an example\r\n```\r\n%s" % tuple(lines)
+        for case, pr_body, want in (("two lines", body, lines), ("no body", None, [])):
+            pull = {"head": {"ref": "lane/toast-stays"}, "body": pr_body}
+            with self.subTest(case=case), mock.patch.object(ci_wake, "gh_json", lambda args, *a, **k: [] if any(x.endswith("/files") for x in args) else pull):
+                added, errors = module.start_fill("PR: %s" % PR_NUMBER, "reviewer", None, "o/r")
+                self.assertEqual(errors, [], "control: the pull request was not read: %s" % errors)
+                self.assertIn("Head branch: lane/toast-stays", added, "control: the brief holds no pull request part: %s" % added)
+                got = [line[line.index("Step: "):] for line in added.splitlines() if "Step: " in line and ("fenced" in line or any(x in line for x in lines))]
+                self.assertEqual(got, want, "the reviewer brief does not hold the body's `Step:` lines: %s" % added)
 
     def test_design_reviewer_has_a_labelled_slot_for_each_screen_input(self):
         values = {"screens": "settings-and-home", "mockup": "docs/design/step-9/toast.html",
