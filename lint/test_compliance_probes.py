@@ -11591,6 +11591,7 @@ class WarningSteps(unittest.TestCase):
         self.assertEqual(unmapped_warnings(probes, source, probes.WARNING_GROUPS, hand), [],
                          "these warning checks have no step id in WARNING_STEPS")
         steps = getattr(probes, "WARNING_STEPS", {})
+        # copy-of: lint/compliance_probes.py: the test pins the names as its oracle, so a dropped entry goes red
         for name in ("fixed-wait", "ui-wait", "presses-never-wait", "save-tests", "route-trips", "screen-requests"):
             with self.subTest(name):
                 self.assertRegex(str(steps.get(name)), r"^(trial-%s$|verdict: )" % name)
