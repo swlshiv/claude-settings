@@ -4188,6 +4188,18 @@ class PickGuardTests(unittest.TestCase):
                 out = self.verdict("> **Done** OTHER read it\n" + row)
                 self.assertEqual(out["decision"], "block")
 
+        # A numbered list is a pick as it stands. Each row gets the pick's form checks, not the bare "?" refusal.
+        numbered = [
+            "> **Input Needed**\n> 1. Fold it\n> 2. Add a hook. Which option, 1 or 2?",
+            "> **Input Needed**\n> 1. Fold it\n> 2. Add a hook. Which way: fold or hook?",
+            "> **Input Needed**\n> 1. Option A: fold it\n> 2. Option B: add a hook",
+            "> **Input Needed**\n> 1. A) fold it\n> 2. B) add a hook",
+        ]
+        for row in numbered:
+            with self.subTest(row=row):
+                out = self.verdict("> **Done** OTHER read it\n" + row)
+                self.assertIn("the Input Needed pick has a problem", (out or {}).get("reason", ""), "not read as a pick")
+
     def test_pk_red_page_write_to_another_repo_blocks(self):
         self.assert_pick_blocked(self.PICK + "\n\n" + self.OTHER, calls=[self.page_set(self.OTHER)])
 
