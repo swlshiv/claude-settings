@@ -1,1 +1,0 @@
-- step-line-marked-hits-prose: `skills/roadmap/step_line.py` reads some prose as a marked `Step:` line, so `merge N --ready` can refuse a body whose real line is valid. Named by a review, not met. Seen: 2026-12-31 x1

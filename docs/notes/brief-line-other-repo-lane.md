@@ -1,1 +1,0 @@
-- brief-line-other-repo-lane: `skills/project-ops/scripts/brief_from_step.py` gives a `lane/` branch for another repo's step the wrong `Step:` line; only `Step: none: <id> in <owner>/<repo>` passes there. Named by a review, not met. Seen: 2026-12-31 x1

@@ -1,1 +1,0 @@
-- settle-killed-strands-files: A SIGTERM or SIGKILL between the settle writes and the export commit in `skills/waiting-page/export_page.py` leaves step files and the mark uncommitted, and no line says so. Named by a review, not met. Seen: 2026-12-31 x1

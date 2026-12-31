@@ -1,1 +1,0 @@
-- settle-commits-concurrent-edit: `skills/waiting-page/export_page.py` commits another writer's edit to a just-settled step file when the edit lands during the status build. Named by a review, not met. Seen: 2026-12-31 x1

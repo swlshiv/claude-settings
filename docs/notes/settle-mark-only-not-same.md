@@ -1,1 +1,0 @@
-- settle-mark-only-not-same: An export run that only moves the settle mark prints `steps committed <hash>, not pushed`, not `same`, so the export Stop check can ask for one more export. Named by a review, not met. Seen: 2026-12-31 x1
