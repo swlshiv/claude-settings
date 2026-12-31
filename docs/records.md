@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 4a8f9465d5b18218d2dcd3c8f0691c56706b2fbb
+Built from commit 7fb1062f0ae902a656a493af74fca05f6faad91c
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -75,6 +75,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `building-land-design-or-abandon` | A capability no user can reach is not built. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-memory-is-short-term` | Memory stays on, as short-term notes. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `building-comments-say-why` | Comment only what complex code does and why. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
+| `building-no-unasked-privacy-work` | In a public repo or on my Mac, never raise, propose or add privacy work I did not ask for. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `speak-cite-id-plus-gloss` | Give every id a short plain name the first time it appears, like "D12, short titles for records". | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `speak-one-name-per-thing` | `GLOSSARY.md`, beside this file, gives each workflow thing one name. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
 | `speak-never-explain-in-paragraph` | Never explain a rule in a paragraph. | [`CLAUDE.md`](https://github.com/swlshiv/claude-settings/blob/main/CLAUDE.md) |
@@ -487,7 +488,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `shell-scripts-check-out-lf` | Owner, 10:34 CST Dec 7, 2026 (question 118 on the Sim Manager's list, option g, which keeps `*.cmd` and `*.bat` CRLF; typed in the Sim Manager's chat, relayed word for word; "oh is this only a positive with no negatives? | [`docs/decisions/shell-scripts-check-out-lf.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/shell-scripts-check-out-lf.md) |
 | `stale-cites-at-merge` | The ste-lint CI step refuses a pull request that leaves stale prose of one kind. | [`docs/decisions/stale-cites-at-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stale-cites-at-merge.md) |
 | `stale-cites-whole-tree` | `lint/stale_cites.py --tree [REV]` reads every tracked Markdown file at REV. | [`docs/decisions/stale-cites-whole-tree.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stale-cites-whole-tree.md) |
-| `stalled-steps` | Nobody types a step's `doing` status. | [`docs/decisions/stalled-steps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stalled-steps.md) |
+| `stalled-steps` | How does a roadmap step's shown state stay true? | [`docs/decisions/stalled-steps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/stalled-steps.md) |
 | `start-checks-after-call` | Every started session runs two checks on itself. | [`docs/decisions/start-checks-after-call.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-checks-after-call.md) |
 | `start-lane-mod` | Owner ruling, 16:41 CST Dec 10, 2026 (ruling `own-4481-start-lane-open-to-any-session`), typed in chat to the remote-control-start lane. | [`docs/decisions/start-lane-mod.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-lane-mod.md) |
 | `start-session-not-pretooluse` | Owner, typed in the triage chat 00:12 CST Nov 14, 2026 (ruling `own-809-reopen-hook-card`, item 809 reopened): "Reopen 809." No PreToolUse matcher in `settings.json` lists `mcp__ccd_session__start_session`, and none is a regex or `*` that matches it. | [`docs/decisions/start-session-not-pretooluse.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/decisions/start-session-not-pretooluse.md) |
@@ -1064,6 +1065,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `shared-test-picker` | One shared test picker for every repo | [`docs/plans/shared-test-picker.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/shared-test-picker.md) |
 | `status-tab-live` | Plan: the hosted Status tab reads live work | [`docs/plans/status-tab-live.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/status-tab-live.md) |
 | `step-lease-readers` | Plan: find a session by lease or branch, not by tag | [`docs/plans/step-lease-readers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/step-lease-readers.md) |
+| `steps-say-what-is-left` | Each pull request says done or what is left: the merged plan | [`docs/plans/steps-say-what-is-left.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/steps-say-what-is-left.md) |
 | `stylisms-rules-table` | Plan: shiv-stylisms rules table | [`docs/plans/stylisms-rules-table.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/stylisms-rules-table.md) |
 | `switch-this-repo-page` | Plan: switch claude-settings' waiting page to the hosted page | [`docs/plans/switch-this-repo-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/switch-this-repo-page.md) |
 | `test-ci-standard` | Plan: how good tests and CI are made, how far the repos are, and how to close the gap | [`docs/plans/test-ci-standard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/test-ci-standard.md) |
