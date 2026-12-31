@@ -790,6 +790,15 @@ class StatusBuild(StoreCase):
         for key, was in status_stub.LIVE_DATA.items():
             self.assertEqual(held["build"][key], was, "the automatic build lost the old file's build.%s" % key)
 
+    def test_a_build_keeps_an_old_landed_mark_it_does_not_make_and_its_own_entry_wins(self):
+        old = status_data(OLD_BUILT)
+        old["build"].update(landed={"s-one": ["#1"], "s-two": ["#2"]}, stepsTree=self.steps_tree())
+        self.on_record({STATUS_PATH: status_text(old)})
+        self.change_a_step()
+        self.assertRebuilt(self.write_item(mode="landed"))
+        self.assertEqual(self.held_status(LIVE)["build"]["landed"], {"s-one": ["#1"], "s-two": ["#3"]},
+                         "the landed marks are not the old file's, with the fresh build's entry over an old one")
+
     def test_a_status_file_with_no_steps_tree_counts_as_changed(self):
         self.file_built_now(keyed=False)
         self.assertRebuilt(self.write_item())

@@ -4,7 +4,7 @@ tests/status_stub.py puts this folder on PYTHONPATH, so each python the script u
 of roadmap/build.py then runs this file in its place, and an in-process `import build` gets its `main`. It takes the flags
 build.py takes, logs its argv, and writes the status file with `build.stepsTree`, the tree id of roadmap/data/steps on the
 record branch, and the `build.live` and `build.stalled` of a real build with no --live file. STUB_BUILD_MODE: `fail` writes no file and exits 1; `red` writes the file and exits 1, as a real build does
-when it reports a stalled step.
+when it reports a stalled step; `landed` writes the file with one `build.landed` mark, for step s-two.
 """
 import json
 import os
@@ -50,6 +50,8 @@ def main(argv=None):
         ref = "origin/" + branch
     data = {"steps": {}, "build": {"builtAt": "2026-12-03T00:00:00+00:00", "builtBy": "stub",
                                    "stepsTree": git("rev-parse", "%s:roadmap/data/steps" % ref), **NO_LIVE}}
+    if mode == "landed":
+        data["build"]["landed"] = {"s-two": ["#3"]}
     with open(flag("--status-json"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(data, sort_keys=True, indent=2) + "\n")
     if mode == "red":
