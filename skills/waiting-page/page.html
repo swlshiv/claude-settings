@@ -2603,7 +2603,8 @@ function keepRouted(was, now) {
 }
 function setDraft(it, patch) {
   const next = Object.assign({}, state.draft[it.id], patch);
-  if (!next.choice && !next.done && !next.act && !(next.note || "").length) delete state.draft[it.id]; else state.draft[it.id] = next;
+  // A change of a kept pick holds its draft even when emptied: it is never a withdraw of the saved answer.
+  if (!next.choice && !next.done && !next.act && !(next.note || "").length && !keptChange(it)) delete state.draft[it.id]; else state.draft[it.id] = next;
   saveDraft();
 }
 function choose(it, key) {
@@ -2656,8 +2657,15 @@ function answerBody(it, d, at) {
   // A change keeps the messages he sent, each with its own time.
   const kept = keptChange(it);
   if (kept) {
+    const words = typedAdd(it);
     body.messages = messagesOf(kept);
-    // A cleared box must not lose a question triage has not answered: the new pick stays a follow-up, so the item waits on its reply.
+    // The words in the change view's box go with the new pick as a message of their own. The old note stays where it is.
+    if (words) {
+      body.messages = [...body.messages, { text: words, at }];
+      if (pickMade(it, body)) body.followup = true; else if (!typed.trim()) body.note = words;
+    }
+    if (it.kind === "task") body.done = !!d.done;
+    // A change with no words must not lose a question triage has not answered: the new pick stays a follow-up, so the item waits on its reply.
     if (pickMade(it, body) && body.followup !== true && !repliedSince(it, kept)) body.followup = true;
   }
   return body;
@@ -2705,7 +2713,8 @@ function noSendWhy(it) {
   if (keyState.refused) return KEY_FIRST;
   if (draftReady(it)) return "";
   const d = eff(it) || {};
-  if (keptChange(it) && !blocked(it)) return it.kind === "task" ? "Turn Mark done off to send a change." : "Pick a different option to send a change.";
+  // Under Change, words with the same pick send as a reply.
+  if (keptChange(it) && !blocked(it)) return typedAdd(it) ? "" : it.kind === "task" ? "Turn Mark done off or write a reply to send." : "Pick a different option or write a reply to send.";
   return blocked(it) ? "Cannot be sent." : d.choice === NONE ? "Add a note first." : it.kind === "task" ? "Mark done or comment first." : "Pick or comment first.";
 }
 // None of these with no note is not ready, and the bar names its card.
@@ -3246,12 +3255,14 @@ function keptBackEls(it, rec) {
 // What a change will do, in the words of the options he has not picked and the one he has.
 function changeWhy(it, rec) {
   const who = ownerName(it), d = eff(it) || {};
-  if (it.kind === "task") return d.done ? "Turn Mark done off and send to change it." : "Send to change it. " + who + " undoes what it did for Done.";
+  if (it.kind === "task") return d.done ? "Turn Mark done off and send to change it. Or write a reply and send: it stays done." : "Send to change it. " + who + " undoes what it did for Done.";
   const was = keptLetters(it, rec), picked = draftReady(it) ? keptLetters(it, { choice: d.choice }) : "";
   const others = (it.options || []).filter((o) => !keptKeys(rec).includes(o.key));
   const next = picked || (!isMulti(it) && others.length === 1 ? letterOf(it, others[0].key) : "");
-  if (!next || !was) return "Pick something different and send to change it.";
-  return (picked ? "Send to change it. " : "Pick " + next + " and send to change it. ") + who + " undoes " + was + " and acts on " + next + ".";
+  // The reply way is named only while the pick is the same: with a different one, the words go with the change.
+  const reply = picked ? "" : " Or write a reply and send: your " + (keptKeys(rec).length > 1 ? "picks " + was + " stay." : "pick" + (was ? " " + was : "") + " stays.");
+  if (!next || !was) return "Pick something different and send to change it." + reply;
+  return (picked ? "Send to change it. " : "Pick " + next + " and send to change it. ") + who + " undoes " + was + " and acts on " + next + "." + reply;
 }
 
 // A question that waits on triage is one line. The line opens to its thread and the add box, never the options (ruling 10, Dec 9, 2026 CST).
@@ -3341,7 +3352,7 @@ function carryWords() {
 const sentAnswer = (it) => { const a = savedOf(it); return !!a && !isRuling(it) && !("waits" in it) && a.act !== "park" && a.act !== "close" && !withTriage(it); };
 // Text typed under a waiting question, or on an answer in Sent, and not yet sent. The page's Send takes it with the ready answers.
 // On an answer in Sent the words are taken only while the row's box shows them, so no unseen text is sent.
-const pendingAdds = () => state.items.filter((it) => (withTriage(it) || (sentAnswer(it) && stripBox("i-" + it.id).open && strip.open["i-" + it.id]) || (keptBack(it) && !state.changing[it.id])) && (state.draft[it.id] || {}).act !== "close" && !blocked(it) && !state.adding[it.id] && !!typedAdd(it));
+const pendingAdds = () => state.items.filter((it) => (withTriage(it) || (sentAnswer(it) && stripBox("i-" + it.id).open && strip.open["i-" + it.id]) || keptBack(it) || keptChange(it)) && !(keptChange(it) && draftReady(it)) && (state.draft[it.id] || {}).act !== "close" && !blocked(it) && !state.adding[it.id] && !!typedAdd(it));
 const addedEntry = (it, text) => ({ n: it.n, act: "added", note: text, owner: it.owner });
 const notAdded = (e) => "Not added (" + (e && e.code || "error") + "). Your text is still in the box: copy it and paste it in chat.";
 // Re-read the answer, keep every message the owner sent, each with its own time, and write them back. The answer keeps its `at`. A pinned
@@ -3355,15 +3366,18 @@ async function writeAdd(it, text) {
   // A kept pick may hold no record, only `lastAnswer`: the message then writes one.
   const base = prior || (keptOf(it) && { item: it.id, n: it.n, ...keptOf(it) });
   if (!base || (sent ? base.at !== shownAt || base.act === "park" || base.act === "close" : !asksBack(it, base))) { state.notice[it.id] = "This question changed since this page read it, so nothing was added. Reload before you add to it."; return null; }
+  // Under Change with the same pick, the reply ends the change and the pick stays. A staged different pick is left for its own Send.
+  const reply = !!keptChange(it) && !draftReady(it), draft = reply ? state.draft[it.id] : null;
   const body = { ...base, ...(sent ? { followup: true } : {}), messages: [...messagesOf(base), { text, at: new Date().toISOString() }] };
   await overAnswer(it.id, () => ref.set(body));
   state.answers[it.id] = body;
-  const changing = withdrawing(it);
+  const changing = withdrawing(it) || reply;
   if (changing) delete state.changing[it.id];
+  if (reply) delete state.draft[it.id];
   if (typedAdd(it) === text) { delete state.add[it.id]; saveAdd(); }
   delete state.replying[it.id];
   shutStripBox(it.id);
-  return { prior, changing };
+  return { prior, changing, draft };
 }
 // Add to your question, from its line. The session is told the added text only, so no note reaches the inbox twice.
 async function addToQuestion(it) {
@@ -3525,7 +3539,7 @@ function buildCard(it) {
   // The row under the thread: the card's one-press answers, the ready line, then its own Send. A card in the Answered section has no Send of its own.
   const row = (first) => h("div", { class: "sendrow" }, h("div", { class: "alts" }, first, parkBtn(it, d)), readyRow, sunk ? null : cardSend(it));
   let main;
-  // A change shows the options with the pick marked, the thread, and two presses: keep it, or send a different one.
+  // A change shows the options with the pick marked, the thread with its reply box, and two presses: keep the pick, or Send.
   const changeRow = (first) => h("div", { class: "keptend" }, h("p", { class: "why" }, changeWhy(it, changed)), first,
     h("button", { class: "btn alt", type: "button", id: "keptkeep-" + it.id, onclick: () => keepPick(it) }, it.kind === "task" ? "Keep it done" : "Keep my pick"), ...cardSend(it));
   if (it.kind === "decision") {
@@ -3545,7 +3559,16 @@ function buildCard(it) {
     main = h("button", { class: "btn dash donebtn", type: "button", id: "b-done-" + it.id, "aria-label": "Mark done on No. " + it.n, "aria-pressed": String(!!d.done), onclick: () => { edited(); setDraft(it, { done: !d.done, act: null }); repaint(it); } }, "Mark done");
   }
   if (changed) {
-    put(threadEl(it, false, [], [], changed), changeRow(it.kind === "task" ? main : null), closeRow(it, null, "btn alt"));
+    // The box holds a message in state.add, so keeping the pick keeps the words. The draft's note is the old one and is never drawn here.
+    const box = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Reply", "aria-label": "Reply to triage on No. " + it.n, disabled: blocked(it) });
+    box.value = state.add[it.id] || "";
+    box.addEventListener("input", () => {
+      edited(); state.add[it.id] = box.value; saveAdd();
+      const cardEl = box.closest(".card");
+      setSend(cardEl.querySelector(".csend"), cardEl.querySelector(".csend-why"), it);
+      renderRail(); renderBar();
+    });
+    put(threadEl(it, false, [], [sendBox(h("div", { class: "msgrow msgbox" }, box), typedAdd(it))].filter(Boolean), changed), changeRow(it.kind === "task" ? main : null));
     if (blocked(it)) card.querySelectorAll(".opts input, .mv, .donebtn").forEach((e) => { e.disabled = true; });
     return card;
   }
@@ -4696,7 +4719,7 @@ async function sendAll(list, solo, words) {
     let refused = false;
     for (const it of st) {
       const d = words ? { note: state.draft[it.id].note } : eff(it);
-      let body, prior = state.answers[it.id] || null;
+      let body, withWords = null, prior = state.answers[it.id] || null; // withWords: the change view's words, null off a change
       try {
         if (unseen) {
           const cur = await state.db.collection("answers").doc(it.id).get(), live = cur.exists ? cur.data() : null;
@@ -4706,6 +4729,7 @@ async function sendAll(list, solo, words) {
           if (live) state.answers[it.id] = live;
           prior = live;
         }
+        withWords = keptChange(it) ? typedAdd(it) : null;
         body = answerBody(it, d, at);
         await overAnswer(it.id, () => state.db.collection("answers").doc(it.id).set(body));
       } catch (e) {
@@ -4726,8 +4750,14 @@ async function sendAll(list, solo, words) {
       if (words) setDraft(it, { note: "" }); else delete state.draft[it.id];
       delete state.changing[it.id];
       if (more) { state.add[it.id] = more; saveAdd(); }
+      // The words that went with the change leave its box. What he typed during the write stays.
+      if (withWords) {
+        const since = typedSince(state.add[it.id], withWords);
+        if (since) state.add[it.id] = since; else delete state.add[it.id];
+        saveAdd(); wrote[wrote.length - 1].carried = withWords;
+      }
       shutStripBox(it.id);
-      if (!closes) entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: body.note, owner: it.owner });
+      if (!closes) entries.push(it.park ? { n: it.n, choice: body.act, owner: it.owner } : { n: it.n, act: body.act, choice: body.choice, commentOnly: body.commentOnly, done: body.done, note: withWords === null ? body.note : withWords, owner: it.owner });
     }
     for (const it of refused ? [] : adds) {
       const text = typed.get(it.id);
@@ -4735,7 +4765,7 @@ async function sendAll(list, solo, words) {
       try { done = await writeAdd(it, text); }
       catch (e) { if (stopped(e)) break; state.notice[it.id] = notAdded(e); stripBox("i-" + it.id).err = (e && e.code) || "error"; state.barNote = "Not added (" + (e && e.code || "error") + ") to " + nList([it.n]) + ". Your text is still in the box."; break; }
       if (!done) { state.barNote = "Not added to " + nList([it.n]) + ". That question changed: reload."; continue; }
-      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], changing: done.changing, added: text, wait: "added" });
+      wrote.push({ it, prior: done.prior, boxed: boxed.has(it.id), typed: !!rowTyped["i-" + it.id], draft: done.draft, changing: done.changing, added: text, wait: "added" });
       entries.push(addedEntry(it, text));
     }
     idle();
@@ -5072,7 +5102,7 @@ async function undoSend(p) {
     } catch (e) { failed.push(...rest(i)); state.barNote = "Undo failed (" + (e && e.code || "error") + "). Not undone: " + nList(failed) + "."; break; }
     if (w.prior) state.answers[w.it.id] = w.prior; else delete state.answers[w.it.id];
     if (w.draft) { state.draft[w.it.id] = w.draft; if (isRuling(w.it)) state.rulingsOpen = true; } if (w.changing) state.changing[w.it.id] = true;
-    if (w.added) state.add[w.it.id] = w.added;
+    if (w.added || w.carried) state.add[w.it.id] = w.added || w.carried;
     if (w.typed) setRowTyped("i-" + w.it.id, true);
     if (w.boxed) { const k = "i-" + w.it.id; stripBox(k).open = true; strip.open[k] = strip.kept[k] = true; }
     undone.push(w);
@@ -5110,15 +5140,18 @@ function answerLine() {
   const parts = [];
   answerable().sort((a, b) => a.n - b.n).forEach((it) => {
     if (blocked(it)) return;
-    const a = savedOf(it), d = eff(it) || {};
-    const choice = d.choice || (a && a.choice), note = d.note != null ? d.note : ownNote(a && a.note);
+    // A change of a kept pick is a line only with a different pick, and carries the words of its box, never the old note again.
+    const kept = keptChange(it), change = !!kept && draftReady(it);
+    const a = savedOf(it), d = (!kept || change ? eff(it) : null) || {};
+    const choice = d.choice || (a && a.choice), note = change ? typedAdd(it) : d.note != null ? d.note : ownNote(a && a.note);
     if (state.draft[it.id] ? d.act === "park" : !!(a && a.act === "park")) parts.push(it.n + " park" + (note ? " (" + note + ")" : ""));
     else if ((it.kind === "decision" || isRuling(it)) && choice) parts.push(it.n + " " + (!d.choice && a && a.commentOnly ? "comment" : choiceText(choice)) + (note ? " (" + note + ")" : ""));
     else if (it.kind === "task") {
       const live = !!state.draft[it.id] && draftReady(it); // only a draft that would send replaces the saved answer
-      const done = live ? !!d.done : !!(a && a.done), tnote = live ? d.note : ownNote(a && a.note);
+      const done = live ? !!d.done : !!(a && a.done), tnote = change ? typedAdd(it) : live ? d.note : ownNote(a && a.note);
       if (done) parts.push(it.n + " done" + (tnote ? " (" + tnote + ")" : ""));
       else if ((tnote || "").trim()) parts.push(it.n + " note, not done (" + tnote + ")");
+      else if (change) parts.push(it.n + " not done");
     }
   });
   // Text typed under a waiting question and not yet sent is a line too, in the words noticeText gives an add.
