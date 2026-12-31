@@ -1,0 +1,1 @@
+- repo-address-exact-case: a `repo/` address is compared without case folding. The repo branch of the address check in `hooks/mail.py` (`"repo/" + rest[0] != page`) refuses a name whose case differs from the checkout's as not this checkout's repo (origin/main). Seen: 2026-12-30 x1
