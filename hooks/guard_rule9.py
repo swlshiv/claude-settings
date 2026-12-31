@@ -1,19 +1,17 @@
 """The guard's rule 9 family: the agent model floor, the lane-start field rules, and the agent-call script reader.
 
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the spawn and
-session tool names, the agent MCP allow-list reader, the Haiku floor and the owner's model hold, the lane effort,
-repo-tag, start-settings and title checks, and the reader that finds agent() calls in a Workflow script.
+session tool names,
+the Haiku floor and the owner's model hold,
+and the checks of a start's effort, repo tag, settings and title, and the reader that finds agent() calls in a Workflow script.
 Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
 here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
-import json
-import os
 import re
 
 import guard_core
-from guard_core import HOOKS_HOME as _HERE
 from guard_mask_script import mask_script
 from shared_names import (
     CREATE_SESSION_TOOL, DESKTOP_START_TOOL, LANE_EFFORT,
@@ -35,32 +33,12 @@ AGENT_NO_REMOTE_REASON = (
 )
 AGENT_NO_MCP_REASON = (
     "An agent cannot answer a permission prompt, and the permission allow list does not cover this MCP tool, so the "
-    "call would wait with no one to answer it. An agent may call only the MCP tools on that allow list. Do the work "
+    "call would wait with no one to answer it. Do the work "
     "with the shell and file tools, and put what you needed in your report. The session that spawned you then reads "
     "the source the refused call would have read, with its own tools, writes what you need to a file, and passes that "
     "file's path in the brief of the next agent it sends. "
-    "(decision agent-no-remote-tools, an agent calls no session or MCP tool the allow list leaves out)"
+    "(decision agent-no-remote-tools, an agent's permission prompt is refused)"
 )
-
-
-def mcp_allow_entries():
-    """The MCP entries of `permissions.allow` in settings.json: the install root's copy first, then the config folder's.
-    An unreadable file gives (), so nothing is covered and an agent's call is refused. Cost: one file read per agent MCP call."""
-    from shared_names import install_root
-    for folder in (install_root(_HERE), guard_core.config_dir()):
-        try:
-            with open(os.path.join(folder, "settings.json"), encoding="utf-8-sig") as handle:
-                entries = json.load(handle)["permissions"]["allow"]
-        except Exception:
-            continue
-        return tuple(item for item in entries if isinstance(item, str) and item.startswith("mcp__") and "(" not in item)
-    return ()
-
-
-def mcp_allow_covers(tool: str, entries) -> bool:
-    """True when an allow entry covers the MCP tool: the tool's own name, its server's name, or a glob that ends in `*`."""
-    return any(tool == item or tool.startswith(item + "__") or (item.endswith("*") and tool.startswith(item[:-1]))
-               for item in entries)
 
 
 # Rule agent-browser-file-open: the one home of the built-in browser's names, in full because settings.json's guard matcher
@@ -109,8 +87,7 @@ def _browser_file_url(tool: str, tool_input) -> str:
 def early_hit(call):
     """Rule agent-browser-file-open: refuse an agent's call that opens a `file:` URL in the built-in browser. The app's
     card for it has no timeout and no one answers it for an agent. The main session passes: a person sees its card.
-    guard.py runs this ahead of agent-no-mcp-tools, so an agent's file: open on a cloud-linked name gets this remedy;
-    a `hit` would run after it. An override lifts it."""
+    guard.py runs this ahead of agent-mcp-kind, so an agent's file: open gets this remedy. An override lifts it."""
     if not call.payload.get("agent_id"):
         return
     file_url = _browser_file_url(call.tool, call.tool_input)

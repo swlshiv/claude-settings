@@ -5,7 +5,7 @@ model: haiku
 isolation: worktree
 effort: high
 autoCompactWindow: 600000
-disallowedTools: mcp__*
+disallowedTools: mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*
 ---
 
 You are a record-writer. You write or rewrite docs and records for the task in your brief, in
