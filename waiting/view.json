@@ -18,16 +18,6 @@
       "n": 1388,
       "note": "Send two refuters on this idea"
     },
-    "no-unasked-privacy-work": {
-      "at": "2026-12-31T01:10:53.534Z",
-      "choice": "b",
-      "followup": true,
-      "item": "no-unasked-privacy-work",
-      "label": "B: Rule only",
-      "n": 1476,
-      "note": "Rule only and/or a judge that we alreayd have can porbably find this in their own read/s scope already no? probe more. ",
-      "optionId": "rule-only"
-    },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
       "item": "put-checks-key-on-windows-and-cloud",
@@ -778,6 +768,15 @@
       "read": "2026-12-31T01:49:31Z",
       "reply": "C is two small changes.\n1. Every session reads one line at start: raise no privacy work you did not ask for. That line is already in a draft change.\n2. The check that already judges privacy talk gets one more sentence.\n\nExample: a session is about to write \"that log on your Mac is a privacy gap, should I mask the names?\"\n- In a page question or an agent brief, it is refused before it reaches you, and the session rewrites without it.\n- In a normal reply, you see it once; the session is then told to correct itself and carry on.\n\nNever flagged: real secrets, and warnings about a client's data, an email, a phone number or an address. No new model call. Not covered: what agents write in their reports, and a brief worded so mildly that it has no privacy word.",
       "text": "ok walk me through what C will look like pls"
+    },
+    "ask-myaxty35vl": {
+      "about": 1476,
+      "answered": "2026-12-31T02:22:30Z",
+      "at": "2026-12-31T02:21:35.825Z",
+      "id": "ask-myaxty35vl",
+      "read": "2026-12-31T02:22:30Z",
+      "reply": "Yes. The new sentence goes in the one shared helper, hooks/privacy_stance.py, which the reply, question and brief judges all call. No judge gets its own copy.",
+      "text": "use a shared helper"
     }
   },
   "groups": {
@@ -1105,79 +1104,6 @@
       "title": "Turn on automatic summarizing of a long session that sits idle?",
       "why": "The docs say the handoff hooks run on an idle compaction, and keeping it off makes every large idle session pay full price to resume."
     },
-    "no-unasked-privacy-work": {
-      "added": "2026-12-30T18:20:00-06:00",
-      "alone": true,
-      "context": "Goal: no session raises privacy work you did not ask for.\nProblem (rule): a banchi session called a log on your Mac a privacy gap on its own and you objected, and you asked whether a judge we already have can catch it.\nBased on (ruling): decisions/public-paths-no-scrub (2026-12-24): only secrets are private, and no session holds work back for anything else.\nBased on (notes): a probe found one existing check rides the reply, question and brief judges, so one sentence reaches all three with no new model call.\nDeparts from: main has no line on unasked privacy work \u2014 adds a rule line, and maybe that one sentence.\nWaiting on: the rule change; you pick, then a session builds it.\nNo judge reads an agent's report, so the planner's own words are seen only when a refuter reads its plan.",
-      "home": "step no-unasked-privacy-work",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-31T01:10:53.534Z",
-        "choice": "b",
-        "followup": true,
-        "note": "Rule only and/or a judge that we alreayd have can porbably find this in their own read/s scope already no? probe more. "
-      },
-      "n": 1476,
-      "options": [
-        {
-          "gain": "A slip is caught when it is written.",
-          "how": "One line in the session-start stance and the shared rules, and the reply check also flags unasked masking and claims of a privacy gap.",
-          "id": "rule-and-check",
-          "key": "a",
-          "label": "Rule and check",
-          "lose": "The check may flag an honest security point, and how often is unmeasured.",
-          "note": "Now means the same as option c, which the probe made concrete.",
-          "source": "unmeasured: checked the banchi mail's read of hooks/privacy_stance.py; the wider check is not built"
-        },
-        {
-          "gain": "No new false alarms.",
-          "how": "The one line, with no change to the check.",
-          "id": "rule-only",
-          "key": "b",
-          "label": "Rule only",
-          "lose": "A session or planning agent can still raise it, and nothing catches it.",
-          "source": "hooks/privacy_stance.py"
-        },
-        {
-          "gain": "Your reply, question and brief judges look for it, with no new model call.",
-          "how": "The rule line, and one sentence added to the check that three existing judges already carry.",
-          "id": "rule-plus-one-sentence",
-          "key": "c",
-          "label": "Rule plus one sentence for the judges",
-          "lose": "It can flag an honest point, and a brief that only says close the gap slips past its word filter.",
-          "source": "hooks/privacy_stance.py:79"
-        }
-      ],
-      "rank": 34,
-      "rankAt": "2026-12-30T18:20:00-06:00",
-      "rankWhy": "A banchi session waits to hear the rule landed.",
-      "recommended": "c",
-      "ref": "decision public-paths-no-scrub (only secrets are private); your banchi card 313",
-      "replied": "2026-12-30T19:14:00-06:00",
-      "reply": "Yes, a judge we already have can do it: one sentence in the check that the reply, question and brief judges share. That is option c.",
-      "repo": "swlshiv/claude-settings",
-      "short": "Unasked privacy work",
-      "shown": [
-        {
-          "id": "rule-and-check",
-          "key": "a",
-          "label": "Rule and check"
-        },
-        {
-          "id": "rule-only",
-          "key": "b",
-          "label": "Rule only"
-        },
-        {
-          "id": "rule-plus-one-sentence",
-          "key": "c",
-          "label": "Rule plus one sentence for the judges"
-        }
-      ],
-      "status": "open",
-      "title": "Should sessions be stopped from raising privacy work you did not ask for, by a rule alone or with a check?",
-      "why": "It is what you described: a judge we already have, reading what it already reads."
-    },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
       "alone": true,
@@ -1481,7 +1407,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T01:48:04.333Z",
+    "lastSend": "2026-12-31T02:21:37.920Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -1501,9 +1427,6 @@
     },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
-    },
-    "no-unasked-privacy-work": {
-      "read": "2026-12-31T01:14:00Z"
     },
     "powershell-own-gh-login": {
       "read": "2026-12-28T06:28:07Z"

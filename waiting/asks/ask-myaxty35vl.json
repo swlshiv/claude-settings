@@ -1,0 +1,9 @@
+{
+  "about": 1476,
+  "answered": "2026-12-31T02:22:30Z",
+  "at": "2026-12-31T02:21:35.825Z",
+  "id": "ask-myaxty35vl",
+  "read": "2026-12-31T02:22:30Z",
+  "reply": "Yes. The new sentence goes in the one shared helper, hooks/privacy_stance.py, which the reply, question and brief judges all call. No judge gets its own copy.",
+  "text": "use a shared helper"
+}

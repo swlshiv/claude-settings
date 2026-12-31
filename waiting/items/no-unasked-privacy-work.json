@@ -1,12 +1,13 @@
 {
   "added": "2026-12-30T18:20:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T02:22:30Z",
   "context": "Goal: no session raises privacy work you did not ask for.\nProblem (rule): a banchi session called a log on your Mac a privacy gap on its own and you objected, and you asked whether a judge we already have can catch it.\nBased on (ruling): decisions/public-paths-no-scrub (2026-12-24): only secrets are private, and no session holds work back for anything else.\nBased on (notes): a probe found one existing check rides the reply, question and brief judges, so one sentence reaches all three with no new model call.\nDeparts from: main has no line on unasked privacy work \u2014 adds a rule line, and maybe that one sentence.\nWaiting on: the rule change; you pick, then a session builds it.\nNo judge reads an agent's report, so the planner's own words are seen only when a refuter reads its plan.",
   "home": "step no-unasked-privacy-work",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-31T01:10:53.534Z",
-    "choice": "b",
+    "at": "2026-12-31T02:21:37.920Z",
+    "choice": "c",
     "followup": true,
     "note": "Rule only and/or a judge that we alreayd have can porbably find this in their own read/s scope already no? probe more. "
   },
@@ -67,7 +68,7 @@
       "label": "Rule plus one sentence for the judges"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should sessions be stopped from raising privacy work you did not ask for, by a rule alone or with a check?",
   "why": "It is what you described: a judge we already have, reading what it already reads."
 }
