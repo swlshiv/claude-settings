@@ -2426,6 +2426,247 @@ class CompileMemoryTest(CompileCase):
         self.assertEqual(result["earlier"], result["slot"], "control: the earlier lifted run did not take the freed slot: %s" % result)
 
 
+# AGED_CLOCK_BODY gives a child's queue a synthetic clock that all processes of one case share: every clock read of the queue and of
+# the brake counts from one fixed instant, at the fake second the child starts at (FAKE_AGE, the age of a start made at fake second
+# 0). Only a sleep of theirs moves it, and each one logs `clock-<label>-<fake second>` to the events file (%r), so a case reads the
+# fake second a command started at. Only their `time` is replaced: git and the lease reads keep the real clock.
+AGED_CLOCK_BODY = ("import os, time as _time, types\n"
+                   "import guard_load_brake\n"
+                   "_real_sleep = _time.sleep\n"
+                   "_clock = [float(os.environ['FAKE_AGE'])]\n"
+                   "def _aged_sleep(seconds):\n"
+                   "    _clock[0] += seconds\n"
+                   "    with open(%r, 'a', encoding='utf-8') as handle:\n"
+                   "        handle.write('clock-%%s-%%d\\n' %% (os.environ['FAKE_LABEL'], int(_clock[0])))\n"
+                   "def _now():\n"
+                   "    return 1800000000.0 + _clock[0]\n"
+                   "_fake = types.SimpleNamespace(sleep=_aged_sleep, time=_now, monotonic=lambda: 1000000.0 + _clock[0],\n"
+                   "    time_ns=lambda: int(_now() * 1e9), strftime=_time.strftime, strptime=_time.strptime,\n"
+                   "    gmtime=lambda seconds=None: _time.gmtime(_now() if seconds is None else seconds))\n"
+                   "q.time = guard_load_brake.time = _fake\n")
+# FROZEN_BODY goes after AGED_CLOCK_BODY: a sleep passes real time and no fake time, so a held run stays held.
+FROZEN_BODY = "_fake.sleep = lambda seconds: _real_sleep(0.05)\n"
+LIFTED_BODY = ("_inner_queued = q.queued\n"
+               "q.queued = lambda *args, **kwargs: _inner_queued(*args, lifted=True, **kwargs)\n")
+
+
+class CompileStartHoldTest(CompileCase):
+    """The queue holds the next build until the last build's load shows (owner, 16:52 CST Dec 30 2026, "a, Yes", card 1463;
+    decision machine-load-brake). The last start holds until it is 60 s old while that build's process lives. Until it is 300 s old
+    the larger of the 1-minute and 5-minute loads is judged. COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load and
+    COMPILE_QUEUE_NEW_LOAD_PER_CPU for the 1-minute load; both are read at each poll. Each run is a real queue run in its own
+    child on the synthetic clock of AGED_CLOCK_BODY."""
+
+    def env(self, label, age, **extra):
+        env = self.queue_env(COMPILE_SLOTS="3", COMPILE_QUEUE_CPUS="3", COMPILE_QUEUE_PLATFORM="darwin",
+                             COMPILE_QUEUE_LOAD_PER_CPU="0.5", COMPILE_QUEUE_NEW_LOAD_PER_CPU="0.5",
+                             FAKE_AGE=str(age), FAKE_LABEL=label)
+        env.update(extra)
+        return env
+
+    def run_at(self, label, age, args=(), cmd=None, body="", via="queued", **extra):
+        """Start run `label` at fake second `age`. Its command ends at once, unless `cmd` is given."""
+        if cmd is None:
+            cmd = self.latch_cmd(label)
+            self.open_latch(label)
+        return self.spawn(label, list(args), cmd, env=self.env(label, age, **extra), via=via,
+                          body=AGED_CLOCK_BODY % self.events + body)
+
+    def building(self, label="A", cmd=None, **extra):
+        """A build that started at fake second 0 and still runs."""
+        proc = self.run_at(label, 0, cmd=cmd or self.latch_cmd(label), **extra)
+        self.wait_for(label + "-start")
+        return proc
+
+    def started_at(self, proc, age):
+        """The fake second the command of `proc` started at, once it has ended."""
+        label = proc.run_label
+        rc = self.finish(proc, SLOT_WAIT_CAP_S)
+        self.assertEqual(rc, 0, "%s did not exit 0: %s" % (label, self.text(label)))
+        events = self.events_list()
+        self.assertIn(label + "-start", events, "%s never ran its command: %s" % (label, self.text(label)))
+        prefix = "clock-%s-" % label
+        seen = [int(word[len(prefix):]) for word in events[:events.index(label + "-start")] if word.startswith(prefix)]
+        return max(seen, default=age)
+
+    def assert_started_once_60_s_old(self, proc, what):
+        second = self.started_at(proc, 10)
+        self.assertTrue(60 <= second <= 60 + ITEM7_POLL_S, "%s started when the last start was %d s old, not at 60 s: %s"
+                        % (what, second, self.text(proc.run_label)))
+
+    def test_a_second_build_starts_only_after_the_first_is_60_s_old(self):
+        self.building()
+        self.assert_started_once_60_s_old(self.run_at("B", 10), "the second build, with a slot free,")
+
+    def test_a_high_1_minute_load_holds_the_next_build_after_60_s(self):
+        self.building()
+        second = self.started_at(self.run_at("B", 70, COMPILE_QUEUE_NEW_LOAD_PER_CPU="6.0"), 70)
+        self.assertTrue(300 <= second <= 300 + ITEM7_POLL_S, "with a 1-minute load of 6.0 per CPU and a 5-minute load of 0.5, the "
+                        "next build started when the last start was %d s old, not at 300 s: %s" % (second, self.text("B")))
+        self.assertIn("1-minute load 6.00", self.text("B"), "the wait line does not name the 1-minute load that held the run")
+
+    def test_two_runs_with_two_free_slots_start_one_at_a_time(self):
+        """B has read the store and is about to push its first take when A starts its build. B's read is then stale."""
+        at_push, go = os.path.join(self.base, "b-at-push"), os.path.join(self.base, "b-go")
+        race = ("_real_put, _puts = lease.put, []\n"
+                "def _put_after_a(*args, **kwargs):\n"
+                "    if not _puts:\n"
+                "        _puts.append(1)\n"
+                "        open(%r, 'w').close()\n"
+                "        for _ in range(400):\n"
+                "            if os.path.exists(%r):\n"
+                "                break\n"
+                "            _real_sleep(0.05)\n"
+                "    return _real_put(*args, **kwargs)\n"
+                "lease.put = _put_after_a\n") % (at_push, go)
+        b = self.run_at("B", 0, body=race)
+        self.wait_until(lambda: os.path.exists(at_push) or b.poll() is not None, "B never reached its first push")
+        self.assertTrue(os.path.exists(at_push), "scope: B ended before any push: " + self.text("B"))
+        self.building()
+        open(go, "w").close()
+        second = self.started_at(b, 0)
+        self.assertGreaterEqual(second, 60, "two runs took two free slots and both started: B's build started when A's was %d s "
+                                "old: %s" % (second, self.text("B")))
+
+    def test_a_run_that_waited_for_a_slot_is_judged_again(self):
+        """Both slots are held when B arrives. While B waits, the 1-minute load rises and a slot frees."""
+        module = self.queue_module()
+        two = {"COMPILE_SLOTS": "2", "COMPILE_QUEUE_CPUS": "2"}
+        self.building(**two)
+        rival = slot_name(QUEUE_HOST, 2)
+        self.held(rival, os.getpid(), module.start_time(os.getpid()))
+        freed = self.seed_record("fixture-released", "lease %s\nexpires: 0" % rival)
+        rise = ("import subprocess as _subprocess\n"
+                "_inner_aged = _fake.sleep\n"
+                "def _rise_then_sleep(seconds):\n"
+                "    if os.environ['COMPILE_QUEUE_NEW_LOAD_PER_CPU'] != '6.0':\n"
+                "        os.environ['COMPILE_QUEUE_NEW_LOAD_PER_CPU'] = '6.0'\n"
+                "        _subprocess.run(['git', '-C', %r, 'update-ref', 'refs/heads/lease/%s', '%s'], check=True)\n"
+                "    _inner_aged(seconds)\n"
+                "_fake.sleep = _rise_then_sleep\n") % (self.remote, rival, freed)
+        second = self.started_at(self.run_at("B", 70, body=rise, **two), 70)
+        self.assertGreaterEqual(second, 300, "a run that waited for a slot took it under a 1-minute load of 6.0 per CPU when the "
+                                "last start was %d s old: %s" % (second, self.text("B")))
+
+    def test_the_wait_line_names_the_build(self):
+        module = self.queue_module()
+        shim = os.path.join(write_shim(tempfile.mkdtemp(dir=self.base), '#!/bin/sh\nshift\nexec "$@"\n', "xcodebuild"), "xcodebuild")
+        cmd = [shim, "test"] + self.latch_cmd("A")
+        a = self.building(cmd=cmd)
+        second = self.started_at(self.run_at("B", 10), 10)
+        err = self.text("B")
+        line = "waiting: the build %s (pid %d) started 10 s ago" % (module.prog_name(cmd), a.pid)
+        self.assertIn(line, err, "the held run (started at %d s) did not name the build it waits for" % second)
+        self.assertIn("override load-brake", err, "the wait line does not name the owner's override")
+        self.assertNotIn("an earlier waiter", err, "a run held by the last start also said that an earlier waiter goes first")
+
+    def test_a_timeout_names_the_build(self):
+        a = self.building()
+        b = self.run_at("B", 10, args=["--wait", "1"])
+        rc = self.finish(b)
+        self.assertEqual(rc, 1, "a held run past --wait 1 did not exit 1: rc=%s %s" % (rc, self.text("B")))
+        timeout = [line for line in self.text("B").splitlines() if "no slot within" in line]
+        self.assertTrue(timeout, "the run printed no timeout line: " + self.text("B"))
+        self.assertIn("pid %d" % a.pid, timeout[0], "the timeout line does not name the build it waited for")
+
+    def nested(self, label, age, cmd=None):
+        """The `compile-queue run` that sim-test's holder starts: a slot held already, and the simulator marker."""
+        return self.run_at(label, age, cmd=cmd, via="main", COMPILE_SLOT_HELD=slot_name(QUEUE_HOST, 3),
+                           COMPILE_QUEUE_FROM_SIM_TEST="1")
+
+    def test_a_nested_sim_build_counts_as_the_last_start(self):
+        n = self.nested("N", 0, cmd=self.latch_cmd("N"))
+        self.wait_for("N-start")
+        self.assertIsNone(n.poll(), "scope: the nested run ended: " + self.text("N"))
+        self.assert_started_once_60_s_old(self.run_at("B", 10), "a build after a nested simulator build")
+
+    def test_a_nested_sim_build_waits_for_the_last_start(self):
+        self.building()
+        self.assert_started_once_60_s_old(self.nested("N", 10), "a nested simulator build")
+
+    def test_a_lifted_run_passes_an_earlier_run_that_the_start_hold_stops(self):
+        self.building()
+        self.run_at("H", 10, body=FROZEN_BODY)
+        ticket = "refs/heads/lease/" + waiter_name(QUEUE_HOST, 1)
+        self.wait_until(lambda: "H-start" in self.events_list() or ticket in self.cell_refs(), "H neither waited nor ran")
+        self.assertNotIn("H-start", self.events_list(), "scope: the start hold did not stop the earlier run: " + self.text("H"))
+        c = self.run_at("C", 10, body=FROZEN_BODY + LIFTED_BODY)
+        self.wait_until(lambda: "C-start" in self.events_list(), "a lifted run stayed behind a run that the start hold stops, with "
+                        "slots free: " + self.text("C"), SLOT_WAIT_CAP_S)
+        self.assertEqual(self.finish(c), 0, "C did not exit 0: " + self.text("C"))
+        self.assertNotIn("H-start", self.events_list(), "the held run started too")
+
+    def assert_not_held(self, proc, age, why):
+        second = self.started_at(proc, age)
+        self.assertEqual(second, age, "%s, yet the run waited until the last start was %d s old: %s"
+                         % (why, second, self.text(proc.run_label)))
+
+    def test_control_a_dead_build_holds_nobody(self):
+        a = self.building()
+        a.kill()
+        a.wait(timeout=HANG_S)
+        self.assert_not_held(self.run_at("B", 10), 10, "the last build's process is dead")
+
+    def test_control_a_run_that_waits_for_a_simulator_holds_nobody(self):
+        a = self.building()
+        loader = importlib.machinery.SourceFileLoader("sim_lease_for_case", os.path.join(ROOT, "bin", "sim-lease"))
+        sim = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        with mock.patch.object(sys, "dont_write_bytecode", True):
+            loader.exec_module(sim)
+        waiter = {"pid": a.pid, "start": sim.start_time(a.pid), "device": "pro", "session": ""}
+        os.makedirs(sim.state_dir())
+        with open(os.path.join(sim.state_dir(), "leases.json"), "w", encoding="utf-8") as handle:
+            json.dump({"leases": [], "queue": [waiter]}, handle)
+        self.assert_not_held(self.run_at("B", 10), 10, "the last start only waits for a simulator")
+
+    def test_control_an_unread_1_minute_load_holds_nobody(self):
+        self.building()
+        self.assert_not_held(self.run_at("B", 10, COMPILE_QUEUE_NEW_LOAD_PER_CPU="unread"), 10, "the 1-minute load is unread")
+
+    def test_control_an_unread_store_holds_nobody(self):
+        self.building()
+        unread = ("def _unread(*args, **kwargs):\n"
+                  "    raise lease.Unknown('fixture: unread')\n"
+                  "lease.listed = _unread\n")
+        self.assert_not_held(self.run_at("B", 10, body=unread), 10, "the store is unread")
+
+    def test_control_a_refused_start_push_holds_nobody(self):
+        refuse = ("_real_put = lease.put\n"
+                  "def _refuse_start(repo, remote, name, *args, **kwargs):\n"
+                  "    if name.endswith('-start'):\n"
+                  "        raise lease.Refused('fixture: push refused')\n"
+                  "    return _real_put(repo, remote, name, *args, **kwargs)\n"
+                  "lease.put = _refuse_start\n")
+        self.assert_not_held(self.run_at("B", 10, body=refuse), 10, "the push of the start cell is refused")
+
+    def test_control_a_run_that_loses_its_slot_is_not_held_by_its_own_start(self):
+        lose = ("import re as _re\n"
+                "_real_put, _lost = lease.put, []\n"
+                "def _lose_first_slot(repo, remote, name, *args, **kwargs):\n"
+                "    if not _lost and _re.search(r'-[0-9]+$', name):\n"
+                "        _lost.append(1)\n"
+                "        return None\n"
+                "    return _real_put(repo, remote, name, *args, **kwargs)\n"
+                "lease.put = _lose_first_slot\n")
+        one = {"COMPILE_SLOTS": "1", "COMPILE_QUEUE_CPUS": "1"}
+        second = self.started_at(self.run_at("B", 0, body=lose, **one), 0)
+        self.assertLess(second, 60, "a run that lost its first slot take was held by its own start until %d s: %s"
+                        % (second, self.text("B")))
+
+    def test_control_a_lifted_run_is_not_held(self):
+        self.building()
+        self.assert_not_held(self.run_at("B", 10, body=LIFTED_BODY), 10, "the owner's override lifted the run")
+
+    def test_control_linux_holds_no_start(self):
+        self.building()
+        self.assert_not_held(self.run_at("B", 10, COMPILE_QUEUE_PLATFORM="linux"), 10, "the platform is Linux")
+
+    def test_control_a_start_over_300_s_old_is_judged_on_the_5_minute_load(self):
+        self.building()
+        self.assert_not_held(self.run_at("B", 301, COMPILE_QUEUE_NEW_LOAD_PER_CPU="6.0"), 301,
+                             "the last start is over 300 s old and the 5-minute load is 0.5")
+
+
 class CompileTakeoverTest(CompileCase):
     def test_a_dead_holder_on_this_host_is_taken_over_and_logged_as_takeover(self):
         """A holder is killed while its command runs: its pid is gone, its slot record stays. The next run with one slot takes the slot
