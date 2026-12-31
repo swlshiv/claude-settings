@@ -85,6 +85,7 @@ SKIP_LIST = (SCRIPT, GREEN_HEAD, QUEUE_SCOPE, COMMENT_ONLY, DERIVER, CHECKS_WORK
 # Names the script reads or names that the skip list leaves out, each with its reason (ScopeInputs.test_skip_list_names_each_file_the_script_reads).
 NOT_TAKEN = {
     "hooks/precompact_handoff.py": "named in a comparison (`$f != hooks/precompact_handoff.py`), never read",
+    "hooks/decision_watch.py": "named in a comparison (`$f != hooks/decision_watch.py`), never read",
 }
 # Outputs that are not flags: each must be equal on both sides. `suites` is compared as a list (compare_outputs), not here.
 NON_FLAG_OUTPUTS = ("pr_full", "draft_unqueued", "queued_ready", "draft_proven", "records_only_skip", "skip_comment_delta",

@@ -989,6 +989,15 @@ def lacks_waiter(env, session_id, cwd, now):
     return not os.path.exists(stem + ".failed") and _lock_is_stale(_read_lock(stem + ".lock"), now, _pid_alive, _start_time)
 
 
+def _not_started(why):
+    """A waiter that failed to start: its line, then the alert of decision judge-fail-alert. Returns exit code 2. A live
+    waiter that holds the lock is no failure and does not come here."""
+    import decision_watch  # loaded on a failure alone
+    print("mail wait: not started: %s" % why)
+    print(decision_watch.doorbell_alert("mail wait did not start: %s" % why))
+    return 2
+
+
 def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=None, pid=None, ppid=None,
          interval=None, max_seconds=None, cwd=None):
     """Block until `addrs` has an open message that no waiter has named, print one line for each new message
@@ -1011,8 +1020,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     pid = os.getpid() if pid is None else pid
     ppid = os.getppid() if ppid is None else ppid
     if not env.get("MAILBOX_REPO") or not addrs:
-        print("mail wait: not started: %s" % ("MAILBOX_REPO is not set" if not env.get("MAILBOX_REPO") else "no address"))
-        return 2
+        return _not_started("MAILBOX_REPO is not set" if not env.get("MAILBOX_REPO") else "no address")
     cache = cache_path(env)
     stem = _wait_stem(env, addrs[0])
     roles = role_addrs(cwd) if cwd else []
@@ -1062,8 +1070,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         os.makedirs(cache, exist_ok=True)
         holder = _take_lock(path, record, now, pid_alive, start_time)
     except OSError as error:  # no cache folder, or a filesystem without hard links: say so, never run lockless
-        print("mail wait: not started: cannot take the lock: %s" % error)
-        return 2
+        return _not_started("cannot take the lock: %s" % error)
     if holder is not None:
         print("mail wait: not started: another waiter holds the lock (pid %s)" % holder)
         return 2
@@ -1096,12 +1103,11 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                 break
             except MailError as error:
                 if began >= give_up:
-                    print("mail wait: not started: %s" % error)
                     try:
                         open(failed_file, "w").close()
                     except OSError:  # the Stop check then asks again at each turn end
                         pass
-                    return 2
+                    return _not_started(str(error))
             sleep(interval)
             if not still_mine():
                 print("mail wait: ended, no mail")

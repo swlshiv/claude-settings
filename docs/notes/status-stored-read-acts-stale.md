@@ -1,0 +1,1 @@
+- status-stored-read-acts-stale: On the hosted Status tab, the pull request acts for one repo come from a stored live read of 2026-12-27. The tab shows no age for that read. On the other repo, whose status file has no ledger, every act reads unknown. Same cause family as note live-file-stale-no-lane-list (a stale live file in the merge tool). Seen: 2026-12-31 x1
