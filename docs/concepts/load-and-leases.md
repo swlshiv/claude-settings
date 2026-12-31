@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit 7fb1062f0ae902a656a493af74fca05f6faad91c
+Built from commit 73087c4f46b2e94c74d370b4d9e573d1e18f7b13
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,9 +27,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 2e8636800a4230dd3f802f51af7e73480647e496
+Built from store commit 1b1a76662e139a772e84dd0716d1802dc8e1977e
 
-Built from records commit 7fb1062f0ae902a656a493af74fca05f6faad91c
+Built from records commit 73087c4f46b2e94c74d370b4d9e573d1e18f7b13
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -61,6 +61,7 @@ Built from records commit 7fb1062f0ae902a656a493af74fca05f6faad91c
 - record, 2026-12-24: "Critical memory: the accepted hole (owner, 2026-12-24 16:46 CST)." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
 - record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
+- record, no date: "A new build waits until the last build's load shows." — machine-load-brake, no step
 - record, 2026-12-06: "A heavy shell command at a busy CPU." — machine-load-brake, no step
 - record, no date: "A main session is never braked on its own shell or writes, except a background lint start, a heavy shell command at a busy CPU, and a session that another session started (Started sessions bullet)." — machine-load-brake, no step
 - record, no date: "Which calls read." — machine-load-brake, no step

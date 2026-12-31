@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 7fb1062f0ae902a656a493af74fca05f6faad91c
+Built from commit 73087c4f46b2e94c74d370b4d9e573d1e18f7b13
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -150,9 +150,9 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 2e8636800a4230dd3f802f51af7e73480647e496
+Built from store commit 1b1a76662e139a772e84dd0716d1802dc8e1977e
 
-Built from records commit 7fb1062f0ae902a656a493af74fca05f6faad91c
+Built from records commit 73087c4f46b2e94c74d370b4d9e573d1e18f7b13
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -264,6 +264,7 @@ Built from records commit 7fb1062f0ae902a656a493af74fca05f6faad91c
 - record, 2026-12-24: "Critical memory: the accepted hole (owner, 2026-12-24 16:46 CST)." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
 - record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
+- record, no date: "A new build waits until the last build's load shows." — machine-load-brake, no step
 - record, 2026-12-06: "A heavy shell command at a busy CPU." — machine-load-brake, no step
 - record, no date: "A main session is never braked on its own shell or writes, except a background lint start, a heavy shell command at a busy CPU, and a session that another session started (Started sessions bullet)." — machine-load-brake, no step
 - record, no date: "Which calls read." — machine-load-brake, no step

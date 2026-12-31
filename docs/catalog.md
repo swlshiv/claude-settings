@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 7fb1062f0ae902a656a493af74fca05f6faad91c
+Built from commit 73087c4f46b2e94c74d370b4d9e573d1e18f7b13
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -141,6 +141,8 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 | `hook-stop-reason-table-chars` | 2000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |
 | `hook-system-message-table-chars` | 4000 | chars | Claude Code hooks | read from code, app 2.1.334 | 2026-12-02 |
 | `hook-text-chars` | 10000 | chars | Claude Code hooks | https://code.claude.com/docs/en/hooks.md: "A hook's `additionalContext`, `systemMessage`, and `initialUserMessage` strings, and its plain stdout, are capped at 10,000 characters" and "The 10,000-character cap has no setting or environment variable to raise it." Verified on Claude Code 2.1.334 (docs/plans/hook-cap-test-1202.md: additionalContext over the cap is replaced by a file and a preview; q55 run: a hook's plain stdout over the cap is replaced the same way at SessionStart and UserPromptSubmit) | 2026-12-02 |
+| `load-shows-seconds` | 60 | s | the kernel's load average | https://man7.org/linux/man-pages/man3/getloadavg.3.html, getloadavg(3), DESCRIPTION: "The system imposes a maximum of 3 samples, representing averages over the last 1, 5, and 15 minutes, respectively." | 2026-12-30 |
+| `load-settles-seconds` | 300 | s | the kernel's load average | https://man7.org/linux/man-pages/man3/getloadavg.3.html, getloadavg(3), DESCRIPTION: "The system imposes a maximum of 3 samples, representing averages over the last 1, 5, and 15 minutes, respectively." | 2026-12-30 |
 | `load-per-cpu-darwin` | 4.0 | load per CPU | owner (owner-picked) | owner, 23:48 CST Dec 9 2026: "1. 4 and 8 approved" (4 is the Busy limit, 8 the Full limit); it replaces 5 and 10 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: "(for this mac specifically btw obviously, ...)". The rows are keyed by platform: darwin, and cloud (load-per-cpu-cloud, no Full row); per-machine settings (23:48 CST Dec 9) are not built | 2026-12-09 |
 | `load-per-cpu-cloud` | 4.0 | load per CPU | owner (owner-picked) | owner, 15:50 CST Dec 23 2026: "C then" (page item 1318, option c, 4.0 per CPU, the Mac's own Busy number) | 2026-12-23 |
 | `load-per-cpu-full-darwin` | 8.0 | load per CPU | owner (owner-picked) | owner, 23:48 CST Dec 9 2026: "1. 4 and 8 approved" (8 is the Full limit, 4 the Busy limit); it replaces 10 and 5 (22:05 CST Dec 6 2026); scope, 18:03 CST Dec 3: "(for this mac specifically btw obviously, ...)". The rows are keyed by platform: darwin, and cloud (load-per-cpu-cloud, no Full row); per-machine settings (23:48 CST Dec 9) are not built | 2026-12-09 |

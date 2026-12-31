@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 7fb1062f0ae902a656a493af74fca05f6faad91c
+Built from commit 73087c4f46b2e94c74d370b4d9e573d1e18f7b13
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -700,6 +700,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `handoff-guard-bash-edits` | The `handoff-sections` rule judges only Write, Edit and MultiEdit. | [`docs/debts/handoff-guard-bash-edits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/handoff-guard-bash-edits.md) |
 | `handoff-item-desc-resolve-cap` | `handoff-item-desc` looks up at most `ITEM_DESC_RESOLVES` distinct `step:` slugs per write with git. | [`docs/debts/handoff-item-desc-resolve-cap.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/handoff-item-desc-resolve-cap.md) |
 | `handoff-names-read-graphql` | `repo_names` reads the owner's repo names with `gh repo list OWNER --limit 1000 --json name`, which is a GraphQL read. | [`docs/debts/handoff-names-read-graphql.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/handoff-names-read-graphql.md) |
+| `handoff-state-flag-next-act` | `handoff-state-copied` flags a line whose state word belongs to an act or a condition, such as `#12 merge it on green` or `#12 next: open the follow-up lane`. | [`docs/debts/handoff-state-flag-next-act.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/handoff-state-flag-next-act.md) |
 | `handoff-verb-list-closed` | A capability line in these words passes with no cite: "do not have access", "no permission", "not able to", "only the owner can", "cant", "can not". | [`docs/debts/handoff-verb-list-closed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/handoff-verb-list-closed.md) |
 | `handoff-write-inside-script` | Rule `handoff-shell-write` refuses a shell command that puts text on the session handoff which the guard cannot read first. | [`docs/debts/handoff-write-inside-script.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/handoff-write-inside-script.md) |
 | `hang-macos-false-hang` | On macOS the hang check cannot read a reaped child's CPU. | [`docs/debts/hang-macos-false-hang.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/hang-macos-false-hang.md) |
