@@ -1,0 +1,1 @@
+- lease-cite-standing-keep-test: Decision `lease`, the `add_files` line, cites `LeaseFilesTest` for "a retake that makes an act lease standing keeps" its files. That check is in `LeaseActLeaseTest` (`hooks/test_lease.py`, line 4500). `LeaseFilesTest` (line 4549) has no such check. Seen: 2026-12-31 x1

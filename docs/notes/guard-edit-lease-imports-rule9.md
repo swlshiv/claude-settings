@@ -1,0 +1,1 @@
+- guard-edit-lease-imports-rule9: `hooks/guard_edit_lease.py` imports `guard_rule9` at top level (line 38). `hooks/guard.py` lists `guard_rule9` after `guard_edit_lease` in `_FAMILY_MODULES`, and its import-order comment says each family imports only `guard_core` and the families before it. So the top-level import breaks that rule. No failure is shown. Seen: 2026-12-31 x1
