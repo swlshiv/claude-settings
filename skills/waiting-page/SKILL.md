@@ -371,6 +371,8 @@ writer writes the item, and "Add an item" step 3 tells the owner where it is.
 
 ## Add an item
 
+Before he sees a question, in the box or on the page, work it up as decision `plan-refuter` (section "A question gets a refuter") sets out.
+
 0. A lane's question comes in the lane's report. Write the item from that report, with `home` the step the lane's work is filed under (file the step first when none fits). Never tell a lane to write an item: it has no wake after it ends, so it cannot read the
    answer, and two writers clash on the design republish (see "Add a design").
 1. Only the writer does this step. Read the open items with `ArtifactData list items`. Take the next free `n`. Never reuse an `n`
