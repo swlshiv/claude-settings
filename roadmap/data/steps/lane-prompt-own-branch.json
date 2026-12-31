@@ -1,0 +1,14 @@
+{
+ "id": "lane-prompt-own-branch",
+ "title": "A lane already on its branch can follow its start prompt",
+ "status": "doing",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "A cloud lane that starts on its own branch cannot run the worktree steps in its start prompt.",
+ "source": "mail 148b086265b8; owner, relayed: \"let this gap beknown to triage too\" (02:39 CST Dec 31)",
+ "note": "Placed ahead of nothing. Go: card 1458 ruling, plumbing gap. Done check: red then green case in lint/test_lane_start.py.",
+ "ask": "A lane whose checkout already holds its branch skips the worktree steps.",
+ "updatedAt": "2026-12-31T02:48:00-06:00"
+}
