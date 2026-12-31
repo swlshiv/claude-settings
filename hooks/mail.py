@@ -76,6 +76,8 @@ FETCH_TRIES = 3
 WINDOWS = sys.platform == "win32"  # read at call time, so a case can drive the Windows branch on any runner
 WAIT_INTERVAL, WAIT_MAX_SECONDS = 30, 6600  # `mail wait`: poll gap, and a run that ends before the 2 h background cap
 BODY_LIMIT = 160  # characters of a message's first body line that the wake line shows
+UNTAKEN_KEY = "/untaken"
+UNTAKEN_SECONDS = 1800  # time-pinned-ok: a request untaken this long is told to its sender (measured 2026-12-30: 9 in 10 taken in 20 min)
 WAKE_MAX_NAMED = 5  # time-pinned-ok: only how many new messages one poll names in full, then one "showing K of N" line
 BASELINE_RETRY_SECONDS = 300  # how long a failed start read is retried before `mail wait` gives up with exit 2
 
@@ -575,6 +577,45 @@ def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
             for path, m in sorted(found.items())]
 
 
+def untaken_requests(env, session_id, tip, now, run=None):
+    """(late, young) for the mail requests this session sent that are still open at `tip`: `late` is the lines' messages
+    [{id, to, sent}] sent more than UNTAKEN_SECONDS ago, `young` is True while a newer one is open (decision
+    session-messages, "An untaken request"). A local session matches its id under any repo of this host, so a change of
+    folder loses none. Cost: one grep, and one log per open request of its own."""
+    cloud = env.get("CLAUDE_CODE_REMOTE_SESSION_ID")
+    if cloud:
+        sender = "cloud/%s" % re.sub(r"^cse_", "session_", cloud)
+    elif session_id and safe(session_id):
+        sender = "pc/%s/[^/ ]+/%s" % (host_slug(), session_id)
+    else:
+        return [], False
+    pattern = "^Msg [0-9a-f]+ from %s to [^ ]+ kind request " % sender.replace(".", "[.]")
+    cache = cache_path(env)
+    code, out, err = (run or git)(["grep", "-l", "-I", "-E", "-e", pattern, tip, "--", "mail/"], env, cache, None)
+    if code not in (0, 1):  # 1 is no match
+        raise MailError(reason(err))
+    late, young = [], False
+    for row in out.split("\n"):
+        path = row.partition(":")[2]
+        if not path:
+            continue
+        stamp = must(["log", "-1", "--format=%ct", "--diff-filter=A", tip, "--", path], env, cache, run=run).strip()
+        if not stamp:
+            continue  # an age that cannot be read is never "late"
+        if now - int(stamp) < UNTAKEN_SECONDS:
+            young = True
+            continue
+        folder, _, name = path[len("mail/"):].rpartition("/")
+        late.append({"id": name[:-len(".md")], "to": folder, "sent": int(stamp)})
+    return late, young
+
+
+def untaken_line(message, now):
+    """The sender's line for its own late request. It opens unlike a new message's line, so no reader takes it as work."""
+    return ("mail: your request %s to %s is untaken after %s; do not take it. Check `mail status %s`, then send to the "
+            "role's address or tell your parent." % (message["id"], message["to"], age(message["sent"], now), message["id"]))
+
+
 def age(sent, now):
     if sent is None:
         return "age unknown"
@@ -877,6 +918,7 @@ def peek(env, session_id, cwd, now, known_tip=None):
         addrs += role_addrs(cwd)
         if _holds_role(env, session_id, cwd, "triage"):
             addrs.append(page)
+    late, young = untaken_requests(env, session_id, tip, now)
     if not addrs:
         return nothing
     found = open_messages(env, tip, addrs, grep_bound=None, log_bound=None)
@@ -892,9 +934,17 @@ def peek(env, session_id, cwd, now, known_tip=None):
         known[shared] = here
     fresh = [m for m in found if not m["close"] and m["id"] not in known.get(m["addr"], ())]
     named, lines = _wake_lines(env, tip, fresh, None)
-    if problem:
-        tip = None  # an unjudged hat: no tip to skip by, so the next check reads again
-    return {"tip": tip, "lines": lines, "keys": ["%s/%s" % (m["addr"], m["id"]) for m in named]}
+    keys = ["%s/%s" % (m["addr"], m["id"]) for m in named]
+    mine = own_addrs(session_id, cwd, env)
+    if mine:
+        key = mine[0] + UNTAKEN_KEY
+        for message in late:
+            if message["id"] not in known.get(key, ()):
+                lines.append(untaken_line(message, now))
+                keys.append("%s/%s" % (key, message["id"]))
+    if problem or young:
+        tip = None  # an unjudged hat, or a young sent request: no tip to skip by, so the next check reads again
+    return {"tip": tip, "lines": lines, "keys": keys}
 
 
 def mark(env, session_id, keys):
@@ -968,6 +1018,19 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
             return found, None
         return keep_own_roles(env, env.get("CLAUDE_CODE_SESSION_ID"), cwd, found)
 
+    session_id = env.get("CLAUDE_CODE_SESSION_ID")
+    mine = addrs[0] + UNTAKEN_KEY  # the seen file's own entry for the sent requests already told
+
+    def read_untaken(tip_):
+        return untaken_requests(env, session_id, tip_, clock(), run_git) if tip_ else ([], False)
+
+    def tell_untaken(known_, late_):
+        """The lines for the late requests not told before; `known_` then holds every late one that is still open."""
+        fresh_ = [m for m in late_ if m["id"] not in known_.get(mine, ())]
+        if late_ or mine in known_:
+            known_[mine] = {m["id"] for m in late_}
+        return [untaken_line(m, clock()) for m in fresh_]
+
     path, seen_file, failed_file = stem + ".lock", stem + ".seen", stem + ".failed"
     now = clock()
     deadline = now + max_seconds
@@ -1033,12 +1096,14 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         unnamed = [m for m in opened if not m["close"] and m["addr"] in known and m["id"] not in known[m["addr"]]]
         known = _keep_open(known, watched, opened)
         named, lines = _wake_lines(env, tip, unnamed, run_git)
+        late, young = read_untaken(tip)
+        told = tell_untaken(known, late)
         # Wake only when the ids are recorded: a file that cannot be written would wake every start.
-        if _write_seen(seen_file, known, named) and unnamed:
-            print("\n".join(lines))
+        if _write_seen(seen_file, known, named) and (unnamed or told):
+            print("\n".join(lines + told))
             return 0
-        if problem:
-            tip = None  # an unjudged hat: the next poll reads the same tip again
+        if problem or young:
+            tip = None  # an unjudged hat, or a sent request that is not old enough yet: the next poll reads this tip again
         while clock() < deadline:
             sleep(interval)
             if not still_mine():
@@ -1052,10 +1117,12 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
                 if problem and problem != was:
                     print("mail unknown: %s" % problem)
                 fresh = [m for m in opened if not m["close"] and m["id"] not in seen]
-                tip = None if problem else now_tip
-                if fresh:
+                late, young = read_untaken(now_tip)
+                told = tell_untaken(known, late)
+                tip = None if problem or young else now_tip
+                if fresh or told:
                     named, lines = _wake_lines(env, now_tip, fresh, run_git)
-                    print("\n".join(lines))
+                    print("\n".join(lines + told))
                     watched = watched_after(opened, known)
                     _write_seen(seen_file, _keep_open(known, watched, opened), named)
                     return 0
