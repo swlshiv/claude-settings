@@ -551,7 +551,7 @@ def templated_lane_brief_is_searched_on_its_task_section():
 @case
 def prompt_kept_and_block_appended_after_a_blank_line():
     """I1. A builder spawn whose backing run names the search: the guard rewrites its prompt to keep the brief, then a
-    blank line, then the builder's role lines, then the block, which opens with the marker line"""
+    blank line, then the block, which opens with the marker line. The brief names no step, so no role line is added"""
     with Case() as c:
         c.stub(RUN_OUT)
         payload = spawn(c.transcript([BACKING]), c.repo, BRIEF)
@@ -562,10 +562,9 @@ def prompt_kept_and_block_appended_after_a_blank_line():
         prompt = hook["updatedInput"].get("prompt")
         if not isinstance(prompt, str):
             return ["updatedInput has no prompt string: %r" % (hook["updatedInput"],)]
-        return expect(prompt.startswith(BRIEF + "\n\n") and bool(block_of(prompt)),
-                      "prompt does not hold the brief, then a blank line, and later the block: %r" % prompt[:200]) \
-            + expect(ROLE_LINE in prompt[:-len(block_of(prompt)) or None],
-                     "the role lines do not sit between the brief and the block: %r" % prompt[:200])
+        return expect(prompt.startswith(BRIEF + "\n\n" + MARK),
+                      "prompt does not hold the brief then a blank line then the marker line: %r" % prompt[:200]) \
+            + expect(ROLE_LINE not in prompt, "a brief with no step got a role line")
 
 
 @case
@@ -664,9 +663,10 @@ def backed_spawn_with_no_model_gets_fill_and_block_in_one_input():
                            "updatedInput holds model %r and effort %r, want the builder row's sonnet and high"
                            % (updated.get("model"), updated.get("effort")))
         prompt = str(updated.get("prompt", ""))
-        return problems + expect(prompt.startswith(BRIEF + "\n\n") and ROLE_LINE in prompt.partition("\n\n" + MARK)[0]
-                                 and bool(block_of(prompt)),
-                                 "the prompt does not hold the brief, then the role lines, then the block: %r" % prompt[:120])
+        return problems + expect(prompt.startswith(BRIEF + "\n\n" + MARK),
+                                 "the prompt does not hold the brief, then a blank line, then the marker line: %r"
+                                 % prompt[:120]) \
+            + expect(ROLE_LINE not in prompt, "a brief with no step got a role line")
 
 
 @case
