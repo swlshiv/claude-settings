@@ -101,6 +101,8 @@ Stop: stall_watch.py --stop
   true only the green, unqueued check speaks.
   Every Stop, a blocked one's too, first drops the main loop's one-driver holds (guard_holder.release_main,
   decision one-driver). Cost: one stat with no hold file, else the hold lock and one read. It prints nothing.
+  A Stop that this hook does not block saves the session's state (hooks/session_state.py, which starts detached;
+  decision session-state-ref, "Cost").
   Green, unqueued check (rule green-unqueued): a PR this session marked ready, whose watcher line reads green and names
   `merge N --confirm` (Unqueued), blocks the Stop until the session makes that call, at most twice for a PR in one
   turn, counted afresh after a new verdict. It asks only where the merge grant and the repo's merge.standingGrant allow a merge (merge_granted), and not under the owner's `override green-unqueued 2h`.

@@ -14,7 +14,8 @@ orchestration: which repositories, which branches, which order, the preview repo
 tombstone, and the one-year purge.
 
 Preview is the default. The run fetches and prunes remote-tracking refs; no branch or worktree is
-deleted until `--confirm` is passed. The sweep pushes to a remote only to `archive/` on a repository's own origin: unless
+deleted until `--confirm` is passed. The sweep deletes old session-state refs of MAILBOX_REPO (`state_ref_pass`). Its only
+other push to a remote is to `archive/` on a repository's own origin: unless
 `--no-archive-branches`, a full `--confirm` run with no deadline pushes each idle only-copy branch that has no worktree
 before it deletes it (`_archive_free_branches`); a full
 `--confirm` run with no deadline pushes a dirty tree's state, or a worktree's unpushed commits, before it removes that

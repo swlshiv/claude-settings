@@ -9,6 +9,10 @@ The hook reads the title and stamps `at`, then starts this file detached (`--wri
 on the network. The detached writer applies the States rules to the tip its commit will sit on. Each of its git
 calls stops on a hang (decision hang-stop). A failure writes nothing and exits 0. No log and no file is written; the
 cache is the mailbox's. The cost per save is in the decision.
+
+Modes:
+- StopFailure: saves `failed` with the error's type, unless the session is `waiting`.
+- Interrupt: saves `stopped`, unless the session is `waiting`.
 """
 import json
 import os
@@ -94,8 +98,7 @@ def record_after(note, last):
     state, why = ruled
     facts = note["record"]
     since = last.get("since") if last and last.get("state") == state else None
-    return {"id": facts["id"], "host": facts["host"], "repo": facts["repo"], "title": facts["title"],
-            "code": facts["code"], "state": state, "why": why, "since": since or facts["at"], "at": facts["at"]}
+    return dict(facts, state=state, why=why, since=since or facts["at"])
 
 
 def _local(env, cache, ref):

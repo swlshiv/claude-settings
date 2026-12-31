@@ -87,6 +87,9 @@ packed-refs file, the local page stamp or the url in the repo's extras file chan
 names a page (TURN_GIT_BOUND, the test's bound), 3 with no extras file and origin/HEAD set, 4 with no origin/HEAD, at most 2
 in a repo whose default branch names no page. <session_id>.pagecheck is then rewritten. <session_id>.pageshown, the mark, gets
 one line when the line prints; if the mark cannot be written, the line prints and no check file is written. No fetch, no timer.
+
+Each UserPromptSubmit that may save starts the session-state writer detached (hooks/session_state.py; decision
+session-state-ref, "Cost"): the prompt waits on no network for it.
 """
 import hashlib
 import json

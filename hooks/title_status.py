@@ -72,7 +72,7 @@ CODE_WORDS = {"!!": "stopped until the owner acts", "??": "a question or offer w
               "rev": "pull request in review", "mq": "in the merge queue",
               "W8": "waiting on something outside the session (another session, a usage limit, a busy machine, a "
                     "run of checks)", "fin": "done, safe to archive"}
-_CODE_LIST = "Codes, highest first: %s." % "; ".join("%s %s" % (code, CODE_WORDS[code]) for code in CODES)
+_CODE_LIST = "Codes, highest first: %s. %s." % (", ".join(CODES), "; ".join("%s %s" % (c, CODE_WORDS[c]) for c in CODES))
 
 
 def code_of(title):
