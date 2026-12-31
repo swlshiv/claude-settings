@@ -39,8 +39,8 @@ Cost: this module keeps no process. A git start through _git stops on a hang and
 (one ls-tree, one cat-file --batch). ref_data_texts starts one ls-tree per folder and one cat-file --batch; blob_texts
 starts that one cat-file --batch, and none for no names. Neither batch has a timeout; ruled_entries' stops on a hang, and
 blob_texts' only for a caller that passes `hang`. A reader
-whose empty answer means "not there" (blob_texts, ref_data_texts, step_slugs, ruling_names, ref_files, ref_holds) raises
-_nowindow.ChildHung for a stopped read. tree_data_texts starts no process.
+whose empty answer means "not there" (step_slugs, ruling_names, ref_files, ref_holds, and
+blob_texts when `hang` is passed) raises _nowindow.ChildHung for a stopped read. tree_data_texts starts no process.
 step_records starts two: one ls-tree, then one cat-file --batch (none when the folder holds no step). open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
