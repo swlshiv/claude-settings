@@ -1,13 +1,13 @@
 {
   "answers": {
-    "delegation-question-count-guard": {
-      "at": "2026-12-31T05:34:44.500Z",
+    "adblock-bump-bot-merge": {
+      "at": "2026-12-31T05:46:31.101Z",
       "choice": "none",
       "commentOnly": true,
-      "item": "delegation-question-count-guard",
+      "item": "adblock-bump-bot-merge",
       "label": "comment",
-      "n": 1488,
-      "note": "probe first"
+      "n": 1489,
+      "note": "i haven't heard of this guy in froever, seems likei t's been switched off? first determine if we're supposed to even have this thing, then tell me why hte answer wouldn't be yes (since that's obviously the default correct answer) -- is there anyhting about it that owuld determine otherwise?"
     },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -972,59 +972,6 @@
       "title": "Should the ios-adblock version-bump bot stop merging its own pull requests?",
       "why": "The bot has merged nothing since November, so little is lost."
     },
-    "delegation-question-count-guard": {
-      "added": "2026-12-30T23:31:00-06:00",
-      "alone": true,
-      "context": "Goal: a session hands your questions to agents in parallel instead of answering them one by one.\nProblem (goal): nothing stops a session that does it all itself, and you asked to have the check probed first.\nBased on (ruling): claude-md/rule-outcomes-mechanize-rules (time unknown), may be stale: it says to turn rules into checks, and a session read its cost limits as forbidding this one until you doubted that.\nBased on (notes): replayed on 15 messages of yours across 7 sessions, it fired twice at 3 or more questions.\nDeparts from: main refuses nothing here \u2014 the existing command and page-write guard refuses the second working turn once.\nWaiting on: your pick; the delegation session acts on it.\nOne firing was right: on Dec 30 at 16:53 you saved several questions on this page and the session answered them itself, with no agent.\nThe other firing was wrong, because an agent was already running and the count did not see it.\nEvery case with 3 or more questions came from one session, and most records were partial, so the evidence is thin.\nNobody has measured what a session does after such a refusal.",
-      "home": "step delegation-after-fixes",
-      "kind": "decision",
-      "n": 1488,
-      "options": [
-        {
-          "gain": "A session that answers your batch of questions alone is stopped once before you have to say it.",
-          "how": "The count learns to see a running agent, and then the check is built.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes, after it is replayed on more sessions",
-          "lose": "It rests on one right and one wrong firing, so it may stop sessions for nothing.",
-          "note": "The replay is done. Yes now means: teach the count to see a running agent, then build it.",
-          "source": "(measured 2026-12-30, delegation session replay: 15 messages, 2 firings, 1 wrong)"
-        },
-        {
-          "gain": "No check is built on two firings.",
-          "how": "Nothing is built now, and the replay is run again when more sessions hold questions saved on this page.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "Until then you remain the one who notices a session not handing work to agents.",
-          "source": "hooks/lease.py:96"
-        }
-      ],
-      "rank": 5,
-      "rankAt": "2026-12-30T23:31:00-06:00",
-      "rankWhy": "You asked for this gap to be closed tonight.",
-      "recommended": "b",
-      "ref": "debt delegation-prose-only (PR 6162, nothing refuses a session doing the work itself)",
-      "replied": "2026-12-31T05:39:00Z",
-      "reply": "Probed. On 15 of your messages over 7 sessions, at 3 or more questions it fired twice: once rightly and once wrongly. I now recommend No for now, and a second probe when there is more to test on.",
-      "repo": "swlshiv/claude-settings",
-      "short": "guard: fan out asks",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes, after it is replayed on more sessions"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Stop a session once when you asked 3 or more questions and it started no agent?",
-      "why": "One right firing and one wrong one are too little to build on."
-    },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
       "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): The merge tool does not name a red daily run in this repo (merge/merge_host.py:1106).\nDeparts from: main reads no daily run when the page writer wakes \u2014 it reads the newest one, in place of the note you picked.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
@@ -1216,6 +1163,57 @@
       "status": "open",
       "title": "Must a session answer a mail that asks for an answer, before it ends its turn?",
       "why": "It holds only mail whose sender asked for an answer."
+    },
+    "old-tests-until-touched": {
+      "added": "2026-12-30T23:45:00-06:00",
+      "alone": true,
+      "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
+      "context": "Goal: your repos pass the shared compliance check before their CI is switched on.\nProblem (rule): your iPhone standard says old tests stay as they are, with no date, and you never ruled what old means.\nBased on (notes): a refuter found the line came from a session's own text, with no words of yours behind it.\nBased on (notes): two rules are involved: the test style, and that every screen tap goes through one shared helper, written Nov 12.\nDeparts from: main gives old tests no date and excuses none from the tap rule \u2014 one date and one trigger for both.\nWaiting on: your pick; the compliance session sizes and does the work.\nOld here means a test on main on Dec 30. A new test follows the standard whichever you pick.\nUI tests keep XCTest under either answer.\nHow many degen files are involved is not counted reliably.",
+      "home": "step rollout-compliance",
+      "kind": "decision",
+      "n": 1490,
+      "options": [
+        {
+          "gain": "No mass rewrite now, and the old tests still move over as you work on them.",
+          "how": "An old test keeps its style and direct taps until a change edits it, and then it moves to the standard.",
+          "id": "touched",
+          "key": "a",
+          "label": "Yes, until a change edits it",
+          "lose": "A test nobody edits stays in the old style with no end date.",
+          "source": "skills/ios-apps/SKILL.md:28"
+        },
+        {
+          "gain": "The standard holds everywhere at once.",
+          "how": "Every non-UI test written since the standard landed is rewritten, and every direct tap moves to the helper.",
+          "id": "now",
+          "key": "b",
+          "label": "No, convert them now",
+          "lose": "A large rewrite on your Mac before those repos can pass.",
+          "source": "unmeasured: checked file counts only; no conversion was tried"
+        }
+      ],
+      "rank": 8,
+      "rankAt": "2026-12-30T23:45:00-06:00",
+      "rankWhy": "The size of two repos' compliance work depends on it.",
+      "recommended": "a",
+      "ref": "the iOS app standard, skill ios-apps; ios-adblock and degen compliance work",
+      "repo": "swlshiv/degen",
+      "short": "old iPhone tests",
+      "shown": [
+        {
+          "id": "touched",
+          "key": "a",
+          "label": "Yes, until a change edits it"
+        },
+        {
+          "id": "now",
+          "key": "b",
+          "label": "No, convert them now"
+        }
+      ],
+      "status": "open",
+      "title": "Do tests already in your iPhone apps stay as they are until someone changes them?",
+      "why": "It costs little now and still ends with the standard where you work."
     },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
@@ -1524,7 +1522,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T05:34:44.500Z",
+    "lastSend": "2026-12-31T05:46:31.101Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {

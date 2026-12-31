@@ -1,0 +1,51 @@
+{
+  "added": "2026-12-30T23:45:00-06:00",
+  "alone": true,
+  "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
+  "context": "Goal: your repos pass the shared compliance check before their CI is switched on.\nProblem (rule): your iPhone standard says old tests stay as they are, with no date, and you never ruled what old means.\nBased on (notes): a refuter found the line came from a session's own text, with no words of yours behind it.\nBased on (notes): two rules are involved: the test style, and that every screen tap goes through one shared helper, written Nov 12.\nDeparts from: main gives old tests no date and excuses none from the tap rule \u2014 one date and one trigger for both.\nWaiting on: your pick; the compliance session sizes and does the work.\nOld here means a test on main on Dec 30. A new test follows the standard whichever you pick.\nUI tests keep XCTest under either answer.\nHow many degen files are involved is not counted reliably.",
+  "home": "step rollout-compliance",
+  "kind": "decision",
+  "n": 1490,
+  "options": [
+    {
+      "gain": "No mass rewrite now, and the old tests still move over as you work on them.",
+      "how": "An old test keeps its style and direct taps until a change edits it, and then it moves to the standard.",
+      "id": "touched",
+      "key": "a",
+      "label": "Yes, until a change edits it",
+      "lose": "A test nobody edits stays in the old style with no end date.",
+      "source": "skills/ios-apps/SKILL.md:28"
+    },
+    {
+      "gain": "The standard holds everywhere at once.",
+      "how": "Every non-UI test written since the standard landed is rewritten, and every direct tap moves to the helper.",
+      "id": "now",
+      "key": "b",
+      "label": "No, convert them now",
+      "lose": "A large rewrite on your Mac before those repos can pass.",
+      "source": "unmeasured: checked file counts only; no conversion was tried"
+    }
+  ],
+  "rank": 8,
+  "rankAt": "2026-12-30T23:45:00-06:00",
+  "rankWhy": "The size of two repos' compliance work depends on it.",
+  "recommended": "a",
+  "ref": "the iOS app standard, skill ios-apps; ios-adblock and degen compliance work",
+  "repo": "swlshiv/degen",
+  "short": "old iPhone tests",
+  "shown": [
+    {
+      "id": "touched",
+      "key": "a",
+      "label": "Yes, until a change edits it"
+    },
+    {
+      "id": "now",
+      "key": "b",
+      "label": "No, convert them now"
+    }
+  ],
+  "status": "open",
+  "title": "Do tests already in your iPhone apps stay as they are until someone changes them?",
+  "why": "It costs little now and still ends with the standard where you work."
+}

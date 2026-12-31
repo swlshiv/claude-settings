@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T05:31:13+00:00",
+    "builtAt": "2026-12-31T05:47:44+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -835,12 +835,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "90910c3e4a"
+        "read": "1cf8fa3402"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "04e856b4bf"
+        "read": "8d2f50827f"
       },
       {
         "home": null,
@@ -870,7 +870,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "90910c3e4a"
+        "read": "1cf8fa3402"
       },
       {
         "home": null,
@@ -891,7 +891,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "df9438ca767cc8954818be1c3e7c1bb402bb2b42"
+    "stepsTree": "da22cabbb572e235e3223ada921859efce7c7d51"
   },
   "meta": {
     "advisor": {
@@ -23591,6 +23591,19 @@
       "title": "No named reader for false-alarm claims in guard.log (consultant, 20:53 CST 2026-11-24, relay, not owner-typed)",
       "updatedAt": "2026-12-05T19:17:17-06:00",
       "why": "No named reader for false-alarm claims in guard.log (consultant, 20:53 CST 2026-11-24, relay, not owner-typed): `guard-outcome <rule> false-alarm` writes a claim line to guard.log, but only a hand run of `lint/guard_log_report.py --outcomes` reads it."
+    },
+    "no-repeat-full-run": {
+      "blockedBy": [],
+      "id": "no-repeat-full-run",
+      "note": "Lane no-repeat-full-run builds it.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "owner via the banchi lead, 2026-12-30 23:30 and 23:34 CST; mail 28c24c0727d1",
+      "status": "doing",
+      "title": "No full CI run is started again on work that has a green one",
+      "updatedAt": "2026-12-30T23:46:00-06:00",
+      "why": "A banchi landing script made 21 extra full runs in 48 hours, all green."
     },
     "no-self-written-notification": {
       "lane": "",

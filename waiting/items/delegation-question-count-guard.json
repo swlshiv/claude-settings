@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T23:31:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T05:45:00Z",
   "context": "Goal: a session hands your questions to agents in parallel instead of answering them one by one.\nProblem (goal): nothing stops a session that does it all itself, and you asked to have the check probed first.\nBased on (ruling): claude-md/rule-outcomes-mechanize-rules (time unknown), may be stale: it says to turn rules into checks, and a session read its cost limits as forbidding this one until you doubted that.\nBased on (notes): replayed on 15 messages of yours across 7 sessions, it fired twice at 3 or more questions.\nDeparts from: main refuses nothing here \u2014 the existing command and page-write guard refuses the second working turn once.\nWaiting on: your pick; the delegation session acts on it.\nOne firing was right: on Dec 30 at 16:53 you saved several questions on this page and the session answered them itself, with no agent.\nThe other firing was wrong, because an agent was already running and the count did not see it.\nEvery case with 3 or more questions came from one session, and most records were partial, so the evidence is thin.\nNobody has measured what a session does after such a refusal.",
   "home": "step delegation-after-fixes",
   "kind": "decision",
@@ -31,8 +32,8 @@
   "rankWhy": "You asked for this gap to be closed tonight.",
   "recommended": "b",
   "ref": "debt delegation-prose-only (PR 6162, nothing refuses a session doing the work itself)",
-  "replied": "2026-12-31T05:39:00Z",
-  "reply": "Probed. On 15 of your messages over 7 sessions, at 3 or more questions it fired twice: once rightly and once wrongly. I now recommend No for now, and a second probe when there is more to test on.",
+  "replied": "2026-12-31T05:45:00Z",
+  "reply": "Closed. The delegation session is looking for much better routes with two planners from opposite ends, two refuters and one blend, as on the question about steps you liked. A new question comes only with strong options.",
   "repo": "swlshiv/claude-settings",
   "short": "guard: fan out asks",
   "shown": [
@@ -47,7 +48,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Stop a session once when you asked 3 or more questions and it started no agent?",
   "why": "One right firing and one wrong one are too little to build on."
 }
