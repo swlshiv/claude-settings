@@ -1292,7 +1292,7 @@ class PollLoopTest(FinderCase):
         self.assertEqual(proc.returncode, 0,
                          "a file whose only findings are poll-loop hang guards exits %d under --check, not 0"
                          % proc.returncode)
-        assert_summary(self, proc.stdout, summary_line(0, 0, hang_guards=3))
+        assert_summary(self, proc.stdout, summary_line(0, 0, hang_guards=4))
 
     # A raise or a fail in an if caps the loop. It does not end the wait, so the loop has no condition.
 
@@ -4433,6 +4433,17 @@ class OwnBoundTest(FinderCase):
         def py(*lines):
             return src("import time", "from shared import HANG", "BOUND = 60", "def test_it():", *lines)
 
+        def waiter(params, *before):
+            name = params.split("=")[0]
+            return py("    pass", "def wait_for(%s):" % params, *before, "    end = time.monotonic() + %s" % name,
+                      "    while time.monotonic() < end:", "        step()")
+
+        def method(bound):
+            return src("import time", "from shared import HANG", "class D:", "    OTHER = 30", "class C:",
+                       "    LIMIT = 30", "    SHARED = HANG", "    def waits(self):",
+                       "        end = time.monotonic() + %s" % bound, "        while time.monotonic() < end:",
+                       "            step()")
+
         self.assert_own(
             ("tests/test_%s.py", {
                 "a_deadline": (py("    deadline = time.monotonic() + BOUND", "    while time.monotonic() < deadline:",
@@ -4442,6 +4453,18 @@ class OwnBoundTest(FinderCase):
                                     "        time.sleep(0.1)"), ["while not"]),
                 "a_shared_bound": (py("    deadline = time.monotonic() + HANG", "    while time.monotonic() < deadline:",
                                       "        step()"), []),
+                "a_parameter_default": (waiter("timeout=5.0"), ["while time"]),
+                "a_keyword_only_default": (src(
+                    "import time", "def wait_for(*, timeout=30):", "    start = time.monotonic()",
+                    "    while time.monotonic() - start < timeout:", "        step()"), ["while time"]),
+                "a_default_of_none": (waiter("timeout=None"), []),
+                "a_shared_default": (waiter("timeout=HANG"), []),
+                "a_default_that_is_reassigned": (waiter("timeout=5.0", "    timeout = load()"), []),
+                "a_parameter_with_no_default": (waiter("BOUND"), []),
+                "a_class_constant_through_self": (method("self.LIMIT"), ["while time"]),
+                "a_class_constant_through_the_class": (method("C.LIMIT"), ["while time"]),
+                "a_class_constant_that_is_shared": (method("self.SHARED"), []),
+                "a_constant_of_another_class": (method("self.OTHER"), []),
             }))
 
     def test_an_own_number_on_the_other_side_of_the_clock(self):
