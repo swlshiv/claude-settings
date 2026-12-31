@@ -1,0 +1,16 @@
+{
+ "id": "trial-github-route",
+ "title": "Verdict on the warning for iPhone slow tests off GitHub Macs",
+ "status": "blocked",
+ "wait": {
+  "who": "owner"
+ },
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "A new compliance warning needs a verdict after its trial.",
+ "source": "child-repo-pass lane, mail d1907bd590e4, 02:03 CST Dec 31; claude-settings PR 6202",
+ "note": "Waits on the owner's verdict after trial numbers.",
+ "updatedAt": "2026-12-31T02:04:00-06:00"
+}
