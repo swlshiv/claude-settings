@@ -5,7 +5,7 @@
         [--role R] [--files PATH...] [--round N] [--prior-work TEXT] [--json]
         [--screens S...] [--mockup PATH] [--blind B...]
     python3 brief_from_step.py [SLUG] --role R --task TEXT [--done CHECK] [--push BRANCH] [--finding TEXT]
-        [--pr N] [--head SHA] [and the role flags above]
+        [--fences TEXT] [--old-sha SHA] [--pr N] [--head SHA] [and the role flags above]
     python3 brief_from_step.py --role refuter --task-file F --plan-file F [--cap N]
 
 The step is roadmap/data/steps/SLUG.json at REF in DIR (default: the current folder at origin's record branch).
@@ -34,7 +34,7 @@ the mockup and the blind findings (`--screens`, `--mockup`, `--blind`).
 `--task TEXT` is an agent role's brief with the typed task in place of the step's title and why; it needs no SLUG. With a
 SLUG the rulings and the other step fields still come from the step; with none, Rulings says that no step was named. Such a
 brief prints no marker: each part the role needs and nobody gave is left out and named on one stderr line,
-`brief: not given: <part>, <part>`, with exit 0. `--done`, `--push`, `--finding`, `--pr` and `--head` need `--task`.
+`brief: not given: <part>, <part>`, with exit 0. `--done`, `--push`, `--finding`, `--fences`, `--old-sha`, `--pr` and `--head` need `--task`.
 
 `--role refuter` reads no step, so it needs no SLUG, and a SLUG given changes nothing. It prints the file of
 `--task-file` and the file of `--plan-file` word for word under `## Task brief` and `## Plan`, then the report-cap line
@@ -335,13 +335,13 @@ def typed_task(section, role, has_step, given, prior_work):
                 slot("Push to", "push", "push", given.get("push"))
         elif line.startswith("Fences:"):
             if role in WRITER_ROLES:
-                missing.append("fences")  # no flag gives them; the typed task carries any it has
+                slot("Fences", "fences", "fences", given.get("fences"))
         else:
             out.append(line)
     if role == "explore":
         out.append(ROLE_TASK_LINE[role])
     elif role == "test-author":
-        missing.append("old sha")  # no flag gives it
+        slot("Old sha for the red run", "old_sha", "old sha", given.get("old_sha"))
     elif role in PR_ROLES:
         pr = given.get("pr")
         slot("PR", "pr", "pr", None if pr is None else "#%d" % pr)
@@ -497,6 +497,11 @@ def refuter_brief(task_file, plan_file, cap=None):
 ROLES = ("lane",) + tuple(ROLE_AGENT) + ("refuter",)
 
 
+def flag_of(key):
+    """The command-line flag of one `given` key."""
+    return "--" + key.replace("_", "-")
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="Print a brief for one roadmap step or one typed task.")
     ap.add_argument("slug", nargs="?")  # a role other than the refuter needs it or --task, checked below
@@ -511,17 +516,17 @@ def main(argv):
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--task-file")
     ap.add_argument("--plan-file")
-    for flag in ("--task", "--done", "--push", "--finding", "--head", "--mockup"):
+    for flag in ("--task", "--done", "--push", "--finding", "--fences", "--old-sha", "--head", "--mockup"):
         ap.add_argument(flag)
     ap.add_argument("--pr", type=int)
     ap.add_argument("--screens", nargs="+")
     ap.add_argument("--blind", nargs="+")
     a = ap.parse_args(argv)
     # What the caller typed for a role's brief, keyed as role_brief reads it; a flag not given is absent.
-    keys = ("task", "done", "push", "finding", "pr", "head", "screens", "mockup", "blind")
+    keys = ("task", "done", "push", "finding", "fences", "old_sha", "pr", "head", "screens", "mockup", "blind")
     given = {k: ", ".join(v) if isinstance(v, list) else v for k, v in ((k, getattr(a, k)) for k in keys)
              if v is not None}
-    blank = ["--%s" % k for k, v in given.items() if isinstance(v, str) and not v.strip()]
+    blank = [flag_of(k) for k, v in given.items() if isinstance(v, str) and not v.strip()]
     if blank:
         print("brief_from_step: %s is empty" % ", ".join(blank), file=sys.stderr)
         return 2
@@ -530,7 +535,7 @@ def main(argv):
         misfit = [f for f, used in (("--repo", a.repo is not None), ("--ref", a.ref is not None),
                                     ("--topic", a.topic is not None), ("--files", a.files), ("--round", a.rnd),
                                     ("--prior-work", a.prior_work), ("--json", a.json)) if used]
-        misfit += ["--%s" % k for k in given]  # the --task flags fit no refuter run
+        misfit += [flag_of(k) for k in given]  # the --task flags fit no refuter run
         absent = [f for f, given in (("--task-file", a.task_file), ("--plan-file", a.plan_file)) if not given]
         if misfit or absent:
             print("brief_from_step: %s" % ("--role refuter needs %s" % " and ".join(absent) if absent else
@@ -556,13 +561,15 @@ def main(argv):
              ("--task-file", a.task_file, ()), ("--plan-file", a.plan_file, ()),
              ("--task", "task" in given, other), ("--done", "done" in given, tuple(r for r in other if r != "explore")),
              ("--push", "push" in given, other), ("--finding", "finding" in given, ("fix-verifier",)),
+             ("--fences", "fences" in given, WRITER_ROLES), ("--old-sha", "old_sha" in given, ("test-author",)),
              ("--pr", "pr" in given, PR_ROLES), ("--head", "head" in given, PR_ROLES)) + tuple(
              ("--%s" % key, key in given, ("design-reviewer",)) for _, key, _, _ in SCREEN_SLOTS)
     misfit = [flag for flag, used, fits in flags if used and a.role not in fits]  # (flag, used, roles it fits); once each
     if misfit:
         print("brief_from_step: %s does not apply to --role %s" % (", ".join(misfit), a.role), file=sys.stderr)
         return 2
-    untasked = [] if "task" in given else ["--%s" % k for k in ("done", "push", "finding", "pr", "head") if k in given]
+    needs_task = ("done", "push", "finding", "fences", "old_sha", "pr", "head")
+    untasked = [] if "task" in given else [flag_of(k) for k in needs_task if k in given]
     if untasked:
         print("brief_from_step: %s needs --task" % ", ".join(untasked), file=sys.stderr)
         return 2
