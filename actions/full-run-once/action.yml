@@ -1,0 +1,43 @@
+name: Full run once
+description: >
+  Says whether a run started by hand may skip its heavy jobs, because a hand-started run already ran them green on
+  the same files, or on the head this commit only joins with the default branch (decision full-run-once). skip is
+  "false" on any other event, on the default branch, with `again`, and on any read it cannot make. On a
+  workflow_dispatch it checks out the full history into the workspace, so put it in a job that holds no other work,
+  such as `scope`. The job token needs contents read and actions read. The caller declares an `again` dispatch input,
+  and skips on `skip == 'true'` the jobs its merge queue runs in place of a pull request.
+inputs:
+  again:
+    description: '"true" runs the whole suite anyway.'
+    required: false
+    default: "false"
+  workflow:
+    description: "The calling workflow's path."
+    required: false
+    default: .github/workflows/checks.yml
+outputs:
+  skip:
+    description: "'true' when the heavy jobs may skip, else 'false'."
+    value: ${{ steps.decide.outputs.skip }}
+runs:
+  using: composite
+  steps:
+    - name: Check out the history
+      if: ${{ github.event_name == 'workflow_dispatch' }}
+      uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - name: Has this work a green full run already
+      id: decide
+      shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.environ['GITHUB_ACTION_PATH']+'/../../bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" bash {0}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        EVENT: ${{ github.event_name }}
+        HEAD_SHA: ${{ github.sha }}
+        REF_NAME: ${{ github.ref_name }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        AGAIN: ${{ inputs.again }}
+        WORKFLOW: ${{ inputs.workflow }}
+      run: python3 "${{ github.action_path }}/full-run-once.py"
