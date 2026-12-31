@@ -4459,6 +4459,12 @@ class OwnBoundTest(FinderCase):
                     "    while time.monotonic() - start < timeout:", "        step()"), ["while time"]),
                 "a_default_of_none": (waiter("timeout=None"), []),
                 "a_shared_default": (waiter("timeout=HANG"), []),
+                "a_default_that_names_a_module_number": (waiter("timeout=BOUND"), ["while time"]),
+                "a_keyword_only_default_that_names_a_module_number": (src(
+                    "import time", "WAIT = 10", "def wait_for(*, timeout=WAIT):",
+                    "    end = time.monotonic() + timeout", "    while time.monotonic() < end:", "        step()"),
+                    ["while time"]),
+                "a_default_that_names_a_later_reassigned_name": (waiter("timeout=BOUND") + src("BOUND = load()"), []),
                 "a_default_that_is_reassigned": (waiter("timeout=5.0", "    timeout = load()"), []),
                 "a_parameter_with_no_default": (waiter("BOUND"), []),
                 "a_class_constant_through_self": (method("self.LIMIT"), ["while time"]),
@@ -4526,6 +4532,11 @@ class OwnBoundTest(FinderCase):
                     "from shared import HANG", "class C:", "    LIMIT = 30", "    SHARED = HANG",
                     "    def m(self, p):", "        p.wait(timeout=self.LIMIT)", "        p.join(timeout=C.LIMIT)",
                     "        p.poll(timeout=self.SHARED)"), ["p.wait", "p.join"]),
+                "a_default_that_names_a_module_number": (src(
+                    "from shared import HANG", "WAIT = 10", "MOVED = 20", "MOVED = load()",
+                    "def f(p, timeout=WAIT):", "    p.wait(timeout=timeout)",
+                    "def g(p, limit=HANG):", "    p.join(timeout=limit)",
+                    "def h(p, cap=MOVED):", "    p.poll(timeout=cap)"), ["p.wait"]),
             }),
             ("tests/%sTests.swift", {
                 "a_type_constant": (src(
