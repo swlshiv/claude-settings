@@ -40,7 +40,7 @@ Part 1, the brief tool `brief_from_step` (on main, `skills/project-ops/scripts/b
 
 The lines below are the build design's reading of it, not his words:
 
-- A start is never refused because a brief was typed by hand, is short, or names no step. A missing part is noted inside the brief.
+- A start is never refused because a brief was typed by hand, is short, or names no step. A missing part is noted inside a brief that has a `Step:` or `PR:` line (`Step: none` too). A brief with no such line gets nothing added.
 - Where a start cannot be changed, such as an agent inside a workflow, the new agent is told to fetch the parts.
 - The refusals that are live on a brief stay, such as the one on destructive git.
 - Built for Agent, Task, create_session and lane starts: `fill_brief` in `hooks/guard_inject.py`, cases `fill_*` in `hooks/test_guard_inject.py`. A typed brief with a `Step:` or `PR:` line gets the parts it lacks. The fill runs after the rules judge the call, and is dropped if it would change a verdict, so a call that an override lets through gets no fill. A cloud session gets no role lines. `Grant:` lines are left out. A `PR:` line names no tests.
