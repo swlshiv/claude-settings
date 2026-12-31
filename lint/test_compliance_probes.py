@@ -2808,6 +2808,29 @@ class StartHooks(unittest.TestCase):
         self.check(2, "unknown - ", 'node "$CLAUDE_PROJECT_DIR/tools/start.mjs"', files={"tools/start.mjs": "x()\n"})
         self.check(2, "unknown - ", 'bash "$CLAUDE_PROJECT_DIR/tools/gone.sh"')
 
+    def test_a_setup_call_behind_a_helper_or_a_path_open_is_red(self):
+        for text in ('import subprocess\n\n\ndef run(*a):\n    subprocess.run(a, check=True)\n\n\nrun("npm", "ci")\n',
+                     'from pathlib import Path\nwith Path(".launch").open("w") as f:\n    print(3000, file=f)\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.PY, files={"tools/start.py": text})
+
+    def test_more_plain_notices_pass(self):
+        for text in ('case "$1" in\n  startup|resume) echo hi ;;\n  *) echo no ;;\nesac\n',
+                     'input=$(cat)\necho "$input" | jq -r .source\n',
+                     "ls\nsed -n 1p notes.txt\n",
+                     "n=2\n(( n > 1 )) && echo many\n[[ b > a ]] && echo after\n",
+                     "git -C sub status\n"):
+            with self.subTest(text=text):
+                self.check(0, "in shape", self.RUN, files={"tools/start.sh": text})
+        read = 'import subprocess\nprint(subprocess.run(["git", "status"], capture_output=True, text=True).stdout)\n'
+        self.check(0, "in shape", self.PY, files={"tools/start.py": read})
+
+    def test_a_write_beside_those_shapes_is_red(self):
+        for text in ('case "$1" in startup) npm ci ;; esac\n', "sed -i s/a/b/ f\n", "git -C sub config a b\n",
+                     "(( 1 > 0 )) && echo x > f\n"):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.RUN, files={"tools/start.sh": text})
+
     def test_it_is_a_warning_group(self):
         self.assertIn("start-hooks", load_probes().WARNING_GROUPS)
 

@@ -194,7 +194,7 @@ start-hooks: a SessionStart hook of the child's tracked .claude/settings.json (o
   installs or sets up beside `session-setup` while no decision record names its script (decision
   worktree-setup-is-per-repo). A warning group (decision strict-run). A hook that only reads or prints passes: each
   shell command of it is in NOTICE_WORDS or a git read and writes no file, and each call of a Python script is in
-  NOTICE_CALLS or its own. A record is a tracked .md in a `decisions/` folder that holds the script's file name. A
+  NOTICE_CALLS, a git read, or a bare call of its own function. A record is a tracked .md in a `decisions/` folder that holds the script's file name. A
   setup command written in the settings has no name, so it is a gap. A script in another language is unknown. Not
   read: a script that a script runs (that run is setup), and a record that names the script for another reason
   passes it.
@@ -9028,7 +9028,12 @@ GROUPS["lifts"] = probe_lifts
 SHARED_SETUP = ("session-setup", "session_setup.py")  # decision worktree-setup-is-per-repo
 NOTICE_WORDS = {"echo", "printf", "cat", "head", "tail", "grep", "wc", "cut", "tr", "sort", "test", "[", "[[", "true",
                 "false", ":", "exit", "return", "set", "shift", "local", "export", "read", "cd", "pwd", "command",
-                "type", "which", "date", "uname", "hostname", "basename", "dirname"}
+                "type", "which", "date", "uname", "hostname", "basename", "dirname", "ls", "jq", "sed"}
+GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree"}
+CASE_HEAD = re.compile(r"\bcase\s+(?:\"[^\"\n]*\"|\S+)\s+in\b")
+CASE_WORD = r"(?:\"[^\"\n]*\"|'[^'\n]*'|[\w*?.\[\]-]+)"
+CASE_PATTERN = re.compile(r"(?m)(^|;;)[ \t]*\(?%s(?:[ \t]*\|[ \t]*%s)*\)" % (CASE_WORD, CASE_WORD))
+COMPARISON = re.compile(r"\(\([^()]*\)\)|\[\[.*?\]\]")  # its `<` and `>` compare, and write nothing
 GIT_READS = {"rev-parse", "status", "log", "diff", "show", "ls-files", "symbolic-ref", "merge-base", "rev-list"}
 SHELL_KEYWORDS = {"if", "then", "elif", "else", "fi", "while", "until", "do", "done", "!", "{", "}", "(", ")"}
 SHELL_FUNCTION = re.compile(r"(?m)^\s*(?:function\s+)?([\w-]+)\s*\(\)")
@@ -9044,11 +9049,22 @@ NOTICE_CALLS = {"print", "str", "len", "int", "bool", "repr", "format", "sorted"
 DECISION_RECORD = re.compile(r"(^|/)decisions/[^/]+\.md$")
 
 
+def git_reads_only(words):
+    """True when the words after `git` name a read subcommand."""
+    at = 0
+    while at < len(words) and words[at].startswith("-"):
+        at += 2 if words[at] in GIT_VALUE_FLAGS else 1
+    return at < len(words) and words[at] in GIT_READS
+
+
 def shell_only_notes(text, inline):
     """True when shell `text` only reads or prints. `inline` is the hook's own command, where a script that it runs is
     judged by itself; inside a script, a run of another script is setup. None when the text does not parse."""
     text = "\n".join(uncommented(strip_heredoc_bodies(text)))
     functions = set(SHELL_FUNCTION.findall(text))
+    text = COMPARISON.sub(" true ", text)
+    if CASE_HEAD.search(text):
+        text = CASE_PATTERN.sub(r"\1 ", CASE_HEAD.sub(";;", text))
     for segment in shell_segments(text, False):
         if WRITES_A_FILE.search(QUOTED_TEXT.sub('""', segment)):
             return False
@@ -9057,7 +9073,7 @@ def shell_only_notes(text, inline):
         tokens = segment_tokens(strip_redirections(segment))
         if tokens is None:
             return None
-        while tokens and (tokens[0] in SHELL_KEYWORDS or tokens[0].endswith("()")):
+        while tokens and (tokens[0] in SHELL_KEYWORDS | {"esac"} or tokens[0].endswith("()")):
             tokens = tokens[1:]
         if not tokens or tokens[0] == "for":
             continue
@@ -9071,9 +9087,11 @@ def shell_only_notes(text, inline):
         if at is None:
             continue
         word, rest = basename(tokens[at]), tokens[at + 1:]
+        if word == "sed" and any(t.startswith(("-i", "--in-place")) for t in rest):
+            return False
         if word in NOTICE_WORDS or word in SHARED_SETUP or word in functions:
             continue
-        if word == "git" and next((t for t in rest if not t.startswith("-")), "") in GIT_READS:
+        if word == "git" and git_reads_only(rest):
             continue
         operand = _script_operand(tokens, at) if (
             word in FG_INTERPRETERS | INLINE_SCRIPT_SHELLS or SCRIPT_INTERPRETER.match(word)) else None
@@ -9087,6 +9105,31 @@ def shell_only_notes(text, inline):
     return True
 
 
+def python_call_notes(node, own):
+    """True when the call `node` of a Python hook only reads or prints. `own` holds the script's function names: their
+    bodies are judged call by call, so a bare call of one adds nothing."""
+    func = node.func
+    if isinstance(func, ast.Name) and func.id in own:
+        return True
+    name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+    dotted = ast.unparse(func)
+    if dotted in ("sys.stdout.write", "sys.stderr.write"):
+        return True
+    if name == "open":
+        if dotted == "os.open":
+            return False
+        at = 1 if dotted in ("open", "io.open") else 0  # `Path.open` takes the mode first
+        mode = node.args[at] if len(node.args) > at else next((k.value for k in node.keywords if k.arg == "mode"), None)
+        return mode is None or isinstance(mode, ast.Constant) and not set("wax+") & set(str(mode.value))
+    if dotted in ("subprocess.run", "subprocess.check_output"):
+        words = node.args[0] if node.args else None
+        if any(k.arg == "shell" for k in node.keywords) or not isinstance(words, ast.List):
+            return False
+        words = [w.value if isinstance(w, ast.Constant) else "" for w in words.elts]
+        return words[:1] == ["git"] and git_reads_only(words[1:])
+    return name in NOTICE_CALLS
+
+
 def only_notes(root, rel):
     """True when the tracked script `rel` only reads or prints, False when it does more, None when that cannot be told."""
     text = read(root, rel)
@@ -9095,20 +9138,7 @@ def only_notes(root, rel):
     if python_script(rel, text):
         tree = python_tree(rel, text)
         own = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-            func = node.func
-            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
-            if name == "write" and ast.unparse(func) in ("sys.stdout.write", "sys.stderr.write"):
-                continue
-            if name == "open":
-                mode = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "mode"), None)
-                if mode is None or isinstance(mode, ast.Constant) and not set("wax+") & set(str(mode.value)):
-                    continue
-            if name not in NOTICE_CALLS | own:
-                return False
-        return True
+        return all(python_call_notes(node, own) for node in ast.walk(tree) if isinstance(node, ast.Call))
     first = text.split("\n", 1)[0]
     if rel.endswith((".sh", ".bash", ".zsh")) or first.startswith("#!") and re.search(r"\b(ba|z|da)?sh\b", first):
         return shell_only_notes(text, False)
