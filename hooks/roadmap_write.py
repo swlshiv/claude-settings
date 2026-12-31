@@ -24,7 +24,8 @@ import re
 import sys
 
 HOOKS = os.path.dirname(os.path.realpath(__file__))
-for folder in (HOOKS, *(os.path.join(HOOKS, "..", part) for part in ("lint", "skills/waiting-page"))):
+SKILLS = os.path.join(HOOKS, "..", "skills")
+for folder in (HOOKS, os.path.join(HOOKS, "..", "lint"), os.path.join(SKILLS, "waiting-page")):
     sys.path.insert(0, folder)
 
 import export_page  # noqa: E402  the one home of the export's commit subjects
