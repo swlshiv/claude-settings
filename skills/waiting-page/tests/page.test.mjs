@@ -5343,6 +5343,12 @@ async function assertChangeView(page, it, keep) {
   assert.equal(await page.locator(`#add-${it.id}`).count(), 1, `the change view of No. ${it.n} has no message box`);
   assert.equal(await page.inputValue(`#add-${it.id}`), "", `the message box of No. ${it.n} is not empty on Change`);
 }
+// The words held in a card's Reply box go from there as a new message.
+async function sendHeld(page, it, words) {
+  await need(page.locator(`#add-send-${it.id}`), `the reply box of No. ${it.n} has no Send reply`);
+  await page.click(`#add-send-${it.id}`);
+  assert.ok(await holds(page, ([id, w]) => (((window.__answers()[id] || {}).messages || []).at(-1) || {}).text === w, [it.id, words]), `Send reply on No. ${it.n} saved no message with the typed words`);
+}
 const inWait = (page, it) => holds(page, (id) => { const el = document.getElementById("item-" + id); const s = el && el.closest("section.tier"); return !!s && s.id === "tier-wait"; }, it.id);
 
 // Owner, Dec 13 CST: Reply asks again on a kept pick. Send reply saves the message with its own time and keeps the pick. The question then waits on
@@ -5402,15 +5408,12 @@ for (const k of KEPT_KINDS) {
       await need(page.locator(`#add-${it.id}`), `the change view of No. ${it.n} has no message box`);
       await page.fill(`#add-${it.id}`, "Half a thought");
       await page.click(`#keptkeep-${it.id}`);
-      // With no wait the card draws its Reply box at once. A card that waits on a PR draws none, so the words show on the next Change.
-      if (w.on) {
-        await need(keptChangeButton(page, it), `${k.keep} on No. ${it.n}${w.on} drew no Change button`);
-        await keptChangeButton(page, it).click();
-      }
+      // The card draws its Reply box at once, one that waits on a PR too: typed words never drop out of sight.
       await need(page.locator(`#add-${it.id}`), `${k.keep} on No. ${it.n}${w.on} drew no message box for the typed words`);
       assert.equal(await page.inputValue(`#add-${it.id}`), "Half a thought", `${k.keep} on No. ${it.n}${w.on} lost the typed words`);
       if (!w.on) assert.equal(await page.locator(`#keptclose-${it.id}`).count(), 1, `That answers it is not back on No. ${it.n} after ${k.keep}`);
       assert.deepEqual((await answers(page))[it.id], prior, `${k.keep} on No. ${it.n} wrote the answer`);
+      if (w.on) await sendHeld(page, it, "Half a thought");
     });
   }
 
@@ -5425,6 +5428,34 @@ for (const k of KEPT_KINDS) {
     assert.match(why, /\b(write|reply|message)/i, `the why line of No. ${it.n} does not name writing: ${why}`);
     assert.deepEqual((await answers(page))[it.id], prior, `Send with nothing new on No. ${it.n} wrote the answer`);
     assert.deepEqual(await sent(page), [], `Send with nothing new on No. ${it.n} sent a comment`);
+  });
+}
+
+// A kept pick that a reply returned, with words typed, when a session's write puts it on a PR. The card draws as answered, with the words in its Reply box.
+const RETURNED_TYPING = [
+  { where: "the card's Reply box", type: async (page, it, words) => {
+    await need(page.locator(`#keptreply-${it.id}`), `No. ${it.n}, a returned kept pick, has no Reply button`);
+    await page.click(`#keptreply-${it.id}`);
+    await page.fill(`#add-${it.id}`, words);
+  } },
+  { where: "the strip row's box", type: async (page, it, words) => {
+    await need(page.locator(`#rsb-i-${it.id}`), `No. ${it.n} has no reply row`);
+    await page.click(`#rsb-i-${it.id}`);
+    await page.click(`#rsreply-i-${it.id}`);
+    await page.fill(`#srt-i-${it.id}`, words);
+  } },
+];
+for (const w of RETURNED_TYPING) {
+  test(`reopen: words typed in ${w.where} on a returned kept pick stay in a Reply box when a PR wait lands, and send from it`, async (t) => {
+    const it = mk("kept-pushed", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-pushed-o", 2, { added: NEW_ADDED });
+    const rec = { choice: "a", note: "Kept it.", followup: true, at: ANSWERED_AT };
+    const page = await open(t, { items: [other, it], answers: { [it.id]: { item: it.id, n: it.n, ...rec } }, clock: LOAD_AT }); if (!page) return;
+    await w.type(page, it, "Half a thought");
+    await page.evaluate((body) => window.__putItem(body), { ...it, waits: { repo: "swlshiv/claude-settings", pr: 1011 }, lastAnswer: rec });
+    assert.ok(await holds(page, (id) => document.getElementById("item-" + id).textContent.includes("waits on PR #1011"), it.id), `the card of No. ${it.n} does not show its PR wait after the data push`);
+    await need(page.locator(`#add-${it.id}`), `the PR wait on No. ${it.n} left no Reply box for the words typed in ${w.where}`);
+    assert.equal(await page.inputValue(`#add-${it.id}`), "Half a thought", `the PR wait on No. ${it.n} lost the words typed in ${w.where}`);
+    await sendHeld(page, it, "Half a thought");
   });
 }
 
