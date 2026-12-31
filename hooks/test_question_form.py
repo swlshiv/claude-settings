@@ -1446,6 +1446,15 @@ def case_page_reasons_are_one_table():
             table[rule] = original
         check("page reasons: the refusal for %s reads its text from the table (%s)" % (name, rule),
               "TABLEMARK" in marked, marked[:200])
+    for departs, miss in (
+            ("Departs from: lint/stamp.py:run_stamp", "no \u2014, - or -- separator"),
+            ("Departs from: lint/stamp.py:run_stamp \u2014", "with an empty side"),
+            ("Departs from: lint/stamp.py:run_stamp \u2014 unchanged", "says no change ('unchanged')"),
+            (None, "no Departs from line")):
+        said = printed_reason({"url": PAGE_URL, "action": "set", "collection": "items", "doc_id": DOC,
+                               "data": page_item(departs=departs)})
+        check("page reasons: the question-departs refusal of line %r says the miss" % departs,
+              miss in said, said or "not refused")
 
 
 # ------------------------------------------------------------------ the gh login switch
