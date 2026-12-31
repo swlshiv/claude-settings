@@ -251,6 +251,15 @@ test("one PNG per route x width x theme, each at its width, with known content n
   assert.match(html, /<div style="display:contents"><i>Wrapped<\/i><\/div>/);  // a wrapper with no box is still shown
 });
 
+// bin/shoot queues itself, as bin/sim-test does: the queue logs each run it takes. CLAUDE_CODE_REMOTE makes the queue run
+// at once on every host, and it still logs.
+test("a shoot run goes through the compile queue", async () => {
+  const config = path.join(tmp, "queue-config");
+  const r = await run({ routes: ["/content.html"], sizes: [390], themes: ["light"] }, { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_REMOTE: "true", COMPILE_SLOT_HELD: "" });
+  const log = path.join(config, "state", "compile-queue.log");
+  assert.ok(fs.existsSync(log), `bin/shoot wrote no compile-queue log line, so it did not go through the queue: ${r.out}`);
+});
+
 test("a 404 route is a fail", async (t) => {
   if (!(await chromium(t))) return;
   const r = await run({ routes: ["/content.html", "/missing.html"], sizes: [820], themes: ["light"] });

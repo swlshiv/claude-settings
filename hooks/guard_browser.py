@@ -1,4 +1,5 @@
 """The guard's browser-keychain rule: a Chromium launched by a script or a command with no mock keychain.
+`browser_run_hit` also answers "does this command start a browser" for the compile queue (decision `machine-load-brake`).
 
 guard.py is the only entry point. Decision `render-browser-no-keychain` holds the incident and the ruling.
 
@@ -9,6 +10,7 @@ A script that spawns a Chrome or Chromium binary itself (`spawn`, `execFile`, Py
 `--headless`: a copied launcher without it opens a headed Chrome for Testing window.
 """
 import collections
+import itertools
 import os
 import re
 
@@ -413,6 +415,196 @@ def write_hit(path: str, old, new: str) -> str:
     file passes, and so does an edit that gives the launch its switches."""
     added = collections.Counter(file_hits(path, new)) - collections.Counter(file_hits(path, old or ""))
     return next(iter(added), "")
+
+# A BROWSER RUN, for the compile queue (decision machine-load-brake). Tools that queue themselves or that the owner's screens
+# tooling runs: the guard lets them by, and the queue still counts them as browser runs.
+_SELF_QUEUED = ("shoot", "check_designs.mjs")
+_CODE_FLAGS = ("-c", "-e", "--eval", "-p", "--print")
+_VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "-W", "-X")
+_WRAPPERS = ("verdict", "caffeinate")
+_PW_SHOTS = ("screenshot", "pdf")   # Playwright CLI commands that run a browser to their end, on any engine
+_SYNTAX_FLAG = re.compile(r"-[a-zA-Z]*n[a-zA-Z]*")   # a shell's `-n`, alone or bundled: it reads the script and runs nothing
+_FUNCTION = re.compile(r"^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*")
+_JS_IMPORT = re.compile(r"""(?:\bfrom|\bimport|\bimport\s*\(|\brequire\s*\()\s*(['"])((?:\.{1,2})?/[^'"\n]*)\1""")
+_PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]|import[ \t]+([\w.]+(?:[ \t]*,[ \t]*[\w.]+)*))", re.M)
+
+
+def _read(path: str):
+    """The text of a regular file, else None: a file that cannot be read says nothing."""
+    try:
+        if not os.path.isfile(path):
+            return None
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except (OSError, ValueError):
+        return None
+
+
+def _launches(text: str, lang: str) -> bool:
+    """True when script text starts a browser in live code: a launch call, or a spawn of a Chrome binary."""
+    if "launch" not in text and not _CHROME_NAME.search(text):   # the cheap first pass: most scripts need no mask
+        return False
+    masked, plain = _mask(text, lang)
+    if _LAUNCH.search(masked) or any(masked[f.start():f.start() + 7] == "require" for f in _REQUIRE_LAUNCH.finditer(plain)):
+        return True
+    seen = set()   # one set for the file, so `_LOOKUPS` bounds its rescans however many spawns it holds
+    spawns = _JS_SPAWN if lang == "js" else _PY_SPAWN
+    for found in spawns.finditer(masked):
+        inside = _call_inside(masked, found.end())
+        low, high = _top_parts(masked, inside.start, inside.stop)[0]
+        if _names_chrome(masked, plain, low, high, lang, seen=seen) and not _OPENS_NO_BROWSER.search(plain[inside]):
+            return True
+    return False
+
+
+def _imports(text: str, lang: str, folder: str):
+    """(where the import starts, the file it names) for each literal import of `text` that names a file beside it."""
+    if lang == "js":
+        for found in _JS_IMPORT.finditer(text):
+            base = os.path.join(folder, found.group(2))
+            for tail in ("", ".mjs", ".js", ".cjs", ".ts", "/index.js"):
+                if os.path.isfile(base + tail):
+                    yield found.start(), base + tail
+                    break
+        return
+    for found in _PY_IMPORT.finditer(text):
+        for name in (found.group(1) or found.group(2)).split(","):
+            name = name.strip()
+            dots = len(name) - len(name.lstrip("."))
+            base = os.path.join(folder, *[".."] * max(0, dots - 1), *[part for part in name.split(".") if part])
+            for path in (base + ".py", os.path.join(base, "__init__.py")):
+                if os.path.isfile(path):
+                    yield found.start(), path
+                    break
+
+
+def _file_starts_browser(path: str, lang: str, cwd, exempt: bool, hop: bool) -> bool:
+    """True when the script at `path` starts a browser, itself or (`hop`) through one literal import or source."""
+    text = _read(path)
+    if text is None:
+        return False
+    if not lang:
+        lang = _lang_of(path, text)
+    if lang == "sh":
+        return bool(browser_run_hit(text, cwd, exempt, hop=hop, files=False))
+    if lang not in ("js", "py"):
+        return False
+    if _launches(text, lang):
+        return True
+    if not hop:
+        return False
+    for at, target in _imports(text, lang, os.path.dirname(path)):
+        if _file_starts_browser(target, lang, cwd, exempt, False):
+            masked, plain = _mask(text, lang)
+            if masked[at:at + 4] == text[at:at + 4]:   # the import is live code, not text in a string or a comment
+                return True
+    return False
+
+
+def _run_index(tokens):
+    """The index of the program a segment runs, past wrappers and package runners, else None."""
+    index = resolve_command(tokens) if tokens else None
+    while index is not None and basename(tokens[index]) in _WRAPPERS and index + 1 < len(tokens):
+        index += 1
+    return None if index is None else _program(tokens, index)
+
+
+def _playwright_shot(tokens) -> str:
+    """The Playwright CLI screenshot or pdf command of a segment, else ''."""
+    index = resolve_command(tokens) if tokens else None
+    if index is None:
+        return ""
+    word = basename(tokens[index])
+    if not (word in _RUNNERS or word.startswith("node") or _PYTHON.match(word) or _pw_name(word)):
+        return ""
+    rest = tokens[index:]
+    return next(("playwright " + after for token, after in zip(rest, rest[1:]) if _pw_name(token) and after in _PW_SHOTS), "")
+
+
+def _syntax_only(program: str, rest) -> bool:
+    """True when the interpreter only checks the script's syntax: `node --check`, `bash -n`."""
+    options = list(itertools.takewhile(lambda t: t.startswith("-"), rest))
+    if program in _SHELLS:
+        return any(_SYNTAX_FLAG.fullmatch(t) for t in options)
+    return program in ("node", "nodejs") and ("--check" in options or "-c" in options)
+
+
+def browser_run_hit(command: str, cwd=None, exempt: bool = True, depth: int = 0, hop: bool = True, files: bool = True) -> str:
+    """The matched text when a shell command starts a browser, else ''. Read: a headless Chrome binary, inline launch code,
+    and `node|python|bash FILE` where FILE, or a file it imports or sources by a literal path (one hop), starts one.
+    Comments and strings start nothing. A file that cannot be read starts nothing, and with no `cwd` no file is read.
+    `exempt` lets by the tools of `_SELF_QUEUED`; the compile queue passes False. `hop` and `files` bound the reads."""
+    if depth > _DEPTH or not command:
+        return ""
+    kept, bodies = _split_heredocs(command)
+    for _quote, body, header in bodies:
+        for segment in split_segments(header):
+            tokens = segment_tokens(segment) or []
+            index = _run_index(tokens)
+            if index is None:
+                continue
+            word = basename(tokens[index])
+            if word in _SHELLS:
+                hit = browser_run_hit(body, cwd, exempt, depth + 1, hop, files)
+                if hit:
+                    return hit
+            elif _interpreter_lang(word) and _launches(body, _interpreter_lang(word)):
+                return "browser code fed to " + word
+    for segment in split_segments("\n".join(kept)):
+        tokens = segment_tokens(_FUNCTION.sub("", segment)) or []
+        index = _run_index(tokens)
+        if index is None:
+            continue
+        shot = _playwright_shot(segment_tokens(segment) or [])
+        if shot:
+            return shot
+        word = basename(tokens[index])
+        program = word[:-4] if word.lower().endswith(".exe") else word
+        rest = tokens[index + 1:]
+        if word == "cd" and rest and cwd:
+            cwd = os.path.join(cwd, os.path.expanduser(rest[0]))
+            continue
+        if not exempt and program in _SELF_QUEUED:
+            return program
+        if _BINARY.match(program.lower()):
+            if any(t.startswith("--headless") for t in rest) and not any(t in ("--version", "--help") for t in rest):
+                return "headless " + program
+            continue
+        if _syntax_only(program, rest):
+            continue
+        if program in _SHELLS or program == "eval":
+            inner = inline_script(tokens)
+            if inner:
+                hit = browser_run_hit(inner, cwd, exempt, depth + 1, hop, files)
+                if hit:
+                    return hit
+                continue
+        lang = "sh" if program in _SHELLS or program in (".", "source") else _interpreter_lang(program)
+        if not lang:
+            continue
+        at = 1 if program in ("bun", "deno") and rest[:1] == ["run"] else 0
+        while at < len(rest) and rest[at].startswith("-") and rest[at] != "-m":
+            if rest[at] in _CODE_FLAGS and lang != "sh":
+                if at + 1 < len(rest) and _launches(rest[at + 1], lang):
+                    return "browser code in %s %s" % (program, rest[at])
+                at = len(rest)
+            else:
+                at += 2 if rest[at] in _VALUE_FLAGS else 1
+        if at >= len(rest) or rest[at] == "-m":
+            continue
+        name = basename(rest[at])
+        if name in _SELF_QUEUED:
+            if exempt:
+                continue
+            return name
+        sourced = program in (".", "source")
+        if not cwd or not (hop if sourced else files):
+            continue
+        path = os.path.join(cwd, os.path.expanduser(rest[at]))
+        if _file_starts_browser(path, lang, cwd, exempt, hop and not sourced):
+            return "%s %s, which starts a browser" % (program, rest[at])
+    return ""
+
 
 # The installer swaps the next line for `INSTALL_ID = "<id>"` at copy time; guard.py compares the
 # ids across the modules it loads. In the repo it stays a comment, which counts as a match.

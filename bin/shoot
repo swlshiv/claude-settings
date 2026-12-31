@@ -362,5 +362,17 @@ async function main() {
   process.exit(fails.length ? 1 : 0);
 }
 
-if (require.main === module) main().catch((e) => die(`FAIL: ${String(e && e.stack || e).split("\n")[0]}`));
+// shoot queues itself, as bin/sim-test does (decision machine-load-brake). A queue that cannot start leaves the run as it is.
+function queued() {
+  const queue = path.join(__dirname, "compile-queue");
+  if (process.env.SHOOT_QUEUED === "1" || !fs.existsSync(queue)) return false;
+  const run = require("child_process").spawnSync(process.platform === "win32" ? "python" : "python3",
+    [queue, "run", "--work", "shoot", "--", process.execPath, __filename, ...process.argv.slice(2)],
+    { stdio: "inherit", env: { ...process.env, SHOOT_QUEUED: "1" } });
+  if (run.error) return false;
+  process.exitCode = run.status ?? 1;
+  return true;
+}
+
+if (require.main === module && !queued()) main().catch((e) => die(`FAIL: ${String(e && e.stack || e).split("\n")[0]}`));
 module.exports = { isBlank };

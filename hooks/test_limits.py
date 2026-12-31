@@ -299,6 +299,7 @@ MAIN_KINDS = {
     "agent-hook-timeout": "outside-doc",
     "audit-silence-seconds": "owner-ruling",
     "bash-call-seconds": "outside-doc",
+    "browser-slots": "owner-ruling",
     "command-hook-timeout": "outside-doc",
     "compaction-blocking-margin": "outside-code",
     "compaction-default-window": "outside-code",
