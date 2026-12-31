@@ -1,13 +1,13 @@
 {
  "id": "untaken-mail-sender-told",
  "title": "Tell the sender when their mail request stays untaken",
- "status": "todo",
+ "status": "doing",
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "owner": "triage",
  "blockedBy": [],
  "why": "The check of card 1484 sees only taken mail. A refuter counted 50 mails open and untaken (22 requests), some since Nov 12.",
  "source": "owner asked on card 1484, 23:02 CST Dec 30",
- "note": "Waits for the owner's go; not designed or measured.",
- "updatedAt": "2026-12-30T23:03:00-06:00"
+ "note": "Owner go, 23:07 CST Dec 30 on card 1484: \"yes that should be built right after by the sesison that builds the first part that's just as important (or in one fell swoop if better)\". Lane session_01CTP6d3Jd4i6zuqDeidPMJj builds it.",
+ "updatedAt": "2026-12-30T23:08:00-06:00"
 }
