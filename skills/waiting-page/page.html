@@ -911,6 +911,11 @@ body.sheet-open { overflow: hidden; }
 .live .tag.you { background: var(--acc); color: var(--on-acc); border-color: var(--acc); }
 .live .gopen { position: absolute; z-index: 1; inset: 0 0 auto auto; width: 44px; height: 44px; display: grid; place-items: center; }
 .live .gopen svg { width: 16px; height: 16px; }
+/* A session row with a chat link keeps the link's room. */
+.live li.go { position: relative; padding-inline-end: 52px; }
+.live li .ses-unk { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px; }
+.live summary .ses-none { color: var(--muted); }
+.wip .ses-top { padding: 8px 14px; font-size: 14px; }
 .live .grp summary, .live .morelink { scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 60px); }
 /* A row starts under its heading's words; an act that waits on the reader has an edge, as a red row has. */
 .live .grp li, .live .grp .morelink { padding-left: 34px; }
@@ -921,6 +926,8 @@ body.sheet-open { overflow: hidden; }
 .tag.st-blocked, .tag.blk { color: var(--holds); }
 .tag.st-review_ready, .tag.landed { color: var(--good); }
 .tag.st-failed, .tag.st-stopped { color: var(--due); }
+.tag.st-waiting { color: var(--holds); }
+.tag.st-review { color: var(--good); }
 .tag.st-done { color: var(--muted); }
 .tag.stl { color: var(--holds); }
 .tag.pzd { color: var(--muted); }
@@ -996,6 +1003,7 @@ body.sheet-open { overflow: hidden; }
 .wip details.live, .wip div.wip-blocked, .wip .livenone { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
 /* The block already draws the rule above its first row. */
 .wip .wip-blocked li:first-child { border-top: 0; }
+.wip .wip-blocked .sfold li:first-child { border-top: 1px solid var(--line); }
 @container (max-width: 559px) { .wip li.wi { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
 @media (pointer: coarse) { .wip li.ws .tx { min-height: 44px; } }
 
@@ -7413,7 +7421,15 @@ const root = $("sView");
 const PAGE_ROWS = 50, STALL_SHOWN = 5, LANDED_SHOWN = 10, LANDED_KEPT = 50, NOTE_CLAMP = 260;
 const CLOSED = ["done", "dropped", "done-obsolete"];
 const LBL = { marked: "Marked in progress", todo: "To do", active: "In progress", blocked: "Blocked", folded: "Folded", stalled: "Stalled", paused: "Paused" };
+// The status file's threads (build.py STATES).
 const THREAD_NAME = { blocked: "asking in its chat", working: "working", review_ready: "ready for review", failed: "failed", stopped: "stopped", done: "done" };
+// The saved session states (decision session-state-ref). `done` rows are counted, never drawn.
+const SESSION_NAME = { waiting: "asking in its chat", working: "working", review: "in review", failed: "failed", stopped: "stopped" };
+const SESSION_COUNT = { ...SESSION_NAME, waiting: "asking" };
+// What a title code (hooks/title_status.py CODES) or a saved failure means to the reader. "" adds nothing to the state's pill. One
+// not listed shows as saved.
+const CODE_SAYS = { "!!": "needs you to act", "??": "has a question", bz: "", park: "you said wait", rev: "", mq: "in the merge queue", W8: "waits on something else" };
+const FAIL_SAYS = { rate_limit: "usage or rate limit reached", authentication_failed: "sign-in failed", billing_error: "billing problem", account_on_hold: "account on hold" };
 const RING = '<span class="rg unk" aria-hidden="true"></span>';
 
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -7491,26 +7507,29 @@ function leaseOf(message) {
   });
   if (fields.get("expires") === "0") return { state: "free" };
   if (fields.has("pid") || fields.has("child")) return { state: "unknown" };
-  return { state: "live", taken: fields.get("taken"), holder: fields.get("holder") };
+  return { state: "live", taken: fields.get("taken"), holder: fields.get("holder"), local: fields.get("local") };
 }
 
 // A lease holder that is a bare uuid is the local session `local_<uuid>`.
 const UUID = /^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$/;
 const holderSession = (holder) => (UUID.test(holder || "") ? "local_" + holder : sessionsIn(holder).length === 1 ? sessionsIn(holder)[0] : null);
+// The `local:` line holds the desktop app's own session id, which differs from the CLI's uuid in `holder:` (hooks/lease.py).
+const leaseSession = (l) => (sessionsIn(l.local).length === 1 ? sessionsIn(l.local)[0] : holderSession(l.holder));
 
-/* The one reader of the sessions store's shape: the state files as rows, [] for no store yet, or null when unread. A file that
-   cannot be read is left out. */
-function sessionRows({ answer, repo }) {
-  const store = repo.sessions;
-  if (liveBad(answer, "sessions") || store === undefined || (store && !Array.isArray(store.entries))) return null;
-  return (store ? store.entries : []).flatMap((e) => {
-    let row = null;
-    try { if (e && e.object && !e.object.isTruncated) row = JSON.parse(e.object.text); } catch (err) {}
-    return row && typeof row === "object" && typeof row.id === "string" ? [row] : [];
-  });
+/* The one reader of a session ref's shape: its tip commit's message is `state <id>`, then the record as one JSON line (decision
+   session-state-ref). A ref with no readable record is left out. */
+function sessionRecord(ref) {
+  const lines = String((ref.target && ref.target.message) || "").split("\n");
+  let row = null;
+  try { if (lines[0].startsWith("state ")) row = JSON.parse(lines[1]); } catch (e) {}
+  return row && typeof row === "object" && typeof row.id === "string" ? row : null;
 }
+// Every page of the refs, or null when one is unread.
 async function liveSessions() {
-  try { return sessionRows(await askLive("&list=sessions")); } catch (e) { return null; }
+  try {
+    const refs = await liveList(await askLive("&list=sessions"), "sessions", true);
+    return refs && refs.nodes.map(sessionRecord).filter(Boolean);
+  } catch (e) { return null; }
 }
 
 /* {at, pulls, landed, leases, tree}: each is null when unread. */
@@ -7670,52 +7689,79 @@ function stepsLine() {
 }
 const headHtml = () => readAt() + stepsLine();
 
-/* ---------- sessions: each state file's row, this repo's counted and listed, other repos' in one fold ---------- */
-const SILENT_MS = 2 * 36e5, OLD_MS = 24 * 36e5, BLOCKED_OLD_MS = 7 * 24 * 36e5;
-// A dead session leaves the list by the age of its last write, on the page's clock.
-function sessionAge(x) {
-  const at = when(x.at), ms = at ? Date.now() - at : 0;
-  return { at, ms, silent: x.state === "working" && ms > SILENT_MS, old: ms > (x.state === "blocked" ? BLOCKED_OLD_MS : OLD_MS) };
+/* ---------- sessions: each saved record's row, this repo's counted and listed, other repos' in one fold ---------- */
+const SILENT_MS = 2 * 36e5, OLD_MS = 24 * 36e5, ASKED_LONG_MS = 7 * 24 * 36e5;
+// Ages are on the page's clock. A question's age counts from `since`; every other age from the last write, `at`.
+const msSince = (iso) => { const d = when(iso); return d ? Date.now() - d : 0; };
+const asking = (x) => x.state === "waiting";
+const silent = (x) => x.state === "working" && msSince(x.at) > SILENT_MS;
+const quietForDay = (x) => !asking(x) && msSince(x.at) > OLD_MS;
+const askedLong = (x) => asking(x) && msSince(x.since) > ASKED_LONG_MS;
+// The title without its leading code: the pill and the row's words say the state.
+function sessionName(x) {
+  if (!isText(x.title)) return x.id;
+  return isText(x.code) && x.title.startsWith(x.code) ? x.title.slice(x.code.length).replace(/^( - | )/, "") : x.title;
 }
-/* The sessions a live lease or an open pull names that wrote no state file. */
+const lookup = (map, key, other) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : other);
+function failWords(x) {
+  const why = String(x.why || "").replace(/^failed: /, "");
+  return lookup(FAIL_SAYS, why, why.replace(/_/g, " "));
+}
+/* The sessions a live lease or an open pull names that have no saved state. */
 function unreported(rows) {
   const named = new Set();
-  [...((liveGot.leases && liveGot.leases.values()) || [])].forEach((l) => { if (l.state === "live") named.add(holderSession(l.holder)); });
+  [...((liveGot.leases && liveGot.leases.values()) || [])].forEach((l) => { if (l.state === "live") named.add(leaseSession(l)); });
   (liveGot.pulls || []).forEach((p) => named.add(p.session));
   rows.forEach((x) => named.delete(x.id));
   named.delete(null);
   return named.size;
 }
 function sessionRow(x, elsewhere) {
-  const a = sessionAge(x);
-  const mine = elsewhere ? [] : [...((liveGot.leases && liveGot.leases.keys()) || [])].filter((id) => { const l = liveLease(id); return l && holderSession(l.holder) === x.id; });
+  const failed = x.state === "failed", asks = asking(x), quiet = silent(x), cloud = x.id.startsWith("session_");
+  const mine = elsewhere ? [] : [...((liveGot.leases && liveGot.leases.keys()) || [])].filter((id) => { const l = liveLease(id); return l && leaseSession(l) === x.id; });
   const pulls = elsewhere ? [] : (liveGot.pulls || []).filter((p) => p.session === x.id);
-  const said = [elsewhere ? x.repo : "", ...mine.map((id) => "step " + id), ...pulls.map((p) => "#" + p.number), isText(x.why) ? x.why : "",
-    !a.at ? "time of last word not read" : a.silent ? "no word since " + fmt(a.at.toISOString())
-      : x.state === "blocked" ? "waiting " + span(a.ms) : "active " + fmt(a.at.toISOString())];
-  return `<li><span><span class="tag st-${esc(x.state)}">${esc(THREAD_NAME[x.state] || x.state || "state not read")}</span></span><span>${esc(isText(x.title) ? x.title : x.id)}<span class="nm">${said.filter(Boolean).map(esc).join(", ")}</span></span></li>`;
+  const at = when(x.at), since = when(x.since);
+  const time = quiet ? "no word since " + fmt(at.toISOString()) : asks && since ? "waiting " + span(Date.now() - since)
+    : !at ? "time of last word not read" : "active " + fmt(at.toISOString());
+  const where = !elsewhere ? "" : x.repo === "no-checkout" ? "no repo" : shortName(String(x.repo || ""));
+  // A local session has no address to open, so a row that needs the reader names its computer.
+  const needs = asks || failed, open = needs && cloud && PR_SESSION.test(x.id), name = sessionName(x);
+  const said = [where, ...mine.map((id) => "step " + id), ...pulls.map((p) => "#" + p.number), failed || !isText(x.why) ? "" : !asks && (x.code === "!!" || x.code === "??") ? x.why : lookup(CODE_SAYS, x.code, x.why),
+    time, needs && !cloud && isText(x.host) ? "on " + x.host : ""];
+  const pill = quiet ? `<span class="unk ses-unk">${RING}was working</span>` : `<span class="tag st-${esc(x.state)}">${esc(lookup(SESSION_NAME, x.state, x.state || "state not read"))}</span>`;
+  const why = failed && failWords(x) ? `<span class="fx why">${esc(failWords(x))}</span>` : "";
+  return `<li${open ? ' class="go"' : ""}><span>${pill}</span><span>${esc(name)}${why}<span class="nm">${said.filter(Boolean).map(esc).join(", ")}</span></span>`
+    + (open ? `<a class="gopen" href="https://claude.ai/code/${esc(x.id)}" target="_blank" rel="noopener" aria-label="Open ${esc(name)}" title="Open its chat">${PR_GO_GLY}</a>` : "") + "</li>";
 }
-/* {tags, asks, html}: the counts for Live work's line, the blocked rows that stay in view above the steps, and the rest of the
-   Sessions part, "" when blocked rows are all there is. */
+/* {tags, asks, html}: the counts for Live work's line, what stays in view above the steps (the asking rows, or that sessions were
+   not read), and the rest of the Sessions part, "" when there is none. `none` says that no session has reported, for a page with no
+   Live work line to say it in. */
 function sessionPart() {
   const rows = liveGot && liveGot.sessions;
   const line = (text) => `<p class="asof" style="padding:4px 14px">${text}</p>`;
-  if (!rows) return liveGot ? { tags: `<span class="unk ses-unk">${RING} sessions not read</span>`, asks: "", html: `<p class="asof unk" style="padding:4px 14px">${RING} Sessions not read.</p>` }
-    : { tags: "", asks: "", html: line("Reading sessions now.") };
-  const shown = rows.filter((x) => x.state !== "done").sort((a, b) => (b.state === "blocked") - (a.state === "blocked") || String(b.at).localeCompare(String(a.at)));
-  const here = shown.filter((x) => x.repo === host.addr), away = shown.filter((x) => x.repo !== host.addr);
-  const now = here.filter((x) => !sessionAge(x).old), old = here.filter((x) => sessionAge(x).old);
-  const tags = Object.keys(THREAD_NAME).map((k) => [k, now.filter((x) => x.state === k && !sessionAge(x).silent).length]).filter(([, n]) => n)
-    .map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(THREAD_NAME[k])}</span>`).join("");
-  const fold = (name, list, words, elsewhere) => (list.length ? `<details class="sfold" data-fold="${name}"><summary>${list.length} ${words}</summary><ul>${list.map((x) => sessionRow(x, elsewhere)).join("")}</ul></details>` : "");
-  const asks = now.filter((x) => x.state === "blocked"), rest = now.filter((x) => x.state !== "blocked");
+  const above = (body) => (body ? `<div class="live wip-blocked">${body}</div>` : "");
+  if (!liveGot) return { tags: "", asks: "", html: line("Reading sessions now.") };
+  if (!rows) return { tags: `<span class="unk ses-unk">${RING} sessions not read</span>`, asks: above(`<p class="ses-top unk">${RING} Sessions not read. One may be asking you.</p>`), html: "" };
+  const byAsk = (a, b) => String(b.since).localeCompare(String(a.since));
+  const byWord = (a, b) => (b.state === "failed") - (a.state === "failed") || String(b.at).localeCompare(String(a.at));
+  const shown = rows.filter((x) => x.state !== "done");
+  const here = shown.filter((x) => x.repo === host.addr);
+  const away = shown.filter((x) => x.repo !== host.addr).sort((a, b) => asking(b) - asking(a) || byWord(a, b));
+  const asks = here.filter((x) => asking(x) && !askedLong(x)).sort(byAsk), late = here.filter(askedLong).sort(byAsk);
+  const now = here.filter((x) => !asking(x) && !quietForDay(x)).sort(byWord), old = here.filter(quietForDay).sort(byWord);
+  const list = (l, elsewhere) => (l.length ? `<ul>${l.map((x) => sessionRow(x, elsewhere)).join("")}</ul>` : "");
+  const fold = (name, l, words, elsewhere) => (l.length ? `<details class="sfold" data-fold="${name}"><summary>${l.length} ${words}</summary>${list(l, elsewhere)}</details>` : "");
+  const counted = [...asks, ...now], nsilent = now.filter(silent).length, nasking = away.filter(asking).length;
+  const tags = !rows.length ? '<span class="ses-none">No session has reported yet</span>'
+    : Object.keys(SESSION_NAME).map((k) => [k, counted.filter((x) => x.state === k && !silent(x)).length]).filter(([, n]) => n)
+      .map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(SESSION_COUNT[k])}</span>`).join("")
+      + (nsilent ? `<span class="unk ses-unk">${RING}${nsilent} ${nsilent === 1 ? "was" : "were"} working</span>` : "");
   const done = rows.filter((x) => x.state === "done" && x.repo === host.addr).length, missing = unreported(rows);
-  const list = (l) => `<ul>${l.map((x) => sessionRow(x)).join("")}</ul>`;
-  const html = (rest.length ? list(rest) : asks.length ? "" : line(rows.length ? "No session of this repo is in view." : "No session has reported yet."))
-    + fold("old", old, "with no word for a long time", false) + fold("away", away, "in other repos", true)
+  const html = (now.length ? list(now) : !rows.length || asks.length || late.length ? "" : line("No session of this repo is in view."))
+    + fold("old", old, "with no word for a day", false) + fold("away", away, "in other repos" + (nasking ? `, ${nasking} asking` : ""), true)
     + (done ? line(`${done} done session${done === 1 ? "" : "s"} not shown.`) : "")
-    + (missing ? line(`${missing} session${missing === 1 ? "" : "s"} that a lease or a pull request names ${missing === 1 ? "has" : "have"} reported no state.`) : "");
-  return { tags, asks: asks.length ? `<div class="live wip-blocked">${list(asks)}</div>` : "", html };
+    + (missing ? line(`${missing} session${missing === 1 ? "" : "s"} named by a lease or a pull request ${missing === 1 ? "has" : "have"} no saved state.`) : "");
+  return { tags, asks: above(list(asks) + fold("late", late, "waiting on you for more than 7 days", false)), html, none: rows.length ? "" : line(tags) };
 }
 
 /* ---------- Work in progress ---------- */
@@ -7864,7 +7910,7 @@ function liveWork(sessions) {
     const left = leftOut(w, "open");
     const plain = !w.read ? "this page holds no roadmap build yet" : left ? "every open pull row was left out" : /--live/.test(w.read) ? "the build had no live file"
       : noName(w.read) ? "the repo's GitHub name is unknown" : "the build could not read it";
-    const tail = sessions && sessions.html ? `<details class="live"><summary><span class="lh">Sessions</span>${sessions.tags}</summary>${sessions.html}</details>` : "";
+    const tail = sessions && sessions.html ? `<details class="live"><summary><span class="lh">Sessions</span>${sessions.tags}</summary>${sessions.html}</details>` : (sessions && sessions.none) || "";
     const said = left ? skippedNote(w) : w.read ? `<details><summary>What the build said</summary><pre>${esc(reason(w.read))}</pre></details>` : "";
     // With the live pulls unread, one line says so, with the file's own reason where the file has a build.
     const line = failed ? `<p><span class="unk">${RING} Open pull requests: live read failed${w.read ? `, and the status file has no list: ${plain}` : ""}.</span></p>${again}`
@@ -7896,7 +7942,7 @@ const laneOf = (id) => {
 };
 const liveLease = (id) => { const l = liveGot && liveGot.leases && liveGot.leases.get(id); return l && l.state === "live" ? l : null; };
 const sessionOf = (id) => ((liveGot && liveGot.sessions) || []).find((x) => x.id === id);
-const holderTitle = (id) => { const l = liveLease(id), x = l && sessionOf(holderSession(l.holder)); return x && isText(x.title) ? [x.title] : []; };
+const holderTitle = (id) => { const l = liveLease(id), x = l && sessionOf(leaseSession(l)); return x && isText(x.title) ? [sessionName(x)] : []; };
 const pausedRow = (id) => {
   const p = (byId.get(id) || {}).paused || {}, at = when(p.at), who = DECIDES[p.decides];
   const line = [who ? who + " decides" : "", at ? `paused <span class="num">${esc(fmt(at.toISOString()))}</span>` : ""].filter(Boolean).join("; ");
