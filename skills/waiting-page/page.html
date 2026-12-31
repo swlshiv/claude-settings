@@ -5308,7 +5308,13 @@ function markBusy(id, on) {
 async function openFile(f) {
   if (fileBusy.has(f.id)) return;
   const win = opensTab(f) ? window.open("", "_blank") : null;
-  if (win) { win.opener = null; win.document.body.textContent = "Reading " + f.name + "…"; }
+  if (win) {
+    win.opener = null;
+    // The same head and body style as the Worker's FRAME_PAGE. They stay when the line becomes "could not be read".
+    win.document.head.append(h("meta", { name: "viewport", content: "width=device-width, initial-scale=1" }), h("meta", { name: "color-scheme", content: "light dark" }));
+    win.document.body.style.cssText = "font:15px system-ui;padding:20px;overflow-wrap:anywhere";
+    win.document.body.textContent = "Reading " + f.name + "…";
+  }
   markBusy(f.id, true);
   try {
     const url = await readFileUrl(f);
