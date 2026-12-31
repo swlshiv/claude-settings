@@ -1,0 +1,13 @@
+{
+ "id": "past-ruling-reads-closed-cards",
+ "title": "A new question is checked against answered cards on the page",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "Card 1483 asked who merges the tool opening, which card 1475 had already settled; the past-ruling check did not read that card.",
+ "source": "triage session, 22:25 CST Dec 30",
+ "note": "Candidate: the question vet reads closed cards' option text and answers for the same pull request or card number.",
+ "updatedAt": "2026-12-30T22:25:00-06:00"
+}
