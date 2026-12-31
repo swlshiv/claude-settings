@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_temp  # noqa: E402,F401  drops the caller's MAILBOX_REPO, so no run reaches the real mail repo
 import guard  # noqa: E402
 from guard_env import names_env_file, names_secret_file  # noqa: E402  the one predicate every form of the env rule reads, and the secret-name list the dirty-tree archive asks
 

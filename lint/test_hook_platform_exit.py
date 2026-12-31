@@ -50,6 +50,8 @@ import sys
 import tempfile
 import unittest
 
+import _test_temp  # noqa: F401  drops the caller's MAILBOX_REPO, so no run reaches the real mail repo
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETTINGS = os.environ.get("HOOK_PLATFORM_EXIT_SETTINGS") or os.path.join(HERE, "..", "settings.json")
 SH = shutil.which("sh")

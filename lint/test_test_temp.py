@@ -10,8 +10,13 @@ the child's own. The child's temp dir is a folder of this run, so a leftover can
 
 SweepStaleReadOnly cases: sweep() removes a stale run folder that holds a read-only file. That pins the Windows fault; see the class.
 
+CallerMailRepo cases: a suite run never reaches the caller's real mail repo. settings.json sets MAILBOX_REPO in every session, and
+hooks and the sweep push to and delete from it. Importing _test_temp drops it, and every suite that names one of those writers
+imports _test_temp, itself or through a test module it imports.
+
 Run: python3 lint/test_test_temp.py [--stand-in PATH]
 """
+import ast
 import atexit
 import importlib.util
 import inspect
@@ -534,6 +539,86 @@ class HeldCallErrors(unittest.TestCase):
 
         self.assertTrue(self.held_with_unwritable_stderr(BrokenPipe()),
                         "held() did not return True when writing to sys.stderr raised OSError: the folder is not kept, or the error is raised")
+
+
+MAIL_WRITERS = ("local_time", "stall_watch", "session_state", "sweep")  # each pushes to, or deletes from, MAILBOX_REPO
+
+
+def is_test_module(path):
+    return os.path.basename(path).startswith(("test_", "_test")) or path.startswith("testing/") or "/tests/" in path
+
+
+def suites_without_the_pin(root, paths):
+    """The suites among `paths` (from `root`, with /) that name a mail writer, by an import or a `<writer>.py` string, and import
+    _test_temp neither themselves nor through a test module. It reads the syntax tree, so a comment or a sentence names none."""
+    named = {}
+    for path in paths:
+        named.setdefault(os.path.basename(path)[:-3], []).append(path)
+
+    def read(path):
+        with open(os.path.join(root, path), encoding="utf-8") as handle:
+            nodes = list(ast.walk(ast.parse(handle.read())))
+        imports = {alias.name.split(".")[-1] for node in nodes if isinstance(node, ast.Import) for alias in node.names}
+        for node in nodes:
+            if isinstance(node, ast.ImportFrom) and node.module:
+                imports.add(node.module.split(".")[-1])
+                if node.module == "testing":
+                    imports.update(alias.name for alias in node.names)
+        scripts = tuple(writer + ".py" for writer in MAIL_WRITERS)
+        writes = bool(imports & set(MAIL_WRITERS)) or any(
+            isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith(scripts)
+            and not any(char.isspace() for char in node.value) for node in nodes)
+        return imports, writes
+
+    def pinned(path, seen):
+        imports, _ = read(path)
+        if "_test_temp" in imports:
+            return True
+        for other in (p for name in imports for p in named.get(name, []) if is_test_module(p) and p not in seen):
+            seen.add(other)
+            if pinned(other, seen):
+                return True
+        return False
+
+    return [path for path in paths
+            if os.path.basename(path).startswith("test_") and read(path)[1] and not pinned(path, {path})]
+
+
+class CallerMailRepo(unittest.TestCase):
+    def test_importing_the_helper_drops_the_callers_mail_repo(self):
+        real = "file:///caller/real/mail.git"  # names no repo: nothing here reads or writes it
+        code = ("import os, subprocess, sys\nsys.path.insert(0, sys.argv[1])\nimport _test_temp\n"
+                "subprocess.run([sys.executable, '-c', \"import os; print(os.environ.get('MAILBOX_REPO'))\"], check=True)\n")
+        done = subprocess.run([sys.executable, "-c", code, LINT], env=dict(os.environ, MAILBOX_REPO=real),
+                              capture_output=True, text=True, timeout=CHILD_TIMEOUT)
+        self.assertEqual(done.returncode, 0, "scope: the child did not run: %s" % done.stderr)
+        self.assertEqual(done.stdout.strip(), "None", "a hook started by a suite still gets the caller's MAILBOX_REPO")
+
+    def test_every_suite_that_names_a_mail_writer_imports_the_helper(self):
+        listed = subprocess.run(["git", "-C", ROOT, "ls-files", "-z", "*.py"], capture_output=True, text=True,
+                                timeout=CHILD_TIMEOUT)
+        if listed.returncode == 0:
+            paths = [p for p in listed.stdout.split("\0") if p]
+        else:  # red-run's copy has no .git: it holds the tracked files only
+            paths = [os.path.relpath(os.path.join(at, name), ROOT).replace(os.sep, "/")
+                     for at, _, names in os.walk(ROOT) for name in names if name.endswith(".py")]
+        self.assertIn("janitor/test_sweep.py", paths, "scope: the walk did not reach the suites")
+        self.assertEqual(sorted(suites_without_the_pin(ROOT, paths)), [],
+                         "these suites can run a mail writer and never import _test_temp, so the caller's MAILBOX_REPO stays")
+
+    def test_the_suite_walk_reads_code_not_text(self):
+        root = tempfile.mkdtemp(prefix="suites-", dir=RUN)
+        files = {
+            "test_bare.py": "HOOK = 'hooks/local_time.py'\n",
+            "test_imports.py": "import sweep\n",
+            "test_own.py": "import _test_temp\nimport sweep\n",
+            "test_through.py": "import test_own\nHOOK = 'stall_watch.py'\n",
+            "test_text.py": "# local_time.py\nA = '/* see local_time.py'\nB = \"\"\"\n# sweep.py\n\"\"\"\nC = \"Don't\"\n",
+        }
+        for name, text in files.items():
+            with open(os.path.join(root, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+        self.assertEqual(suites_without_the_pin(root, sorted(files)), ["test_bare.py", "test_imports.py"])
 
 
 if __name__ == "__main__":
