@@ -1,0 +1,11 @@
+{
+ "id": "own-lane-start-refused-without-brief",
+ "at": "2026-12-30T23:01:00-06:00",
+ "title": "A lane start with no Lane brief line, or that hands its merge away, is refused",
+ "ruling": "Owner, 23:01 CST Dec 30, typed in session_01CTP6d38oDEkJkxqLry6HPZ and relayed by it: keep card 1474 option d, and refuse a lane start with no 'Lane brief:' line, or one that hands the lane's merge to another session; such a start is refused and retyped. The Mac lane records and builds it (decision lane-brief-from-step).",
+ "quote": "which is correct/fine.",
+ "source": "relayed by session_01CTP6d38oDEkJkxqLry6HPZ",
+ "status": "open",
+ "supersedes": [],
+ "step": "brief-pointer-from-bin-brief"
+}
