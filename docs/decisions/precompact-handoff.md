@@ -137,6 +137,7 @@ Reason for items 8 and 9: after /clear or a fork a session started blind. After 
     - A session with no handoff gets no facts file.
     - SessionEnd with reason `clear` removes it, and the reorient sweep removes one older than `STALE_AGE`.
     - **Cost, for each audit brief printed.** At most one file written. `gh`: at most one open-PR list read per repo with more than one named PR, then at most one read for each PR not in the list, up to `PROOF_MAX_IDS` per repo; past that, a PR absent from a whole list reads `not open`. `git`: when a page item is named, at most one fetch, one `grep` and one `log`; when a branch is named, at most one `ls-remote`. No model call.
+    - The spawn fill (`audit_brief_fill`) writes the facts file too, so the brief it sends is the printed one. It costs the same reads again at the one owed `Audit:` spawn of a compaction.
 
 A handoff is a short-term note. It is never a ruling's only home (`memory-never-rulings-only-home`).
 
