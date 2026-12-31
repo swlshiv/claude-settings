@@ -1108,8 +1108,8 @@
       "added": "2026-12-30T23:45:00-06:00",
       "alone": true,
       "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
-      "context": "Goal: your repos pass the shared compliance check before their CI is switched on.\nProblem (rule): your iPhone standard says old tests stay as they are, with no date, and you never ruled it.\nBased on (notes): the line arrived with the first iOS standard page on Oct 26, with no words of yours or reason recorded.\nBased on (measured): on Dec 31, 1128 files in degen and 16 in ios-adblock use XCTest, and none use Swift Testing.\nDeparts from: main gives old tests no date and excuses none from the tap rule \u2014 one date and one trigger for both.\nWaiting on: your pick; the compliance session sizes and does the work.\nAn old test is one your iPhone apps already had on Dec 30. All of them are already written in Swift.\nXCTest is Apple's older test tool. Swift Testing is the newer one.\nTwo rules are involved: new tests use Swift Testing, and every screen tap goes through one shared helper.\nA rewrite changes nothing in the app, costs work, and can weaken a test by mistake.\nNew tests follow the standard whichever you pick, and screen tapping tests stay on XCTest under either answer.",
-      "dismissed": "2026-12-31T06:12:48.751Z",
+      "context": "Goal: your iPhone apps follow your own standard, so their automatic checks can be switched on.\nProblem (rule): the standard says to leave old tests alone, and you never said that.\nBased on (notes): that line arrived on Oct 26 with no words of yours or reason behind it.\nBased on (measured): on Dec 31, 1144 test files in your two apps use the old way, and none use the new way.\nDeparts from: main leaves old tests alone forever \u2014 each one gets updated when a change touches it, or all get redone now.\nWaiting on: your pick; the compliance session does the work.\nA test is a small program that checks your app still works.\nApple has an old way and a newer way to write one. Both work.\nRedoing a test changes nothing you see in the app.\nNew tests use the new way whichever you pick.",
+      "dismissed": "2026-12-31T06:14:08.955Z",
       "earlier": [
         {
           "answer": {
@@ -1120,44 +1120,54 @@
           },
           "replied": "2026-12-30T23:59:00-06:00",
           "reply": "It means: tests your apps already have, written with Apple's older test tool (XCTest), aren't rewritten; only new ones use the newer tool (Swift Testing).\n\nI found no words of yours or recorded reason. It came in with the first iOS standard page on Oct 26.\n\nThe case for letting them stay: a rewrite changes nothing in the app, costs work, and can weaken a test. The cost: two styles side by side."
+        },
+        {
+          "answer": {
+            "at": "2026-12-31T06:13:08.358Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "shouldn't everything be in swift or it doesnt have to be"
+          },
+          "replied": "2026-12-31T00:14:00-06:00",
+          "reply": "It already is. Your old app tests are written in Swift. The line is about which of Apple's two test tools a Swift test uses, not the language."
         }
       ],
       "home": "step rollout-compliance",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-31T06:13:08.358Z",
+        "at": "2026-12-31T06:14:38.159Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "shouldn't everything be in swift or it doesnt have to be"
+        "note": "im not too familiar with this, eli5?"
       },
       "n": 1490,
       "options": [
         {
-          "gain": "No mass rewrite now, and the old tests still move over as you work on them.",
-          "how": "An old test keeps its style and direct taps until a change edits it, and then it moves to the standard.",
+          "gain": "No big job now, and the tests you keep working on get updated over time.",
+          "how": "An old test stays as it is until some other change has to edit it, and then it is updated too.",
           "id": "touched",
           "key": "a",
-          "label": "Yes, until a change edits it",
-          "lose": "A test nobody edits stays in the old style with no end date.",
+          "label": "Yes, only when we change them",
+          "lose": "Some old tests may never be updated.",
           "source": "skills/ios-apps/SKILL.md:28"
         },
         {
-          "gain": "The standard holds everywhere at once.",
-          "how": "Every non-UI test written since the standard landed is rewritten, and every direct tap moves to the helper.",
+          "gain": "Everything matches at once.",
+          "how": "Every old test that can be rewritten is rewritten in one go.",
           "id": "now",
           "key": "b",
-          "label": "No, convert them now",
-          "lose": "A large rewrite on your Mac before those repos can pass.",
+          "label": "No, redo them all now",
+          "lose": "A big job before those apps can pass, with a chance of breaking a test by mistake.",
           "source": "unmeasured: checked file counts only; no conversion was tried"
         }
       ],
       "rank": 8,
-      "rankAt": "2026-12-31T00:14:00-06:00",
+      "rankAt": "2026-12-31T00:15:00-06:00",
       "rankWhy": "The size of two repos' compliance work depends on it.",
       "recommended": "a",
       "ref": "the iOS app standard, skill ios-apps; ios-adblock and degen compliance work",
-      "replied": "2026-12-31T00:14:00-06:00",
-      "reply": "It already is. Your old app tests are written in Swift. The line is about which of Apple's two test tools a Swift test uses, not the language.\n\nIt doesn't have to move to the newer tool, and screen tapping tests can't. For the rest, that is your pick here: a moves each old test when it is next edited, b rewrites them all now.\n\nThe JavaScript tests in ios-adblock test its web code and aren't covered by this.",
+      "replied": "2026-12-31T00:15:00-06:00",
+      "reply": "A test is a little robot that checks your app still works.\n\nYour apps have lots of these robots, built the old way. Apple now has a newer way to build them. The old robots still work fine.\n\nNew robots get built the new way. The only question: rebuild the old ones now, or just update one when you're fixing it anyway?\n\nIf unsure, pick a. It's less work and less to break.",
       "repo": "swlshiv/degen",
       "short": "old iPhone tests",
       "shown": [
@@ -1173,8 +1183,8 @@
         }
       ],
       "status": "open",
-      "title": "Do tests already in your iPhone apps stay as they are until someone changes them?",
-      "why": "It costs little now and still ends with the standard where you work."
+      "title": "Should we redo your apps' old tests now, or only when we're changing them anyway?",
+      "why": "It is the small job, and your apps look the same either way."
     },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
@@ -1483,7 +1493,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T06:13:08.358Z",
+    "lastSend": "2026-12-31T06:14:38.159Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
