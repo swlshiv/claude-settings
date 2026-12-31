@@ -11,8 +11,9 @@ Rule index:
   brief-dead-name  deny. An Agent, Task or create_session brief with a whole `Step:` or `Ruling:` line of prose that
                    names a step with no file on the record branch, or a ruling that neither the record branch nor main
                    holds and that is no decision or rule name, after a fetch. A decision, rule or ruling of the
-                   pointer checkout or the guard's own folder passes, and so does any ruling name when the shared
-                   rulings cannot be read. A name in a fence, an indented block or
+                   pointer checkout or the guard's own folder passes, and so does a step on the shared home's record
+                   branch. So does any step or ruling name when the shared record cannot be read, and any ruling name
+                   when no shared home is found. A name in a fence, an indented block or
                    an HTML comment is not judged. A failed read or fetch passes, and so do a repo with no record branch
                    here, `Step: none`, a plan label, a `Lane brief:` slug, a brief whose repo, checkout or
                    worktree line may name another repo, a cloud start on another repo and a blind, refuter or audit
@@ -493,7 +494,7 @@ def brief_destructive_check(tool: str, tool_input):
 # before refusing,
 # and a failed fetch or read passes. A `Lane brief:` slug is never judged. A blind, refuter or audit brief is not judged.
 # Cost: none for a brief with no such line. Else git reads; when a name is missing, a fetch of the record branch, and
-# for a ruling also reads of the shared checkouts and a fetch of the pointer's. No file written, no process kept.
+# reads of the shared checkouts and a fetch of the pointer's. No file written, no process kept.
 BRIEF_DEAD_NAME_REASON = (
     "This brief's `%s` line names `%s`, which %s does not hold (fetched just now). The closest real name is `%s`. "
     "Correct the line, or drop it: work with no roadmap step writes `Step: none`. (decision lane-brief-from-step)")
@@ -550,10 +551,22 @@ def _record_rulings(repo, name):
     return None if why else ruled_store.ruling_names(repo, ref, [name]) or None
 
 
+def _shared_holds_step(root, name):
+    """True when the shared home's record branch holds the step `name`, or its steps cannot be read, since a doubt
+    passes. False when no other shared home is found."""
+    import ruled_store  # lint/, on the path once brief_from_step is loaded
+    home = _shared_home()
+    if not home or home == root:
+        return False
+    ref, why = ruled_store.store_ref(home)
+    held = None if why else ruled_store.step_slugs(home, ref)
+    return held is None or name in held
+
+
 def _is_record_name(root, name):
     """True when `name` is a decision, a rule or a ruling that the repo at `root`, the pointer checkout or the guard's
-    own folder holds, or a guard rule id. So does a name when the shared home's rulings cannot be read, or any read
-    fails, since a doubt passes."""
+    own folder holds, or a guard rule id. So does a name when no shared home is found, its rulings cannot be read, or
+    any read fails, since a doubt passes."""
     try:
         import layout  # lint/layout.py, the home of the record paths
         import rule_audit
@@ -575,7 +588,7 @@ def _is_record_name(root, name):
         if name in rule_audit.emitted_rule_ids(own):
             return True
         home = _shared_home()
-        return bool(home) and _record_rulings(home, name) is None
+        return not home or _record_rulings(home, name) is None
     except Exception:
         return True
 
@@ -622,7 +635,7 @@ def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
         held_steps, held_rulings = _known_names(root, ref, steps, rulings)
         if held_steps is not None:  # a step file is read by its exact name
             for name in steps:
-                if name not in held_steps:
+                if name not in held_steps and not _shared_holds_step(root, name):
                     return "Step:", name, "the record of steps on " + ref, held_steps
         if held_rulings is not None:  # a ruling id matches in any case, as the brief printer matches it
             folded = {h.lower() for h in held_rulings}
@@ -637,8 +650,8 @@ def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
     found = first_dead()
     if found is None:
         return None
-    home = _shared_home() if found[0] == "Ruling:" else None
-    if home and home != root and checkout_repo(home):  # a shared ruling may be newer than the home's last fetch
+    home = _shared_home()
+    if home and home != root and checkout_repo(home):  # a shared record may be newer than the home's last fetch
         import ruled_store
         shared, why = ruled_store.store_ref(home)
         if why or not _fetch_record(home, shared):
