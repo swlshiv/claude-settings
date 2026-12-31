@@ -195,7 +195,7 @@ async function open(t, { items = [DECISION, TASK], rawItems = {}, answers = {}, 
     page.requested.push(url);
     if (url === ORIGIN || (host && host.served && url.startsWith(ORIGIN + "?"))) return host && host.served ? host.page(r) : r.fulfill({ contentType: "text/html; charset=utf-8", body: served });
     if (host && host.served && /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) return host.font(r);
-    if (host && /^(state|status|send|undo|mail|design|repos)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
+    if (host && /^(state|status|send|undo|mail|design|repos|file)\b/.test(url.slice(ORIGIN.length))) return host.answer(r);
     return r.abort();
   });
   await page.addInitScript(() => { new MutationObserver(() => { const w = document.querySelector(".dfitwrap"); if (w && window.__firstFit === undefined) window.__firstFit = w.getBoundingClientRect().height; }).observe(document, { childList: true, subtree: true }); });
@@ -18638,7 +18638,7 @@ const mailFile = (id, { kind, body, re = null, from = "page/phone" }) => ({ id, 
 // .seen lists each /state request: its address, key, If-None-Match, and the status and ETag it got. config null: no block.
 // served: the page itself comes from the Worker's GET /, which reads it from branch stable, not from the stand-in. Then
 // .fonts lists each font request, and window.__blocked each thing the served policy refused.
-function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false, views = null, repos = null, marked = true, sendOnly = "*", oldWorker = false } = {}) {
+function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, served = false, views = null, repos = null, marked = true, sendOnly = "*", oldWorker = false, files = null } = {}) {
   // marked: whether each store repo's page mark says hosted. sendOnly: the Worker's SEND_ONLY_ADDRS. oldWorker: /state replies with no takesSends.
   // views: the view of each address, else .view. repos: the org's marked repos, [{ name, identity }], which GET /repos reads through the
   // Worker's own route; .reposSeen lists each request, .reposFail "502" | "offline" | "refused", .reposHold a promise the reply waits for.
@@ -18657,6 +18657,13 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     // GET /live, through the Worker's own route. .live: GitHub's GraphQL answer, or null for a Worker with no /live route yet.
     // .livePages: "<list>:<cursor>" -> the answer to that follow-up, or a status GitHub fails it with. .liveSeen lists each request.
     live: null, livePages: {}, liveSeen: [] };
+  // POST, GET and DELETE /file, through the Worker's own route. .files: commit id -> the file's bytes, as the mailbox repo holds them. .fileSeen lists
+  // each request. files: { hold, fail, code } as stubDb's assets: with hold an upload waits for .releaseUploads(), and the first `fail` uploads are
+  // refused, as GitHub down (code unavailable) or with the Worker's 413 (too_large). .fileHold: a promise each GET's reply waits for.
+  // With `files` given, the page's window.__uploads, __unassets and __log (its ask sends) are filled as stubDb fills them.
+  Object.assign(store, { files: new Map(), fileSeen: [], fileHold: null, uploadN: 0 });
+  let toFail = (files && files.fail) || 0;
+  const uploadsHeld = new Promise((release) => { store.releaseUploads = release; });
   const markText = marked ? '{"hosted":true}' : "{}";
   const env = () => ({ ...HOST_ENV, DEVICE_KEY_HASHES: keyHashes(store.keys), SEND_ONLY_ADDRS: sendOnly,
     ...(store.repos ? { ALLOWED_ADDRS: config.addr, READ_APP_ID: "3", READ_INSTALLATION_ID: "4", READ_APP_PRIVATE_KEY: APP_KEY } : {}) });
@@ -18804,6 +18811,44 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     seen.status = res.status;
     return r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
   };
+  // The git database of the mailbox repo, for upload n: its commit is fileId(n).
+  const fileGithub = (n) => {
+    let bytes = null;
+    return async (url, opts = {}) => {
+      const u = String(url), method = opts.method || "GET", file = /\/contents\/file\?ref=([0-9a-f]{40})$/.exec(u), git = /\/acme\/mailbox\/git\/(.+)$/.exec(u);
+      if (file) return store.files.has(file[1]) ? new Response(store.files.get(file[1]), { status: 200 }) : new Response("{}", { status: 404 });
+      if (!git) return github(url, opts);
+      if (method === "DELETE") { store.files.delete(git[1].split("/").at(-1)); return new Response(null, { status: 204 }); }
+      if (git[1] === "blobs") bytes = Buffer.from(JSON.parse(await new Response(opts.body).text()).content, "base64");
+      if (git[1] === "refs") store.files.set(fileId(n), bytes);
+      return new Response(JSON.stringify({ sha: fileId(n) }), { status: 201 });
+    };
+  };
+  const mirror = (frame, name, value) => files && frame.evaluate(([k, v]) => { (window[k] = window[k] || []).push(v); }, [name, value]).catch(() => {});
+  const answerFile = async (r) => {
+    const req = r.request(), headers = await req.allHeaders(), url = new URL(req.url()), method = req.method(), body = req.postDataBuffer();
+    const seen = { method, addr: url.searchParams.get("addr"), id: url.searchParams.get("id"), key: headers.authorization, status: 0 };
+    store.fileSeen.push(seen);
+    const n = method === "POST" ? ++store.uploadN : 0;
+    let refused = null;
+    if (method === "POST") {
+      headers["content-length"] = String(body ? body.length : 0);
+      let bytes = Buffer.alloc(0);
+      try { bytes = Buffer.from(JSON.parse(body).content, "base64"); } catch (e) {}
+      // A case's files are told apart by their bytes: SHOT and RUNS, else the file's content is its name.
+      const known = [SHOT, RUNS].find((f) => f.buffer.equals(bytes)), name = known ? known.name : bytes.toString();
+      await mirror(req.frame(), "__uploads", { id: fileId(n), name, type: FILE_TYPES[name.split(".").at(-1)] || "", size: bytes.length });
+      if (files && files.hold) await uploadsHeld;
+      if (toFail > 0) { toFail--; refused = files.code === "too_large" ? 413 : 502; }
+    }
+    if (method === "DELETE") await mirror(req.frame(), "__unassets", seen.id);
+    if (method === "GET") await store.fileHold;
+    const res = refused ? new Response('{"error":"refused"}', { status: refused })
+      : await route(new Request(req.url(), { method, headers, body: method === "POST" ? body : undefined }), env(), { fetch: fileGithub(n) });
+    seen.status = res.status;
+    await r.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) }).catch(() => {});
+    [...waiters].forEach((look) => look());
+  };
   const write = async (r) => {
     const req = r.request(), headers = await req.allHeaders(), body = req.postData();
     const seen = { path: new URL(req.url()).pathname.slice(1), input: JSON.parse(body), key: headers.authorization, status: 0 };
@@ -18812,6 +18857,11 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     const res = refused ? new Response('{"error":"bad body"}', { status: 400 })
       : await route(new Request(req.url(), { method: req.method(), headers, body }), env(), { fetch: github, readView });
     seen.status = res.status;
+    if (files && seen.path === "send" && seen.input.kind === "ask" && res.status === 200) {
+      const ask = JSON.parse(seen.input.body);
+      await mirror(req.frame(), "__log", ["set", "asks", ask.id, ask]);
+      await req.frame().evaluate((a) => { const kept = JSON.parse(localStorage.getItem("__stub.asks") || "{}"); kept[a.id] = a; localStorage.setItem("__stub.asks", JSON.stringify(kept)); }, ask).catch(() => {});
+    }
     await fulfill(seen.path, r, { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() });
     [...waiters].forEach((look) => look());
   };
@@ -18854,6 +18904,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     [...waiters].forEach((look) => look());
   };
   store.answer = async (r) => {
+    if (new URL(r.request().url()).pathname === "/file") return answerFile(r);
     if (r.request().method() === "POST") return write(r);
     if (new URL(r.request().url()).pathname === "/live") return answerLive(r);
     if (new URL(r.request().url()).pathname === "/status") return answerStatus(r);
@@ -21906,8 +21957,29 @@ const boxFiles = (page) => page.locator("#askFiles .fi");
 // Waits up to 3 s for n of them, so the caller's assert names a count that never came.
 const upTo = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 3000 }).catch(() => {});
 const nUploads = (page, n) => upTo(page, (k) => window.__uploads.length >= k, n);
+// The hosted page's file ids are the commits of the mailbox repo (fileId); the claude.ai page's are the stub's.
+const fileId = (n) => n.toString(16).padStart(40, "0");
+const FILE_TYPES = { png: "image/png", csv: "text/csv", pdf: "application/pdf" };
+const FILE_MAX_HOST = 32 * 1024 * 1024;
+// Each case runs on the claude.ai page and on the hosted page (page item 1465 a): t.hosted picks the surface in openFiles and openFilesOnly.
+function filesTest(name, fn) {
+  test(name, fn);
+  test(name.replace("files:", "files, hosted:"), (t) => { t.hosted = true; return fn(t); });
+}
+// The hosted page with files: its store, and the page's window.__uploads, __unassets and __log as stubDb keeps them.
+async function openHostedFiles(t, { assets = {}, dbExtra = {}, hold = {}, fileMax = FILE_MAX_HOST, served = false, held = {}, ...opts } = {}) {
+  const store = hostStore({ view: viewOf({ items: [DECISION, TASK], asks: dbExtra.asks || {} }), config: { addr: HOST_ADDR, ...(fileMax ? { fileMax } : {}) }, files: assets, served });
+  if (hold.landed !== undefined) store.hold("send");
+  // held: the files the mailbox repo has before the page loads, by id.
+  for (const [id, bytes] of Object.entries(held)) store.files.set(id, bytes);
+  const page = await openHost(t, store, { init: () => { window.__uploads = []; window.__unassets = []; window.__log = window.__log || []; }, ...opts });
+  if (!page) return null;
+  await page.exposeFunction("__finishUploads", () => store.releaseUploads());
+  page.hosted = true; page.store = store;
+  return page;
+}
 async function openFiles(t, opts = {}) {
-  const page = await open(t, { assets: {}, ...opts }); if (!page) return null;
+  const page = t.hosted ? await openHostedFiles(t, opts) : await open(t, { assets: {}, ...opts }); if (!page) return null;
   await openAskSheet(page);
   await mustHave(page, "#askAttach", "attach control");
   return page;
@@ -21921,7 +21993,7 @@ const sendOff = (page) => page.locator("#askSend").isDisabled();
 const asRecord = (ups) => ups.map(({ id, name, type, size }) => ({ id, name, type, size }));
 const has = (loc, name) => loc.evaluateAll((els, n) => els.some((e) => e.textContent.includes(n) || [...e.querySelectorAll("img")].some((i) => i.alt === n)), name);
 
-test("files: the attach control is in the Ask sheet alone, with none on a reply, none when assets is null and none on the hosted page", async (t) => {
+test("files: the attach control is in the Ask sheet alone, with none on a reply, none when assets is null and none on a hosted page whose Worker names no fileMax", async (t) => {
   const page = await openFiles(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } } }); if (!page) return;
   assert.equal(await page.locator("#askSheet #askAttach").count(), 1, "the attach control is not inside the Ask sheet");
   await openReply(page, ASK_ANSWERED.id);
@@ -21933,12 +22005,19 @@ test("files: the attach control is in the Ask sheet alone, with none on a reply,
   await upTo(none, () => window.__uses.includes("assets"));
   assert.ok((await none.evaluate(() => window.__uses)).includes("assets"), "the page never asked for the assets capability");
   assert.equal(await none.locator(".attach").count(), 0, "a null assets capability still draws an attach control");
-  const hosted = await openHost(t, hostStore()); if (!hosted) return;
+  const old = await openHost(t, hostStore()); if (!old) return;
+  await openAskSheet(old);
+  assert.equal(await old.locator(".attach").count(), 0, "a hosted page whose Worker names no fileMax draws an attach control");
+  const hosted = await openHostedFiles(t, { dbExtra: { asks: { [ASK_ANSWERED.id]: ASK_ANSWERED } } });
   await openAskSheet(hosted);
-  assert.equal(await hosted.locator(".attach").count(), 0, "the hosted page draws an attach control");
+  await mustHave(hosted, "#askSheet #askAttach", "attach control on the hosted page");
+  await openReply(hosted, ASK_ANSWERED.id);
+  await hosted.evaluate((id) => { const dt = new DataTransfer(); dt.items.add(new File(["x"], "r.png", { type: "image/png" })); document.getElementById("rt-" + id).dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); }, ASK_ANSWERED.id);
+  assert.equal(await hosted.locator(".attach").count(), 1, "a reply box on the hosted page has its own attach control");
+  assert.deepEqual(await uploads(hosted), [], "a paste in a reply box on the hosted page uploaded a file");
 });
 
-test("files: a picked file uploads at once, an ask with no words sends its files and names, the wake comment names the ids, and Undo gives the files back", async (t) => {
+filesTest("files: a picked file uploads at once, an ask with no words sends its files and names, the wake comment names the ids, and Undo gives the files back", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await pick(page, SHOT, RUNS);
   await nUploads(page, 2);
@@ -21953,9 +22032,11 @@ test("files: a picked file uploads at once, an ask with no words sends its files
   assert.ok(body, "Send wrote no ask");
   assert.deepEqual(body.files, asRecord(ups), "the record's files");
   assert.match(body.text, /^Attached: .*shot\.png.*runs\.csv/, "the text of an ask with no words");
-  await upTo(page, () => window.__sent.length > 0);
-  const said = await page.evaluate(() => window.__sent.map((s) => s.text).join(" "));
-  for (const u of ups) assert.ok(said.includes(u.id), `the wake comment does not name ${u.id}: ${said}`);
+  if (!page.hosted) {
+    await upTo(page, () => window.__sent.length > 0);
+    const said = await page.evaluate(() => window.__sent.map((s) => s.text).join(" "));
+    for (const u of ups) assert.ok(said.includes(u.id), `the wake comment does not name ${u.id}: ${said}`);
+  }
   const sent = page.locator("li.askc .afiles > li");
   await upTo(page, () => document.querySelectorAll("li.askc .afiles > li").length === 2);
   assert.equal(await sent.count(), 2, "the sent ask does not show its two files");
@@ -21966,7 +22047,7 @@ test("files: a picked file uploads at once, an ask with no words sends its files
   assert.deepEqual(await page.evaluate(() => window.__unassets), [], "Undo deleted an asset");
 });
 
-test("files: they stay through Add to list, a reload and an edit, and go with the words in the record", async (t) => {
+filesTest("files: they stay through Add to list, a reload and an edit, and go with the words in the record", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await page.fill("#askText", "Look at this one");
   await pick(page, SHOT);
@@ -21996,10 +22077,10 @@ test("files: they stay through Add to list, a reload and an edit, and go with th
   assert.deepEqual(writes.map((w) => (w.files || []).map((f) => f.name)), [["shot.png"], ["runs.csv"]], "the files of each ask sent");
 });
 
-test("files: a paste and a drop each attach to the ask", async (t) => {
+filesTest("files: a paste and a drop each attach to the ask", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await page.evaluate(() => {
-    const at = (type, key, name) => { const dt = new DataTransfer(); dt.items.add(new File(["x"], name, { type: "image/png" })); const E = type === "paste" ? ClipboardEvent : DragEvent; document.getElementById("askText").dispatchEvent(new E(type, { [key]: dt, bubbles: true, cancelable: true })); };
+    const at = (type, key, name) => { const dt = new DataTransfer(); dt.items.add(new File([name], name, { type: "image/png" })); const E = type === "paste" ? ClipboardEvent : DragEvent; document.getElementById("askText").dispatchEvent(new E(type, { [key]: dt, bubbles: true, cancelable: true })); };
     at("paste", "clipboardData", "pasted.png");
     at("drop", "dataTransfer", "dropped.png");
   });
@@ -22008,7 +22089,7 @@ test("files: a paste and a drop each attach to the ask", async (t) => {
   assert.equal(await boxFiles(page).count(), 2, "the box does not show both files");
 });
 
-test("files: removing an unsent file deletes its asset, in the box and in a listed ask", async (t) => {
+filesTest("files: removing an unsent file deletes its asset, in the box and in a listed ask", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await pick(page, SHOT);
   await sendOn(page);
@@ -22025,7 +22106,7 @@ test("files: removing an unsent file deletes its asset, in the box and in a list
   assert.deepEqual(await page.evaluate(() => window.__unassets), (await uploads(page)).map((u) => u.id), "the assets deleted");
 });
 
-test("files: Send waits for an upload", async (t) => {
+filesTest("files: Send waits for an upload", async (t) => {
   const page = await openFiles(t, { assets: { hold: true } }); if (!page) return;
   await page.fill("#askText", ASK_TEXT);
   await pick(page, SHOT);
@@ -22035,7 +22116,7 @@ test("files: Send waits for an upload", async (t) => {
   assert.equal(await sendOff(page), false, "Send ask stays off after the upload ended");
 });
 
-test("files: a failed upload holds Send until it is retried or removed", async (t) => {
+filesTest("files: a failed upload holds Send until it is retried or removed", async (t) => {
   const page = await openFiles(t, { assets: { fail: 2 } }); if (!page) return;
   await page.fill("#askText", ASK_TEXT);
   await pick(page, SHOT);
@@ -22059,7 +22140,7 @@ test("files: a failed upload holds Send until it is retried or removed", async (
   assert.equal(await sendOff(two), false, "Send ask stays off after the failed file was removed");
 });
 
-test("files: a refused type or a file over 32 MB never uploads and does not hold Send", async (t) => {
+filesTest("files: a refused type or a file over 32 MB never uploads and does not hold Send", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await page.fill("#askText", ASK_TEXT);
   // Made in the page: a 32 MB buffer is slow to pass to the browser.
@@ -22092,7 +22173,7 @@ const sendControl = async (page) => {
 };
 const emptyWrites = (writes) => writes.filter((w) => !String(w.text || "").trim() && !(w.files || []).length).map((w) => ({ text: w.text, files: w.files }));
 
-test("files: a listed ask with no words whose only file is refused by the upload after Add to list is never written empty", async (t) => {
+filesTest("files: a listed ask with no words whose only file is refused by the upload after Add to list is never written empty", async (t) => {
   const page = await openFiles(t, { assets: { hold: true, fail: 1, code: "too_large" } }); if (!page) return;
   await pick(page, SHOT);
   await page.click("#askAdd");
@@ -22103,7 +22184,7 @@ test("files: a listed ask with no words whose only file is refused by the upload
   assert.deepEqual(emptyWrites(await sendControl(page)), [], "Send wrote an ask with no words and no files, after its only file was refused");
 });
 
-test("files: a listed ask with no words is never written empty after its last file is removed", async (t) => {
+filesTest("files: a listed ask with no words is never written empty after its last file is removed", async (t) => {
   const page = await openFiles(t, { assets: { fail: 1 } }); if (!page) return;
   await pick(page, SHOT);
   await mustHave(page, '[aria-label="Try shot.png again"]', "failed upload");
@@ -22125,14 +22206,14 @@ async function reloadToSent(page) {
   await openAskSheet(page);
 }
 
-test("files: a row reloaded while saving, after its write landed, never deletes the sent ask's file when removed", async (t) => {
+filesTest("files: a row reloaded while saving, after its write landed, never deletes the sent ask's file when removed", async (t) => {
   const page = await openFiles(t, { hold: { landed: 0 } }); if (!page) return;
   await page.fill("#askText", "First ask");
   await pick(page, SHOT);
   await sendOn(page);
   await page.click("#askSend");
   await waitAskWrites(page, 1);
-  assert.deepEqual(await namedIds(page), ["asset-1"], "setup: the write did not land with its file");
+  assert.deepEqual(await namedIds(page), [page.hosted ? fileId(1) : "asset-1"], "setup: the write did not land with its file");
   await reloadToSent(page);
   // A page that drops the written row at load has no press here, which is as good.
   const rm = page.getByRole("button", { name: "Remove ask 1", exact: true });
@@ -22141,7 +22222,7 @@ test("files: a row reloaded while saving, after its write landed, never deletes 
   assert.deepEqual(await deletedNamed(page), [], "the page deleted an asset a sent ask names, from the row it reloaded");
 });
 
-test("files: a stale draft of a file already sent, as a second tab leaves it, never deletes the sent ask's file when removed", async (t) => {
+filesTest("files: a stale draft of a file already sent, as a second tab leaves it, never deletes the sent ask's file when removed", async (t) => {
   const page = await openFiles(t); if (!page) return;
   await pick(page, SHOT);
   await sendOn(page);
@@ -22149,17 +22230,17 @@ test("files: a stale draft of a file already sent, as a second tab leaves it, ne
   assert.equal(stale.length, 1, "setup: the box's file was not kept as a draft");
   await page.click("#askSend");
   await waitAskWrites(page, 1);
-  assert.deepEqual(await namedIds(page), ["asset-1"], "setup: the sent ask does not name its file");
+  assert.deepEqual(await namedIds(page), [page.hosted ? fileId(1) : "asset-1"], "setup: the sent ask does not name its file");
   await page.evaluate((kv) => kv.forEach(([k, v]) => localStorage.setItem(k, v)), stale);
   await reloadToSent(page);
   if (await page.locator("#askFiles .fx").count()) await page.click("#askFiles .fx");
   assert.deepEqual(await deletedNamed(page), [], "the page deleted an asset a sent ask names, from a stale draft");
 });
 
-test("files: a paste of files with text keeps the text", async (t) => {
+filesTest("files: a paste of files with text keeps the text", async (t) => {
   const page = await openFiles(t); if (!page) return;
   const kept = await page.evaluate(() => {
-    const dt = new DataTransfer(); dt.items.add("see this shot", "text/plain"); dt.items.add(new File(["x"], "pasted.png", { type: "image/png" }));
+    const dt = new DataTransfer(); dt.items.add("see this shot", "text/plain"); dt.items.add(new File(["pasted.png"], "pasted.png", { type: "image/png" }));
     const box = document.getElementById("askText"), e = new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true });
     box.dispatchEvent(e);
     // A made paste types nothing itself: the text stays when the page lets the browser paste it, or puts it in the box.
@@ -22175,7 +22256,12 @@ const FILES_ONLY = { id: "ask-files-only", text: "Attached: one.png, two.png, pl
   files: [["a1", "one.png", "image/png"], ["a2", "two.png", "image/png"], ["a3", "plan.pdf", "application/pdf"]].map(([id, name, type]) => ({ id, name, type, size: 10 })) };
 const FILES_ONLY_ANSWERED = { ...FILES_ONLY, answered: "2026-11-10T18:01:00Z", reply: "Seen." };
 const FILES_NAME = "2 images, 1 PDF";
-const openFilesOnly = (t, ask, opts = {}) => open(t, { clock: "2026-11-10T19:00:00Z", dbExtra: { asks: { [ask.id]: ask } }, ...opts });
+const openFilesOnly = async (t, ask, opts = {}) => {
+  const at = { clock: "2026-11-10T19:00:00Z", ...opts };
+  if (!t.hosted) return open(t, { dbExtra: { asks: { [ask.id]: ask } }, ...at });
+  const files = ask.files.map((f, i) => ({ ...f, id: fileId(101 + i) }));
+  return openHostedFiles(t, { dbExtra: { asks: { [ask.id]: { ...ask, files } } }, held: Object.fromEntries(files.map((f) => [f.id, Buffer.from(f.name)])), ...at });
+};
 // What a place draws and what it tells a screen reader.
 const saidBy = (loc) => loc.evaluate((e) => [e.textContent, ...[e, ...e.querySelectorAll("[aria-label]")].map((x) => x.getAttribute("aria-label") || "")].join(" | "));
 async function placeSays(loc, place, named = true) {
@@ -22186,27 +22272,27 @@ async function placeSays(loc, place, named = true) {
   if (named) assert.ok(said.includes(FILES_NAME), `${place} does not name a files-only ask "${FILES_NAME}": ${said}`);
 }
 
-test("files: a sent files-only ask's card shows its files and not the record's text", async (t) => {
+filesTest("files: a sent files-only ask's card shows its files and not the record's text", async (t) => {
   const page = await openFilesOnly(t, FILES_ONLY); if (!page) return;
   await mustHave(page, "#row-ask-files-only .afiles", "files on the sent ask's card");
   await placeSays(page.locator("#row-ask-files-only"), "the ask's card", false);
 });
 
-test("files: a files-only ask's folded line reads by the kinds of its files", async (t) => {
+filesTest("files: a files-only ask's folded line reads by the kinds of its files", async (t) => {
   const page = await openFilesOnly(t, FILES_ONLY_ANSWERED); if (!page) return;
   await mustHave(page, '#row-ask-files-only .morebtn[data-ask]', "Fold press");
   await page.click("#row-ask-files-only .morebtn[data-ask]");
   await placeSays(page.locator("#row-ask-files-only.folded .frow"), "the folded line");
 });
 
-test("files: a files-only ask's Marked read line reads by the kinds of its files", async (t) => {
+filesTest("files: a files-only ask's Marked read line reads by the kinds of its files", async (t) => {
   const page = await openFilesOnly(t, FILES_ONLY_ANSWERED); if (!page) return;
   await mustHave(page, '[data-close="ask-files-only"]', "That answers it press");
   await page.click('[data-close="ask-files-only"]');
   await placeSays(page.locator("#row-ask-files-only.dropped"), "the Marked read line");
 });
 
-test("files: the New replies row of a files-only ask reads by the kinds of its files", async (t) => {
+filesTest("files: the New replies row of a files-only ask reads by the kinds of its files", async (t) => {
   const page = await openFilesOnly(t, FILES_ONLY_ANSWERED); if (!page) return;
   await stripMust(page);
   const row = stripRow(page, "Your ask");
@@ -22215,7 +22301,7 @@ test("files: the New replies row of a files-only ask reads by the kinds of its f
   await placeSays(row, "the open New replies row");
 });
 
-test("files: an item card's line for a files-only ask reads by the kinds of its files", async (t) => {
+filesTest("files: an item card's line for a files-only ask reads by the kinds of its files", async (t) => {
   const page = await openFilesOnly(t, { ...FILES_ONLY, about: DECISION.n }); if (!page) return;
   await placeSays(page.locator(`#item-${DECISION.id} .askline`), "the item card's line");
 });
@@ -22230,7 +22316,7 @@ const sheetView = (page) => page.evaluate(() => {
     presses: [...first.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), inside(b)]), newest: inside(last) };
 });
 
-test("files: after an upload fails at 667x420, its presses and the newest file both stay in view", async (t) => {
+filesTest("files: after an upload fails at 667x420, its presses and the newest file both stay in view", async (t) => {
   const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 667, height: 420 } }); if (!page) return;
   await pick(page, SHOT, RUNS);
   await nUploads(page, 2);
@@ -22243,7 +22329,7 @@ test("files: after an upload fails at 667x420, its presses and the newest file b
   assert.deepEqual({ presses: v.presses.map((p) => p[1]), newest: v.newest }, { presses: [true, true], newest: true }, "a failed upload left its presses or the newest file out of view");
 });
 
-test("files: at 320x300, an upload that fails leaves its cross in view", async (t) => {
+filesTest("files: at 320x300, an upload that fails leaves its cross in view", async (t) => {
   const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 320, height: 300 } }); if (!page) return;
   await pick(page, SHOT);
   await page.evaluate(() => window.__finishUploads());
@@ -22254,7 +22340,7 @@ test("files: at 320x300, an upload that fails leaves its cross in view", async (
   assert.equal(cross[1], true, "a failed upload left its cross out of view");
 });
 
-test("files: an upload lost to a reload is not told to be tried again", async (t) => {
+filesTest("files: an upload lost to a reload is not told to be tried again", async (t) => {
   const page = await openFiles(t, { assets: { hold: true } }); if (!page) return;
   await pick(page, SHOT);
   await page.reload();
@@ -22265,7 +22351,7 @@ test("files: an upload lost to a reload is not told to be tried again", async (t
   assert.doesNotMatch(await page.locator("#askHint").textContent(), /\btry\b/i, "the hint says to try an upload again, and no press does that");
 });
 
-test("files: a listed ask with no words draws a failed upload's reason clear of its presses", async (t) => {
+filesTest("files: a listed ask with no words draws a failed upload's reason clear of its presses", async (t) => {
   const page = await openFiles(t, { assets: { hold: true, fail: 1 }, viewport: { width: 1280, height: 800 } }); if (!page) return;
   await pick(page, SHOT);
   await page.click("#askAdd");
@@ -22279,14 +22365,14 @@ test("files: a listed ask with no words draws a failed upload's reason clear of 
   assert.equal(over, 0, "the failure reason is drawn under a press");
 });
 
-test("files: an item card's line for a files-only ask does not quote the kind name as his words", async (t) => {
+filesTest("files: an item card's line for a files-only ask does not quote the kind name as his words", async (t) => {
   const ask = { id: "ask-fo-q", text: "Attached: shot.png", at: "2026-10-31T08:00:00Z", about: DECISION.n, files: [{ id: "a".repeat(32), name: "shot.png", type: "image/png", size: 10 }] };
   const page = await openFiles(t, { assets: {}, dbExtra: { asks: { [ask.id]: ask } } }); if (!page) return;
   await mustHave(page, `#item-${DECISION.id} .askline .what`, "the card's ask line");
   assert.equal(await page.locator(`#item-${DECISION.id} .askline q`).count(), 0, "a file name is quoted as his words");
 });
 
-test("files: at 320x300, a file lost to a reload is in view when the sheet opens", async (t) => {
+filesTest("files: at 320x300, a file lost to a reload is in view when the sheet opens", async (t) => {
   const page = await openFiles(t, { assets: { hold: true }, viewport: { width: 320, height: 300 } }); if (!page) return;
   await pick(page, SHOT);
   await page.reload();
@@ -22297,6 +22383,104 @@ test("files: at 320x300, a file lost to a reload is in view when the sheet opens
   const cross = (await sheetView(page)).presses.find((p) => p[0] === "Remove shot.png");
   assert.ok(cross, "setup: the lost file has no cross");
   assert.equal(cross[1], true, "a file lost to a reload opened out of sight");
+});
+
+// ---------------------------------------------------------------- the hosted page's files (docs/plans/page-files.md, page item 1465 a)
+// A sent file's id is a 40-hex commit. The page reads it from GET /file with the key and shows it from an object URL.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpJ1QAAAABJRU5ErkJggg==", "base64");
+const sentAsk = (...files) => ({ id: "ask-sent", text: "See these", at: "2026-11-10T17:00:00Z", files: files.map(([id, name, type]) => ({ id, name, type, size: 10 })) });
+const SENT = "#row-ask-sent .afiles > li";
+const openSent = (t, ask, held = {}, opts = {}) => openHostedFiles(t, { dbExtra: { asks: { [ask.id]: ask } }, held, ...opts });
+const fileGets = (page) => page.store.fileSeen.filter((x) => x.method === "GET");
+const blobImg = (page, sel) => upTo(page, (q) => { const i = document.querySelector(q); return !!i && i.src.startsWith("blob:") && i.complete && i.naturalWidth > 0; }, sel);
+
+test("hosted files: a sent picture is read with the key once and drawn from one object URL across redraws", async (t) => {
+  const page = await openSent(t, sentAsk([fileId(101), "one.png", "image/png"]), { [fileId(101)]: PNG }, { timers: true }); if (!page) return;
+  await mustHave(page, SENT, "sent ask's file");
+  await blobImg(page, SENT + " img");
+  const src = await page.locator(SENT + " img").getAttribute("src", { timeout: 3000 }).catch(() => "");
+  assert.match(src || "", /^blob:/, "the sent picture is not drawn from an object URL");
+  const read = fileGets(page).at(-1);
+  assert.deepEqual([read && read.addr, read && read.id, read && read.key], [HOST_ADDR, fileId(101), "Bearer " + HOST_KEY], "the picture was not read with the key");
+  page.store.view = viewOf({ items: [DECISION, TASK, mk("redraw", 90)], asks: page.store.view.asks });
+  await poll(page);
+  assert.equal(await page.locator(SENT + " img").getAttribute("src"), src, "a redraw made a second object URL");
+  assert.equal(fileGets(page).length, 1, "a redraw read the picture again");
+  assert.deepEqual(page.requested.filter((u) => u.includes("/_blob/")), [], "the hosted page asked for a claude.ai file address");
+});
+
+test("hosted files: a draft picture is read again after a reload, and falls back to its name when it cannot be read", async (t) => {
+  const page = await openHostedFiles(t); if (!page) return;
+  await openAskSheet(page);
+  await mustHave(page, "#askAttach", "attach control on the hosted page");
+  await pick(page, { name: "one.png", mimeType: "image/png", buffer: PNG });
+  await sendOn(page);
+  const again = async () => { await page.reload(); await page.waitForFunction("state.loaded"); await openAskSheet(page); };
+  await again();
+  await blobImg(page, "#askFiles .fi img");
+  assert.match(await page.locator("#askFiles .fi img").getAttribute("src", { timeout: 3000 }).catch(() => "") || "", /^blob:/, "the draft picture is not drawn from an object URL after a reload");
+  page.store.files.clear();
+  await again();
+  await upTo(page, () => !document.querySelector("#askFiles .fi img") && /one\.png/.test(document.querySelector("#askFiles")?.textContent || ""));
+  assert.equal(await page.locator("#askFiles .fi img").count(), 0, "a draft picture that cannot be read still draws an image");
+  assert.match(await page.locator("#askFiles").textContent(), /one\.png/, "a draft picture that cannot be read does not show its name");
+});
+
+test("hosted files: a text file opens its window in the press, and the window then shows the file", async (t) => {
+  const page = await openSent(t, sentAsk([fileId(101), "notes.txt", "text/plain"]), { [fileId(101)]: Buffer.from("words in the file") }); if (!page) return;
+  await mustHave(page, SENT, "sent ask's file");
+  let release; page.store.fileHold = new Promise((r) => { release = r; });
+  const opened = page.waitForEvent("popup", { timeout: 3000 }).catch(() => null);
+  await page.locator(SENT).locator("a, button").first().click();
+  const popup = await opened;
+  release();
+  assert.ok(popup, "the press opened no window while the file was still being read");
+  await popup.waitForFunction(() => /words in the file/.test(document.body?.textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  assert.match(await popup.locator("body").textContent().catch(() => ""), /words in the file/, "the window does not show the file");
+  assert.deepEqual(fileGets(page).map((x) => [x.id, x.key]), [[fileId(101), "Bearer " + HOST_KEY]], "the file was not read once with the key");
+});
+
+for (const [name, type] of [["x.svg", "image/svg+xml"], ["notes.bin", "application/octet-stream"]]) {
+  test(`hosted files: ${name} downloads and never opens on this origin`, async (t) => {
+    const bytes = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'><script>1</script></svg>");
+    const page = await openSent(t, sentAsk([fileId(101), name, type]), { [fileId(101)]: bytes }); if (!page) return;
+    await mustHave(page, SENT, "sent ask's file");
+    const saved = page.waitForEvent("download", { timeout: 3000 }).catch(() => null);
+    await page.locator(SENT).locator("a, button").first().click();
+    const download = await saved;
+    assert.ok(download, `a press on ${name} downloaded nothing`);
+    assert.equal(download.suggestedFilename(), name, "the download's name");
+    assert.equal(page.context().pages().length, 1, `${name} opened a window`);
+    assert.equal(await page.locator(SENT + ' a[href^="blob:"]:not([download])').count(), 0, `${name} has a link that opens it on this origin`);
+  });
+}
+
+test("hosted files: an old claude.ai file id shows its name with no link, and nothing is asked for it", async (t) => {
+  const page = await openSent(t, sentAsk(["asset-1", "old.png", "image/png"], ["b".repeat(32), "old.pdf", "application/pdf"])); if (!page) return;
+  await mustHave(page, SENT, "sent ask's file");
+  await frameWait(page, 3);
+  const said = await page.locator("#row-ask-sent .afiles").textContent();
+  assert.ok(said.includes("old.png") && said.includes("old.pdf"), `an old file does not show its name: ${said}`);
+  assert.equal(await page.locator("#row-ask-sent .afiles").locator("a, button, img").count(), 0, "an old file has a link or a picture");
+  assert.deepEqual(page.requested.filter((u) => u.includes("/_blob/") || /\/file\?/.test(u)), [], "the page asked for an old file");
+});
+
+test("hosted files: a file over the Worker's fileMax never uploads", async (t) => {
+  const page = await openHostedFiles(t, { fileMax: 5 }); if (!page) return;
+  await openAskSheet(page);
+  await mustHave(page, "#askAttach", "attach control on the hosted page");
+  await page.setInputFiles("#askPick", [SHOT]);
+  await mustHave(page, "#askFiles .fi.bad", "note on a file over fileMax");
+  assert.match(await boxFiles(page).textContent(), /Not added/, "the file over fileMax is not refused");
+  assert.deepEqual(page.store.fileSeen, [], "the file over fileMax was uploaded");
+});
+
+test("hosted files: under the served policy a sent picture is drawn", async (t) => {
+  const page = await openSent(t, sentAsk([fileId(101), "one.png", "image/png"]), { [fileId(101)]: PNG }, { served: true }); if (!page) return;
+  await mustHave(page, SENT, "sent ask's file");
+  await blobImg(page, SENT + " img");
+  assert.ok(await page.locator(SENT + " img").evaluate((i) => i.src.startsWith("blob:") && i.naturalWidth > 0).catch(() => false), "the picture is not drawn from an object URL");
+  assert.deepEqual((await page.evaluate(() => window.__blocked)).filter((b) => /^(img|media|connect)-/.test(b)), [], "the policy blocked the file");
 });
 
 shardDone();
