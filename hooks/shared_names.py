@@ -498,7 +498,7 @@ def backtick_run(stripped: str) -> int:
     return len(stripped) - len(stripped.lstrip("`"))
 
 
-def fence_pairs(lines):
+def fence_pairs(lines: list) -> "list | None":
     """The (opening, closing) line indexes of the closed ``` fences in `lines`, or None when a fence never closes. A
     fence closes only on a fence line with at least as many backticks as opened it, so a longer fence holds a shorter
     one as text."""
