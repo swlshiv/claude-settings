@@ -1,0 +1,1 @@
+- pass-word-debt-needs-cut: the pass-word-refuses-code debt is on an unmerged branch, not on main. Once it lands, cut its What to one sentence (it has five), and give its Retire ordinary-code rows: its test file, skills/waiting-page/test_export_page.py, holds none yet. Seen: 2026-12-31 x1

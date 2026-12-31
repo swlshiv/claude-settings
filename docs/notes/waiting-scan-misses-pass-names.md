@@ -1,0 +1,1 @@
+- waiting-scan-misses-pass-names: on main, the waiting-page password scan passes `TCG_PASS=hunter2`, `TCG_PASS?=hunter2` and the JSON form `"TCG_PASS": "hunter2"`. The `_pass` rule on the unmerged branch lane/waiting-pass-suffix catches only `TCG_PASS=hunter2`. Seen: 2026-12-31 x1

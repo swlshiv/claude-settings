@@ -1,0 +1,1 @@
+- builder-test-edit-port-slots: guard builder-test-edit refuses `python3 scripts/port-slots.py claim` in banchi, even with `--help`. The script's body names `tests/identity-probe.spec.ts` as a Playwright argument, and the guard reads it as a write. The claim writes only the port registry. Possible false alarm, reproduced on main. Seen: 2026-12-31 x1
