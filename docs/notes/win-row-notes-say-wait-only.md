@@ -1,0 +1,1 @@
+- win-row-notes-say-wait-only: 01:23 CST Dec 31, review of PR 6194: the notes of the `load-per-cpu-win32` rows in `hooks/limits.json` still say only the wait reads them, and decision `cloud-lint-goes-to-ci` still says a `hooks/mutate_*` diff keeps the lint on a computer, which a busy one now sends to CI.
