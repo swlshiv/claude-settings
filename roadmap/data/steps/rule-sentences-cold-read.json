@@ -1,0 +1,13 @@
+{
+ "id": "rule-sentences-cold-read",
+ "title": "A rule sentence is read cold before it merges",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "The same rule was misread twice; no check reads what a sentence means.",
+ "source": "owner in triage chat, 2026-12-30 23:16 CST: it is a large gap that prose can be misread",
+ "note": "Waits on his card.",
+ "updatedAt": "2026-12-30T23:17:55-06:00"
+}

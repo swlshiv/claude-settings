@@ -1,0 +1,13 @@
+{
+ "id": "delegation-after-fixes",
+ "title": "What else makes a session hand work to subagents",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "No general check fits the cost limits; the blockers from the incident are fixed.",
+ "source": "delegation lane report, 2026-12-30 23:15 CST; debt delegation-prose-only",
+ "note": "Waits on his card.",
+ "updatedAt": "2026-12-30T23:17:55-06:00"
+}
