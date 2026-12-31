@@ -1,0 +1,14 @@
+{
+ "id": "failed-mail-doorbell-warns",
+ "title": "A failed mail doorbell warns the owner loudly",
+ "status": "doing",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "Nothing warns when mail wait exits 2 or the git-mail mod's mail check fails, so a session silently stops hearing mail.",
+ "source": "lane inform-tell-back, 01:32 CST Dec 31, relaying the owner",
+ "note": "Go: his 16:52 CST Dec 30 ruling (card 1458, plumbing gaps). Same kind of warning as decision judge-fail-alert.",
+ "ask": "Owner, relayed: why not? don'tw e haev a loud thing that fials when for example claude -p commands start failing?",
+ "updatedAt": "2026-12-31T01:33:00-06:00"
+}
