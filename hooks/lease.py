@@ -465,31 +465,43 @@ def _taken_message(repo, remote, name, holder, roster, pid=None, child=None, top
     return "\n".join(lines)
 
 
-def take(repo, remote, name, holder, roster=None, pid=None, topic=None):
+def take(repo, remote, name, holder, roster=None, pid=None, topic=None, by_code=None):
     """Take the lease. -> Taken(status, holder, output, sha, topic): `taken`, `own` (the holder took it before; nothing pushed), `held` (another holder's live lease)
     or `other-topic` (the holder's own live lease records a topic other than `topic`; nothing pushed, and `topic` in the result is the recorded one).
     `topic` is what the holder holds the lease for, one line capped like the roster. A take with none, or onto a record with none, never reads `other-topic`.
     `pid` makes it an act's lease: the record names the pid and this host, and it reads free once that pid is dead (see `live`). With no pid it never expires:
     a plain take by the holder of a live act lease replaces that record with a standing one, so the lease outlives its act.
+    `by_code` is the lane branch of a take that the edit record makes itself (decision lease, "Code takes a step lease"), "" for none:
+    the record gets `by: code` and the branch, and it never takes over a live lease. A plain take with no `by_code` clears that mark from
+    the holder's own lease (`own`, one push), and replaces another holder's lease that carries it.
     The push names the sha it read, so of two takes at once one loses and reads held. Raises Unknown."""
     if not holder:
         raise Unknown("no holder id: the caller has no session id")
     topic = _line(topic) if topic else ""
     for _ in range(3):
         record = read(repo, remote, name)
-        if record is not None and live(record, name):
+        by_hand = by_code is None and pid is None   # a take that the session or its lane typed
+        replaces = by_hand and record is not None and record.fields.get("by") == "code" and record.fields.get("holder") != holder
+        if record is not None and live(record, name) and not replaces:
             who = record.fields.get("holder", "unknown")
             held_for = record.fields.get("topic", "")
             if who == holder and topic and held_for and topic != held_for:
                 return Taken("other-topic", who, "", topic=held_for)
             makes_standing = who == holder and pid is None and ("pid" in record.fields or "child" in record.fields)
+            if who == holder and by_hand and record.fields.get("by") == "code":
+                if _rewrite(repo, remote, name, holder, lambda fields: _with_topic(
+                        {key: value for key, value in fields.items() if key != "by"}, topic)):
+                    return Taken("own", who, "")
+                continue
             if not makes_standing:
                 return Taken("own" if who == holder else "held", who, "")
         kept = topic  # the holder's act lease made standing keeps its recorded topic
-        if not kept and record is not None and live(record, name):
+        if not kept and record is not None and live(record, name) and not replaces:
             kept = record.fields.get("topic", "")
         message = _taken_message(repo, remote, name, holder, roster, pid, topic=kept)
-        if record is not None and live(record, name):  # the act lease made standing keeps what add_files wrote
+        if by_code is not None:
+            message = "\n".join([message, "by: code"] + (["branch: " + _line(by_code)] if by_code else []))
+        if record is not None and live(record, name) and not replaces:  # the act lease made standing keeps what add_files wrote
             message = "\n".join([message] + ["%s: %s" % (key, record.fields[key]) for key in FILE_KEYS if key in record.fields])
         code, out, sent = _push_record(repo, remote, name, record.sha if record else "", message)
         if not code:
@@ -516,34 +528,55 @@ def put(repo, remote, name, expected, message):
     raise Refused("the remote refused the push that writes lease %s: %s" % (name, out))
 
 
-def _rewrite_files(repo, remote, name, holder, change, branch=None):
-    """Set the `files:` line of lease NAME to `change(its list)`, when it is live and `holder` holds it, and `branch:` and `touched:`
-    when `branch` is given. Every other line stays; a change that alters nothing pushes nothing. -> True when the line stands, False when
-    the caller does not hold the lease (nothing is written). A ref that moved is read and changed again, three tries at most. Raises as
-    `put` does."""
+def _rewrite(repo, remote, name, holder, change):
+    """Write `change(fields)` as the record of lease NAME, when it is live and `holder` holds it. A change that alters nothing pushes
+    nothing. -> True when the record stands, False when the caller does not hold the lease (nothing is written). A ref that moved is read
+    and changed again, three tries at most. Raises as `put` does."""
     for _ in range(3):
         record = read(repo, remote, name)
         if not holder or record is None or not live(record, name) or record.fields.get("holder") != holder:
             return False
-        fields = dict(record.fields)
+        fields = change(dict(record.fields))
+        if fields == record.fields:
+            return True
+        message = "\n".join(["lease " + name] + ["%s: %s" % item for item in fields.items()])
+        if put(repo, remote, name, record.sha, message) is not None:
+            return True
+    raise Unknown("lease %s kept changing while it was written" % name)
+
+
+def _with_topic(fields, topic):
+    """`fields`, with the topic `topic` when they record none."""
+    if topic and not fields.get("topic"):
+        fields["topic"] = _line(topic)
+    return fields
+
+
+def set_topic(repo, remote, name, holder, topic):
+    """Give the holder's lease the topic `topic` when it records none, as _rewrite does."""
+    return _rewrite(repo, remote, name, holder, lambda fields: _with_topic(fields, topic))
+
+
+def _rewrite_files(repo, remote, name, holder, change, branch=None):
+    """Set the `files:` line of lease NAME to `change(its list)`, and `branch:` and `touched:` when `branch` is given. Every other line
+    stays. -> as _rewrite does."""
+    def files(fields):
         try:
             held = json.loads(fields.get("files", "[]"))
         except ValueError:
             held = None
         if not isinstance(held, list):  # never overwrite a line that cannot be read
             raise Unknown("the files: line of lease %s is not a JSON list" % name)
-        files = change(held)
-        if branch is None and files == held:
-            return True
-        fields["files"] = json.dumps(files)  # one line, and not through _line: never cut
+        changed = change(held)
+        if branch is None and changed == held:
+            return fields
+        fields["files"] = json.dumps(changed)  # one line, and not through _line: never cut
         if branch is not None:
             if branch:
                 fields["branch"] = _line(branch)
             fields["touched"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        message = "\n".join(["lease " + name] + ["%s: %s" % item for item in fields.items()])
-        if put(repo, remote, name, record.sha, message) is not None:
-            return True
-    raise Unknown("lease %s kept changing while its files were written" % name)
+        return fields
+    return _rewrite(repo, remote, name, holder, files)
 
 
 def add_files(repo, remote, name, holder, paths, branch=None):
@@ -599,9 +632,11 @@ def after_merge(repo, remote, holder, branch, merged):
     return failed
 
 
-def step_list(repo, remote, own=None):
-    """One line per live step lease other than `own`: slug, topic, holder, age. [] when there is none. A read that fails gives one
-    `unknown` line and never raises: the list only tells, so it must not change the caller's result."""
+def step_list(repo, remote, own=None, taker=None):
+    """One line per live step lease other than `own`: slug, topic, holder, age. [] when there is none. With `taker`, the holder that has
+    just taken `own`, each of its other leases that code took (`by: code`) is given back from the same read, and its line says so: a
+    session that takes a step by hand works on that one. A read or give back that fails gives one `unknown` line and never raises: the
+    list only tells, so it must not change the caller's result."""
     prefix = shared_names.step_lease_name("")
     try:
         import mail  # lazy: only a listing needs the one home of an age's text
@@ -609,6 +644,15 @@ def step_list(repo, remote, own=None):
         for name, record in sorted(tips(repo, remote, prefix).items()):
             if name == own:
                 continue
+            if taker and record.fields.get("holder") == taker and record.fields.get("by") == "code":
+                try:
+                    if release(repo, remote, name, record.sha):
+                        _mark_dropped(repo)
+                        lines.append("lease %s: given back (code took it; you now hold %s)" % (name, own))
+                        continue
+                except Unknown as err:
+                    lines.append("lease %s: unknown, the give back failed (%s)" % (name, _line(err)))
+                    continue
             try:
                 sent = calendar.timegm(time.strptime(record.fields.get("taken", ""), "%Y-%m-%dT%H:%M:%SZ"))
             except ValueError:
@@ -920,7 +964,7 @@ def main(argv=None):
         mail_lines = ["mail to this role: `~/.claude/bin/mail read`"] if reads_mail(args.name) else []
         others = []
         if args.name.startswith(shared_names.step_lease_name("")):
-            others = step_list(args.repo_dir, args.remote, args.name)
+            others = step_list(args.repo_dir, args.remote, args.name, taker=holder)
         for line in _role_lines(args.name) + mail_lines + (_bullet(*paths[:2]) if paths else []) + others:
             encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
             print(line.encode(encoding, "replace").decode(encoding))
