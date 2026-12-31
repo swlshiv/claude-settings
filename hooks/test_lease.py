@@ -38,6 +38,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "testing"))
 import cpu_wait  # noqa: E402  the one list of the queue's caller variables (testing/cpu_wait.py)
 import own_session  # noqa: E402  the one reader of a lease record's send id
+import _nowindow  # noqa: E402  the one reader of a process's children (descendants)
 import lease_fixture  # noqa: E402  the lease record texts, one home (testing/lease_fixture.py)
 
 try:
@@ -2569,10 +2570,10 @@ class CompileStartHoldTest(CompileCase):
         self.assertTrue(timeout, "the run printed no timeout line: " + self.text("B"))
         self.assertIn("pid %d" % a.pid, timeout[0], "the timeout line does not name the build it waited for")
 
-    def nested(self, label, age, cmd=None):
-        """The `compile-queue run` that sim-test's holder starts: a slot held already, and the simulator marker."""
-        return self.run_at(label, age, cmd=cmd, via="main", COMPILE_SLOT_HELD=slot_name(QUEUE_HOST, 3),
-                           COMPILE_QUEUE_FROM_SIM_TEST="1")
+    def nested(self, label, age, cmd=None, slot=3, **extra):
+        """The `compile-queue run` that sim-test's holder starts: slot `slot` held already, and the simulator marker."""
+        return self.run_at(label, age, cmd=cmd, via="main", COMPILE_SLOT_HELD=slot_name(QUEUE_HOST, slot),
+                           COMPILE_QUEUE_FROM_SIM_TEST="1", **extra)
 
     def test_a_nested_sim_build_counts_as_the_last_start(self):
         n = self.nested("N", 0, cmd=self.latch_cmd("N"))
@@ -2583,6 +2584,25 @@ class CompileStartHoldTest(CompileCase):
     def test_a_nested_sim_build_waits_for_the_last_start(self):
         self.building()
         self.assert_started_once_60_s_old(self.nested("N", 10), "a nested simulator build")
+
+    def test_the_outer_runs_start_does_not_hold_its_nested_sim_build(self):
+        self.building()
+        self.assert_not_held(self.nested("N", 10, slot=1), 10, "the last start is that of the run this build is nested in")
+
+    def test_a_second_nested_sim_build_is_not_held_by_the_first_of_the_same_run(self):
+        self.building()
+        self.started_at(self.nested("N", 0, slot=1), 0)
+        self.assert_not_held(self.nested("M", 70, slot=1, COMPILE_QUEUE_NEW_LOAD_PER_CPU="6.0"), 70,
+                             "the last start and the load it raised are this run's own, from its first nested build")
+
+    def test_control_a_nested_sim_build_of_another_run_is_held_by_that_start(self):
+        module = self.queue_module()
+        self.building()
+        self.held(slot_name(QUEUE_HOST, 2), os.getpid(), module.start_time(os.getpid()))
+        self.started_at(self.nested("N", 0, slot=1), 0)
+        second = self.started_at(self.nested("M", 70, slot=2, COMPILE_QUEUE_NEW_LOAD_PER_CPU="6.0"), 70)
+        self.assertGreaterEqual(second, 300, "a nested build of another run started under a 1-minute load of 6.0 per CPU when the "
+                                "last start was %d s old: %s" % (second, self.text("M")))
 
     def test_a_lifted_run_passes_an_earlier_run_that_the_start_hold_stops(self):
         self.building()
@@ -2613,7 +2633,10 @@ class CompileStartHoldTest(CompileCase):
         sim = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
         with mock.patch.object(sys, "dont_write_bytecode", True):
             loader.exec_module(sim)
-        waiter = {"pid": a.pid, "start": sim.start_time(a.pid), "device": "pro", "session": ""}
+        # sim-test, a child of the queue run, is what waits in sim-lease's queue. The run's own command stands in for it.
+        children = _nowindow.descendants(a.pid)
+        self.assertTrue(children, "scope: the building run has no child process")
+        waiter = {"pid": children[0], "start": sim.start_time(children[0]), "device": "pro", "session": ""}
         os.makedirs(sim.state_dir())
         with open(os.path.join(sim.state_dir(), "leases.json"), "w", encoding="utf-8") as handle:
             json.dump({"leases": [], "queue": [waiter]}, handle)
