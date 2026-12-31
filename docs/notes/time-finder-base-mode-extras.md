@@ -1,0 +1,1 @@
+- time-finder-base-mode-extras: `find_time_pinned.py --check --base` cannot switch off `fixed-number`, and it also fails on `retry` (`NEW_FAILS`, `CHECK_FAILS`). A `fixed-wait` check made to refuse through this mode would refuse those two as well. Seen: 2026-12-31 x1
