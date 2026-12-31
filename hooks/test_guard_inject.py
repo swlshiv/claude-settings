@@ -1516,8 +1516,8 @@ def fill_step_adds_the_step_to_a_cloud_session_prompt():
 
 @case
 def fill_adds_only_the_parts_the_typed_text_lacks():
-    """B1. A typed brief that already quotes one ruling word for word holds that quote once after the fill."""
-    typed = TYPED + "\n\n## Rulings\n\n" + QUOTE_SLUG
+    """B1. A typed brief that already holds one ruling's whole line holds that quote once after the fill."""
+    typed = TYPED + '\n\n## Rulings\n\n- r-slug: "%s" (%s, page item 1)' % (QUOTE_SLUG, fixture.AT)
     with Case() as c:
         fill_case(c)
         hook, _, sent = fill_run(c, typed)
