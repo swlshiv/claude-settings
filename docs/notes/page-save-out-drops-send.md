@@ -1,0 +1,1 @@
+- page-save-out-drops-send: While a save is out, the waiting page shows no act for it at once and drops another card's Send (`sendAll` in skills/waiting-page/page.html returns early while `state.sending`); same on main. Seen: 2026-12-30 x1

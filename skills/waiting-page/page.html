@@ -1174,7 +1174,7 @@ body.sheet-open { overflow: hidden; }
 .msgtext .dec { font-weight: 700; }
 /* The end row of a kept pick: what is open, then the card's presses. */
 .keptend { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; position: relative; }
-.keptend > .why { margin: 0 auto 0 0; font-size: 14px; color: var(--muted); max-width: 46ch; }
+.keptend > .why { flex: 1 1 14ch; min-width: 0; margin: 0 auto 0 0; font-size: 14px; color: var(--muted); max-width: 46ch; }
 .keptend > .csend { margin-left: 0; }
 @media (max-width: 520px) { .keptend { justify-content: flex-start; } .keptend > .why { flex-basis: 100%; } }
 .askform { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 8px; }
@@ -3309,7 +3309,8 @@ const typedAdd = (it) => String(state.add[it.id] || "").trim();
 const typedSince = (now, sent) => { const cur = String(now || "").trim(), was = String(sent || "").trim(); return cur === was ? "" : cur.startsWith(was) ? cur.slice(was.length).trim() : now; };
 // A row's box keeps an item's words where its route sends them: a message on the saved answer (`add`), the card's comment (`draft`) or the ask's reply
 // draft (`about`). When the route changes, the words move with it, so the box still shows them and Send takes them. A comment moves to `about` only as
-// the row typed it: one typed on the card stays there. An Undo under way puts its own drafts back first.
+// the row typed it: one typed on the card stays there. An Undo under way puts its own drafts back first. A kept pick that waits on a run or a PR
+// keeps its message words in `add`, where its change view's box reads them.
 const rowNote = (() => { try { return JSON.parse(localStorage.getItem(hereKey("waiting.rowNote")) || "{}"); } catch (e) { return {}; } })();
 const setRowNote = (id, note) => { if (note) rowNote[id] = note; else delete rowNote[id]; try { localStorage.setItem(hereKey("waiting.rowNote"), JSON.stringify(rowNote)); } catch (e) {} };
 // A route is sure once the feeds are read and no write or Undo is under way.
@@ -3322,11 +3323,12 @@ function carryWords() {
     const route = stripRoute(it), key = "i-" + it.id, rp = repOf(key), note = (state.draft[it.id] || {}).note || "";
     const joined = (words) => words.filter((t) => String(t || "").trim()).join("\n\n");
     if (route === "about") {
-      const mine = note === rowNote[it.id] ? note : "", moved = joined([mine, state.add[it.id]]);
+      const stays = "waits" in it && !!keptOf(it);
+      const mine = note === rowNote[it.id] ? note : "", moved = joined([mine, stays ? "" : state.add[it.id]]);
       if (!moved) return;
       carried = true;
       rp.text = joined([rp.text, moved]); saveReplyDraft(key);
-      delete state.add[it.id]; saveAdd();
+      if (!stays) { delete state.add[it.id]; saveAdd(); }
       if (mine) { setDraft(it, { note: "" }); mirrorTo("n-" + it.id, ""); }
       return;
     }
@@ -4485,16 +4487,19 @@ function renderRail() {
   // An answer that waits on triage is not sent yet: a comment-only Send or a None of these with a note stays out of the count until triage replies and the owner answers.
   // A kept pick is sent though its question is open, unless a change of it is ready to go.
   const keptSent = (i) => !!keptOf(i) && !(state.changing[i.id] && draftReady(i));
-  const looking = searching(), total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length, ready = moved() ? 0 : staged().filter((i) => !isRuling(i) && !i.park).length + pendingAdds().length;
+  const looking = searching(), total = state.items.length, sent = state.items.filter((i) => (isAnswered(i) && !withTriage(i)) || keptSent(i)).length;
+  const going = moved() ? [] : [...staged().filter((i) => !isRuling(i) && !i.park), ...pendingAdds()], ready = going.length;
+  // A kept pick with words to send stays counted as sent, so the track does not add it again.
+  const fresh = going.filter((i) => !keptSent(i)).length;
   rail.hidden = !total && !state.rulings.length;
   const kids = !total ? [] : [h("div", { class: "ov-prog" },
     h("div", { class: "big" }, h("b", {}, String(sent)), "of " + total + " sent"),
     h("div", { class: "sub" + (ready ? "" : " none") }, h("i", { class: "sw" }), ready + " ready to send"),
-    h("div", { class: "track", "aria-hidden": "true" }, h("i", { class: "s", style: "width:" + (total ? (sent / total) * 100 : 0) + "%" }), h("i", { class: "r", style: "width:" + (total ? (ready / total) * 100 : 0) + "%" })))];
+    h("div", { class: "track", "aria-hidden": "true" }, h("i", { class: "s", style: "width:" + (total ? (sent / total) * 100 : 0) + "%" }), h("i", { class: "r", style: "width:" + (total ? (fresh / total) * 100 : 0) + "%" })))];
   // Whose turn a chip's question is; none for an answered one. A chip with no mark is the owner's turn.
   const turnOf = (it) => (moved() ? "" : withTriage(it) ? "tri" : !isSunk(it) && !isAnswered(it) ? "you" : "");
   const unsent = new Set(pendingAdds().map((i) => i.id));
-  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (looking ? " hit" : "") + (outsideFilter(it) ? " out" : "") + (turnOf(it) === "tri" ? " tri" : "") + (withTriage(it) ? (unsent.has(it.id) && !moved() ? " ready" : "") : isSaved(it) || keptSent(it) ? " sent" + (rcOf(it).filed && !keptBack(it) ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) && !moved() ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (withTriage(it) ? (unsent.has(it.id) && !noSends() ? ", ready to send" : "") : isSaved(it) || keptSent(it) ? ", sent" : isByWait(it) ? ", sent, waits on " + waitWords(waitsOf(it)) : draftReady(it) && !noSends() ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : "") + (outsideFilter(it) ? ", outside " + outsideWhy(it) : "") + (looking && findOf(it).ok && findOf(it).why ? ". " + findOf(it).why : ""), title: it.title, onclick: () => goItem(it) },
+  const chip = (it) => h("button", { type: "button", id: "c-" + it.id, class: "nchip" + (looking ? " hit" : "") + (outsideFilter(it) ? " out" : "") + (turnOf(it) === "tri" ? " tri" : "") + (withTriage(it) ? (unsent.has(it.id) && !moved() ? " ready" : "") : unsent.has(it.id) && keptSent(it) && !moved() ? " ready" : isSaved(it) || keptSent(it) ? " sent" + (rcOf(it).filed && !keptBack(it) ? " filed" : "") : isByWait(it) ? " sent" : draftReady(it) && !moved() ? " ready" : ""), "aria-label": "No. " + it.n + ", " + it.title + (turnOf(it) ? ", " + TURN[turnOf(it)] : "") + (withTriage(it) ? (unsent.has(it.id) && !noSends() ? ", ready to send" : "") : unsent.has(it.id) && keptSent(it) && !noSends() ? ", ready to send" : isSaved(it) || keptSent(it) ? ", sent" : isByWait(it) ? ", sent, waits on " + waitWords(waitsOf(it)) : draftReady(it) && !noSends() ? ", ready to send" : ", open") + (repoKey(it) ? ", about " + repoLabel(repoKey(it)) : "") + (outsideFilter(it) ? ", outside " + outsideWhy(it) : "") + (looking && findOf(it).ok && findOf(it).why ? ". " + findOf(it).why : ""), title: it.title, onclick: () => goItem(it) },
     h("span", { class: "no" }, looking && findWords().some((w) => byNumber(it, w)) ? h("mark", { class: "fm" }, String(it.n)) : String(it.n)),
     h("span", { class: "nt" }, looking ? marked(it.title) : shortOf(it), looking && findOf(it).ok && findOf(it).why ? h("span", { class: "nw" }, marked(findOf(it).why)) : null), turnOf(it) === "tri" ? h("span", { class: "tn", "aria-hidden": "true" }, turnShape("tri")) : null);
   // The chips of a tier or of the Answered section, a group's chips side by side.
@@ -4566,7 +4571,9 @@ if (window.ResizeObserver) { const ro = new ResizeObserver(queueFitRail); ro.obs
 /* ---------- Bar and Send ---------- */
 function renderBar() {
   const st = staged(), adds = pendingAdds(), ready = st.length + adds.length, open = state.items.filter((i) => !isAnswered(i)), sa = $("send");
-  const over = st.filter(isRuling).length, pks = st.filter((i) => i.park).length, toPark = st.filter((i) => !i.park && (eff(i) || {}).act === "park").length, left = open.length - (st.length - over - pks);
+  const over = st.filter(isRuling).length, pks = st.filter((i) => i.park).length, toPark = st.filter((i) => !i.park && (eff(i) || {}).act === "park").length;
+  // An item with a press or words ready to send does not also stay open.
+  const going = new Set([...st.filter((i) => !isRuling(i) && !i.park), ...adds].map((i) => i.id)), left = open.filter((i) => !going.has(i.id)).length;
   const parts = [];
   if (state.markHeld && markUnread()) parts.push(MARK_UNREAD);
   else if (state.barNote) parts.push(...[state.barNote].flat());
