@@ -400,8 +400,8 @@ function newPart(rows) {
   const top = ul([...asks, ...up]) + (P.a === "top" ? lateFold : ""), nsil = now.filter(silent).length;
   return { asks: top ? `<div class="live wip-blocked">${top}</div>` : "",
     tags: Object.keys(NAME).map((k) => [k, [...asks, ...now].filter((x) => x.state === k && !silent(x)).length]).filter(([, n]) => n).map(([k, n]) => `<span class="tag st-${k}">${n} ${COUNT[k]}</span>`).join("")
-      + (nsil ? `<span class="unk ses-unk">${RING}${nsil} no word</span>` : ""),
-    html: ul(rest) + (P.a === "live" ? lateFold : "") + fold(gone, "with no word for a day", false, lab("words")) + fold(away, "in other repos", true)
+      + (nsil ? `<span class="unk ses-unk">${RING}${nsil} was working</span>` : ""),
+    html: ul(rest) + (P.a === "live" ? lateFold : "") + fold(gone, "with no word for a day", false, lab("words")) + fold(away, "in other repos" + (away.some(asking) ? `, ${away.filter(asking).length} asking` : ""), true)
       + line("2 done sessions not shown.") + `<p class="asof" style="padding:4px 14px"${lab("words")}>2 sessions named by a lease or a pull request have no saved state.</p>` };
 }
 

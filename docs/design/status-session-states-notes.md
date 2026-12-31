@@ -24,16 +24,16 @@ No item changes the spec or a ruling.
 | Asking | Its row stands above the steps, in view on load. The count is in the Live work line. |
 | Working, in review, stopped | A count in the Live work line, and a row under Sessions. |
 | Failed | A count in the Live work line. Its row is the first under Sessions, with the reason. |
-| Silent for 2 hours | "no word" in the Live work line, not counted as working. Its row says since when. |
+| Silent for 2 hours | "was working" in the Live work line, not counted as working. Its row says since when. |
 | No word for 24 hours | A closed fold under Sessions. |
-| Other repos | One closed fold under Sessions. |
+| Other repos | One closed fold under Sessions. Its name counts the sessions that ask, like "3 in other repos, 1 asking". |
 | Sessions not read, none reported yet | Said on load, with no press. |
 | Named by a lease or a pull, no saved state | One line under the folds. |
 
 ## Items
 
 1. **A silent session is not drawn as working.** Today the row keeps the "working" pill beside "no word since". New: the page's dashed
-   ring and "was working". The Live work line adds "1 no word". Focus: `pick-silent`.
+   ring and "was working". The Live work line adds "1 was working". Focus: `pick-silent`.
    Gain: the row no longer says two opposite things, and a session that went quiet shows on load.
    Loss: one more mark in the Live work line. Pick: yes.
 

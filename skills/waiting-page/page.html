@@ -7683,7 +7683,7 @@ function sessionRow(x, elsewhere) {
   const where = !elsewhere ? "" : x.repo === "no-checkout" ? "no repo" : shortName(String(x.repo || ""));
   // A local session has no address to open, so a row that needs the reader names its computer.
   const needs = asks || failed, open = needs && cloud && PR_SESSION.test(x.id), name = sessionName(x);
-  const said = [where, ...mine.map((id) => "step " + id), ...pulls.map((p) => "#" + p.number), failed || !isText(x.why) ? "" : lookup(CODE_SAYS, x.code, x.why),
+  const said = [where, ...mine.map((id) => "step " + id), ...pulls.map((p) => "#" + p.number), failed || !isText(x.why) ? "" : !asks && (x.code === "!!" || x.code === "??") ? x.why : lookup(CODE_SAYS, x.code, x.why),
     time, needs && !cloud && isText(x.host) ? "on " + x.host : ""];
   const pill = quiet ? `<span class="unk ses-unk">${RING}was working</span>` : `<span class="tag st-${esc(x.state)}">${esc(lookup(SESSION_NAME, x.state, x.state || "state not read"))}</span>`;
   const why = failed && failWords(x) ? `<span class="fx why">${esc(failWords(x))}</span>` : "";
@@ -7691,7 +7691,8 @@ function sessionRow(x, elsewhere) {
     + (open ? `<a class="gopen" href="https://claude.ai/code/${esc(x.id)}" target="_blank" rel="noopener" aria-label="Open ${esc(name)}" title="Open its chat">${PR_GO_GLY}</a>` : "") + "</li>";
 }
 /* {tags, asks, html}: the counts for Live work's line, what stays in view above the steps (the asking rows, or that sessions were
-   not read), and the rest of the Sessions part, "" when there is none. */
+   not read), and the rest of the Sessions part, "" when there is none. `none` says that no session has reported, for a page with no
+   Live work line to say it in. */
 function sessionPart() {
   const rows = liveGot && liveGot.sessions;
   const line = (text) => `<p class="asof" style="padding:4px 14px">${text}</p>`;
@@ -7707,17 +7708,17 @@ function sessionPart() {
   const now = here.filter((x) => !asking(x) && !quietForDay(x)).sort(byWord), old = here.filter(quietForDay).sort(byWord);
   const list = (l, elsewhere) => (l.length ? `<ul>${l.map((x) => sessionRow(x, elsewhere)).join("")}</ul>` : "");
   const fold = (name, l, words, elsewhere) => (l.length ? `<details class="sfold" data-fold="${name}"><summary>${l.length} ${words}</summary>${list(l, elsewhere)}</details>` : "");
-  const counted = [...asks, ...now], nsilent = now.filter(silent).length;
+  const counted = [...asks, ...now], nsilent = now.filter(silent).length, nasking = away.filter(asking).length;
   const tags = !rows.length ? '<span class="ses-none">No session has reported yet</span>'
     : Object.keys(SESSION_NAME).map((k) => [k, counted.filter((x) => x.state === k && !silent(x)).length]).filter(([, n]) => n)
       .map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(SESSION_COUNT[k])}</span>`).join("")
-      + (nsilent ? `<span class="unk ses-unk">${RING}${nsilent} no word</span>` : "");
+      + (nsilent ? `<span class="unk ses-unk">${RING}${nsilent} was working</span>` : "");
   const done = rows.filter((x) => x.state === "done" && x.repo === host.addr).length, missing = unreported(rows);
   const html = (now.length ? list(now) : !rows.length || asks.length || late.length ? "" : line("No session of this repo is in view."))
-    + fold("old", old, "with no word for a day", false) + fold("away", away, "in other repos", true)
+    + fold("old", old, "with no word for a day", false) + fold("away", away, "in other repos" + (nasking ? `, ${nasking} asking` : ""), true)
     + (done ? line(`${done} done session${done === 1 ? "" : "s"} not shown.`) : "")
     + (missing ? line(`${missing} session${missing === 1 ? "" : "s"} named by a lease or a pull request ${missing === 1 ? "has" : "have"} no saved state.`) : "");
-  return { tags, asks: above(list(asks) + fold("late", late, "waiting on you for more than 7 days", false)), html };
+  return { tags, asks: above(list(asks) + fold("late", late, "waiting on you for more than 7 days", false)), html, none: rows.length ? "" : line(tags) };
 }
 
 /* ---------- Work in progress ---------- */
@@ -7866,7 +7867,7 @@ function liveWork(sessions) {
     const left = leftOut(w, "open");
     const plain = !w.read ? "this page holds no roadmap build yet" : left ? "every open pull row was left out" : /--live/.test(w.read) ? "the build had no live file"
       : noName(w.read) ? "the repo's GitHub name is unknown" : "the build could not read it";
-    const tail = sessions && sessions.html ? `<details class="live"><summary><span class="lh">Sessions</span>${sessions.tags}</summary>${sessions.html}</details>` : "";
+    const tail = sessions && sessions.html ? `<details class="live"><summary><span class="lh">Sessions</span>${sessions.tags}</summary>${sessions.html}</details>` : (sessions && sessions.none) || "";
     const said = left ? skippedNote(w) : w.read ? `<details><summary>What the build said</summary><pre>${esc(reason(w.read))}</pre></details>` : "";
     // With the live pulls unread, one line says so, with the file's own reason where the file has a build.
     const line = failed ? `<p><span class="unk">${RING} Open pull requests: live read failed${w.read ? `, and the status file has no list: ${plain}` : ""}.</span></p>${again}`
