@@ -1,0 +1,13 @@
+{
+  "id": "archive-guard-blocks-finished-lanes",
+  "title": "The archive guard refuses two finished lanes",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Guard lane-closes-after-records cannot confirm a branch in the lane record, so finished lanes stay open.",
+  "source": "Triage, 06:29 CST Dec 31",
+  "note": "Lanes: stale-facts session_01CTP6d4a6kk4pLArPwJN4zd, record-writes session_01CTP6d3r2gfu6Vr2KpzVneX. Read which branch and repo the guard means before changing it.",
+  "updatedAt": "2026-12-31T12:34:12+00:00"
+}
