@@ -1,6 +1,7 @@
 """The guard's lane-start combiner: the owner-typed model-word reader and the one-pass lane-start rules.
 
-guard.py is the only entry point. The family holds `owner_names_family` and `owner_names_model` (the one reader of an
+guard.py is the only entry point of the hooks. The session-board mod reads `desktop_start_check`, the checks of a desktop
+session start. The family holds `owner_names_family` and `owner_names_model` (the one reader of an
 owner-typed model word), and the lane-start combiner: `lane_start_hits` collects each lane-start rule a create_session call
 breaks, `lane_start_text` words the refusal and `refuse_lane_start` files it, with `LANE_START_COUNT`. judge() in guard.py,
 bin/lane-start and hooks/start_check.py read them through `guard`. Each rule it calls stays in its own module.
@@ -14,11 +15,17 @@ Rule index:
   lane-start-merge-away  deny. A `create_session` that is no standing role's start and no start that is no lane, whose
                        prompt, outside fences, quotes and blockquotes, holds a sentence that gives the lane's merge to
                        another session. (lane-brief-from-step)
+
+A desktop start (`desktop_start_check`) meets both rules and brief-dead-name. There a start is a lane only when its first
+line after any Grant lines calls itself one (NAMED_LANE); the merge-away rule also reads a start with a Lane brief line.
 """
 # INSTALL_ID = "uninstalled"
 
+import os
 import re
 
+import guard_core as g
+import override
 from guard_agent_spawn import hold_covers_role
 from guard_core import refuse
 from guard_merge import (
@@ -30,8 +37,8 @@ from guard_rule9 import (
     lane_start_settings_hit,
 )
 from shared_names import (
-    CREATE_SESSION_TOOL, NOT_A_LANE_MARKER, NOT_A_LANE_PUSH_LINE, QUOTED_SPAN, STANDING_ROLE_BRIEF_LINES, fence_pairs,
-    is_lane_create_session, line_after_grants,
+    CREATE_SESSION_TOOL, LANE_BRIEF_MARKER_LINE, NAMED_LANE, NOT_A_LANE_MARKER, NOT_A_LANE_PUSH_LINE, QUOTED_SPAN,
+    STANDING_ROLE_BRIEF_LINES, fence_pairs, is_lane_create_session, line_after_grants,
 )
 
 LANE_NO_BRIEF_REASON = (
@@ -138,6 +145,97 @@ def _prompt_hits(tool: str, tool_input) -> list:
     if away:
         hits.append(("lane-start-merge-away", LANE_MERGE_AWAY_REASON, away[:120]))
     return hits
+
+
+# A desktop start's refusals. No pointer to bin/lane-start, which prints the fields of a cloud start. The mod cuts a
+# refusal at 600 characters, so these stay short.
+DESKTOP_NO_BRIEF_REASON = (
+    "a lane start needs a line 'Lane brief: STEP. Topic: TOPIC.'; a start that is no lane opens 'Not a lane:' and holds "
+    "'Push to: none'."
+)
+DESKTOP_MERGE_AWAY_REASON = "a lane merges its own pull request: cut the sentence that hands the merge away, or quote it."
+
+
+def desktop_lane_hits(prompt: str) -> list:
+    """[(rule, reason, matched)] for the lane rules a desktop session start breaks, or []. Most desktop starts are no
+    lane, so only a start that calls itself one on its first line needs a Lane brief line."""
+    first = line_after_grants(prompt)
+    if first.startswith(STANDING_ROLE_BRIEF_LINES):
+        return []
+    lines = prompt.splitlines()
+    if first.startswith(NOT_A_LANE_MARKER) and any(line.strip() == NOT_A_LANE_PUSH_LINE for line in lines):
+        return []
+    fenced = {at for start, end in fence_pairs(lines) or () for at in range(start, end + 1)}
+    briefed = any(LANE_BRIEF_MARKER_LINE.match(line) for at, line in enumerate(lines) if at not in fenced)
+    named = bool(NAMED_LANE.search(first))
+    hits = []
+    if named and not briefed:
+        hits.append(("lane-start-no-brief-line", DESKTOP_NO_BRIEF_REASON, first[:80]))
+    away = _merge_away_sentence(prompt) if named or briefed else ""
+    if away:
+        hits.append(("lane-start-merge-away", DESKTOP_MERGE_AWAY_REASON, away[:120]))
+    return hits
+
+
+def _start_folder(cwd: str, repository: str, caller: str) -> str:
+    """The folder whose records judge a start's names, or "" when that is not sure. The start's own `cwd` wins. A start
+    that names a repository and no folder may run anywhere, so the caller's folder says nothing of it."""
+    if cwd:
+        folder = os.path.expanduser(cwd)
+        return folder if os.path.isabs(folder) and os.path.isdir(folder) else ""
+    return "" if repository else caller
+
+
+def _dead_name(prompt: str, folder: str):
+    """((rule, reason, matched) or None, note or "") from brief_dead_name_check. No total time: each of its git starts
+    stops only on a hang (decision hang-stop). A stopped read passes the name, with no note, so the lane refusals still
+    come out."""
+    try:
+        from guard_brief import brief_dead_name_check
+        dead = brief_dead_name_check(CREATE_SESSION_TOOL, {"prompt": prompt}, folder)
+    except Exception as error:
+        return None, "%s: %s" % (type(error).__name__, error)
+    return (("brief-dead-name", dead[0].replace("`", "'"), dead[1][:120]) if dead else None), ""
+
+
+def desktop_start_check(session: str, agent, tool: str, prompt: str, cwd: str = "", repository: str = "",
+                        caller: str = "") -> None:
+    """Print what the session-board mod reads for one desktop start: `deny` and the refusal when a rule is broken and
+    not lifted, `note` and a line when a check could not run. Each rule has its own override and guard.log line. A check
+    that fails never silences another."""
+    hits, notes = [], []
+    try:
+        hits = desktop_lane_hits(prompt)
+    except Exception as error:
+        notes.append("lane rules not checked: %s: %s" % (type(error).__name__, error))
+    if "Step:" in prompt or "Ruling:" in prompt:
+        folder = _start_folder(cwd, repository, caller)
+        if folder:
+            dead, why = _dead_name(prompt, folder)
+            # The dead name leads: a cut at the mod's limit then takes a lane rule's text, never the name.
+            hits = ([dead] if dead else []) + hits
+            if why:
+                notes.append("Step and Ruling names not checked: " + why)
+    standing = []
+    if hits:
+        g.set_log_session(session)
+        g.set_override_context(session, agent or None)
+    for rule, reason, matched in hits:
+        try:
+            lifted = override.take(session, agent or None, override.now(), rule)
+        except Exception:
+            lifted = None
+        ok = lifted in override.LIFTS
+        g.record(tool, lifted if ok else "deny", rule, matched)
+        if not ok:
+            standing.append((rule, reason))
+    if standing:
+        offers = ", ".join("override " + rule for rule, _ in standing)
+        print("deny")
+        print("Start refused. To lift, the owner types: %s. %s" % (
+            offers, " ".join("Rule %s: %s" % (rule, " ".join(reason.split())) for rule, reason in standing)))
+    if notes:
+        print("note\n" + " ".join("; ".join(notes).split()))
 
 
 def owner_names_family(payload, family, role=None, turn=None) -> bool:

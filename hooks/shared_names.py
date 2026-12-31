@@ -437,6 +437,8 @@ LANE_BRIEF_MARKER_LINE = re.compile(MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER)
 LANE_BRIEF_LINE = re.compile(
     MARKDOWN_LEAD + re.escape(LANE_BRIEF_MARKER) + r"[\s*_]*(?P<step>[A-Za-z0-9_-]+)\s*\.(?:\s*Topic:\s*(?P<topic>[A-Za-z0-9_-]+))?",
     re.IGNORECASE)
+# A brief that makes its reader a lane in its own words, where no Lane brief line says it.
+NAMED_LANE = re.compile(r"\byou are (?:a|the) lane\b(?!-)|^\W*role: *(?:a )?lane\b(?!-)", re.IGNORECASE | re.MULTILINE)
 # The owner/name a start's source_url names: the host, then owner and name, then an optional `.git` and a path, query or
 # fragment (`.../tree/main`), then nothing.
 _SOURCE_REPO = re.compile(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#].*)?")

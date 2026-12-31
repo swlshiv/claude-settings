@@ -492,8 +492,9 @@ def brief_destructive_check(tool: str, tool_input):
 # create_session brief with a whole `Step:` or `Ruling:` line (brief_from_step.named_ids) whose name the records do not
 # hold is refused. A doubt passes. Only a read that worked can say a name is dead: the record branch and main are
 # fetched once before refusing, and a failed fetch or read passes. A `Lane brief:` slug is never judged. A blind, refuter or audit brief is not judged.
-# Cost: none for a brief with no such line. Else git reads; when a name is missing, a fetch of the record branch, and
-# reads of the shared checkouts and a fetch of the pointer's. No file written, no process kept.
+# Cost: none for a brief with no such line. Else git reads; when the step or ruling store lacks a name, a fetch of the
+# record branch, reads of the shared checkouts, a fetch of the pointer's, and then one search of the other records for a
+# ruling name. No file written, no process kept.
 BRIEF_DEAD_NAME_REASON = (
     "This brief's `%s` line names `%s`, which %s does not hold (fetched just now). The closest real name is `%s`. "
     "Correct the line, or drop it: work with no roadmap step writes `Step: none`. (decision lane-brief-from-step)")
@@ -613,7 +614,7 @@ def _is_record_name(root, name):
             at_main = ["CLAUDE.md", ".claude/CLAUDE.md"]
             for folder in (".claude/rules", "output-styles"):
                 at_main += ruled_store.ref_files(repo, ruled_store.MAIN_REF, folder)
-            texts = list(ruled_store.blob_texts(repo, ruled_store.MAIN_REF, at_main).values())
+            texts = list(ruled_store.blob_texts(repo, ruled_store.MAIN_REF, at_main, hang=silence_window()).values())
             on_disk = [os.path.join(repo, "CLAUDE.md"), os.path.join(repo, ".claude", "CLAUDE.md")]
             on_disk += glob.glob(os.path.join(repo, "output-styles", "*.md"))
             on_disk += glob.glob(os.path.join(repo, ".claude", "rules", "**", "*.md"), recursive=True)
@@ -671,25 +672,30 @@ def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
     except brief_from_step.NoStep:
         return None
 
-    def first_dead():
-        """(line, name, place, held names) of the first dead name, or None."""
-        held_steps, held_rulings = _known_names(root, ref, steps, rulings)
-        if held_steps is not None:  # a step file is read by its exact name
-            for name in steps:
-                if name not in held_steps and not _shared_holds_step(root, name):
-                    return "Step:", name, "the record of steps on " + ref, held_steps
-        if held_rulings is not None:  # a ruling id matches in any case, as the brief printer matches it
-            folded = {h.lower() for h in held_rulings}
-            for name in rulings:
-                if name.lower() not in folded and not _is_record_name(root, name):
-                    return "Ruling:", name, "the ruling store of %s or main" % ref, held_rulings
-        return None
+    def first_dead(search=False):
+        """(line, name, place, held names) of the first dead name, or None. With `search` False a ruling the store lacks
+        counts as dead with no look through the other records: that search is the slow read (_is_record_name), so it
+        runs once, after the fetches. A record read stopped as hung gives None: a doubt passes."""
+        import ruled_store  # lint/, on the path once brief_from_step is loaded
+        try:
+            held_steps, held_rulings = _known_names(root, ref, steps, rulings)
+            if held_steps is not None:  # a step file is read by its exact name
+                for name in steps:
+                    if name not in held_steps and not _shared_holds_step(root, name):
+                        return "Step:", name, "the record of steps on " + ref, held_steps
+            if held_rulings is not None:  # a ruling id matches in any case, as the brief printer matches it
+                folded = {h.lower() for h in held_rulings}
+                for name in rulings:
+                    if name.lower() not in folded and not (search and _is_record_name(root, name)):
+                        return "Ruling:", name, "the ruling store of %s or main" % ref, held_rulings
+            return None
+        except ruled_store._nowindow.ChildHung:
+            return None
 
     # A repo with no record branch here holds nothing to judge by, so it starts no fetch.
     if first_dead() is None or _mentions_another_repo(prompt, root) or not _fetch_record(root, ref):
         return None
-    found = first_dead()
-    if found is None:
+    if first_dead() is None:
         return None
     home = _shared_home()
     if home and home != root and checkout_repo(home):  # a shared record may be newer than the home's last fetch
@@ -697,9 +703,9 @@ def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
         shared, why = ruled_store.store_ref(home)
         if why or not _fetch_record(home, shared):
             return None
-        found = first_dead()
-        if found is None:
-            return None
+    found = first_dead(search=True)
+    if found is None:
+        return None
     line, name, place, held = found
     closest = difflib.get_close_matches(name, sorted(held), n=1, cutoff=0)[0]
     return BRIEF_DEAD_NAME_REASON % (line, name, place, closest), name
