@@ -29,6 +29,13 @@ Part 1, the brief tool `brief_from_step` (on main, `skills/project-ops/scripts/b
   - Probe: the tool run on each slug against the main checkout, then `wc -w` and `wc -c` on each output.
   - Carried from the earlier measure, not re-measured at head 075aa670d2: the same rulings ran 821-915 words before the rewrite, and hand-written lane briefs run 198-484 words.
 
+**A task with no step.** Owner, 17:06 CST Dec 30, 2026, typed in the lane that holds step brief-pointer-from-bin-brief (every brief comes from the tool): "if you can ensure this is also done for when sessions/agents/anything writes briefs for new sessions/subagents etc like similarly they're forced to use what's mechanically buitl rather than half assing it ( this may already be done) thatd be welcome. and if this can all be under one shared helper umbrella even better !"
+
+- `--task "<words>"` prints a brief with no step, for each agent role the printer serves. The spawner types the task, and the flags `--files`, `--done`, `--push`, `--fences`, `--finding`, `--pr`, `--head` and `--old-sha` for what only the spawner knows. `--screens`, `--mockup` and `--blind` fill a design reviewer's slots.
+- Such a brief holds no `<coordinator ...>` marker. A part that the role needs and nobody gave is left out, and one stderr line names it: `brief: not given: <parts>`. The exit is still 0.
+- With no step, the Rulings part says that no step was named.
+- How a spawn is made to use the printer is open: page item 1474. Ruling own-brief-pointer-a-every-subagent (every subagent brief comes from the printer) holds until the owner answers.
+
 Part 2, the brief check `brief_rulings`, is not on main. PR 3262 built it and was closed unmerged.
 
 - The check reads a finished agent brief beside the governing rulings of its step, and flags a drop or a narrowing of a ruling. It makes one model call per brief. Its verdicts are ok, flag, unvetted and skipped.
