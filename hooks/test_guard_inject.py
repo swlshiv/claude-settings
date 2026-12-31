@@ -1528,21 +1528,21 @@ def fill_adds_only_the_parts_the_typed_text_lacks():
 
 
 def short_quote_problems():
-    """A short quote that the typed text holds as a plain word is still added. A typed whole ruling line, or the
-    ruling's id, is not added again."""
+    """A short quote that the typed text holds as a plain word is still added, and so is a ruling whose id the typed
+    text names, its `Step:` line included. A typed whole ruling line is not added again."""
     line = '- r-slug: "approved" (%s, page item 1)' % fixture.AT
-    rulings = {"r-slug": fixture.entry("r-slug", step=STEP_SLUG, quote="approved")}
     problems = []
-    for where, extra, copies in (("plain word", "The owner approved the plan.", 1), ("whole line", line, 1),
-                                 ("id", "Ruling r-slug governs.", 0)):
+    for where, rid, extra in (("plain word", "r-slug", "The owner approved the plan."), ("whole line", "r-slug", line),
+                              ("id named", "r-slug", "Ruling r-slug governs."), ("id is the step's", STEP_SLUG, "")):
+        rulings = {rid: fixture.entry(rid, step=STEP_SLUG, quote="approved")}
         typed = TYPED + "\n" + extra
         with Case() as c:
             fill_case(c, rulings)
             hook, _, sent = fill_run(c, typed)
             problems += kept_first(hook, sent, typed, where)
             problems += expect(STEP_TITLE in added_to(sent, typed), "%s: the step did not fill" % where)
-            found = sent.count("- r-slug:")
-            problems += expect(found == copies, "%s: the ruling line appears %d times, want %d" % (where, found, copies))
+            found = sent.count("- %s:" % rid)
+            problems += expect(found == 1, "%s: the ruling line appears %d times, want 1" % (where, found))
     return problems
 
 
@@ -1574,9 +1574,10 @@ def fill_says_unknown_for_an_unreadable_ruling():
             + expect("unknown" in added.lower(), "the fill does not say the rulings are unknown")
 
 
-def pr_run(c, mode, typed, sleep=0, other_repo=""):
+def pr_run(c, mode, typed, sleep=0, other_repo="", outside=""):
     """A builder spawn of `typed` with a stub gh first on PATH and no gh shim under HOME. With `other_repo`, a
-    create_session on that repo from this checkout instead."""
+    create_session on that repo from this checkout instead. With `outside` ("Agent" or "create_session"), that call
+    comes from a folder in no checkout and names no repo, while the guard's own process still stands in this one."""
     fill_case(c)
     c.git("remote", "add", "origin", "https://github.com/%s.git" % LANE_REPO)
     bin_dir, home, log = (os.path.join(c.folder, name) for name in ("bin", "home", "gh.log"))
@@ -1589,12 +1590,19 @@ def pr_run(c, mode, typed, sleep=0, other_repo=""):
     os.chmod(os.path.join(bin_dir, "gh"), 0o755)
     pre = "import os\nfor k in ('GH_REPO', 'GH_TOKEN', 'GITHUB_TOKEN'): os.environ.pop(k, None)"
     env = {"PATH": bin_dir + os.pathsep + os.environ["PATH"], "HOME": home}
-    if not other_repo:
+    if not other_repo and not outside:
         return fill_run(c, typed, cap=150, pre=pre, **env)
     import shared_names
-    tool_input = {"prompt": typed, "source_url": "https://github.com/" + other_repo, "title": "check"}
-    hook, err, after = guard_run(c, hook_payload(shared_names.CREATE_SESSION_TOOL, tool_input, c.transcript([]), c.repo),
-                                 pre, 150, **env)
+    tool_input = {"prompt": typed, "title": "check"}
+    if other_repo:
+        tool_input["source_url"] = "https://github.com/" + other_repo
+    cwd = c.repo
+    if outside:
+        cwd = os.path.join(c.folder, "no-checkout")
+        os.makedirs(cwd)
+    payload = spawn(c.transcript([]), cwd, typed, model=None) if outside == "Agent" \
+        else hook_payload(shared_names.CREATE_SESSION_TOOL, tool_input, c.transcript([]), cwd)
+    hook, err, after = guard_run(c, payload, pre, 150, **env)
     return hook, err, after["prompt"]
 
 
@@ -1611,7 +1619,8 @@ def fill_pr_adds_the_changed_files_and_the_branch_step():
         return kept_first(hook, sent, PR_TYPED, "PR") \
             + expect("skills/project-ops/scripts/brief_from_step.py" in added, "the changed file was not added") \
             + expect(STEP_TITLE in added, "the step named by the head branch was not added") \
-            + other_repo_pr_problems()
+            + other_repo_pr_problems() \
+            + no_checkout_pr_problems()
 
 
 def other_repo_pr_problems():
@@ -1626,6 +1635,20 @@ def other_repo_pr_problems():
                      "the other repo's changed file was not added: %r" % err[-200:]) \
             + expect("repos/octo/other/pulls/7" in read, "the pull request was not read from the named repo") \
             + expect("No check line" in added, "the notes were not added")
+
+
+def no_checkout_pr_problems():
+    """With no checkout and no named repo, the pull request is not read from the repo the guard's folder is in."""
+    problems = []
+    for tool in ("Agent", "create_session"):
+        with Case() as c:
+            _, _, sent = pr_run(c, "ok", PR_TYPED, outside=tool)
+            log = os.path.join(c.folder, "gh.log")
+            read = open(log, encoding="utf-8").read() if os.path.exists(log) else ""
+            problems += expect("pulls/7" not in read, "%s with no checkout: gh read the pull request: %r" % (tool, read[:200]))
+            problems += expect("brief_from_step.py" not in sent,
+                               "%s with no checkout: another repo's changed file was added" % tool)
+    return problems
 
 
 @case
