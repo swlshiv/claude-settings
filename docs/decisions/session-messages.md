@@ -191,6 +191,14 @@ Unmeasured: whether the Mac build has the same values; whether a scheduled-task 
   message, because each message spends the peer guard and the desktop cap. `mail send --kind inform` and
   `mail take` of another session's inform each print one line saying so. It is a printed reminder: nothing
   refuses a silent taker.
+- **An owed answer.** Ruling `own-request-mail-answered` (owner, page item 1484, Yes, 23:00 CST Dec 30, 2026, relayed by
+  triage with his words: "let me know if there's more nuance to this than just this but yes sounds far better than no"): a
+  check stops the taker once and names each mail request it took and did not answer. A reply that says "not done yet,
+  waiting on X" counts. An inform is not held. `mail take` of another session's request prints the owed line, and the
+  report guard (`mail_answer_problem`) reads it: the turn's takes, less the ids a sent `mail send --re <id>` names. A
+  correction rewrite is not checked, so each request stops its taker once. Cost: one pass over the turn's records inside
+  the Stop guard that already runs, with no process and no file, as
+  `lint/test_report_guard.py::MailRequestNeedsAnswer::test_the_check_starts_no_process` pins.
 - Fit the caps: one request and one reply per exchange. The desktop cap counts `SendMessage` sends to
   sessions on the same computer since the owner last typed. Past 10 such sends, a session routes the rest
   through its parent or a record, never through a peer loop. Cloud `send_message` is not counted (section on item 153). Never use

@@ -250,7 +250,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from _transcript import (  # noqa: E402
     SEND_TOOLS, delivered_tool_use_ids, failed_tool_use_ids, inactive_tool_use_ids, is_incoming, is_last_human, is_peer, is_stop_feedback, items_write, last_incoming_index, last_reply, opens_with_frame, page_read_ran, page_writer_id, peer_sender, queued_send_cleared, queued_tool_use_ids, store_writes, tool_verb, undelivered_tool_use_ids,
-    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses, is_mail_wait_notice, mail_sends, mail_wait_ids, mail_taken_ids, mail_targets,
+    read_transcript, records_after_last_human, send_targets, tool_results, tool_uses, is_mail_wait_notice, mail_answered_ids, mail_owed_ids, mail_sends, mail_wait_ids, mail_taken_ids, mail_targets,
     is_page_call, page_call_is_read, written_docs)
 import layout  # noqa: E402
 import _clause  # noqa: E402
@@ -2980,6 +2980,22 @@ def mail_claim_problem(records, turn, text):
         "Mail receipt guard",
         "the reply says a mail reached its session, but no `mail status` result shows a take of " + ", ".join(waiting)
         + ". A `sent` line proves a push only: until the take, the sentence that claims it says `sent, not yet received`")
+
+
+def mail_answer_problem(records, turn):
+    """The refusal when `turn` took a mail request that no sent reply names, else ''. Only the turn's takes are judged, and
+    a stop_hook_active rewrite is not checked, so each request stops its taker once. No file, no process."""
+    owed = mail_owed_ids(turn)
+    if not owed:
+        return ""
+    answered = mail_answered_ids(records)
+    waiting = [mid for mid in owed if mid not in answered]
+    if not waiting:
+        return ""
+    return owner_line(
+        "Mail answer guard",
+        "this turn took a mail request and sent no reply that names it: " + ", ".join(waiting)
+        + ". A `mail send --kind reply --re <id>` answers it, and `not done yet, waiting on X` counts")
 
 
 def _on_lane_branch(hook):
@@ -5916,6 +5932,11 @@ def _stop_hook():
         relay.append(mail_claim_problem(records, turn, text))
     except Exception as exc:  # a read that could not run is UNKNOWN, never a block
         print("mail receipt guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
+              % type(exc).__name__, file=sys.stderr)
+    try:
+        relay.append(mail_answer_problem(records, turn))
+    except Exception as exc:
+        print("mail answer guard: UNKNOWN, the check did not run (%s), so no take was judged."
               % type(exc).__name__, file=sys.stderr)
     cannot = ""
     if last_human_idx is not None and cannot_refused is not None:

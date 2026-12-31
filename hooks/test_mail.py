@@ -848,9 +848,23 @@ class InformClose(MailCase):
         out = self.taken_output("inform", "0a1b2c3d4e53")
         self.assertIn("mail send --to cloud/sess-a --kind reply --re 0a1b2c3d4e53", out)
 
-    def test_take_of_a_request_or_of_own_inform_prints_no_tell_back(self):
-        self.assertNotIn("--kind reply", self.taken_output("request", "0a1b2c3d4e54"))
+    def test_take_of_a_request_prints_that_an_answer_is_owed(self):
+        out = self.taken_output("request", "0a1b2c3d4e54")
+        self.assertIn("\nrequest 0a1b2c3d4e54 is owed an answer", out)
+        self.assertIn("mail send --to cloud/sess-a --kind reply --re 0a1b2c3d4e54", out)
+
+    def test_take_of_own_mail_prints_no_tell_back(self):
         self.assertNotIn("--kind reply", self.taken_output("inform", "0a1b2c3d4e55", sender="cloud/sess-b"))
+        self.assertNotIn("--kind reply", self.taken_output("request", "0a1b2c3d4e56", sender="cloud/sess-b"))
+
+    def test_take_at_the_folder_address_of_own_mail_prints_no_tell_back(self):
+        store = self.store()
+        box = self.machine("pc", store, origin=ORIGIN)
+        store.seed(PC_BASE, "0a1b2c3d4e57", "request", PC_BASE + "/S1", "Body marker: folder-self\n")
+        with mock.patch("socket.gethostname", return_value=PC_HOST):
+            taken = run_cli(box, "take", "--addr", PC_BASE, "0a1b2c3d4e57", env_extra={"CLAUDE_CODE_SESSION_ID": "S1"})
+        self.assertEqual(taken.returncode, 0, combined(taken))
+        self.assertNotIn("--kind reply", taken.stdout)
 
     def test_send_of_an_inform_says_to_use_a_request_for_a_needed_answer(self):
         sender = self.machine("a", self.store(), session="sess-a")
