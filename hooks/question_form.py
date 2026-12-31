@@ -6,7 +6,7 @@ question-form holds the ruling; rule `style-question-form` holds the text.
     chat_hit(tool_input) -> (rule, matched)   an AskUserQuestion input; judges each question with 2+ options
     item_hit(op, entry, cwd) -> (rule, matched)   one waiting-page write: set, update or str_replace
 
-("", "") is a pass. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard_pages.py data_tool_hit calls
+("", "") is a pass. Both, and a reply's Input Needed item (reply_form_hit), judge one record, Ask. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard_pages.py data_tool_hit calls
 page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and, for rule `item-home-step`, the two git starts that read the roadmap steps for an open decision or task added after HOME_CUTOFF.
 
     past_rulings(text, repo_root) -> (candidates, unknown)   the decision, debt and step rulings the judge reads
@@ -52,6 +52,7 @@ An update is judged only for the fields it carries. A closed item passes the for
 nothing, and the chat-answer flow writes one. A str_replace on `context` that removes a form line is
 refused.
 """
+import collections
 import datetime
 import json
 import math
@@ -211,16 +212,6 @@ def _based_hit(text):
     return PASS
 
 
-def _effects_hit(pairs):
-    """(rule, matched) for the first option with no gain or no loss. `pairs` is (name, has_gain, has_lose)."""
-    for name, has_gain, has_lose in pairs:
-        if not has_gain:
-            return FORM_RULE, "option %s has no gain" % name
-        if not has_lose:
-            return FORM_RULE, "option %s has no lose" % name
-    return PASS
-
-
 # ------------------------------------------------------------------ each loss names its source
 #
 # Decision question-form: each option's loss names its source, or says unmeasured plus what was checked and why that
@@ -282,19 +273,6 @@ def _unsourced_question(question):
     return dict(question, options=[
         dict(o, description=_split_source(o["description"])[0])
         if isinstance(o, dict) and isinstance(o.get("description"), str) else o for o in options])
-
-
-def _page_source_miss(op, data) -> str:
-    """The miss for the first option of a page decision write whose loss names no source. A `set` added before
-    SOURCE_FROM is not judged. An update that carries `options` is judged."""
-    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"], SOURCE_FROM):
-        return ""
-    options = data.get("options")
-    if (op == "set" or "options" in data) and isinstance(options, list):
-        for i, o in enumerate(options, 1):
-            if isinstance(o, dict) and not names_loss_source(o.get("source")):
-                return "option %d names no source for its loss in `source`" % i
-    return ""
 
 
 # ------------------------------------------------------------------ a question departs from main
@@ -1498,27 +1476,6 @@ def _effects_sentence_miss(parts) -> str:
     return ""
 
 
-def _page_sentence_miss(op, data) -> str:
-    """The sentence miss for a page decision write: its form lines, each option's how, gain and lose, and `why`. A
-    `set` added before SENTENCE_FROM is not judged. An update is judged for the fields it carries."""
-    if op == "set" and data.get("added") not in (None, "") and not _added_after_cutoff(data["added"], SENTENCE_FROM):
-        return ""
-    if op == "set" or "context" in data:
-        miss = _line_sentence_miss(str(data.get("context") or ""))
-        if miss:
-            return miss
-    options = data.get("options")
-    if (op == "set" or "options" in data) and isinstance(options, list):
-        miss = _effects_sentence_miss([("option %d's %s" % (i, f), o.get(f))
-                                       for i, o in enumerate(options, 1) if isinstance(o, dict)
-                                       for f in ("how", "gain", "lose")])
-        if miss:
-            return miss
-    if (op == "set" or "why" in data) and isinstance(data.get("why"), str):
-        return _sentence_miss("why", data["why"])
-    return ""
-
-
 def _told_by_another_check(line) -> bool:
     """A box line with no form label that another check tells the box to carry: the past-ruling check's `Unvetted:` line,
     and a `Sheet check:` line, which the search-claim check reads. Each is read by its reader's own pattern."""
@@ -1528,27 +1485,179 @@ def _told_by_another_check(line) -> bool:
     return bool(search_claims and search_claims.SHEET_LINE_RE.match(line))
 
 
-def _chat_sentence_miss(text, options) -> str:
-    """The sentence miss for a chat question: its labelled lines, then each option's description split into how, gain
-    and lose. The box has no Details, so a non-blank line with no form label is a miss too, unless another check tells
-    the box to carry it (_told_by_another_check)."""
-    miss = _line_sentence_miss(text)
-    if miss:
-        return miss
-    parts = []
-    for i, o in enumerate(options, 1):
-        # a url in the description is a link label (see _chat_question_hit), not prose
-        desc = CHAT_URL.sub("", _split_source(_option_text(o, "description"))[0])
-        effects = list(EFFECT_TEXT.finditer(desc))
-        parts.append(("option %d's how" % i, desc[:effects[0].start()] if effects else desc))
-        parts.extend(("option %d's %s" % (i, e.group(0)[:4].lower()), e.group(0).split(":", 1)[1]) for e in effects)
-    miss = _effects_sentence_miss(parts)
-    if miss:
-        return miss
-    for line in text.split("\n"):
-        if line.strip() and not LABELLED_LINE.match(line) and not _told_by_another_check(line):
-            return "a line with no form label (the box has no Details): %s" % line.strip()[:60]
-    return ""
+# ------------------------------------------------------------------ one record for an ask, and the form checks on it
+#
+# A question box, a waiting-page decision write and a reply's Input Needed item each become an Ask (box_asks, page_ask,
+# reply_asks), and the form checks read that record. Each surface runs its own checks in its own order (BOX_CHECKS,
+# PAGE_CHECKS, REPLY_CHECKS). A str_replace is no Ask: it keeps its old and new text (form_str_replace_hit).
+
+# `n` is the option's position from 1: a box counts only its dict options, a page counts every entry. `parts` is
+# [(how|gain|lose, text)] for the sentence check, a list so that a second `Gain:` of one description is judged too.
+# `description` is a box option's whole description, "" on the page. `source` is the loss source, as written.
+Option = collections.namedtuple("Option", "n label description parts has_gain has_lose source")
+# `text` holds the form lines (box question, page context, reply question), `options` is [Option] and `why` the page's
+# reason: each is None when this write does not carry it. `added` is a page item's date. `raw` is the surface's own
+# dict (the box question, the page data), for the checks that read every string of it.
+Ask = collections.namedtuple("Ask", "surface op text options why added raw")
+
+
+def _box_option(n, option) -> Option:
+    description = _option_text(option, "description")
+    cut, source = _split_source(description)
+    prose = CHAT_URL.sub("", cut)  # a url in the description is a link label (see _box_press_hit), not prose
+    effects = list(EFFECT_TEXT.finditer(prose))
+    parts = [("how", prose[:effects[0].start()] if effects else prose)]
+    parts.extend((e.group(0)[:4].lower(), e.group(0).split(":", 1)[1]) for e in effects)
+    return Option(n, _option_text(option, "label"), description, parts, bool(GAIN_TEXT.search(description)),
+                  bool(LOSE_TEXT.search(description)), source)
+
+
+def box_asks(tool_input):
+    """The Ask of each question of an AskUserQuestion input with two or more options, in order. A question with fewer
+    asks the owner no choice."""
+    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
+    for question in questions if isinstance(questions, list) else []:
+        options = question.get("options") if isinstance(question, dict) else None
+        options = [o for o in options if isinstance(o, dict)] if isinstance(options, list) else []
+        if len(options) >= 2:
+            yield Ask("box", "box", str(question.get("question") or ""),
+                      [_box_option(n, o) for n, o in enumerate(options, 1)], None, None, question)
+
+
+def _page_options(options):
+    """[Option] of a page item's `options`, else None when it is no list."""
+    if not isinstance(options, list):
+        return None
+    return [Option(n, _option_text(o, "label"), "", [(key, o.get(key)) for key in ("how", "gain", "lose")],
+                   _filled(o.get("gain")), _filled(o.get("lose")), o.get("source"))
+            for n, o in enumerate(options, 1) if isinstance(o, dict)]
+
+
+def page_ask(op, data) -> Ask:
+    """The Ask of a waiting-page set or update. An update that carries no `context` has no text to judge."""
+    why = data.get("why")
+    return Ask("page", op, str(data.get("context") or "") if op == "set" or "context" in data else None,
+               _page_options(data.get("options")), why if isinstance(why, str) else None, data.get("added"), data)
+
+
+def reply_asks(section) -> list:
+    """One Ask for each question of a reply's Input Needed item (reply_questions). The form reads its text alone."""
+    return [Ask("reply", "reply", text, None, None, None, None) for text in reply_questions(section)]
+
+
+def _old_item(ask, cutoff) -> bool:
+    """A page `set` of an item added before `cutoff`, which that rule does not judge."""
+    return ask.op == "set" and ask.added not in (None, "") and not _added_after_cutoff(ask.added, cutoff)
+
+
+def _form_miss(miss, rule=FORM_RULE):
+    return (rule, miss) if miss else PASS
+
+
+def _lines_check(ask):
+    return PASS if ask.text is None else _lines_hit(ask.text)
+
+
+def _effects_check(ask):
+    """The first option with no gain or no loss."""
+    for o in ask.options or ():
+        name = "'%s'" % (o.label or o.n) if ask.surface == "box" else "%d" % o.n
+        if not o.has_gain:
+            return FORM_RULE, "option %s has no gain" % name
+        if not o.has_lose:
+            return FORM_RULE, "option %s has no lose" % name
+    return PASS
+
+
+def _source_check(ask):
+    """The first option whose loss names no source (names_loss_source). A `set` added before SOURCE_FROM is not
+    judged; an update that carries `options` is."""
+    if _old_item(ask, SOURCE_FROM):
+        return PASS
+    for o in ask.options or ():
+        if not names_loss_source(o.source):
+            if ask.surface == "box":
+                return FORM_RULE, "option '%s' names no source for its loss: add `Source:` after `Lose:`" % (
+                    o.label or o.n)
+            return FORM_RULE, "option %d names no source for its loss in `source`" % o.n
+    return PASS
+
+
+def _departs_check(ask):
+    return PASS if ask.text is None else _form_miss(departs_hit(ask.text), DEPARTS_RULE)
+
+
+def _waiting_check(ask):
+    if ask.text is None or waiting_filled(ask.text):
+        return PASS
+    return FORM_RULE, "no Waiting on line, or one with no text after the colon"
+
+
+def _sentence_check(ask):
+    """The first form line, option how, gain or lose, or `why` of more than one sentence. The box has no Details, so a
+    non-blank box line with no form label is a miss too, unless another check tells the box to carry it
+    (_told_by_another_check). A page `set` added before SENTENCE_FROM is not judged."""
+    if _old_item(ask, SENTENCE_FROM):
+        return PASS
+    miss = "" if ask.text is None else _line_sentence_miss(ask.text)
+    miss = miss or _effects_sentence_miss([("option %d's %s" % (o.n, name), text)
+                                           for o in ask.options or () for name, text in o.parts])
+    if not miss and ask.why is not None:
+        miss = _sentence_miss("why", ask.why)
+    if not miss and ask.surface == "box":
+        for line in ask.text.split("\n"):
+            if line.strip() and not LABELLED_LINE.match(line) and not _told_by_another_check(line):
+                miss = "a line with no form label (the box has no Details): %s" % line.strip()[:60]
+                break
+    return _form_miss(miss)
+
+
+def _box_widens_hit(ask):
+    for o in ask.options:
+        if RECOMMENDED.search(o.label) and WIDENS_MARK.search(o.label + " " + o.description):
+            return "uniform-pick", "recommended option goes against the uniform ruling"
+    return PASS
+
+
+def _box_press_hit(ask):
+    for o in ask.options:
+        desc = _split_source(o.description)[0]
+        # a url in the description shows as its own text, so it is its own label
+        links = [{"label": u, "url": u} for u in CHAT_URL.findall(desc)]
+        # the page scans label and how; Gain and Lose text says what the pick does to the owner, not what he presses
+        text, press_text = _owner_press_text(o.label, EFFECT_TEXT.sub("", desc))
+        if not _press_field_ok(text, links, press_text=press_text):
+            return "press-link", "option presses in a web app with no url to the page"
+    return PASS
+
+
+def _box_pointer_check(ask):
+    return _form_miss(pointer_miss(_all_strings(_unsourced_question(ask.raw))))
+
+
+def _box_recommendation_check(ask):
+    return _form_miss(chat_recommendation_miss(ask))
+
+
+def _page_recommendation_check(ask):
+    return _form_miss(recommendation_miss(ask.op, ask.raw))
+
+
+# Each surface's checks, first miss wins. The box runs its two older rules first; the page's older rules and its
+# pointer check run in item_hit, around these. A reply is held to the Goal, Problem and Based on lines only.
+BOX_CHECKS = (_box_widens_hit, _box_press_hit, _lines_check, _effects_check, _departs_check, _source_check,
+              _sentence_check, _box_pointer_check, _box_recommendation_check)
+PAGE_CHECKS = (_lines_check, _effects_check, _source_check, _departs_check, _page_recommendation_check,
+               _waiting_check, _sentence_check)
+REPLY_CHECKS = (_lines_check,)
+
+
+def _first_hit(ask, checks):
+    for check in checks:
+        hit = check(ask)
+        if hit[0]:
+            return hit
+    return PASS
 
 
 # ------------------------------------------------------------------ a page decision states the form
@@ -1561,6 +1670,7 @@ def decision_form_hit(op: str, data):
     and each option's how, gain and lose to one sentence."""
     if not isinstance(data, dict) or data.get("status") == "closed":
         return PASS
+    ask = page_ask(op, data)
     if op == "set":
         if data.get("kind") not in (None, "decision"):
             return PASS
@@ -1571,36 +1681,10 @@ def decision_form_hit(op: str, data):
         context = str(data.get("context") or "")
         if WHY_YOURS_LINE.search(context) or not GOAL_LINE.search(context):
             # The one-sentence rule reads `why` and the options on every update that carries them, the form or not
-            unframed = {k: v for k, v in data.items() if k != "context"}
-            miss = _page_source_miss(op, unframed) or _page_sentence_miss(op, unframed)
-            return (FORM_RULE, miss) if miss else PASS
+            return _first_hit(ask._replace(text=None), (_source_check, _sentence_check))
     elif data.get("kind") != "decision":
         return PASS
-    judged_context = op == "set" or "context" in data
-    if judged_context:
-        hit = _lines_hit(str(data.get("context") or ""))
-        if hit[0]:
-            return hit
-    options = data.get("options")
-    if (op == "set" or "options" in data) and isinstance(options, list):
-        hit = _effects_hit([("%d" % i, _filled(o.get("gain")), _filled(o.get("lose")))
-                            for i, o in enumerate(options, 1) if isinstance(o, dict)])
-        if hit[0]:
-            return hit
-    miss = _page_source_miss(op, data)
-    if miss:
-        return FORM_RULE, miss
-    if judged_context:
-        miss = departs_hit(str(data.get("context") or ""))
-        if miss:
-            return DEPARTS_RULE, miss
-    miss = recommendation_miss(op, data)
-    if miss:
-        return FORM_RULE, miss
-    if judged_context and not waiting_filled(str(data.get("context") or "")):
-        return FORM_RULE, "no Waiting on line, or one with no text after the colon"
-    miss = _page_sentence_miss(op, data)
-    return (FORM_RULE, miss) if miss else PASS
+    return _first_hit(ask, PAGE_CHECKS)
 
 
 def _filled(value) -> bool:
@@ -2658,52 +2742,11 @@ def _option_text(option, key) -> str:
 def chat_hit(tool_input):
     """(rule, matched) for the first question of an AskUserQuestion input that breaks a rule, else
     ("", ""). A question with fewer than two options asks the owner no choice and passes."""
-    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
-    for question in questions if isinstance(questions, list) else []:
-        options = question.get("options") if isinstance(question, dict) else None
-        options = [o for o in options if isinstance(o, dict)] if isinstance(options, list) else []
-        if len(options) < 2:
-            continue
-        hit = _chat_question_hit(question, options)
+    for ask in box_asks(tool_input):
+        hit = _first_hit(ask, BOX_CHECKS)
         if hit[0]:
             return hit
     return PASS
-
-
-def _chat_question_hit(question, options):
-    for o in options:
-        label, desc = _option_text(o, "label"), _option_text(o, "description")
-        if RECOMMENDED.search(label) and WIDENS_MARK.search(label + " " + desc):
-            return "uniform-pick", "recommended option goes against the uniform ruling"
-    for o in options:
-        label, desc = _option_text(o, "label"), _split_source(_option_text(o, "description"))[0]
-        # a url in the description shows as its own text, so it is its own label
-        links = [{"label": u, "url": u} for u in CHAT_URL.findall(desc)]
-        # the page scans label and how; Gain and Lose text says what the pick does to the owner, not what he presses
-        text, press_text = _owner_press_text(label, EFFECT_TEXT.sub("", desc))
-        if not _press_field_ok(text, links, press_text=press_text):
-            return "press-link", "option presses in a web app with no url to the page"
-    text = str(question.get("question") or "")
-    hit = _lines_hit(text)
-    if hit[0]:
-        return hit
-    hit = _effects_hit([("'%s'" % (_option_text(o, "label") or i), bool(GAIN_TEXT.search(_option_text(o, "description"))),
-                         bool(LOSE_TEXT.search(_option_text(o, "description"))))
-                        for i, o in enumerate(options, 1)])
-    if hit[0]:
-        return hit
-    miss = departs_hit(text)
-    if miss:
-        return DEPARTS_RULE, miss
-    for i, o in enumerate(options, 1):
-        if not names_loss_source(_split_source(_option_text(o, "description"))[1]):
-            return FORM_RULE, "option '%s' names no source for its loss: add `Source:` after `Lose:`" % (
-                _option_text(o, "label") or i)
-    miss = _chat_sentence_miss(text, options)
-    if miss:
-        return FORM_RULE, miss
-    miss = pointer_miss(_all_strings(_unsourced_question(question))) or chat_recommendation_miss(question, options)
-    return (FORM_RULE, miss) if miss else PASS
 
 
 # ------------------------------------------------------------------ two items code reads before the question judge's model call
@@ -2783,9 +2826,10 @@ def page_pointer_hit(op: str, data) -> str:
     return pointer_miss(_all_strings(fields))
 
 
-def chat_recommendation_miss(question, options) -> str:
-    """NO_RECOMMENDATION_MISS when no option label or description, and not the question text, holds the word recommend, else ""."""
-    texts = [str(question.get("question") or "")] + [_option_text(o, key) for o in options for key in ("label", "description")]
+def chat_recommendation_miss(ask) -> str:
+    """NO_RECOMMENDATION_MISS when no option label or description of a box Ask, and not its question text, holds the word
+    recommend, else ""."""
+    texts = [ask.text] + [text for o in ask.options for text in (o.label, o.description)]
     return "" if any(RECOMMEND_WORD.search(text) for text in texts) else NO_RECOMMENDATION_MISS
 
 
@@ -3782,8 +3826,8 @@ def reply_form_hit(section):
     """(rule, matched) for the first Goal, Problem or Based on line of a reply's Input Needed item that breaks the
     form (the lines the box and the page check), else ("", ""). Each question of the item (reply_questions) is judged
     on its own. The caller calls it for an item that offers a pick."""
-    for question in reply_questions(section):
-        hit = _lines_hit(question)
+    for ask in reply_asks(section):
+        hit = _first_hit(ask, REPLY_CHECKS)
         if hit[0]:
             return hit
     return PASS
@@ -4115,7 +4159,7 @@ def read_by(brief, text) -> bool:
 
 
 def _option_labels(options) -> list:
-    return [_option_text(o, "label").strip() for o in options if isinstance(o, dict)] if isinstance(options, list) else []
+    return [o.label.strip() for o in _page_options(options) or ()]
 
 
 def _stored_card(root, doc_id):
@@ -4159,10 +4203,11 @@ def page_consult_units(judged, cwd="") -> list:
         if write.get("op") == "set" and data.get("added") not in (None, "") \
                 and not _added_after_cutoff(data["added"], CONSULT_FROM, unreadable=True):
             continue
-        labels = _option_labels(data.get("options"))
+        ask = page_ask(write.get("op"), data)
+        labels = [o.label.strip() for o in ask.options or ()]
         if len(labels) < 2:
             continue
-        context = str(data.get("context") or "")
+        context = ask.text or ""
         root = root or (_git_root_of(cwd) if cwd else None)
         stored = _stored_card(root, write.get("doc_id"))
         if stored is not None and _same_card(stored, context, labels):
@@ -4181,14 +4226,10 @@ def _option_label(text) -> str:
 
 def consult_units(tool_input) -> list:
     """(question text, option labels) for each question of a box with 2+ options."""
-    questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
     units = []
-    for q in questions if isinstance(questions, list) else []:
-        options = q.get("options") if isinstance(q, dict) else None
-        options = [o for o in options if isinstance(o, dict)] if isinstance(options, list) else []
-        if len(options) >= 2:
-            labels = [RECOMMENDED.sub("", _option_text(o, "label")).strip() for o in options]
-            units.append((str(q.get("question") or ""), [label for label in labels if label]))
+    for ask in box_asks(tool_input):
+        labels = [RECOMMENDED.sub("", o.label).strip() for o in ask.options]
+        units.append((ask.text, [label for label in labels if label]))
     return units
 
 

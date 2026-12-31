@@ -94,7 +94,7 @@ or a write of the waiting page's items (a repo with no waiting page has no relay
 
 The question box refusal tells the session to spawn a refuter, or send to the consultant, with the question, its options and its lean,
 word for word, to read the report, to cite the refuter's agent id on a `Refuter:` line, and to ask again. The Stop refusal states facts only
-(decision `guard-remedy-not-to-owner`): a run counts when its brief holds the question's Problem sentence and every option label; a question that declares `Owner-only: meaning` or `Owner-only: test` is exempt.
+(decision `guard-remedy-not-to-owner`): a run counts when its brief holds the question's Problem sentence and every option label; a question that declares `Owner-only: meaning` or `Owner-only: test` is exempt (read hooks/guard_search_claim.py CONSULT_REMEDY, CONSULT_STOP_FACTS).
 
 Where. The box check is `guard_search_claim.consult_refusal`, called from `hooks/call_judge.py` after the prior-work check.
 The Stop check is `report_guard.consult_problem`, beside the Based-on check (read lint/report_guard.py consult_problem). Both read `guard_search_claim.consult_gap` (read hooks/guard_search_claim.py consult_gap), the one
@@ -106,8 +106,8 @@ Own-record reads: `_turn_acks` reads it in a turn with a peer message and a send
 In a turn with a send and an unbacked pick, also at most one own-record read for the parent id (read hooks/own_session.py own_parent), one triage lease read (read lint/report_guard.py _triage_send_id), and one read of the extras file for the page writer key (read lint/layout.py page_writer_key). Each git read starts at most one short process (read hooks/own_session.py _lease_rows).
 
 Known gaps. The exempt line is declared by the session; no code checks that the question is the owner's alone (read hooks/question_form.py owner_only_reason). A run
-is tied to its card by the Problem sentence and the option labels, so a changed gain or loss passes. A card changed by
-a `str_replace` or an update of `context` alone is not judged again.
+is tied to its card by the Problem sentence and the option labels, so a changed gain or loss passes (read hooks/guard_search_claim.py consult_gap). A card changed by
+a `str_replace` or an update of `context` alone is not judged again (read hooks/question_form.py page_consult_units).
 A send to the consultant backs every later question of the session, whatever its text: the same weakness (read hooks/guard_search_claim.py consultant_sent). In a repo
 with no consultant lease, only a refuter counts (read hooks/guard_search_claim.py consultant_sent). A pick relayed through the page writer is not judged here (read lint/report_guard.py consult_problem). A pick split into
 one-option questions, or listed in a one-option box, passes (read hooks/question_form.py consult_units). A write to the waiting page is a relay and skips the Stop check; a repo with no waiting page has no relay by items write (read lint/report_guard.py consult_problem).
