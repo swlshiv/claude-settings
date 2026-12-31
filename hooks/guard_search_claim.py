@@ -672,7 +672,7 @@ CONSULT_REMEDY = ("Spawn a refuter, or send to the consultant, with the question
 # (decision guard-remedy-not-to-owner: a Stop refusal states facts only).
 CONSULT_STOP_FACTS = ("A run counts when its brief holds the question's Problem sentence and every option label. The newest "
                       "such run decides: it backs the question when its report opens with `holds`, or with `revise` when the "
-                      "question holds a `Refuter objects:` line, and never with `refuted` or no verdict word. A question that declares `Owner-only: meaning` or `Owner-only: test` is exempt; "
+                      "question holds a `Refuter objects:` line. A report with `refuted` or no verdict word backs nothing. A question that declares `Owner-only: meaning` or `Owner-only: test` is exempt; "
                       "a grant is no reason.")
 
 

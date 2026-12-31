@@ -4073,7 +4073,7 @@ CITED_FORM_LINES = [line.replace(PICK_BASED, CITED_BASED) for line in PICK_FORM_
 def refuter_run_records():
     """The finished refuter run that CITED_BASED names: its records, for the turn's transcript. Its brief holds the pick's
     Problem sentence, so it read the pick (question_form.read_by)."""
-    return tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, PICK_FORM_LINES[1] + "\nfold the guard, or add a second hook.")
+    return tcj.cb_refuter_run("cb-pick", tcj.CB_RUN, tcj.CB_REPORT, PICK_FORM_LINES[1] + "\nfold the guard, or add a second hook. Also: ask, or deny.")
 
 # Once the page holds the question, a session that is not the writer cites the item by the id it sent (see
 # "Chat first" in the waiting-page skill). A reply with options holds the cite and its `a) <label>` lines; the form
