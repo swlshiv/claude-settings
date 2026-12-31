@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 57195e111fb1f48fe72dcf2949945562ea9a75c0
+Built from commit 926088031d82dc03421d7828959dfd42a76c88d3
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -654,7 +654,6 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `dirty-copy-loads-unchecked` | `skills/waiting-page/export_page.py` reads commits, not the working tree. | [`docs/debts/dirty-copy-loads-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/dirty-copy-loads-unchecked.md) |
 | `disk-busy-never-first-under-50gb` | PR 4827 (disk stop) is on main (commit bc5782f09e). | [`docs/debts/disk-busy-never-first-under-50gb.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/disk-busy-never-first-under-50gb.md) |
 | `draft-skips-moved-prose-cases` | The merge tool's family split (decision `merge-split-by-family`) moved the prose judge cases (PR 5085) into `merge/test_merge_prose_judge.py`, and the audit and status-label cases (PR 5152) into `merge/test_merge_audit_prs.py`. | [`docs/debts/draft-skips-moved-prose-cases.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/draft-skips-moved-prose-cases.md) |
-| `duo-fold-pin-bump-stale-clone` | `duo_fold_fetch_hinge` skips the clone when `$work/hinge/.git` exists, then runs `git checkout` of the pinned sha. | [`docs/debts/duo-fold-pin-bump-stale-clone.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/duo-fold-pin-bump-stale-clone.md) |
 | `duo-fold-test-trips-rm-shim` | Inside a Claude session, `lint/test_duo_fold.sh` fails 2 of its 38 cases. | [`docs/debts/duo-fold-test-trips-rm-shim.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/duo-fold-test-trips-rm-shim.md) |
 | `echo-exit-hides-refusal` | A background call that ends in `; echo "exit $?"` reports exit 0 to the app, because the `echo` is the last command. | [`docs/debts/echo-exit-hides-refusal.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/echo-exit-hides-refusal.md) |
 | `env-file-recursive-grep` | After a `cd` into a scratchpad folder, a read-only search that names no env file was refused as env-file. | [`docs/debts/env-file-recursive-grep.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/env-file-recursive-grep.md) |
