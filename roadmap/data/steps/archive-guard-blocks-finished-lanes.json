@@ -8,6 +8,6 @@
   "blockedBy": [],
   "why": "Guard lane-closes-after-records cannot confirm a branch in the lane record, so finished lanes stay open.",
   "source": "Triage, 06:29 CST Dec 31",
-  "note": "Lanes: stale-facts session_01CTP6d4a6kk4pLArPwJN4zd, record-writes session_01CTP6d3r2gfu6Vr2KpzVneX. Read which branch and repo the guard means before changing it.",
-  "updatedAt": "2026-12-31T12:34:12+00:00"
+  "note": "Lanes: stale-facts session_01CTP6d4a6kk4pLArPwJN4zd, record-writes session_01CTP6d3r2gfu6Vr2KpzVneX. Read which branch and repo the guard means before changing it. 07:30 CST Dec 31: also refused for the busy-brake lane. All three lanes list session-mailbox as a second repo, so the guard may be looking for the lane branch there (not read in the guard code).",
+  "updatedAt": "2026-12-31T13:30:25+00:00"
 }
