@@ -1,1 +1,1 @@
-- browser-read-slow-minified: The browser guard has no size limit on the scripts it reads. It takes about 11 s to read a synthetic minified script of 469 KB.
+- browser-read-slow-minified: The browser guard has no size limit on the scripts it reads. It takes about 11 s to read a synthetic minified script of 469 KB. The real 15 MB wrangler `cli.js` takes 4.8 s per read. Seen: 2026-12-31 x1
