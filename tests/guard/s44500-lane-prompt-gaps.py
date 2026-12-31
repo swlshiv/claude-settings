@@ -6,7 +6,7 @@ FAMILY = "rule9"
 
 LPG_TOKEN = "lane-prompt-gaps"  # every label carries it, so MUTATE_ONLY=lane-prompt-gaps runs these cases alone
 LPG_NO_BRIEF = "lane-start-no-brief-line"
-LPG_MERGE_AWAY = "lane-start-merge-handover"
+LPG_MERGE_AWAY = "lane-start-merge-away"
 LPG_TEMPLATES = os.path.join(REPO, "skills", "project-ops", "templates")
 # copy-of: hooks/guard_lane_start.py: a refusal case states the other rules it must not name, written out here
 LPG_OTHER_RULES = ("lane-one-topic", "lane-effort-pin", "lane-start-settings", "brief-ids-in-roster", "lane-step-dup")
