@@ -1,0 +1,11 @@
+{
+ "id": "own-record-writes-and-long-jobs-leave-triage",
+ "at": "2026-12-31T02:13:37-06:00",
+ "title": "Record writes go through a script and long jobs through agents, with guards",
+ "ruling": "Owner approved starting both: a fixed-verb record script with a guard on triage's hand push, and a guard on the lease holder's main-session background calls so long jobs run in agents.",
+ "quote": "Start those two",
+ "source": "typed in the delegation chat 02:13 CST Dec 31 (session_01CTP6d4BPmKCNYvPn8SboCH), answering 'Start with the first two: record script and long jobs?'",
+ "status": "open",
+ "supersedes": [],
+ "step": "record-writes-by-script"
+}

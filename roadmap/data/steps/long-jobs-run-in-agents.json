@@ -1,0 +1,13 @@
+{
+ "id": "long-jobs-run-in-agents",
+ "title": "Long jobs of the triage session run in agents",
+ "status": "doing",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "75 merge calls and 17.6M tokens reread in the main session (delegation lane's measure).",
+ "source": "delegation lane, 02:14 CST Dec 31; owner 02:13 'Start those two'",
+ "note": "Ruling own-record-writes-and-long-jobs-leave-triage. A guard refuses the lease holder's main-session background shell call except a lone mail wait; one agent per job, in the agent's foreground; a PR that changes rules or records goes to a lane. Limits: an agent cannot set a check-in (hooks/shared_names.py:90); one foreground call stops at 10 min; agent merge in the cloud under auto mode is unmeasured.",
+ "updatedAt": "2026-12-31T02:15:00-06:00"
+}

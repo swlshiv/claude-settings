@@ -1,0 +1,13 @@
+{
+ "id": "record-writes-by-script",
+ "title": "Record writes go through a fixed-verb script",
+ "status": "doing",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "Triage writes and pushes records by hand: 37 hand git commits or pushes in 121 min (delegation lane's measure).",
+ "source": "delegation lane, 02:14 CST Dec 31; owner 02:13 'Start those two'",
+ "note": "Ruling own-record-writes-and-long-jobs-leave-triage. No model in the script; it commits and pushes itself. Then a guard refuses the lease holder's hand push to the record branch when the call has no agent_id (hooks/guard.py:2031, 2493). Cover the export's push, a lane wearing triage's hat and child repos. record-writer is Markdown only (hooks/guard_paths.py:926); operating-model.md:78,83 wrongly sends record writes to it.",
+ "updatedAt": "2026-12-31T02:15:00-06:00"
+}
