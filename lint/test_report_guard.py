@@ -4195,6 +4195,21 @@ class PickGuardTests(unittest.TestCase):
                 self.assertEqual(out["decision"], "block")
                 self.assertIn("Pick guard", out["reason"])
 
+        # "option" or "way" in the question that closes the last item is pick context. Each row has no other.
+        closing = [
+            "> **Input Needed** 1. fold it 2. add a hook. Which option do you want?",
+            "> **Input Needed**\n> 1. Fold the guard\n> 2. Add a hook. Which way?",
+            "> **Input Needed**\n> 1. Fold it\n> 2. Add a hook\n>    Which option?",
+            "> **Input Needed** 1. fold it 2. add a hook, which option?",
+            "> **Input Needed**\n> 1. Fold it\n> 2. Add a hook - which way?",
+            "> **Input Needed**\n> 1. Fold it\n> 2. Add a hook: which option do you want?",
+        ]
+        for row in closing:
+            with self.subTest(row=row):
+                out = self.verdict("> **Done** OTHER read it\n" + row)
+                # A "?" alone trips the Pick guard. Only a text read as a pick gets the pick's form checks.
+                self.assertIn("the Input Needed pick has a problem", (out or {}).get("reason", ""), "not read as a pick")
+
     def test_pk_red_page_write_to_another_repo_blocks(self):
         self.assert_pick_blocked(self.PICK + "\n\n" + self.OTHER, calls=[self.page_set(self.OTHER)])
 
@@ -4449,12 +4464,31 @@ class PickGuardTests(unittest.TestCase):
         # numbered item names a thing on a screen, not a choice.
         rows = {"one step": ["One step is left, the pick is yours:", "1. Run the stamp check in the lint job"],
                 "steps that name Options": ["Do these on your phone.", "1. Open Settings", "2. Click Options"],
-                "steps that name a way": ["Do these on your phone.", "1. Open Settings", "2. Sign in the usual way"]}
+                "steps that name a way": ["Do these on your phone.", "1. Open Settings", "2. Sign in the usual way"],
+                "steps that start with Option": ["Do these on your phone.", "1. Option one, fold it",
+                                                 "2. Option two, add a hook"],
+                # "option" or "way" outside a question that closes the last item is no pick context.
+                "a later sentence names a tab": ["Do these on your phone.", "1. Open Settings",
+                                                 "2. Click Save. Then check the Options tab."],
+                "a later sentence names a pane": ["Do these on your phone.", "1. Open Settings",
+                                                  "2. Click Save. The Options pane closes."],
+                "an abbreviation before Options": ["Do these on your phone.", "1. Open Settings",
+                                                   "2. Click the gear, e.g. Options"],
+                "a way in a later item": ["Do these on your phone.", "1. Open Settings", "2. Click Options.",
+                                          "3. Done. That way it syncs."]}
+
+        def reply(body):
+            return "\n".join(["> **Done** OTHER read the code", "> **Input Needed** " + body[0]] +
+                             ["> " + line for line in body[1:]] + ["> **Next** wait"])
+
         for name, body in rows.items():
             with self.subTest(name):
-                reply = "\n".join(["> **Done** OTHER read the code", "> **Input Needed** " + body[0]] +
-                                  ["> " + line for line in body[1:]] + ["> **Next** wait"])
-                self.assertIsNone(self.verdict(reply))
+                self.assertIsNone(self.verdict(reply(body)))
+        with self.subTest("a question that does not close"):
+            # The "?" may still be refused as an unsent question, so only the pick reading is judged.
+            out = self.verdict(reply(["Do these on your phone.", "1. Open Settings",
+                                      "2. Is the toggle on? Click Options"]))
+            self.assertNotIn("the Input Needed pick", (out or {}).get("reason", ""), "read as a pick")
 
     def test_cb_green_numbered_evidence_under_a_backed_lettered_pick_passes(self):
         # Control: a lettered pick backed by its Refuter cite, with numbered evidence lines under it. The numbers are evidence,
