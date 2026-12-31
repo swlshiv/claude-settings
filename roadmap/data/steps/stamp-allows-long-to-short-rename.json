@@ -1,0 +1,13 @@
+{
+  "id": "stamp-allows-long-to-short-rename",
+  "title": "The record check allows a numbered record's long name to be shortened",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Card 1493 says old long names get shortened in a compliance run; the stamp check refuses that rename for numbered records.",
+  "source": "Ruling own-long-names-and-hook-paths-refuse (card 1493, 01:29 CST Dec 31); refuter ad9afb8ddb41174ba",
+  "note": "Accept the rename only when kind and number match, the old key is gone, git pairs the files as a rename, and the name goes from over 32 characters to 32 or fewer. Rewrite the or-renamed sentence in one-shared-record-stamp. Banchi needs it on stable first.",
+  "updatedAt": "2026-12-31T13:02:27+00:00"
+}
