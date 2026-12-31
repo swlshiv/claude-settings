@@ -1423,6 +1423,13 @@
         ]
       }
     },
+    "hand:writing-rule-shown": {
+      "child": {
+        "open": [
+          "child-writing-rule-shown"
+        ]
+      }
+    },
     "hand:local-rule-checks": {
       "child": {
         "open": [
