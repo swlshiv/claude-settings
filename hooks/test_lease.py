@@ -431,6 +431,46 @@ class LeaseTakeTest(LeaseCase):
         self.assertEqual(fields.get("holder"), ALPHA, "a topic with a holder line inside it changed the holder")
 
 
+class LeaseStepBranchTest(LeaseCase):
+    """A take of a step lease from a checkout on no lane branch says what to do next, in one line; on a lane branch it says
+    nothing more."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-q", "--allow-empty", "-m", "start")
+
+    def switch(self, *args):
+        done = subprocess.run(["git", "-C", self.repo, "switch", "-q", *args], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, "fixture switch failed: " + done.stderr)
+
+    def extra_lines(self, name):
+        """The lines `lease take name` prints besides its result, its mail line and the other live step leases."""
+        done = self.command("take", name, "--holder", ALPHA)
+        self.assertEqual(done.returncode, 0, "control: the take did not exit 0: " + done.stdout + done.stderr)
+        printed = (done.stdout + done.stderr).splitlines()
+        result = [line for line in printed if line.startswith("lease %s: " % name)]
+        self.assertEqual(len(result), 1, "control: no single result line: %r" % printed)
+        usual = ("mail to this role: ", "live step lease: ")  # what a take prints on any branch
+        return [line for line in printed if line not in result and not line.startswith(usual)]
+
+    def test_a_step_take_on_no_lane_branch_says_in_one_line_to_switch_to_the_lane_branch(self):
+        for where, args, slug in (("main", ("-C", "main"), "alpha-step"),
+                                  ("an assigned branch", ("-C", "claude/quiet-fox"), "beta-step"),
+                                  ("a detached head", ("--detach",), "gamma-step")):
+            with self.subTest(where):
+                self.switch(*args)
+                extra = self.extra_lines("step-" + slug)
+                self.assertEqual(len(extra), 1, "a take on %s printed %d lines besides its result: %r" % (where, len(extra), extra))
+                self.assertIn("lane/" + slug, extra[0], "the line does not name the lane branch to switch to")
+                self.assertIn("git switch", extra[0], "the line does not say how to switch")
+
+    def test_a_step_take_on_a_lane_branch_prints_nothing_more(self):
+        for branch, slug in (("lane/alpha-step", "alpha-step"), ("lane/other-step", "beta-step"), ("gamma-step", "gamma-step")):
+            with self.subTest(branch):
+                self.switch("-C", branch)
+                self.assertEqual(self.extra_lines("step-" + slug), [], "a take on branch %s printed more than its result" % branch)
+
+
 class LeaseLocalLineTest(LeaseCase):
     """A take writes a `local:` line when the host names the session by a valid local id (CLAUDE_CODE_HOST_SESSION_ID), so the
     roster can print the id a desktop session answers to. The `holder:` line stays the bare uuid, as it was. A take in another

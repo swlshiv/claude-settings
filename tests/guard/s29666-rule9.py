@@ -145,11 +145,11 @@ lane_add("lane-effort-pin: lane start with the effort command and a trailing new
     "lane-effort-pin", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt="/effort high\n",
     effort=LANE_EFFORT_FIELD, carries="Grant")
 add("lane-effort-pin: triage tag with any prompt is allowed", "allow",
-    tool=LANE_TOOL, tags=["cs-build:triage"], prompt="do the task")
+    tool=LANE_TOOL, tags=["cs-build:triage"], prompt=NOT_A_LANE + "\ndo the task")
 add("lane-effort-pin: a create_session with no brief line passes unchanged, with the effort command alone", "allow",
-    tool=LANE_TOOL, tags=["cs-build:triage"], prompt="/effort high")
+    tool=LANE_TOOL, tags=["cs-build:triage"], prompt=NOT_A_LANE + "\n/effort high")
 add("lane-effort-pin: create_session with no tags is allowed", "allow",
-    tool=LANE_TOOL, prompt="do the task")
+    tool=LANE_TOOL, prompt=NOT_A_LANE + "\ndo the task")
 # Grant start. The owner ruled ("B is good"): a lane starts with the effort field at
 # medium and its whole brief as the prompt, opening with the Grant line. A start's brief line names its step and
 # Topic (rule lane-one-topic). A Grant line that holds nothing is no grant: a
