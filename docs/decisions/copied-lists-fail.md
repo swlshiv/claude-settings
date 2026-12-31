@@ -88,7 +88,7 @@ No rule covers the git-call hits without hiding real copies. Of the 10 lists on 
 
 ## Limits
 
-- Owner, 2026-12-17 08:57 CST: the three typed copies were granted (the hat list, the two step readers, the record-branch name typed as a literal). That grant does not cover the `step_statuses` remold in `lint/ruled_store.py`.
+- Owner, 2026-12-17 08:57 CST: he granted the fixes for the three typed copies (the hat list, the two step readers, the record-branch name typed as a literal). That grant does not cover the `step_statuses` remold in `lint/ruled_store.py`.
 - The hat list is one shell variable, `fetch_hats`, in `bounded_fetch` of `hooks/session_start.sh`, kept equal to `HATS` in `hooks/lease.py` by a test. One step reader, `step_records` in `lint/ruled_store.py`; `_read_steps` and `roadmap_candidates` each map its answer. The record-branch name is read from `lint/layout.py`, with two named `# copy-of: lint/layout.py:` exceptions in `hooks/guard_merge.py` and `skills/roadmap/build.py` (the fallback for when layout cannot be imported), and the check `RecordBranch.test_the_roadmap_name_is_typed_only_in_its_home` in `lint/test_layout.py`.
 - `override._take_step` reads the step grant through that one reader, `step_records` in `lint/ruled_store.py`. `KEPT` no longer holds its pair.
 - `KEPT` in `lint/test_ruled_store.py` holds two `scaffold.py` rows: they make folders and read none.
@@ -99,7 +99,7 @@ No rule covers the git-call hits without hiding real copies. Of the 10 lists on 
 - The `--all` figures are one run on this head (332 list copies, 27 value lines). The record's sweeps of the numbers (`SHARE`, `FLOOR`, the value rule's three) were read on earlier trees and not re-run.
 - A change that edits the older test too excuses a new product list that the test holds. A test is the home of a new product list only when the range leaves the test file alone, so a range that edits both is judged as before: the product list is the home. A session can retype a product list into a test it also edits (finding F11 of the fix verifier).
 - A list moved to a new file under a new name reads as new: the base file held no list of it, so nothing marks it a move (finding F12 of the fix verifier).
-- A single value typed twice is read as the Values section says, not a list of fewer than 6 strings.
+- The Values section says how a single value typed twice is read. A list of fewer than 6 strings is not read.
 - Python, JSON and the workflow are read. JavaScript, shell and Swift lists are not.
 - A file that git moved reads as new, so it ranks as the newest.
 - Not read: two lists in one file, a string joined by `+`, a list built by `+`, `*` or a spread (only its literal strings count), the values of a dict (its keys count), and two files whose `copy-of` markers name each other (each is a stated copy of the other, so no list is the home).

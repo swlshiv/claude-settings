@@ -34,8 +34,7 @@ organization as the owner, does not show that the queue is on. A child repo copi
 
 Where the repo runs no CI (`merge.requiredChecks` is `"none"`), no run is read at any stage. A lane-lint PASS on the
 live head is the gate. Where the repo declares `merge.readyChecks`, that PASS counts only once those rows passed on its
-head: they run at `merge <pr> --ready`, and `merge --lane-lint` runs them only on a pull request that is no draft. So put
-the repo's test there. Else the repo's own local command, such as `make native-check` for an app, is the test.
+head: they run at `merge <pr> --ready`, and `merge --lane-lint` runs them only on a pull request that is no draft. So put the repo's test there. Where no row runs it, run the repo's own local command, such as `make native-check` for an app, before the merge.
 
 **Before a push, run only these.** (1) The test cases you add or change, by name. (2) Their red run on the old code.
 (3) Any check you build. (4) `~/.claude/bin/cheap-lints --diff <base>`, where the repo sets `merge.readyChecks`. Exit 2
@@ -155,11 +154,12 @@ lint is owed.
    `git-integration-branch-merge`; decision `session-tiers`). No fixed count starts a batch. `merge.md` holds every
    merge step. Read it before you merge, queue, batch, push to a queued PR, or read a red batch or queue run.
    A lone lane is its own integration PR. When the pull request that replaces a lane PR opens, the lane PR closes as
-   replaced, and its branch stays, unless it is a batch member.
+   replaced. A batch member is the exception: it closes later (below). The branch of a closed lane PR stays, for a
+   batch member too.
    At `--ready`, a `Replaces #N` or `Carries #N` line closes the pull request it names, when this pull request is not
    an integration PR. A batch member closes only after its integration PR merges, with a pointer comment, and not at
    `--ready` (decision `session-tiers`, the close bullet under 'Archive'; `merge/merge.py` `close_members_landed`).
-   The tool reopens each lane it closed that is marked Dropped at the next lint pass.
+   The tool reopens a lane marked Dropped, if the tool closed it; the tool does this at the next lint pass.
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`, a draft
    create or a push to a draft, except a call that starts no watch (a failed call, a background draft create, a `gh api` draft create, an MCP file push, or a push in a form that decision `ci-wait-reads-run-status` lists under "Not watched"). A push to a ready PR starts no notice. On a computer, where main has no merge queue and the lane lint is likely to finish before CI, wait on its PASS rather than on CI (decision `draft-until-reviewed`, ruling Q2; owner, 12:44 CST Dec 1, 2026: "correct"). Run `merge <pr> --ready` first. A cloud lane sends its role and step in that same call:
    `merge <pr> --role lane --step <step> --ready` (usage in `merge/merge.py`). `--ready` makes the ready mark itself, in cloud by REST
@@ -276,7 +276,7 @@ lint is owed.
     file a later job needs does not take it, and whoever reads such a file treats a missing one as missing, never as zero.
     A step that runs only on a red job does not need it.
 16. **Guard every split.** Write a shard of a job that a tool reads by its exact check name (the merge tool's `checks`, `push-skip`'s suite jobs) as its own job, never as a matrix (`snippets.md`, section 21). A split-job guard pins each suite's CI step `if:`, `shell:` and
-    `!cancelled()`, and no env that overrides the scope. The rollup needs
+    `!cancelled()`. It also fails on any env that overrides the scope. The rollup needs
     every shard job. A split written by hand (named shards, or a list in a file) also needs a guard
     that each case runs in exactly one shard, and that the shard total equals the number of jobs. A
     test that counts a shard variable matches its whole name: `GUARD_SHARD` is part of
@@ -310,7 +310,7 @@ lint is owed.
     as a large matrix, needs one of the two forms in `platforms.md`, Mac runners. The repo's CI rule names
     those jobs. Decision `same-check-kinds` (every repo runs the same check kinds)
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a
-    skipped job it needs, and it does not need those jobs.
+    skipped job that it needs. So it does not need a job that runs only on a daily or dispatch run.
     Where the repo has a merge queue, a gate on a step is true there: `github.event_name == 'merge_group' || (...)`.
     Audit item 12 lists every form that a job-level `if:` may take. Any other scope flag there skips a needed job.
     The draft guard of a heavy job is `needs.scope.outputs.pr_full != 'false'`. The records-only condition is
@@ -432,7 +432,7 @@ A draft cannot merge, so a rollup that skips on a draft blocks nothing (step 11)
 A pinned list in
 `stamp.json` stops `merge` when it differs from a non-empty list in the ruleset, or in classic protection
 when the ruleset names none, and the refusal names both sets. An empty or unreadable list does not stop
-`merge`: the pinned list stays in force, and an unreadable one is said aloud. A rename edits the protection. A PUT on the protection API replaces the whole rule. It drops any field
+`merge`: the pinned list stays in force, and an unreadable one is said aloud. When you rename a required check, you must also edit the protection. A PUT on the protection API replaces the whole rule. It drops any field
 you leave out (decision `main-branch-protection`, the branch protection on main).
 
 A push or a merge that a workflow makes with `GITHUB_TOKEN` starts no other workflow. Only `workflow_dispatch` and
@@ -573,7 +573,7 @@ pipe, and of item 16 only that a comment is there.
    `grep -n "uses:" .github/workflows/*.y*ml` and read each line. Run `git grep -nE 'claude-settings/[0-9a-f]{40}' -- .github`
    too: a claude-settings file fetched at a fixed commit goes stale in the same way. Read it from the folder that a
    `uses: ...@stable` step downloads. A job that holds signing
-   secrets keeps its pin only with the owner's grant. A local `./` call is a finding under
+   secrets keeps a claude-settings SHA pin only with the owner's grant. A local `./` call is a finding under
    zizmor 1.30.0 or later (step 7). <!-- hand:ci-action-pins reads: .github *action.yml *action.yaml *.md -->
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
    `grep -n -A3 "actions/checkout" .github/workflows/*.y*ml`. <!-- hand:ci-checkout-creds reads: .github *action.yml *action.yaml -->

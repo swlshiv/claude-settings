@@ -7,7 +7,7 @@ Paste this into the project instructions. Replace each `<placeholder>`. The rost
 
 A spawner is a session that starts its own agents. Each session role is a set of jobs, worn as a hat.
 
-- **Coordinator.** One per repo. When the owner asks it for a standing build, it picks coordinator from that request and says the pick in one line before it starts. It starts other sessions. Any session that loads the start-lane mod may also start one (decision `start-lane-mod`). The coordinator starts
+- **Coordinator.** One per repo. When the owner asks a session for a standing build, that session picks coordinator from the request. It says the pick in one line before it starts. It starts other sessions. Any session that loads the start-lane mod may also start one (decision `start-lane-mod`). The coordinator starts
   triage before any lane. It holds lane state
   and writes each lane brief. It starts each lane in roadmap order, with `~/.claude/bin/lane-start`, which prints
   the start's fields (the helper holds the model, effort and title). Its whole brief is the first prompt, and it opens with the Grant line. It talks with the owner. Before a fix lane for a red CI case, it runs
@@ -20,7 +20,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   The arbiter is a separate role that holds a repo's ruling and grant voice (decision `session-tiers`, Arbiter).
   No session sets a tag (decision `session-tiers`, No session tags). A standing session (coordinator, triage or consultant) proves its role, and is found, by the lease of its hat, taken with `lease take <hat>` at start and after each resume, local or cloud (ruling 992a).
   The consultant is not a tier: the owner starts it.
-  A lane takes the lease `step-<step id>` with its one topic, and one more lease for each step it adds, so triage can see each step is live.
+  A lane takes the lease `step-<step id>` and passes its one topic with `--topic`. It takes one more lease for each step it adds, so triage can see each step is live.
   The coordinator plans, briefs, verifies and reports, and builds only as rule `roles-orchestrator-never-builds` allows. It builds what the owner asks of it, with no line cap, and lands it on main. Of the work, it keeps only lane state, the briefs and the talk with the owner. It hands the rest to agents (on their rows, with the ceiling of decision `agent-model-cap`):
   - Any read over a few files, such as a red-run read or each `merge --touches` read of an open PR: one agent per read.
   - Any log or page scan: one agent per scan.
@@ -167,8 +167,8 @@ On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: tr
   `lanes-run-no-full-ci-job`). A cloud lane reads its PR's CI run instead, where CI can prove the head. A lane never rebases onto main. A lane marks its own draft PR ready after its review, and again after any return to draft, with `merge --role lane --step <slug> <pr> --ready` (claude-settings decision `draft-until-reviewed`, ruling Q2, owner, 12:58 CST Nov 16, as changed by owner, 13:06 CST Nov 20: the PR merges on whichever proof of its head arrives first, a green `all-jobs-passed` rollup or a local lane-lint PASS). A lane may merge a ready PR, its own or another session's, with the merge tool, under every merge check (claude-settings ruling `own-lanes-merge-claude-settings-prs`, widened by the owner's "everyone merges", 2026-11-16 12:58 CST, and by "any PR, correct.", 2026-12-17 13:01 CST). In a cloud session the merge tool takes a lane's confirm in claude-settings and in each listed repo of the owner's (claude-settings decision `merge-confirm-repo`). In claude-settings, a PR that is not the lane's own also needs green checks on its head, and past docs a passing review log. The lane's ready mark stays on its own PR. In another listed repo a lane merges only its own step branch's PR, from a checkout on that branch. In a repo the child list does not name, a local session or the repo's coordinator, triage or consultant merges the lane's PR. On a local machine, `--confirm` and `--ready` check neither the repo nor the own-PR limit. After a batch merges, a handed-in PR that conflicts with the new main gets one main merge by its lane (step `post-batch-conflict-merge`; whether a review of only the resolved hunks suffices is the owner's open item 651).
 - A record that files an owner ruling gets a round 1 review before it merges. Round 1 checks two things only (claude-settings decision `docs-only-prs-skip-review`).
 - Nobody pushes to a PR's head once a done review log is posted for that head, until the merge
-  result is back. The exception is the fix that a FAIL round calls for, such as the round-1 fix, which reads
-  done on a PASS fix verifier (claude-settings record
+  result is back. The exception is the fix that a FAIL round calls for, such as the round-1 fix. The review of
+  that fix reads done when a fix verifier passes it (claude-settings record
   `pr-review-record`). That push makes the record stale, so the lane posts a new review log for the
   new head. When the repo holds a standing merge grant, the merge runs under it. The owner is
   not asked.

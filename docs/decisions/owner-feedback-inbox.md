@@ -24,7 +24,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   and not a parked-line act (`parked: true`, whose note is the entry's own text).
   The block is stamped with the answer's `at` in Central, with the one-line text `Waiting page note, item <n> (<item>): <note>`.
   The label leaves out a missing n or item.
-  The label adds no line, so a note is a burst by the Burst bullet's own test. The file `<session_id>.inbox.pagenotes` holds
+  The label adds no line. So the Burst bullet's test judges a saved note as it judges any other message. The file `<session_id>.inbox.pagenotes` holds
   one key `<url>|<doc_id>|<at>` per saved note, and a repeat read saves nothing. Cost: one process
   start per `ArtifactData` call (unmeasured). Files are written only when a read of `answers` returns a new note:
   the inbox and the key file. A failed save tells the session to jot the note by hand.

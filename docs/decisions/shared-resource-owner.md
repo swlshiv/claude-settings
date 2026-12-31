@@ -7,7 +7,7 @@ HA Green box (4 GB) is loaded by home, degen and mailaudit. It crashed 3 times i
 repo owned its load budget, and fixes deadlocked across repos.
 
 - Ownership of deploy and restart scripts, the preflight and the hold record is set out in decision `resource-manager` (shared-machine ownership).
-- A change to the preflight or the holds goes to the owner as a hand-off, never an override.
+- A change to the preflight or the holds goes to the owning repo as a hand-off, never as an override.
 - Every user repo's session runs the preflight before a deploy, a restart or a bulk import, and reads
   the holds.
 - A repo declares each shared machine in `.claude/layout-extras.json` under `shared-resources`:

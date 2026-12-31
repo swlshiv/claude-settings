@@ -6,7 +6,7 @@ Home: actions/queue-scope/action.yml
 ## The ruling
 
 - Owner, 2026-12-23 01:56 CST, relayed: he typed it in the test-map lane, quoting that lane's line "changing what draft runs run,": "child repos should just copy what claude-settings has divied up tests as between draft/ready/merge queue run".
-- Lane's reading, not his words: each child's CI takes this repo's split and adds no split of its own. It does not turn on CI that starts by hand only.
+- Lane's reading, not his words: each child's CI takes this repo's split and adds no split of its own. Where a child's CI starts by hand only, this reading does not turn that CI on.
 - Owner, 2026-12-22 18:48 CST, grant "Switch on merge queues" in `.claude/CLAUDE.md`: "but with the banchi pilot you can prob set that one on itself first". Banchi is the merge queue pilot.
 - B and D run as compliance lanes under the coordinator's grant (decision `session-tiers`, "Child repos" and "A coordinator in another repo").
 

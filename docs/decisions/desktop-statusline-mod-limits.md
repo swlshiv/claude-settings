@@ -11,7 +11,7 @@ The desktop-statusline mod (`mods/desktop-statusline`) shows a band on the deskt
 - A git read is two processes: `git status` and `git rev-parse`.
 - A failed read is never stored. The band keeps the last good values.
 - The band writes no file.
-- `usage-brake` names this mod only as the one reader of `$.session.usage()` (decision `usage-brake`, section "Measured on main"). That use adds no timer.
+- Decision `usage-brake`, section "Measured on main", names this mod as the one reader of the rate limits from `$.session.usage()`. That use adds no timer.
 
 Why: the owner accepted that outside a turn the band can trail the repository by up to about 6 minutes, in return for the 5-minute idle back-off (owner ruling 2026-10-21, in `mods/desktop-statusline/SOURCE.md`).
 

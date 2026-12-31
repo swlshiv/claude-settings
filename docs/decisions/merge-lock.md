@@ -14,7 +14,7 @@ One lock holds each base branch while a merge run works on it. Without a merge q
   run may take it. `LOCK_MAX_HOLD` (6 h from the take) bounds the extensions only.
 - **Extend.** Before each rate-limit wait, `Lock.extend_for` moves the expiry to now + wait + 300 s
   (`retry_net` calls it through `before_wait`). `confirm` also calls it before each undo check (3600 s,
-  `UNDO_CHECK_LOCK_SECONDS`), before the claim and again inside the fresh-base proof. `confirm` runs no debt check, so no
+  `UNDO_CHECK_LOCK_SECONDS`). One undo check runs before the claim. The other runs inside the fresh-base proof. `confirm` runs no debt check, so no
   debt extension exists: the Retire suite's wall `TIMEOUT` is deleted (decision `debt-close-runs-retire`). A lock with no `extend_for` is left
   alone. No lint or suite run extends the lock: they run before the take. On a queue run no lock is held at the undo check before the claim or in the fresh-base proof, so the calls do nothing there. It does nothing when the expiry already covers that time. It stops (`NetStop`) when
   the lock has expired, when the new expiry passes 6 h from the take, or when the push fails.
@@ -79,8 +79,8 @@ carries no such label. The code raises the exception named in each item.
 - Rate wait unextendable (sweep row `rate-wait-unextendable`; `NetStop`): a GitHub rate-limit wait needs
   the lock extended first, and the extension fails. Code: `retry_net`.
 - Lock lost (`NetStop`): the ref no longer holds this run's last commit.
-- Unlock failed (sweep row `unlock-failed`; `NetStop` or `Stop`): the delete fails. On `GitLock` the
-  released-commit push fails too. An unlock also refuses when another run took the lock after its read.
+- Unlock failed (sweep row `unlock-failed`; `NetStop` or `Stop`): the delete fails. On `GitLock`, this refusal also needs the
+  released-commit push to fail. An unlock also refuses when another run took the lock after its read.
 
 Why: a claim, a check wait and a merge must not race another run on the same base. Without a queue, the claim runs under the lock (`records-index-at-merge`, record numbers are claimed at merge and CI writes the index page). Under a queue, the queue serializes the merges, and the entry-clash read keeps queued pull requests from merge conflicts with each other. The entry-clash read does not cover record-number claims. Under a queue the claim runs unlocked, so two queued runs can claim one number (known gap below).
 

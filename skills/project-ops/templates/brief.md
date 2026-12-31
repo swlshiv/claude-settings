@@ -71,7 +71,7 @@ Agent spawn brief head
 A spawn brief's first line holds a marker alone.
 Markers: `Fix check` (the fix verifier row), `Round 2 of 3` and `Round 3 of 3` (a reviewer's round rows), and `Audit:`, all in `agent-model-cap`.
 
-None for product code or docs.
+A spawn for product code or docs gets no marker, unless one of the markers above applies to it.
 
 An `Audit:` Explore names no `model`: the spawn hook fills the `Explore that audits or judges meaning` row of `agent-model-cap`.
 An Agent spawn, a lane start and a lane brief need no `Prior work:` line: the guard adds the search hits to the text. A lane start or lane brief that gets no hits (decision `spawn-searches-existing-builds`) and a Workflow `agent()` call need the line. An `agent()` call of an exempt role needs none: Explore, reviewer, refuter, design-reviewer, claude-code-guide, web-fetch, record-writer. A blind `agent()` call needs none either. Back each needed line with a `~/.claude/bin/item-search --prior-work <words from the spawn brief>` run in this session. A test-author's `none found` needs a 0-hit `~/.claude/bin/item-search --in <suite> <words>` run instead.

@@ -6,7 +6,7 @@ Owner, 16:47 CST Dec 24, 2026: tool names in the checks "can keep chagning based
 
 - One translator turns every page database call, whatever its server or platform, into one plain form: write this document at this path. It is `as_artifact_data` in `lint/_transcript.py`. Every check reads only that form.
 - A read (`db_get`, `db_list`, `db_query`) keeps its name and gains the page's `url` from its `slug`. A `db_get` also gains the `collection` and `doc_id` of its `path`. So a read-back counts (mail a8b56a477942, Dec 28, 2026). A read is never a write.
-- `is_page_call` in `hooks/shared_names.py` says what a page database call is. One kind is a method named `db_<method>` on any MCP server, when the input carries a `slug` or the server is `claude-artifacts`. The other is the desktop's `ArtifactData`. The slug decides, not the server's name, so another server's `db_write` is never one.
+- `is_page_call` in `hooks/shared_names.py` says what a page database call is. One kind is a method named `db_<method>` on any MCP server, when the input carries a `slug` or the server is `claude-artifacts`. The other is the desktop's `ArtifactData`. For another server, the `slug` decides, not the server's name. So another server's `db_write` with no `slug` is never a page database call.
 - Rule `page-call-unread` refuses a page database call that has an unknown method or an input that the checks cannot read. `page_call_problem` in `lint/_transcript.py` holds the shapes. It never refuses a known read or a call outside the family.
 - Old transcripts are read, never refused: the Stop readers call the translator and never `page_call_problem`.
 
@@ -16,7 +16,7 @@ Part 1 of the design was a pattern in the hook settings. `settings.json` keeps e
 
 Reason: a pattern in a PreToolUse matcher makes the desktop app show the start-session card, even in Bypass mode and even when the pattern does not match that tool (decision `start-session-not-pretooluse`, owner test, 18:30 CST Dec 3, 2026). `test_every_pretooluse_matcher_is_a_plain_name_list` holds that line.
 
-What covers the gap: a page write by a name that the settings do not list starts no check before the call. The Stop then refuses once, names the tool, and says the same write is owed again through `db_write` (rule `page-call-unlisted`, `lint/report_guard.py`). It reads the rewrite after a refusal too, and a session that only peers write to. A second send of the same documents by a listed name clears it. Add the name to `PAGE_HOOK_TOOLS` and to the settings to have it judged before the call.
+What covers the gap: a page write by a name that the settings do not list starts no check before the call. The Stop then refuses once, names the tool, and says the same write is owed again through `db_write` (rule `page-call-unlisted`, `lint/report_guard.py`). After a refusal, it also reads the calls made in the rewrite. It also checks a session that no owner typed in, such as a lane that only peers write to. A second send of the same documents by a listed name clears it. Add the name to `PAGE_HOOK_TOOLS` and to the settings to have it judged before the call.
 
 ## Mistake and harm
 

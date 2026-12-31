@@ -8,7 +8,7 @@
 - The ship tool runs on the Mac today (decision `ios-ship-is-one-shared-tool`, one shared ship tool).
 - When to install after a merge is not part of this ruling. It waits on the owner.
 
-Why: the owner gave no reason. Beside it, Degen's work moves to cloud sessions, and the Mac keeps only a holdover (Degen spec `cloud-move`, a draft). For the Mac-first ruling: at 2026-10-22 08:11 CDT every TestFlight build on the team expired at once, for a cause still unknown; a Mac install does not depend on TestFlight. Unmeasured: TestFlight's delay to the phone, and whether iOS accepts the box's certificate for a box-served install.
+Why: the owner gave no reason. Also, Degen's work moves to cloud sessions, and the Mac keeps only a holdover (Degen spec `cloud-move`, a draft). For the Mac-first ruling: at 2026-10-22 08:11 CDT every TestFlight build on the team expired at once, for a cause still unknown; a Mac install does not depend on TestFlight. Unmeasured: TestFlight's delay to the phone, and whether iOS accepts the box's certificate for a box-served install.
 
 Protected by the `ship path` item of `lint/compliance_probes.py ios`. It goes red when a repo's `phone` or `testflight` target does not call `ios-ship`. No check reads the box-served path yet.
 

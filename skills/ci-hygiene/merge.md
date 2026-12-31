@@ -97,7 +97,7 @@ newest finished run is red. The red becomes the top lane. Its first act is a rer
 stays red, revert the merge or fix it (ruling `own-1015-a-rerun-first`, owner, 13:30 CST Dec 6, 2026). A revert PR is an
 ordinary lane PR, with no flag on a known red (decision `no-merge-onto-red-main`). The merge tool prints main's red
 checks and failing tests on each merge. A main that reads UNKNOWN still refuses. `--base-red-ok "<reason>"` lifts an
-unknown read, never a known red. A revert merged with its tree proven reads main green, so the red line stops (owner
+unknown read, never a known red. A revert merged with its tree proven reads main green. So the merge tool stops printing its red line (owner
 ruling `own-823-b-revert-merge-lifts-red`, 2026-11-14 15:04 CST).
 
 ## Per-lane flow
@@ -198,7 +198,7 @@ nothing. Blame A. (At 17:10 CST on Nov 8 two searches printed together, and lane
 - A job that ends at GitHub's 360-minute limit with no red CI step has a loop that the hang stop does not stop: fix the
   loop or split the job. That is not a reason to drop the lane.
 - A lane that is red on form (record format, version bump, lint) is dropped like any red lane.
-- A lint red that `bin/ste-changed` passes, while it blames an old `ste-lint` pin, is not a strike (decision
+- A red CI lint is not a strike when `bin/ste-changed` passes the change and also reports an old `ste-lint` pin (decision
   `action-pins-follow-sessions`). The session moves that pin to `@stable` in a lane of its own, with no question. That
   lane's reviewer checks only that it changes nothing but pin lines, to `@stable`, and the `ref-pin` line of
   `.github/zizmor.yml` (`SKILL.md`, step 7).
@@ -213,7 +213,7 @@ only reason. A line that also says the log was edited needs the full review. A l
 follows the ledger's `lane round n`.
 
 The session that builds the batch names each conflicting PR to its lane and picks nothing per PR, so no coordinator pick
-is needed. The owner's ruling holds the route after a PASS fix verifier (record `pr-review-record`, The review a changed
+is needed. After a PASS fix verifier, the owner's ruling sets what the lane does next (record `pr-review-record`, The review a changed
 head owes). On a log with no Fix check line, the ledger and `--fix-check` take one fix verifier too. A passing one ends
 review, so an older head owes no full review. Each named lane does these acts in its own checkout:
 

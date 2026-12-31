@@ -173,7 +173,7 @@ Reader: step `judge-limits-drawn-down-to-measure`, through `lint/guard_log_repor
 
 Cost: one appended guard.log line per judge call (`hooks/test_decision_watch.py`, case `case_judge_call_line_per_call_after_the_verdict`). Two lines for a refused call (`hooks/test_call_judge.py`, test `test_a_refused_page_write_adds_the_guard_log_line_and_no_other_file`). No new file, process or timer. The 107a words name the test change: about ten tests change what they pin.
 
-Deleted note: `sendmessage-wording-judge-unrun` leaves `docs/debts/notes.md`. Ruling 107a answers its question in form. Each SendMessage wording call writes its judge-call line with the call's real duration and outcome (`hooks/sendmessage_state.py`, `log_as`), so a logged call can show whether it answered inside its limit. No such line is logged yet, and the note's 30 s limit no longer applies.
+Deleted note: `sendmessage-wording-judge-unrun` leaves `docs/debts/notes.md`. Ruling 107a gives the means to answer the note's question. No data answers it yet. Each SendMessage wording call writes its judge-call line with the call's real duration and outcome (`hooks/sendmessage_state.py`, `log_as`), so a logged call can show whether it answered inside its limit. No such line is logged yet, and the note's 30 s limit no longer applies.
 
 Window: a session started before the 600 s settings landed may hold an older, shorter kill until it reloads settings. No
 merge waits on the hook-changes-live step (PR 4310). Ruling 64c (owner, 2026-12-03 09:47 CST, decision `guard-hooks-fail-closed`)

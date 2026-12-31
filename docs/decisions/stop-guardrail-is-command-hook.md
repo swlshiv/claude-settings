@@ -20,7 +20,7 @@ Dec 22, 2026, ruling `own-delete-decision-watch`: "Delete it"). A direct run of 
   the new file's text, and the chat text. An outbound `SendMessage` or `Task` can enrich the evidence once
   a real change triggered the call. It cannot trigger the call by itself, because being told to do
   something is not the act the hook exists to catch. Doing it is.
-- **Criteria.** Additive or consistent is ALLOW. Silently changed, weakened, removed, or reversed with no
+- **Criteria.** Additive or consistent is ALLOW. A change, weakening, removal or reversal with no
   visible approval is FLAG.
 - **The keyword net is triage, not a verdict.** A false positive costs one model call. A false negative
   skips judgment, the worse of the two. So the net stays broad. It decides whether to ask, never what the

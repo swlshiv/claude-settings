@@ -24,7 +24,7 @@ A model judge of a cited pick is not part of this rule. It would cost one model 
 
 ## The mistake and the harm
 
-Coordinator picks went out with no look at the rulings (2026-11-12 CST). A mailbox default was held against an owner page item and a plan rule. Plan rule R22 point 3 (in `docs/plans/restart-plan.md`) was cited for something it does not say. A route was offered against a roadmap step. The roadmap step `past-ruling-on-send` (dropped) records a related send with a standing ruling unread.
+Coordinator picks went out with no look at the rulings (2026-11-12 CST). A coordinator kept a mailbox default on hold. This went against an owner page item and a plan rule. Plan rule R22 point 3 (in `docs/plans/restart-plan.md`) was cited for something it does not say. A route was offered against a roadmap step. The roadmap step `past-ruling-on-send` (dropped) records a related send with a standing ruling unread.
 
 The harm: a lane builds to the wrong pick, the work is redone, and the owner is asked the same thing twice.
 

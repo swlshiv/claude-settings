@@ -26,7 +26,7 @@ The session stall watch reports and never stops. Decision `hang-stop` covers a s
   order ends the job (owner ruling, 2026-10-18). The shell gives the watcher the pid of `&`; in sh,
   bash and zsh a `( )` subshell runs in a forked copy of the shell. The report reads the process table only
   and never scans the command text. A parent dies before it can start another child. A job with no child
-  (builtins only) lists its own pid. The table lists the same processes. Two limits: an orphan (`(sleep N &); sleep N`) is adopted by
+  (builtins only) lists its own pid. The process table in the STALL report lists the same processes as the STALL line. Two limits: an orphan (`(sleep N &); sleep N`) is adopted by
   init and not listed, and a TERM trap that returns respawns a loop body (SIGKILL ends it).
 - A planned pause is quiet by design, so the job's quiet limit grows by the length of the pause. The grown limit covers the whole job, not only the pause: a later silent stretch in the same job also gets the grown limit. The pause is the one `sleep` with a
   command after it, anywhere in the background command: the one pause that the `waiter` guard allows
@@ -81,7 +81,7 @@ The session stall watch reports and never stops. Decision `hang-stop` covers a s
   per `GUARD_HEARTBEAT` seconds (default 60) of quiet, read at checkpoints between cases. It starts no
   thread, timer or process. `hooks/test_guard_beat.py` (`BeatCost`) pins the cost.
 - A job that sends that line to a log it names is still writing, so it is no stall (owner ruling,
-  2026-10-26: the watcher reads named logs, in place of the rule that it does not change). Reason:
+  2026-10-26: the watcher reads named logs. This replaced the rule that the watcher does not change). Reason:
   `merge.py ... > LOG 2>&1` was reported stalled while it worked, and a false STALL teaches the reader to
   scroll past a real one (guard-that-cries-wolf-is-spent). The hook reads the logs from the command itself
   (`named_logs`): the target of `> F`, `>> F`, `&> F`, `>& F`, each `tee` file, and `--log F`. shlex reads

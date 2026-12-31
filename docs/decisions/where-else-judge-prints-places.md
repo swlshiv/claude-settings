@@ -20,7 +20,7 @@ It is not a second judge. It sits in `merge/merge_prose_judge.py` beside the pro
 
 - One line per place the model names, at most 10, then one count line. Each says "candidate, not a finding" and that model verdicts vary run to run. A `section` the model gives as a string of digits prints like a number.
 - A model failure prints one `where-else UNKNOWN` line naming its bucket: timed out, model error or no readable verdict. It never reads as clear (read merge/merge_prose_judge.py where_else_run).
-- The plan prints its own UNKNOWN line and makes no call in three cases: the changed files could not be read, the base could not be read, or a diff read failed (a `git diff` of the records, or any other error, which names its exception type) (read merge/merge_prose_judge.py where_else_plan).
+- The plan prints its own UNKNOWN line and makes no call in three cases. First, the changed files could not be read. Second, the base could not be read. Third, any other error happened, such as a failed `git diff` of the records; this line names the exception type (read merge/merge_prose_judge.py where_else_plan).
 - The printed `path` of a place is not capped. Only the `why` is cut, to 200 characters.
 - The prompt says that other repos are not attached and unread. A place in another repo stays unknown until a repo is attached.
 - The prompt carries the guard section files, each with its first line. The model can name a section number only from there (read merge/merge_prose_judge.py where_else_evidence). The folder is the one the guard runner names, read by `section_dir` in `lint/rule_audit.py`.

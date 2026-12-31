@@ -80,7 +80,7 @@ Decision `repo-kind-and-caution`: each caution level in `lint/layout.json` print
 
 ## Outcome
 
-Two outcomes are protected. The owner is not told a stance that is not his, and no work is held back for it: the stance line and the check above protect that. No secret reaches a public repo: the waiting-page export's scan protects that (decision `waiting-data-in-repo`). It covers that export only, and it reads shapes, not meaning, so a secret can pass. Its Known limits name the gaps.
+Two outcomes are protected. The owner is not told a stance that is not his, and no work is held back for it: the stance line and the check above protect that. No secret reaches a public repo: the waiting-page export's scan protects that (decision `waiting-data-in-repo`). It covers that export only, and it reads shapes, not meaning, so a secret can pass. The Known limits section of decision `waiting-data-in-repo` names the gaps of that scan.
 
 Kind: process
 Home: lint/layout.json

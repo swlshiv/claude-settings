@@ -13,7 +13,7 @@ The answered-source check, in the Stop hook `lint/report_guard.py` (rule `answer
 - An adjective in a condition: a condition word in the clause, a determiner before the word and a noun after it ("when an answered page item").
 - A modal clause that proposes a condition: a modal, then when, whenever, once, after, if or until, then the word ("the goal should end once the items are answered"). A modal with no such word is a hedged claim and blocks ("it may be answered already").
 - A claim about a claim: "a claim that" before the word, with no owner, user, Shivam, he, she or they after "that".
-- The writer's own act: "I" or "we", at most one adverb, then the word; or "and" before the word in a clause that a first-person word opens, with no person after that word ("I sent my comments and answered its four questions"). An object follows the word and names no person. "I believe the user answered them" and "I wrote the brief and Shivam answered all four" block.
+- The writer's own act: "I" or "we", at most one adverb, then the word; or "and" before the word in a clause that a first-person word opens, with no person after that word ("I sent my comments and answered its four questions"). Both forms need an object after the word, and that object must not name a person. "I believe the user answered them" and "I wrote the brief and Shivam answered all four" block.
 
 **Lane choices, process-only.** A source inside an inline code span counts. "Not yet answered" is exempt. "and/or" is no repo path. A double-quoted phrase is not a source: a quoted label such as "Departs from" would cite any line.
 

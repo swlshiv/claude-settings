@@ -47,7 +47,7 @@ after round 1 gets a second design read (decision `design-agents`).
    covers the whole check, hold that act's answer as `saves.md` does, picture the screen while it waits, and press another act on it.
    Then the line is pass or fail by what that showed, and names the picture. It is `unknown`, with the reason, when the answer cannot be held.
    It is never `no test`.
-   A press that waits for any other reason fails it.
+   A press that waits for any other reason fails both `ux-act-shows-at-once` and `ux-wait-has-reason`.
    For each changed save, write one saves line per rule named here: pass or fail with the test's name, `no test`, `n/a` with
    the reason when the rule does not apply, or `unknown` with the reason when nothing could judge it. Any other change skips this part, a text-only one too.
 2. **Spawn two blind reviewers.** Each brief names only the changed pages, routes and

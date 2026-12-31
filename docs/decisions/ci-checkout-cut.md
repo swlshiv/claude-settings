@@ -33,7 +33,7 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 - `checks-11`: `find_time_pinned.py` reads `origin/$BASE_REF`.
 - `checks-13`: `lint/test_touched_tests.py` `git_blob` reads old commits' blobs with `git show`, and skips a case when the commit is missing.
 - `checks-14`: `lint/test_compliance_probes.py` `test_this_repo_is_in_shape` reads the record branch of the checkout through `compliance_probes.waiting_copy`. With the branch absent, as at the default depth, the case passes without judging the waiting copy.
-- `checks-2` and `checks-8` keep `fetch-depth: 0` though no reader is known in either half left behind, because the split test wants both halves set up alike; this is a known departure from this rule.
+- `checks-2` and `checks-8` are the first halves left after a split, and no reader is known in either one. They still keep `fetch-depth: 0`, because the split test wants both halves set up alike. This is a known departure from this rule.
 - `checks-debt-retire`: `git archive` and `check_debt_retire.py` read `origin/$BASE_REF` and the PR head.
 - `mutation-report`: the action diffs the PR base.
 - `stable.yml` move job: `actions/stable-mover/run.sh` tests ancestry between the head, stable and main.
@@ -46,7 +46,7 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 
 With `filter: blob:none` every commit, branch and folder listing is there, and git fetches an old file's contents only when a step reads them. `tree:0` is not used, since it fetches old folder listings one by one.
 
-- `git archive`, `git diff` and `git worktree add` fetch all the files they miss in one request. So no step batches by hand. `git archive` of old commits made one fetch each on git 2.43.0; the count on the runner's git is unmeasured.
+- `git archive`, `git diff` and `git worktree add` fetch all the files they miss in one request. So no step batches by hand. On git 2.43.0, each `git archive` of an old commit made only one fetch. The count on the runner's git is unmeasured.
 - A command that walks history and reads file contents fetches many times: a loop of `git show` or `git cat-file`, `git blame`, `git log -p`. On a 6-commit fixture, git 2.43.0, `blame` and `log -p` made 5 fetches each.
 - Base readers, on a failed read: the debt retire check (`close_retire`) is unknown, and falls back to the fork point only when the base tip lacks the debt file. `base_strings` in `lint/check_copied_lists.py` returns no lists: that can only add a refusal, never a pass; its CI step runs in `checks-9`, which keeps the full fetch. `listed_long_files` in `lint/check_red_run.py` judges no file on a failed read; its CI steps run in `checks`, which keeps the full fetch.
 - The token is gone after checkout. The repo is public, so a fetch works without it. On a rate limit or an outage git exits non-zero, and the step must go red or unknown, never pass. Checkout's retry does not cover it: rerun the job, and if it repeats, the job goes back to the full fetch.

@@ -26,7 +26,7 @@ Each mark says how his words reached the record. TYPED means typed by him to the
 
 The goal rests on the R3 answers, the Nov 23 10:49 words, the Dec 2 10:27 words, the Dec 4 11:46 words, and the rows under Rulings.
 
-Paraphrase, not his words. The compaction-settings lane's record says the goal is "no time cap", which follows once hang detection exists (its precompact-handoff decision, audit hold cap item). Roadmap step `no-time-caps-one-home` and step `idle-lane-hold-ends-on-event` both say "no time caps anywhere" was that lane's paraphrase, not his words. Step `no-time-caps-one-home` also says the 16:26 and 16:34 wording was the lane's paraphrase, and step `idle-lane-hold-ends-on-event` says "no new time limit" was too. The 16:34 sentence that his words name is under Rulings. This record quotes no paraphrase as his words.
+Paraphrase, not his words. The compaction-settings lane's record says the goal is "no time cap", which follows once hang detection exists (its precompact-handoff decision, audit hold cap item). Roadmap step `no-time-caps-one-home` and step `idle-lane-hold-ends-on-event` both say "no time caps anywhere" was that lane's paraphrase, not his words. Step `no-time-caps-one-home` also says the 16:26 and 16:34 wording was the lane's paraphrase, and step `idle-lane-hold-ends-on-event` says "no new time limit" was too. Both steps also say that one 16:34 sentence is his words. That sentence is under Rulings. This record quotes no paraphrase as his words.
 
 ## Rulings the table rests on
 
