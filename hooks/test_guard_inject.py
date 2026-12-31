@@ -1872,6 +1872,24 @@ def refused_problems(c, tool, typed, dead, closest):
                  "%s: want one fetch of the record branch before the refusal, got %r" % (tool, found))
 
 
+# Real names of two decisions and one rule, which a brief may cite on a Ruling line, and the files that hold them.
+RECORD_NAMES = ("no-merge-onto-red-main", "test-practices", "parallelism-keep-going")
+RECORD_FILES = {
+    "docs/decisions/no-merge-onto-red-main.md": "# No merge onto a red main\n",
+    "docs/decisions/test-practices.md": "# Test practices\n",
+    "CLAUDE.md": "- Keep going.<!-- rule:parallelism-keep-going -->\n",
+}
+
+
+def record_files(c):
+    """Write RECORD_FILES into this case's checkout."""
+    for path, text in RECORD_FILES.items():
+        full = os.path.join(c.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+
 def passed_problems(hook, where):
     reason = hook.get("permissionDecisionReason", "")
     return expect(not denied(hook), "%s: refused: %r" % (where, reason[:300]))
@@ -1885,7 +1903,8 @@ def fill_of_a_dead_step_name_is_refused_with_the_closest_slug():
     for tool, typed in (("Agent", "Round 1 of 3\nStep: prune-the-fed\nDo the pruning task."),
                         ("Task", "Step: `prune-the-fed`.\nDo the pruning task."),
                         ("create_session", "Step: prune-the-fed\nDo the pruning task."),
-                        ("Agent", "Step: prune-the-fed\nPR: 7\nCheck the pruning change.")):
+                        ("Agent", "Step: prune-the-fed\nPR: 7\nCheck the pruning change."),
+                        ("Agent", "Grep for `<!--` and the `~~~` mark, don't stop.\nStep: prune-the-fed")):
         with Case() as c:
             fill_case(c)
             record_origin(c)
@@ -1897,21 +1916,25 @@ def fill_of_a_dead_step_name_is_refused_with_the_closest_slug():
 @case
 def fill_of_a_dead_ruling_id_is_refused_with_the_closest_id():
     """D2. A whole Ruling line whose id no ruling store holds is refused with the closest real id. An id the record
-    branch or main holds, open or closed, by id or alias, passes, and so does one whose file cannot be read."""
+    branch or main holds, open or closed, by id or alias, passes, and so does one whose file cannot be read, and the
+    name of a decision or a rule."""
     problems = []
     for tool in ("Agent", "Task", "create_session"):
         with Case() as c:
             fill_case(c)
             record_origin(c)
+            record_files(c)
             problems += refused_problems(c, tool, "Ruling: r-slugg\nDo the pruning task.", "r-slugg", "r-slug")
     rulings = {"r-slug": fixture.entry("r-slug"), "r-old": fixture.entry("r-old", status="closed"),
                "r-named": fixture.entry("r-named", aliases=["r-alias"]), "r-broken": "not json {"}
-    for rid in ("r-slug", "r-old", "r-alias", "r-broken", "r-on-main"):
+    for rid in ("r-slug", "r-old", "r-alias", "r-broken", "r-on-main") + RECORD_NAMES:
         with Case() as c:
             fill_case(c, rulings)
             record_origin(c)
+            record_files(c)
             fixture.point_ref(c.repo, fixture.MAIN_REF,
-                              fixture.ruling_files({"r-on-main": fixture.entry("r-on-main")}), c.folder)
+                              dict(RECORD_FILES, **fixture.ruling_files({"r-on-main": fixture.entry("r-on-main")})),
+                              c.folder)
             hook, _, _ = guard_run(c, start_call(c, "Agent", "Ruling: %s\nDo the pruning task." % rid))
             problems += passed_problems(hook, "ruling " + rid)
     return problems
@@ -1919,36 +1942,46 @@ def fill_of_a_dead_ruling_id_is_refused_with_the_closest_id():
 
 @case
 def fill_of_a_name_the_fetch_brings_passes():
-    """D3. A step or a ruling that only the origin's record branch holds yet: the guard fetches it once and the start
-    passes."""
+    """D3. A step or a ruling that only the origin's record branch holds yet: the start passes, after one fetch. In a
+    single-branch clone, whose fetch moves no origin/roadmap, it passes too."""
     problems = []
     for typed in ("Step: %s\nSweep the yard." % NEW_SLUG, "Ruling: r-new\nSweep the yard."):
-        with Case() as c:
-            fill_case(c)
-            files = step_files()
-            files["roadmap/data/steps/%s.json" % NEW_SLUG] = json.dumps({"title": "Sweep", "status": "ready"})
-            files.update(fixture.ruling_files({"r-new": fixture.entry("r-new")}))
-            fixture.point_ref(c.repo, "refs/heads/newer-record", files, c.folder)
-            record_origin(c, tip="refs/heads/newer-record")
-            log = os.path.join(c.folder, "procs.txt")
-            hook, _, _ = guard_run(c, start_call(c, "Agent", typed), spawn_spy(log))
-            where = typed.splitlines()[0]
-            problems += passed_problems(hook, where)
-            problems += expect(len(fetches(log)) == 1, "%s: want one fetch, got %r" % (where, fetches(log)))
+        for single in (False, True):
+            with Case() as c:
+                fill_case(c)
+                files = step_files()
+                files["roadmap/data/steps/%s.json" % NEW_SLUG] = json.dumps({"title": "Sweep", "status": "ready"})
+                files.update(fixture.ruling_files({"r-new": fixture.entry("r-new")}))
+                fixture.point_ref(c.repo, "refs/heads/newer-record", files, c.folder)
+                record_origin(c, tip="refs/heads/newer-record")
+                if single:
+                    c.git("config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main")
+                log = os.path.join(c.folder, "procs.txt")
+                hook, _, _ = guard_run(c, start_call(c, "Agent", typed), spawn_spy(log))
+                where = typed.splitlines()[0] + (" (single-branch clone)" if single else "")
+                problems += passed_problems(hook, where)
+                if not single:
+                    problems += expect(len(fetches(log)) == 1, "%s: want one fetch, got %r" % (where, fetches(log)))
     return problems
 
 
 @case
 def fill_of_an_unknown_or_unjudged_name_refuses_nothing():
-    """D4, D5. Control: a fetch that fails, a repo with no record branch, `Step: none`, a create_session on another
-    repo, and a dead name in prose, a quote or a fence all pass."""
+    """D4, D5. A fetch that fails, a repo with no record branch (which starts no fetch), `Step: none`, a numbered plan
+    line, a start on another repo, and a dead name in prose, a quote, a fence, an indented code block or an HTML
+    comment all pass."""
     dead = "Step: no-such-step\nRuling: r-nowhere\nDo the pruning task."
     quiet = ("Step: none\nDo the pruning task, unlike Step: no-such-step or Ruling: r-nowhere of last week.\n"
              "> Step: no-such-step\n> Ruling: r-nowhere\n\"Ruling: r-nowhere\" was quoted to me.\n"
              "```\nStep: no-such-step\nRuling: r-nowhere\ndon't /* sweep\n```")
     problems = []
     for where, typed in (("fetch fails", dead), ("no record branch", dead), ("another repo", dead),
-                         ("prose, quote and fence", quiet)):
+                         ("prose, quote and fence", quiet),
+                         ("tilde fence", "The old brief:\n~~~\n" + dead + "\n~~~\nDo the pruning task."),
+                         ("indented code", "The old brief:\n\n    Step: no-such-step\n    Ruling: r-nowhere\n\n"
+                                           "Do the pruning task."),
+                         ("HTML comment", "<!--\nStep: no-such-step\nRuling: r-nowhere\n-->\nDo the pruning task."),
+                         ("numbered plan", "Plan:\nStep: 1\nRead the feed.\nStep: 2a\nPrune it.")):
         with Case() as c:
             fill_case(c)
             if where == "no record branch":
@@ -1960,8 +1993,34 @@ def fill_of_an_unknown_or_unjudged_name_refuses_nothing():
             payload = start_call(c, tool, typed)
             if where == "another repo":
                 payload["tool_input"]["source_url"] = "https://github.com/octo/other"
-            hook, _, _ = guard_run(c, payload)
+            log = os.path.join(c.folder, "procs.txt")
+            hook, _, _ = guard_run(c, payload, spawn_spy(log))
             problems += passed_problems(hook, where)
+            if where == "no record branch":
+                problems += expect(not fetches(log), "%s: fetched: %r" % (where, fetches(log)))
+    return problems + other_repo_brief_problems()
+
+
+def other_repo_brief_problems():
+    """An Agent or Task brief whose `Repo:` line and checkout path name another repo passes with that repo's step; one
+    whose `Repo:` line names this repo is still judged."""
+    problems = []
+    for tool in ("Agent", "Task"):
+        with Case() as c:
+            fill_case(c)
+            record_origin(c)
+            other = os.path.join(c.folder, "other")
+            subprocess.run(["git", "init", "-q", other], check=True, capture_output=True)
+            subprocess.run(["git", "-C", other, "remote", "add", "origin", "https://github.com/octo/other.git"],
+                           check=True, capture_output=True)
+            typed = "Repo: octo/other\nCheckout: %s\nStep: other-repo-step\nDo the pruning task." % other
+            hook, _, _ = guard_run(c, start_call(c, tool, typed))
+            problems += passed_problems(hook, tool + " for another repo")
+    with Case() as c:
+        fill_case(c)
+        record_origin(c)
+        typed = "Repo: %s\nStep: prune-the-fed\nDo the pruning task." % LANE_REPO
+        problems += refused_problems(c, "Agent", typed, "prune-the-fed", STEP_SLUG)
     return problems
 
 
