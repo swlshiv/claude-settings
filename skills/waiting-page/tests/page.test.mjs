@@ -6440,7 +6440,7 @@ const STACK6 = [1, 2, 3, 4, 5, 6].map((n) => itemFor("a comment", n));
 const newestButtons = (page) => page.evaluate(() => {
   const box = window.__scroller().getBoundingClientRect(), rec = document.querySelector("#sentIn > .sent-one:last-child");
   const one = (el) => { const r = el ? el.getBoundingClientRect() : null; return r ? { top: r.top, bottom: r.bottom, h: r.height, inBox: r.top >= box.top - 0.5 && r.bottom <= box.bottom + 0.5 } : null; };
-  return { undo: one(rec && rec.querySelector(".btn.undo")), close: one(rec && rec.querySelector(".btn.quiet")) };
+  return { undo: one(rec && rec.querySelector(".btn.undo")), close: one(rec && rec.querySelector("[id^=\"sentClose\"]")) };
 });
 // The line sits in its own row above the scrolling part, so no receipt's words can lie under it at any scroll stop. The newest receipt has three
 // shapes: three or five comment receipts, or three with the newest a screen tall, so the scrolling part scrolls past it.
