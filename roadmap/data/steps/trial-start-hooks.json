@@ -1,0 +1,16 @@
+{
+ "id": "trial-start-hooks",
+ "title": "Verdict on the warn row start-hooks",
+ "status": "blocked",
+ "wait": {
+  "who": "owner"
+ },
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "A warning-only check row landed with no step, so nobody would ask for its verdict.",
+ "source": "child-repo-pass lane, mail 7308314498a1, 03:57 CST Dec 31; claude-settings PR 6202 names it",
+ "note": "Waits on the owner's verdict after trial numbers. Known false gap: docs/notes/start-hooks-false-gap.md.",
+ "updatedAt": "2026-12-31T03:57:00-06:00"
+}
