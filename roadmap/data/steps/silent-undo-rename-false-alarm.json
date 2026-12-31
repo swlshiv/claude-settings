@@ -1,13 +1,13 @@
 {
  "id": "silent-undo-rename-false-alarm",
  "title": "A renamed record with a code span in a quote passes the silent-undo check",
- "status": "doing",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "owner": "triage",
  "blockedBy": [],
  "why": "The merge tool refuses job-cost-reporting PR 227, a pure rename of 378 records, and no override lifts it.",
  "source": "mail a25843004d32, job-cost-reporting triage, 02:10 CST Dec 31",
- "note": "Go: his 16:52 CST Dec 30 ruling (card 1458, plumbing gaps). Sender's cause, unchecked: lost_quotes reads renames as deletes, and a quote that spans a code span never matches.",
- "updatedAt": "2026-12-31T02:12:00-06:00"
+ "note": "Go: his 16:52 CST Dec 30 ruling (card 1458, plumbing gaps). Sender's cause, unchecked: lost_quotes reads renames as deletes, and a quote that spans a code span never matches. Done check green on main: #6208.",
+ "updatedAt": "2026-12-31T03:20:27-06:00"
 }
