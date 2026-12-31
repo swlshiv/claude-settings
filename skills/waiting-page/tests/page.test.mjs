@@ -20468,7 +20468,7 @@ for (const [name, sessions] of [["GitHub fails", 500], ["GitHub answers with an 
     const said = await textOf(page, "#svWip");
     assert.equal(await page.locator("#svWip details.live > summary .rg.unk").count(), 1, "the closed Live work row shows no not-read ring for the unread sessions");
     assert.equal(sessionWords(said).length, 1, "the tab does not word the unread sessions one way: " + said);
-    assert.equal(await retries(page, "#svWip"), 1, "Work in progress does not say once to open the tab again: " + said);
+    assert.equal(await retries(page, "#svWip"), 0, "Work in progress asks to open the tab again for sessions the Worker cannot read yet: " + said);
     assert.equal(await retries(page, "#svLanded"), 0, "Recently landed asks to retry though its read held");
     assert.doesNotMatch(said, /No thread is open|no session has reported|\b0 working/i, "a failed sessions read reads as zero");
     assert.match(said, /Live pull amber/, "the open pulls did not stay live");
