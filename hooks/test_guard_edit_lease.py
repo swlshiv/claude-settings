@@ -172,14 +172,16 @@ class World:
             os.chmod(path, 0o755)
         return folder
 
-    def take(self, session, name):
-        """The session takes `name`: the guard sees its shell call, then the real lease command runs in its clone."""
-        said = self.bash(session, "~/.claude/bin/lease take " + name)
-        child = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
-        child.update({"CLAUDE_CODE_SESSION_ID": session, "CLAUDE_CONFIG_DIR": self.config})
-        subprocess.run([sys.executable, os.path.join(HERE, "lease.py"), "take", name], cwd=self.clone(session),
-                       env=child, capture_output=True, text=True, check=True, timeout=HANG_S)
+    def lease_call(self, session, *args):
+        """The session runs a lease command: the guard sees its shell call, then the real command runs in its clone."""
+        said = self.bash(session, "~/.claude/bin/lease " + " ".join(args))
+        done = run_lease(self, session, *args)
+        if done.returncode != 0:
+            raise AssertionError("lease %s failed: %s%s" % (" ".join(args), done.stdout, done.stderr))
         return said
+
+    def take(self, session, name):
+        return self.lease_call(session, "take", name)
 
     def payload(self, session, tool, tool_input, cwd=None, agent=None, transcript=None):
         """The PreToolUse payload of one call of `session`, made by its agent `agent` when given."""
@@ -266,12 +268,28 @@ def run_lease(world, session, *args, env=None):
                           capture_output=True, text=True, timeout=HANG_S)
 
 
-def plant_by_code(world, name, holder, topic="topic-of-x"):
-    """A live step lease that code took for lane/work-a: `by: code`, with no topic when `topic` is None."""
-    lines = lease_fixture.step_text(name, holder, topic or "", 60, files=[], branch="lane/work-a").split("\n")
-    if topic is None:
-        lines = [line for line in lines if not line.startswith("topic:")]
-    lease_fixture.plant(world.bares["claude-settings"], name, "\n".join(lines + ["by: code"]))
+def plant_by_code(world, name, holder, topic="topic-of-x", branch="lane/work-a", by_code=True):
+    """A live step lease that code took (`by: code`; `by_code` False for one taken by hand), with no topic when `topic`
+    is None and no branch line when `branch` is None."""
+    lines = lease_fixture.step_text(name, holder, topic or "", 60, files=[], branch=branch).split("\n")
+    dropped = tuple(key + ":" for key, value in (("topic", topic), ("branch", branch)) if value is None)
+    lines = [line for line in lines if not line.startswith(dropped)] if dropped else lines
+    lease_fixture.plant(world.bares["claude-settings"], name, "\n".join(lines + (["by: code"] if by_code else [])))
+
+
+def released(world, name):
+    return lease.read(world.seed(), "origin", name).released
+
+
+def later_call(world, session, kind, **kwargs):
+    """One later call of the session: an edit of a file, an agent spawn, or a commit with a shell edit."""
+    if kind == "edit":
+        return world.edit(session, "b.py", **kwargs)
+    if kind == "spawn":
+        return world.guard(session, "Agent", {"subagent_type": "Explore", "prompt": "Read a.py.", "description": "read",
+                                              "model": "sonnet"}, **kwargs)
+    write(os.path.join(world.clone(session), "c.py"), "# by sed\n")
+    return world.bash(session, "git commit -am work", **kwargs)
 
 
 class EditLeaseCase(unittest.TestCase):
@@ -657,26 +675,27 @@ class AutoTakeTest(EditLeaseCase):
                 self.assertNotIn("by", fields, "the record still carries a by: code mark")
 
 
-    def test_a_take_of_another_step_gives_back_the_sessions_own_by_code_lease_only(self):
+    def test_a_take_of_another_step_or_a_role_hat_gives_back_the_sessions_own_by_code_lease_only(self):
         reads = {}
-        for by_code in (True, False):
-            with self.subTest(by_code=by_code):
+        for taken, by_code in [(taken, by_code) for taken in ("step-other-work", "coordinator", "triage", "consultant")
+                               for by_code in (True, False)]:
+            with self.subTest(taken=taken, by_code=by_code):
+                step = taken.startswith("step-")   # a hat take does its own git, so only a step take's starts are counted
                 world = World(self)
                 if by_code:
                     plant_by_code(world, "step-work-a", A)
                 else:
                     world.plant("step-work-a", A)
                 plant_by_code(world, "step-bs-work", B)
-                env, starts = ({}, None) if os.name == "nt" else world.counting()  # the shim is a POSIX shell script
-                done = run_lease(world, A, "take", "step-other-work", env=env)
+                env, starts = ({}, None) if os.name == "nt" or not step else world.counting()  # a POSIX shell shim
+                done = run_lease(world, A, "take", taken, env=env)
                 self.assertEqual(done.returncode, 0, "the take failed: " + done.stderr)
                 if starts:
                     lines = starts()
                     reads[by_code] = len(network(lines, ("ls-remote", "fetch")))
                     self.assertEqual(len(network(lines, ("push",))), 1 + by_code,
                                      "a plain take is not one push, plus one for each lease given back: %r" % lines)
-                released = lease.read(world.seed(), "origin", "step-work-a").released
-                self.assertEqual(released, by_code, "the session's earlier step lease is %s"
+                self.assertEqual(released(world, "step-work-a"), by_code, "the session's earlier step lease is %s"
                                  % ("still held" if by_code else "given back, though code did not take it"))
                 self.assertEqual(world.record("step-bs-work").get("holder"), B, "another session's lease was given back")
         if reads:
@@ -744,6 +763,85 @@ class AutoTakeTest(EditLeaseCase):
         self.assert_allowed(world.guard(A, "Agent", {"subagent_type": "Explore", "prompt": "Read a.py.",
                                                      "description": "read", "model": "sonnet"}))
         self.assert_taken(world, "step-work-a", A, "lane/work-a")  # control: the parent's spawn takes it
+
+
+    def test_a_step_lease_given_back_or_lifted_is_not_taken_again_by_the_session_that_held_it(self):
+        # "hand, no call since": no edit between the take and its end, so only the take itself can have told the guard
+        for held, end, later in [(held, end, later) for held in ("hand, no call since", "hand, then edited", "code")
+                                 for end in ("give back", "lift") for later in ("edit", "spawn", "commit")]:
+            with self.subTest(held=held, ended_by=end, later=later):
+                world = World(self)
+                transcript = briefed(world, "work-a", "brief-topic")   # names the step on every branch
+                if held == "code":
+                    self.assert_allowed(world.edit(A, "a.py", transcript=transcript))
+                    self.assert_taken(world, "step-work-a", A, "lane/work-a")
+                else:
+                    self.assert_allowed(world.take(A, "step-work-a"))
+                    if held == "hand, then edited":
+                        self.assert_allowed(world.edit(A, "a.py", transcript=transcript))
+                if end == "give back":
+                    self.assert_allowed(world.lease_call(A, "give", "back", "step-work-a"))
+                else:
+                    done = run_lease(world, B, "lift", "step-work-a")   # the owner: the session's guard sees nothing
+                    self.assertEqual(done.returncode, 0, "the lift failed: " + done.stderr)
+                self.assertTrue(released(world, "step-work-a"), "control: the lease was not released")
+                git(world.clone(A), "checkout", "-q", "-B", "lane/second")
+                self.assert_allowed(later_call(world, A, later, transcript=transcript))
+                self.assertTrue(released(world, "step-work-a"), "the session took again the step lease it had ended")
+                if later == "edit":
+                    git(world.clone(A), "checkout", "-q", "-B", "lane/other-step")
+                    self.assert_allowed(world.edit(A, "c.py"))
+                    self.assert_taken(world, "step-other-step", A, "lane/other-step")  # control: another step is taken
+                    self.assert_allowed(world.edit(B, "a.py", transcript=transcript))
+                    self.assert_taken(world, "step-work-a", B, "lane/work-b")  # control: another session takes it
+
+    def test_after_a_merge_gives_a_by_code_lease_back_the_same_branch_does_not_take_it_again(self):
+        for later in ("edit", "repeat edit", "spawn", "commit"):
+            with self.subTest(later=later):
+                world = World(self)
+                self.assert_allowed(world.edit(A, "a.py"))
+                self.assert_taken(world, "step-work-a", A, "lane/work-a")
+                self.assertEqual(lease.after_merge(world.clone(A), "origin", A, "lane/work-a", lambda: []), [],
+                                 "control: the merge did not update the lease")
+                self.assertTrue(released(world, "step-work-a"), "control: the merge did not give the lease back")
+                said = world.edit(A, "a.py") if later == "repeat edit" else later_call(world, A, later)
+                self.assert_allowed(said)
+                self.assertTrue(released(world, "step-work-a"), "the merged lane's step was taken again")
+
+    def test_a_take_off_a_lane_branch_records_no_branch_until_a_call_on_the_lane_branch(self):
+        for start, later in (("main", "edit"), ("main", "spawn"), ("main", "commit"), ("scratch", "edit")):
+            with self.subTest(taken_on=start, next_call=later):
+                world = World(self)
+                transcript = briefed(world, "brief-step", "brief-topic")
+                git(world.clone(A), "checkout", "-q", *(["main"] if start == "main" else ["-B", start]))
+                self.assert_allowed(world.edit(A, "a.py", transcript=transcript))
+                self.assertIn("step-brief-step", lease_names(world), "control: no step lease was taken")
+                self.assertFalse(world.record("step-brief-step").get("branch"),
+                                 "a branch that is not the lane's is recorded as the lease's branch")
+                git(world.clone(A), "checkout", "-q", "-B", "lane/brief-step")
+                self.assert_allowed(later_call(world, A, later, transcript=transcript))
+                self.assert_taken(world, "step-brief-step", A, "lane/brief-step")
+
+    def test_a_call_on_main_keeps_the_lane_branch_of_a_by_code_lease(self):
+        world = World(self)
+        self.assert_allowed(world.edit(A, "a.py"))
+        self.assert_taken(world, "step-work-a", A, "lane/work-a")
+        git(world.clone(A), "checkout", "-q", "main")
+        self.assert_allowed(world.edit(A, "b.py"))
+        self.assertEqual(world.files("step-work-a"), ["a.py", "b.py"], "control: the edit on main was not recorded")
+        self.assertEqual(world.record("step-work-a").get("branch"), "lane/work-a", "main replaced the lane branch")
+
+    def test_a_merge_of_the_steps_lane_branch_gives_back_a_by_code_lease_with_no_branch(self):
+        for merged, by_code, gone in (("lane/work-a", True, True), ("lane/work-b", True, False),
+                                      ("lane/work-a", False, False)):
+            with self.subTest(merged=merged, by_code=by_code):
+                world = World(self)
+                plant_by_code(world, "step-work-a", A, branch=None, by_code=by_code)
+                self.assertNotIn("branch", world.record("step-work-a"), "control: the record names a branch")
+                self.assertEqual(lease.after_merge(world.clone(A), "origin", A, merged, lambda: []), [],
+                                 "control: the merge did not update the lease")
+                self.assertEqual(released(world, "step-work-a"), gone,
+                                 "the lease is %s" % ("still held" if gone else "given back"))
 
 
 @unittest.skipIf(os.name == "nt", "the gh stand-in is a POSIX shell script")
