@@ -1,0 +1,53 @@
+{
+  "added": "2026-12-31T00:37:00-06:00",
+  "alone": true,
+  "context": "Goal: your Mac stays usable while agents work.\nProblem (goal): your Mac lagged at about 2 load per core, but agent work is only held back at 4, so what should change?\nBased on (read): the brake acts at 4 per core on the Mac and only holds new starts (hooks/limits.json).\nBased on (read): on the Mac only app builds run at low priority; tests and lints run at full speed.\nBased on (ruling): decisions/lanes-run-no-full-ci-job (2026-12-03), may be stale: you then wanted agents to catch cheap mistakes on the Mac, before this lag.\nDeparts from: main slows only app builds and runs the pre-push lint on the Mac \u2014 option a slows agent tests and lints too, option b moves that lint to GitHub.\nWaiting on: your pick; a session builds it.\nWhat actually caused the lag is unmeasured; a reading of the Mac is being asked for.\nAgents' own red and green test proofs stay on the Mac under either option.\nThis is a gap in the tools more than in the briefs.",
+  "home": "decision machine-load-brake",
+  "kind": "decision",
+  "multi": true,
+  "n": 1492,
+  "options": [
+    {
+      "gain": "Your work comes first at any load, with no new limit number.",
+      "how": "They start the same way app builds already do, so your own work goes first.",
+      "id": "low-priority",
+      "key": "a",
+      "label": "Run agent tests and lints at low priority",
+      "lose": "Agent checks run slower while you work, and screen tests stay at full speed for now.",
+      "source": "unmeasured: read the tools; no trial on the Mac shows it cures the lag"
+    },
+    {
+      "gain": "Removes a run of about 5 minutes per agent.",
+      "how": "Agents stop running that lint on your Mac; GitHub runs it on the draft.",
+      "id": "lint-to-github",
+      "key": "b",
+      "label": "Run the pre-push lint only on GitHub",
+      "lose": "A small lint mistake shows after about 18 minutes, not 5.",
+      "source": "measured Dec 12: the lint took about 5 minutes; draft run median 17.8 minutes"
+    }
+  ],
+  "rank": 2,
+  "rankAt": "2026-12-31T00:37:00-06:00",
+  "rankWhy": "Your Mac was lagging when you asked.",
+  "recommended": [
+    "a"
+  ],
+  "ref": "your 00:32 question about Mac lag, from the Mac chat",
+  "repo": "swlshiv/claude-settings",
+  "short": "agent checks vs Mac lag",
+  "shown": [
+    {
+      "id": "low-priority",
+      "key": "a",
+      "label": "Run agent tests and lints at low priority"
+    },
+    {
+      "id": "lint-to-github",
+      "key": "b",
+      "label": "Run the pre-push lint only on GitHub"
+    }
+  ],
+  "status": "open",
+  "title": "What should change so agents' checks stop slowing your Mac? (tick any, or none)",
+  "why": "It needs no new limit and keeps agents' proofs quick."
+}
