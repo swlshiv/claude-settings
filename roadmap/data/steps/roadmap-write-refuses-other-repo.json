@@ -1,0 +1,13 @@
+{
+  "id": "roadmap-write-refuses-other-repo",
+  "title": "The record script refuses a step for a repo that keeps its own record",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Triage filed two Home steps in the claude-settings record, where the Home merge tool cannot see them.",
+  "source": "Triage mistake, 06:44 CST Dec 31 (commits ac2fe797e, ab387af25)",
+  "note": "Refuse roadmap-write add --repo X when X is not this checkout's repo and X has its own roadmap branch.",
+  "updatedAt": "2026-12-31T12:58:58+00:00"
+}
