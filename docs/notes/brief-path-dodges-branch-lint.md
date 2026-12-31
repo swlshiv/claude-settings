@@ -1,0 +1,1 @@
+- brief-path-dodges-branch-lint: `skills/project-ops/scripts/brief_from_step.py` joins `"roadmap/"`, which passes the record-branch lint only because it matches an exact name. Named by a review, not met. Seen: 2026-12-31 x1
