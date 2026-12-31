@@ -65,8 +65,9 @@ Hub to fold.
 - Name the screen in each screenshot: `simctl io <udid> screenshot --display=LCD` for the outer
   screen, `--display=LCD-1` for the inner one. The default screen changes between runs.
 - Close once, and check an outer screenshot shows the app before tests run. Only when it does not,
-  open and close again and check once more. Measured (swlshiv/mailaudit PR 521): a first close made
-  the outer display active 32 of 32 times; a second one stuck in 5 of 24 jobs.
+  open and close again and check once more, then restart the simulator. Measured
+  (swlshiv/mailaudit PR 521): a first close after a boot made the outer display active 32 of 32
+  times; a second one stuck in 5 of 24 jobs, and a restart freed it 2 of 2.
 - UI tests anchor taps and drags on the app's window, not on `app`. With the phone open, `app`
   coordinates land on the dark outer screen.
 - `hinge` uses private Apple APIs, so an Xcode update can break it. Then the owner folds by hand:
