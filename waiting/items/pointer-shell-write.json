@@ -1,6 +1,7 @@
 {
   "added": "2026-12-31T00:18:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T06:19:00Z",
   "context": "Goal: no session changes the settings every other session is running on.\nProblem (rule): should the lock that stops the edit tool also stop a script writing the same file, given that building it needs your go?\nBased on (notes): on Dec 31 a session was refused an edit, then wrote the file with a script and undid it at once.\nBased on (notes): the fix was written in November and closed only as old, with no record that anyone rejected it.\nDeparts from: main lets script writes into that folder pass \u2014 they would be refused like normal edits.\nWaiting on: your pick; nothing stopped.\nThis is the narrow lock on one folder. A wider lock on every refused file is not proposed.\nThe fix needs rebuilding on today's guard: it was 81 new lines in 5 files.",
   "home": "step pointer-checkout-edit",
   "kind": "decision",
@@ -30,6 +31,7 @@
   "rankWhy": "It guards the folder every session runs from, but nothing has broken yet.",
   "recommended": "a",
   "ref": "step pointer-checkout-edit, the guard over the folder every session runs from",
+  "reply": "Withdrawn by triage: your 16:52 ruling on Dec 30 already said not to widen this guard to more script commands.",
   "repo": "swlshiv/claude-settings",
   "short": "lock script writes too",
   "shown": [
@@ -44,7 +46,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the lock on your live settings folder also stop script writes into it?",
   "why": "It is small, already written once, and closes a way around that has been used."
 }
