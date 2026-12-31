@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit c2750adf187469d18161c229be64bc9dc8338c6a
+Built from commit 8f15568fdf1947d002a54aa1016fc9c6dd821db8
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -846,6 +846,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `pages-stable-pin-vs-audit` | Skill `skills/compliance-check/probes.md` tells a child to add `swlshiv/claude-settings/actions/pages@stable`, and audit item 8 in `skills/ci-hygiene/SKILL.md` allows that pin. | [`docs/debts/pages-stable-pin-vs-audit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pages-stable-pin-vs-audit.md) |
 | `parent-copied-lists` | `python3 lint/compliance_probes.py lists .` gives 78 old copies on claude-settings: lists and values typed a second time. | [`docs/debts/parent-copied-lists.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/parent-copied-lists.md) |
 | `parent-tools-unread` | The rule: Nothing judges the shared tools in bin/ and actions/ against the rules a child is judged on, so a child inherits their faults. | [`docs/debts/parent-tools-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/parent-tools-unread.md) |
+| `pass-word-refuses-code` | The waiting-page scan treats a name ending in `_pass` as a password, in any letter case. | [`docs/debts/pass-word-refuses-code.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pass-word-refuses-code.md) |
 | `past-ruling-runs-on-question` | The past-ruling check runs only for a question. | [`docs/debts/past-ruling-runs-on-question.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/past-ruling-runs-on-question.md) |
 | `pick-cite-form-gaps` | The pick-cite guard (rule `pick-cites-ruling`, in `hooks/guard_pick_cite.py`) passes some picks that cite no ruling. | [`docs/debts/pick-cite-form-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pick-cite-form-gaps.md) |
 | `pin-missing-files-no-install` | `merge/install_from_main.sh` treats a pin at main that has only missing tracked files as dirty: it exits 1 and installs nothing. | [`docs/debts/pin-missing-files-no-install.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/pin-missing-files-no-install.md) |
