@@ -192,7 +192,7 @@ elif name == "sim-test":
     print("sim-test: holding UDID-%s as pid %d for 300s" % (role, os.getpid()), flush=True)
     time.sleep(60)
 elif name == "duo-fold":
-    if broken("fold"):
+    if broken("fold") or args[1] == os.environ.get("FAKE_FAIL_FOLD"):
         sys.exit(1)
     put("angle", ANGLES[args[1]])
 elif name == "hinge":
@@ -503,19 +503,52 @@ class ScreenCheck(unittest.TestCase):
         self.assertEqual(case.calls(), [], "an unknown pose started a tool")
 
     def test_an_outer_screen_that_never_updates_fails_the_run(self):
-        case = Case("outer")
-        code, out = case.run("--screen", "alpha", FAKE_STALE_OUTER="1")
-        self.assertNotEqual(code, 0, "exit 0 with a stale outer screen:\n" + out)
-        self.assertIn("outer screen does not show the app", out)
+        # --pose folded: the fold calls are the closes of the check, then the one that puts the Duo back open.
+        args = ("--pose", "folded", "--screen", "alpha")
+        still = constant("STILL", 3)
+        one_check = still + constant("RETAKES", 10)  # the takes of an outer picture that never changes
+
+        def folds(case):
+            return [c[-1] for c in case.calls() if c[0] == "duo-fold"]
+
+        with self.subTest("still-stale"):
+            case = Case("outer")
+            code, out = case.run(*args, FAKE_STALE_OUTER="1")
+            self.assertNotEqual(code, 0, "exit 0 with a stale outer screen:\n" + out)
+            self.assertIn("outer screen does not show the app", out)
+            self.assertEqual(folds(case), ["folded", "open", "folded", "open"], "not one more open and close:\n" + out)
+            self.assertEqual(len(case.takes(".outer-after.png")), 2 * one_check, "not checked twice:\n" + out)
+
+        with self.subTest("stale-after-the-first-close-only"):
+            case = Case("outer-reclosed")
+            code, out = case.run(*args, FAKE_TAKES=json.dumps({".outer-after.png": ["home"] * one_check + ["app"]}))
+            self.assertEqual(code, 0, "a second close that drew the app did not pass:\n" + out)
+            self.assertEqual(folds(case), ["folded", "open", "folded", "open"], "not one more open and close:\n" + out)
+            self.assertEqual(len(case.takes(".outer-after.png")), one_check + still, "not checked again:\n" + out)
 
         # One that updates late: an unchanged picture is not taken, however still it holds.
-        case = Case("outer-late")
-        code, out = case.run("--screen", "alpha",
-                             FAKE_TAKES=json.dumps({".outer-after.png": ["home", "home", "home", "app"]}))
-        self.assertEqual(code, 0, out)
-        still = constant("STILL", 3)
-        self.assertEqual(len(case.takes(".outer-after.png")), 3 + still, "not taken until it changed and held still:\n" + out)
-        self.assertEqual(len(case.takes(".outer-before.png")), still, "the picture before the launch did not hold still")
+        with self.subTest("late"):
+            case = Case("outer-late")
+            code, out = case.run(*args, FAKE_TAKES=json.dumps({".outer-after.png": ["home", "home", "home", "app"]}))
+            self.assertEqual(code, 0, out)
+            self.assertEqual(len(case.takes(".outer-after.png")), 3 + still, "not taken until it changed and held still:\n" + out)
+            self.assertEqual(len(case.takes(".outer-before.png")), still, "the picture before the launch did not hold still")
+            self.assertEqual(folds(case), ["folded", "open"], "a good first close was opened and closed again:\n" + out)
+
+        with self.subTest("the-close-fails"):
+            case = Case("outer-no-close")
+            code, out = case.run(*args, FAKE_FAIL_FOLD="folded")
+            self.assertNotEqual(code, 0, "exit 0 with a failed close:\n" + out)
+            self.assertRegex(out, r"(close|fold) failed")
+            self.assertNotIn("second close", out, "the run closed once")
+            self.assertEqual(case.takes(".outer-after.png"), [], "checked a screen that did not close:\n" + out)
+
+        with self.subTest("the-open-before-the-second-close-fails"):
+            case = Case("outer-no-reopen")
+            code, out = case.run(*args, FAKE_STALE_OUTER="1", FAKE_FAIL_FOLD="open")
+            self.assertNotEqual(code, 0, "exit 0 with a failed open:\n" + out)
+            self.assertRegex(out, r"(close|open|fold) failed")
+            self.assertEqual(len(case.takes(".outer-after.png")), one_check, "not one check, before the open:\n" + out)
 
     def test_a_full_run_takes_every_picture_and_leaves_the_simulators_as_found(self):
         case = Case("full")
@@ -531,7 +564,10 @@ class ScreenCheck(unittest.TestCase):
         self.assertFalse({"create", "delete", "boot"} & set(simctl), "the command boots or creates simulators itself")
         self.assertIn("half", [c[-1] for c in case.calls() if c[0] == "duo-fold"], "half open was not folded by duo-fold")
         folds = [c[-1] for c in case.calls() if c[0] == "duo-fold"]
-        self.assertEqual(folds[:3], ["folded", "open", "folded"], "the first close was not followed by an open and a close")
+        # One close when the outer screen draws. Measured on GitHub Macs (swlshiv/mailaudit PR 521, Dec 30, 2026): the
+        # first close after a boot made the outer display active 32 of 32 times; a second one, after an open, stuck in 5
+        # of 24 jobs.
+        self.assertEqual(folds[:2], ["folded", "half"], "a good first close was opened and closed again")
         self.assert_left_as_found(case, "180.0", "light")
         for udid in ("UDID-duo", "UDID-pro"):
             with self.subTest("text-size", udid=udid):
