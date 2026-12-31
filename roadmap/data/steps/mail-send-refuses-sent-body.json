@@ -1,0 +1,13 @@
+{
+ "id": "mail-send-refuses-sent-body",
+ "title": "mail send refuses a body file it already sent",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "A failed body-file write in the same batch as the send resent an old note to a Mac session (mail bb2ef040d2a2, 21:45 CST Dec 30).",
+ "source": "triage session, 2026-12-30",
+ "note": "Candidate check: refuse `mail send --body-file` when the same bytes already went to that address, or when the file was not written in this turn.",
+ "updatedAt": "2026-12-30T21:45:00-06:00"
+}
