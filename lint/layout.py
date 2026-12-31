@@ -651,6 +651,13 @@ def _page_in(root, keys, where):
     return [] if found is None else [{"account": "", "url": _artifact_link(found, where)}]
 
 
+def page_links_in(root, text, where):
+    """The waiting page links the extras file text `text`, read from `where`, names (_page_in), for a caller that read
+    the file itself and must tell a file it cannot read from one with no page. LayoutError for a text that is no extras
+    file."""
+    return _page_in(root, _parse(text, where, True), where)
+
+
 def _from_page_extras(root, read, none):
     """`read(root, keys, where)` over the extras that hold `root`'s waiting page, else `none`. A checkout with no extras
     file reads the default branch's (_default_branch_extras); its own file always wins. A ref's file that `read` refuses
