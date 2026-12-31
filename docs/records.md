@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 65b4569739cfdd26d817197bc35e6fe356c178cd
+Built from commit 6eec26fd4b7982438ae44b8a4fc079bde071e84c
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -669,6 +669,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `failclosed-pin-omits-new-module` | The fail-closed pin `FAMILY_MOVE_MODULES` now names every later family move, `guard_agent_spawn` and `guard_brief` included (commit f50f3a20b0). | [`docs/debts/failclosed-pin-omits-new-module.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/failclosed-pin-omits-new-module.md) |
 | `feedback-guard-skips-app-strip` | The four `owner_text` reads in the feedback guard cut the app blocks first (`_owner_typed`). | [`docs/debts/feedback-guard-skips-app-strip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/feedback-guard-skips-app-strip.md) |
 | `ff-first-lane-not-a-tip` | The old tip reader read merge commits only, so a lane that fast-forwarded onto the base had its tip unread and its branch never cut. | [`docs/debts/ff-first-lane-not-a-tip.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ff-first-lane-not-a-tip.md) |
+| `fill-silent-when-step-unread` | A brief with a `Step:` line and no `PR:` line gets no fill when its step cannot be read here. | [`docs/debts/fill-silent-when-step-unread.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fill-silent-when-step-unread.md) |
 | `find-xargs-test-write` | A builder can write a test by mistake through a path that a shell command supplies. | [`docs/debts/find-xargs-test-write.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/find-xargs-test-write.md) |
 | `findings-left-outside-git` | The desktop app gives a session a notes folder outside the repo (`side-session-notes`), and a brief can send large findings there. | [`docs/debts/findings-left-outside-git.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/findings-left-outside-git.md) |
 | `fix-verifier-names-all-important` | `review_state` in `merge/merge_review_read.py` reads each record's rounds, Fix verifier verdict and Fix verifier model. | [`docs/debts/fix-verifier-names-all-important.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/fix-verifier-names-all-important.md) |
