@@ -9,7 +9,7 @@ Plan: docs/plans/status-tab-live.md#part-3-sessions-and-threads (all)
 
 ## Status
 
-Ruled. The state save is not built on main; lane/session-state-save holds it. The page and the Worker's session read are partly built. The Worker's `list=sessions` is on main (commit 6b120ae4f2). The page's rows and folds are on lane/session-list-page (PR 6235). The probes in the plan run before the save is built, and the save waits for their results. The plan, part 3, says what each failed probe drops.
+Ruled. The state save is built on lane/session-state-save (commit 5c6855da41). Of the plan's probes, 1, 4, 5, 7 and 8 have run, and 2, 3 and 6 have not. The page and the Worker's session read are partly built. The Worker's `list=sessions` is on main (commit 6b120ae4f2). The page's rows and folds are on lane/session-list-page (PR 6235). The plan, part 3, says what each failed probe drops.
 
 ## The ruling
 

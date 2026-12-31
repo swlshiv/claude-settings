@@ -7727,7 +7727,7 @@ function sessionPart() {
   const tags = !rows.length ? '<span class="ses-none">No session has reported yet</span>'
     : Object.keys(SESSION_NAME).map((k) => [k, counted.filter((x) => x.state === k && !silent(x)).length]).filter(([, n]) => n)
       .map(([k, n]) => `<span class="tag st-${k}">${n} ${esc(SESSION_COUNT[k])}</span>`).join("")
-      + (nsilent ? `<span class="unk ses-unk">${RING}${nsilent} was working</span>` : "");
+      + (nsilent ? `<span class="unk ses-unk">${RING}${nsilent} ${nsilent === 1 ? "was" : "were"} working</span>` : "");
   const done = rows.filter((x) => x.state === "done" && x.repo === host.addr).length, missing = unreported(rows);
   const html = (now.length ? list(now) : !rows.length || asks.length || late.length ? "" : line("No session of this repo is in view."))
     + fold("old", old, "with no word for a day", false) + fold("away", away, "in other repos" + (nasking ? `, ${nasking} asking` : ""), true)

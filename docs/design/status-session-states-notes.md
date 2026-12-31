@@ -7,8 +7,9 @@ The code the mockup started from is `skills/waiting-page/page.html` at f3dcc7499
 `liveWork`. The record drawn is decision `session-state-ref`, which is on main. It is newer than the "blocked" and "state file" words
 in the plan's first draft.
 
-**The page at f3dcc74992 already drew a first version of every state in the brief.** It showed "Sessions not read" only because the
-Worker did not serve the list yet. The Worker serves it now (commit 6b120ae4f2, on main), and the page on lane/session-list-page
+**The page at f3dcc74992 already drew a first version of every state in the brief.** It showed "Sessions not read". The Worker did not serve the list yet,
+and that page could not read it: its `sessionRows` needs `sessions.entries`, a file tree, but the Worker returns the refs as
+`pageInfo` and `nodes`. The Worker serves the list now (commit 6b120ae4f2, on main), and the page on lane/session-list-page
 (PR 6235) reads it. So this mockup changed only what read wrong with the writer's real records. The control screen, Today, shows the
 page at f3dcc74992 with the same records. The frame is a copy of what that page drew in a browser.
 
