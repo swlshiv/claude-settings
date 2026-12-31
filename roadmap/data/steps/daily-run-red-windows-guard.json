@@ -1,0 +1,13 @@
+{
+  "id": "daily-run-red-windows-guard",
+  "title": "Read why the daily runs of Dec 29 and 30 were red on Windows",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Main's daily runs of Dec 29 and 30 failed on Windows guard fixture 2 of 5 and nobody has read the cause.",
+  "source": "Lane session_01CTP6d68vysd8a2SFijRV1E, 06:01 CST Dec 31",
+  "note": "Read whether a later daily run still fails there.",
+  "updatedAt": "2026-12-31T12:01:33+00:00"
+}
