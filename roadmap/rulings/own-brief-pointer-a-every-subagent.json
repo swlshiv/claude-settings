@@ -1,11 +1,11 @@
 {
- "id": "own-brief-pointer-a-every-subagent",
- "at": "2026-12-07T00:07:58-06:00",
- "title": "Every subagent brief comes from bin/brief, by pointer file (option a)",
- "ruling": "Owner, typed in the Coordinator's chat (relayed by the Coordinator local_072434c6-b316-4775-a642-90bebfd0e80a; the Coordinator reads his 00:06 CST \"didnt i answer a\" as his pick of a). Option a as put to him: bin/brief writes the full brief to a hash-named file for every role (with a PR form taking --task and --finding for fixes with no step); the spawn prompt is one line `Brief: <path>`; one resolver in guard.py swaps in the body before any check runs; lane briefs stay inline; the rule text a spawner reads (rule roles-brief-contents, decision session-tiers, Delegation duties) points to bin/brief first; the guard that refuses a brief not printed by bin/brief lands last. He also asked that the brief name the checks the change will hit.",
- "quote": "Dec 6 22:51: \"this applies to the mechanization/utilization of every type of subagents' templatized briefs, what's th epoint of having templatized briefs if ure gonna waste everyone's time and money using hand written ones right? ... it needs to be mechanized/guided from an even earlier level\". Dec 6 22:53: \"look into C, but probably I lean A but I'd need info on C\". Dec 7 00:06: \"didnt i answer a\".",
- "source": "Owner, 22:51 and 22:53 CST Dec 6 and 00:06 CST Dec 7, typed in the Coordinator's chat; relayed by the Coordinator. Plan copy: plans/brief-pointer-from-bin-brief.md on the record branch. No build is started.",
- "status": "open",
- "supersedes_none": true,
- "step": "brief-pointer-from-bin-brief"
+  "id": "own-brief-pointer-a-every-subagent",
+  "at": "2026-12-30T19:10:53-06:00",
+  "title": "Briefs are filled in at the start; only a dead step or ruling is refused (card 1474, option d)",
+  "ruling": "Owner, 19:10 CST Dec 30, waiting-page card 1474, option d, \"Fill it in, refuse only a dead name\": the session writes only the step, the task, the limits and the check; the machinery adds his rulings and the rest at the start; only a step or ruling that does not exist is refused. A brief is never refused for being hand-written. This replaces his Dec 7 option a, which refused any brief the tool did not print. He saw the stated loss: a session can still write a long brief by hand, and a workflow agent is only told to fetch the parts.",
+  "quote": "D: Fill it in, refuse only a dead name",
+  "source": "Owner, 19:10 CST Dec 30, saved on the waiting page (card 1474). Design: plans/brief-fill-2026-12-30.md on the record branch.",
+  "status": "open",
+  "supersedes_none": true,
+  "step": "brief-pointer-from-bin-brief"
 }

@@ -3,11 +3,11 @@
   "phase": "next",
   "blockedBy": [],
   "status": "doing",
-  "updatedAt": "2026-12-30T19:13:00-06:00",
+  "updatedAt": "2026-12-30T19:20:00-06:00",
   "id": "brief-pointer-from-bin-brief",
-  "title": "Every subagent brief comes from bin/brief as a pointer file, and the spawn prompt is one line",
+  "title": "Every subagent brief is filled in at the start, and only a dead step or ruling is refused",
   "why": "Hand-written briefs waste tokens even when a guard later refuses them, and the templated brief tool is skipped; the owner wants it mechanised from an earlier level.",
-  "source": "Coordinator message to triage, 00:07 CST Dec 7; ruling own-brief-pointer-a-every-subagent (option a, relayed)",
-  "note": "Owner 17:06 CST Dec 30, relayed: \"if you can ensure this is also done for when sessions/agents/anything writes briefs for new sessions/subagents etc like similarly they're forced to use what's mechanically buitl rather than half assing it ( this may already be done) thatd be welcome. and if this can all be under one shared helper umbrella even better !\" The lane takes the step; a Plan agent is updating the Dec 7 plan (relayed). First build act: probe whether a worktree agent can read ~/.claude/briefs. Ruled option a (ruling own-brief-pointer-a-every-subagent): bin/brief writes a hash-named file for every role, with a PR form (--task, --finding) for fixes with no step; the spawn prompt is `Brief: <path>`; one resolver in guard.py swaps in the body before any check; lane briefs stay inline; roles-brief-contents and session-tiers Delegation duties point to bin/brief first; the guard refusing other briefs lands last. Coordinator's picks (00:10 CST Dec 7, undoable, not owner words, refuter checked): Explore falls under the rule (`--role explore --task` works with no step; resolver keeps the `Audit:` first line). Refuter: the printer joins parts word for word and refuses extra input. Plan: plans/brief-pointer-from-bin-brief.md (picks at top). Risks: a guard landed before the PR form and resolver raises false alarms; a prompt reader the resolver misses loses round and model checks. Near: step:brief-from-step, step:brief-write-needs-writer. Dec 30 19:10, card 1474: owner picked d (fill the brief in, refuse only a dead step or ruling); it changes his Dec 7 refusal. Design: plans/brief-fill-2026-12-30.md.",
+  "source": "Ruling own-brief-pointer-a-every-subagent (rewritten Dec 30 to card 1474 option d).",
+  "note": "Card 1474 option d (19:10 CST Dec 30): fill the brief in; refuse only a step or ruling that does not exist. Design: plans/brief-fill-2026-12-30.md. Owner 17:06 CST Dec 30, relayed: sessions, agents and anything that writes briefs are \"forced to use what's mechanically buitl rather than half assing it\", \"under one shared helper umbrella\". Mac lane d93bb859 builds it (19:17 CST): first pull request 6127 (printer for a task with no step, new ruling in decision lane-brief-from-step), then the fill at agent and cloud starts, then other starts after a probe, then the refusal. Near: step:brief-from-step, step:brief-write-needs-writer.",
   "lane": "local_f06618bc-daf1-4c08-9509-94588f76f3b4"
 }
