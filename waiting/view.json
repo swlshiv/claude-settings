@@ -1076,6 +1076,27 @@
       "title": "Turn on automatic summarizing of a long session that sits idle?",
       "why": "The docs say the handoff hooks run on an idle compaction, and keeping it off makes every large idle session pay full price to resume."
     },
+    "lift-home-record-lease": {
+      "added": "2026-12-31T06:47:00-06:00",
+      "alone": true,
+      "context": "Home's record is held by an old Home triage session that was archived on Dec 23. I cannot file Home's two new steps while it holds it.\nWhy yours: only you can lift another session's lease (measured 2026-12-31, lease take triage in swlshiv/home answered 'ask the owner to lift it').",
+      "holds": "home#934 and home#930 cannot merge (PR 934, PR 930) until their two steps are filed in Home.",
+      "home": "ios-orders-schedule",
+      "kind": "task",
+      "minutes": 1,
+      "n": 1496,
+      "rank": 10,
+      "rankAt": "2026-12-31T12:47:00Z",
+      "rankWhy": "Two finished Home changes are waiting on it.",
+      "ref": "step ios-orders-schedule (Home order saves) and step home-rules-in-kit-2 (Home rules move)",
+      "repo": "swlshiv/claude-settings",
+      "short": "Home record lease",
+      "status": "open",
+      "steps": [
+        "Type this to me in chat: lift the Home triage lease and take it"
+      ],
+      "title": "Let me take over Home's record"
+    },
     "mail-answer-before-stop": {
       "added": "2026-12-30T22:59:00-06:00",
       "alone": true,

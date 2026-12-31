@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T12:35:11+00:00",
+    "builtAt": "2026-12-31T12:49:22+00:00",
     "landed": {
       "brief-pointer-from-bin-brief": [
         "#6172"
@@ -843,7 +843,7 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "832a0d79dd"
+        "read": "ab387af255"
       },
       {
         "home": "origin/main",
@@ -878,7 +878,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "0640be139c"
+        "read": "ab387af255"
       },
       {
         "home": null,
@@ -899,7 +899,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "e02ba7cbbc6601373f580302c50efa0317a4d036"
+    "stepsTree": "7df51aac198df391023ad233ef9929e4658f1832"
   },
   "meta": {
     "advisor": {
@@ -15603,6 +15603,19 @@
       "updatedAt": "2026-11-14T17:15:00-06:00",
       "why": "Candidate (runner 11 via coordinator 12:20 CST Nov 14; triage read none of it, and the coordinator has not started a lane): in the last 8 main push runs of home there is no push-skip job (7-8 jobs each); all 8 merges had equal trees, so a skip could have applied to all 8. Cost is small (7 jobs per run), so low priority. Unknown to runner 11: why home's ios job shows success with all steps skipped, and what rule push-skip itself applies (the script lives in claude-settings, not read). Runs through runner 11. Kin: push-skip-proven-tree (owner ruling 12:18 CST Nov 13, item 729 a: skip the push re-run in every repo when the pushed tree equals the tree the PR tested), child-ci-actions-follow-stable, ready-push-merges-main. First act of a lane: read home's checks workflow beside degen's shared form; reproduce, red then green: a home main push whose tree equals the PR head tree runs the skip job and nothing else. UNMEASURED 15:16 CST Nov 14 (the lane of #3419 via the coordinator 15:16): how each child repo calls the push-skip action today is unmeasured. Also: actions/push-skip/action.yml line 12 points children to snippets.md section 20, which still pins push-skip@<full-sha> (the lane's read). SAMPLE 17:15 CST Nov 14 (runner 11, relayed): the push skip fired on degen run 990 (see step push-skip-proven-tree); the home repo has not been read."
     },
+    "home-rules-in-kit-2": {
+      "blockedBy": [],
+      "id": "home-rules-in-kit-2",
+      "note": "PR home#934, branch lane/home-rules-in-kit-2.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/home",
+      "source": "Lane session_01CTP6d6HqXP3KEaBancuFnt, 06:43 CST Dec 31",
+      "status": "todo",
+      "title": "Move Home's reconnect and sheet rules into the Swift package",
+      "updatedAt": "2026-12-31T12:44:19+00:00",
+      "why": "Second slice of the pure rules; home#928 was the first."
+    },
     "home-select-path-moved": {
       "blockedBy": [],
       "id": "home-select-path-moved",
@@ -16413,6 +16426,19 @@
       "title": "Install after a merge needs no grant: fix the two stale lines",
       "updatedAt": "2026-12-31T11:26:17+00:00",
       "why": "A lane asked the owner whether to install on the phone; the Dec 23 ruling already says a deploy needs no grant."
+    },
+    "ios-orders-schedule": {
+      "blockedBy": [],
+      "id": "ios-orders-schedule",
+      "note": "PR home#930, branch lane/ios-orders-schedule. The Mac found two test faults; fix pending.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/home",
+      "source": "Lane session_01CTP6d6HqXP3KEaBancuFnt, 06:43 CST Dec 31",
+      "status": "todo",
+      "title": "Order and schedule saves go in press order",
+      "updatedAt": "2026-12-31T12:44:24+00:00",
+      "why": "Order editors close at Done and save behind; the schedule Save stays live."
     },
     "ios-runner-by-sdk": {
       "blockedBy": [],
