@@ -1091,6 +1091,28 @@
       "title": "Give PowerShell its own GitHub login back?",
       "why": "You gave it up with your last yes, and the size of the work is not known."
     },
+    "press-dame-dayo-toggle-twice": {
+      "added": "2026-12-30T21:19:00-06:00",
+      "alone": true,
+      "checked_with": "local_c98bb4e3-e17b-4125-b8f8-d27634d4fc6e",
+      "context": "The last reload of your 13 Chrome extensions reached only 3 of them: Tempo, Interception and Dame Dayo Toggle. The 10 Dame Dayo blockers still run old code from Dec 27, which cannot update itself.\nWhy yours: it is a press in your own Chrome toolbar, which a session's browser tools cannot reach (measured 2026-12-30, the Mac session checked which builds run).\nUnblocks: after it, all 13 update by themselves, and you may restart Chrome at any time.",
+      "home": "step extensions-reload-check",
+      "kind": "task",
+      "minutes": "1 min",
+      "n": 1482,
+      "rank": 5,
+      "rankAt": "2026-12-30T21:19:00-06:00",
+      "rankWhy": "One minute of your time, and 10 blockers stay on old code until it is done.",
+      "ref": "step extensions-reload-check",
+      "repo": "swlshiv/ios-adblock",
+      "short": "Press the toggle twice",
+      "status": "open",
+      "steps": [
+        "In your Chrome toolbar, click the Dame Dayo Toggle icon once; it turns gray, which switches the 10 blockers off. If the icon is hidden, it is under the puzzle piece.",
+        "Wait a moment, then click the icon again; its colour comes back and the blockers load their new code."
+      ],
+      "title": "Press the Dame Dayo Toggle twice"
+    },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
       "command": {
