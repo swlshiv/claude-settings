@@ -462,6 +462,17 @@
       "note": "Memory in use over this share is Full (hooks/guard_load_brake.py load_full): every start refused, a running agent stopped, a background lint refused. A cloud session's start is refused over it too. Over is strictly above the point."
     },
     {
+      "id": "memory-compressed-hold",
+      "value": 40.0,
+      "unit": "percent of physical memory held by the compressor",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 01:02 CST Dec 31 2026: \"ok let's do 40%\", answering \"should the machine-load brake hold new work once compressed memory fills 40% of RAM, although the Dec 21 and Dec 24 approvals act on memory pressure only at critical?\"",
+      "date": "2026-12-31",
+      "source_kind": "owner-ruling",
+      "note": "At or over this share new heavy work waits or is refused (hooks/guard_load_brake.py compressed_hold_text). No brake mode moves it. Start generous, ratchet down."
+    },
+    {
       "id": "local-time-hook-timeout",
       "value": 600,
       "unit": "s",

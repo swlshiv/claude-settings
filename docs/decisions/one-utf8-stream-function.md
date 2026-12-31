@@ -17,7 +17,7 @@ Protected by `lint/check_one_home.py` (run by `lint/test_one_home.py` and the CI
 
 - Not scanned: a switch through an alias, a stream wrapped by `io.TextIOWrapper`, and test files.
 - `merge/`: `say()` has no escape of its own. A name outside cp1252 reaches the pipe as UTF-8, which the tool's readers decode as UTF-8. Its case is `ClaudeMdFlag` in `merge/test_merge.py`.
-- Rule 2 reads a call in the file, not that it runs before the first print.
+- Rule 2 checks that the file holds a call. It does not check that the call runs before the first print.
 
 Kind: process
 Home: hooks/utf8_streams.py

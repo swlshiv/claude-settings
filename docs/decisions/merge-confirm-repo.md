@@ -4,7 +4,7 @@
 
 Owner, 23:29 CST Dec 23 2026, relayed (ruling `own-cloud-merges-in-any-repo`): "Approved, just like claude-settings", to: "a) Yes, lift it (recommended). Gain: cloud work in banchi finishes without your computer. Lose: some protection against merging in the wrong repo, which happened once, on Nov 3."
 
-A cloud lane merges and marks ready its own pull request in each repo of the owner's that the child list names, as it does in claude-settings. The rest of this record is an orchestrator call, which the owner may rule otherwise. Guard rule id `merge-confirm-repo`, verdict deny. It runs beside `merge-role-proof`, after the merge-checks guard.
+In each repo of the owner's that the child list names, a cloud lane merges its own pull request and marks it ready, as it does in claude-settings. The rest of this record is an orchestrator call, which the owner may rule otherwise. Guard rule id `merge-confirm-repo`, verdict deny. It runs beside `merge-role-proof`, after the merge-checks guard.
 
 The mistake: a session runs `merge <pr> --confirm` in a checkout it holds no right in. The harm: an unreviewed merge to another repo's main. The incident, 2026-11-03 16:15 CST: a batch runner in a claude-settings session merged mailaudit PR #185 with `cd <mailaudit checkout> && merge 185 --confirm`.
 

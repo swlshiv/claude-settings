@@ -4,7 +4,7 @@ The slug says weekly. The reader runs daily, over a window of at most 7 days.
 
 ## The ruling
 
-Owner, 2026-10-13. `hooks/guard_core.py:record()` appends one line per refusal, ask or note to `~/.claude/guard.log`. An allowed call writes no line, except an owner-lifted call, which writes a line with the lifted decision. `lint/guard_log_report.py` reads it and prints three tables: deny, ask and noted counts by rule (with a block or override column when such lines exist); denies per day; and every other row, such as `reverted`, verbatim. With `--outcomes`, it prints per rule the refusals (deny, ask and block lines), the claimed false alarms and right, and the false-alarm share, under a line that says the claims are unchecked; it is read at each cull, not daily. The session is field 6. The agent id is field 7, written only for a call an agent made (`parse_line`, `lint/guard_log_report.py`). A missing field or `-` means unknown session.
+Owner, 2026-10-13. `hooks/guard_core.py:record()` appends one line per refusal, ask or note to `~/.claude/guard.log`. An allowed call writes no line, except an owner-lifted call, which writes a line with the lifted decision. `lint/guard_log_report.py` reads it and prints three tables: deny, ask and noted counts by rule (with a block or override column when such lines exist); denies per day; and every other row, such as `reverted`, verbatim. With `--outcomes`, it prints per rule the refusals (deny, ask and block lines), the claims of false alarm and of right, and the false-alarm share, under a line that says the claims are unchecked. This output is read at each cull, not daily. The session is field 6. The agent id is field 7, written only for a call an agent made (`parse_line`, `lint/guard_log_report.py`). A missing field or `-` means unknown session.
 
 `hooks/daily_note.py` is a SessionStart hook under the `startup` matcher, not `resume`. The first start on a Central day runs the checks and writes the done-today stamp, `daily-note.stamp` in the config dir. A later start that day prints nothing. The note is silent unless a check fails. It prints one line per failed check, and each line names the reader by its absolute path.
 
@@ -22,7 +22,7 @@ Cost: one hook process per `startup`, the existing SessionStart hook (unmeasured
 
 No hook writes `STE-fallback` or `STE-unchecked` lines (owner, 2026-10-22 10:10 CDT; `ste-guard-fixes-not-nags`). Old rows stay in guard.log and show in `lint/guard_log_report.py` like any other row.
 
-Reason: the table is the outcome meter for the two owner concerns, prompts the owner did not need and agents refused with no allowed path. Judge a rule by its row here, not by its test count.
+Reason: the table is the outcome meter for the two owner concerns. These are prompts the owner did not need, and agents refused with no allowed path. Judge a rule by its row here, not by its test count.
 
 There is no volume check. Refusals grow with use, so a count jump over a 7-day baseline fires on ordinary days (debt note `daily-note-no-volume-check`).
 

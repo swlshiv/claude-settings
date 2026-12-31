@@ -120,6 +120,30 @@ trap 'rm -rf "$work"' EXIT
 stubs=$work/stubs; mkdir -p "$stubs" "$work/home"
 calls=$work/calls; booted_file=$work/booted
 export RUN=$work PATH="$stubs:$PATH"
+# sim-lease reads the Mac's compressed memory in-process, which no PATH stub reaches. Each python child of this suite loads this
+# sitecustomize, which leaves that read of hooks/guard_load_brake.py unread, so no case judges this Mac's own memory.
+mkdir -p "$work/py"
+cat > "$work/py/sitecustomize.py" <<'PY'
+import importlib.machinery
+import sys
+
+
+class _NoCompressedRead:
+    def find_spec(self, name, path=None, target=None):
+        spec = importlib.machinery.PathFinder.find_spec(name, path) if name == "guard_load_brake" else None
+        if spec is not None:
+            load = spec.loader.exec_module
+
+            def exec_module(module):
+                load(module)
+                module._read_compressed_share = lambda: None
+            spec.loader.exec_module = exec_module
+        return spec
+
+
+sys.meta_path.insert(0, _NoCompressedRead())
+PY
+export PYTHONPATH="$work/py${PYTHONPATH:+:$PYTHONPATH}"
 OTHER=AAAAAAAA-0000-4000-8000-000000000001
 THIRD=BBBBBBBB-0000-4000-8000-000000000002
 # The fleet: the three phones a take finds by name, with fresh ids that no repo file holds. The stub's device list

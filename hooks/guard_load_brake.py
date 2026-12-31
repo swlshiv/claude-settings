@@ -32,7 +32,7 @@ from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 # THE MACHINE-LOAD BRAKE (decision machine-load-brake). A start call (a call that starts a lane or an agent) reads the machine's load once. Memory in
 # use is a share of this machine's memory; disk free on the home drive is in GB (2**30 bytes) against the drive's
 # size. Busy (memory over its Busy point, row memory-busy, or disk free under the smaller of 10% of the disk and 15 GB, or the CPU over its limit
-# on a platform that has a CPU row: judge_cpu below) refuses a Workflow and an
+# on a platform that has a CPU row: judge_cpu below, or on a Mac compressed memory at or over row memory-compressed-hold) refuses a Workflow and an
 # explicit background Agent or Task call. An Agent or Task call passes at busy only when it leaves
 # run_in_background out or sets it false. (In the desktop harness a left-out call still runs in the background
 # and the field is not offered, so busy does not slow an Agent call there.) Full (memory over its Full point, row memory-full, disk free
@@ -46,6 +46,9 @@ from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 # lib.mjs START_LOAD_PY). The audit after the call does not read load.
 START_TOOLS = SPAWN_TOOLS + ("Workflow", SESSION_TOOL)
 MEMORY_BUSY_ROW, MEMORY_FULL_ROW = "memory-busy", "memory-full"   # the rows of hooks/limits.json that hold the two memory points (owner, 16:41 CST Dec 10 2026)
+# Compressed memory's share of a Mac's physical memory that holds new heavy work (owner, 01:02 CST Dec 31 2026), and the shipped
+# point when the row cannot be read.
+MEMORY_COMPRESSED_ROW, MEMORY_COMPRESSED_FALLBACK = "memory-compressed-hold", 40.0
 LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB = 10.0, 15.0   # busy: free under the smaller of the two
 
 
@@ -314,13 +317,31 @@ def cpu_full_limit(platform=None, mode=None):
 MEMORY_FALLBACK_POINTS = {MEMORY_BUSY_ROW: 80.0, MEMORY_FULL_ROW: 90.0}
 
 
-def memory_point(row_id):
-    """The memory percent a row of hooks/limits.json holds (MEMORY_BUSY_ROW, MEMORY_FULL_ROW). When the file or the row cannot be
-    read, the shipped point of that row (MEMORY_FALLBACK_POINTS): an unread point never counts as absent."""
+def memory_point(row_id, fallback=None):
+    """The memory percent a row of hooks/limits.json holds (MEMORY_BUSY_ROW, MEMORY_FULL_ROW, MEMORY_COMPRESSED_ROW). When the file
+    or the row cannot be read, the shipped point of that row (MEMORY_FALLBACK_POINTS, else `fallback`): an unread point never
+    counts as absent."""
     try:
         return float(limits.limit(row_id))
     except Exception:
-        return MEMORY_FALLBACK_POINTS.get(row_id)
+        return MEMORY_FALLBACK_POINTS.get(row_id, fallback)
+
+
+def compressed_hold_text(share) -> str:
+    """The reading as text when compressed memory's `share` of physical memory, in percent, is at or over its line, else "".
+    An unread share (None) holds nothing."""
+    if share is None:
+        return ""
+    line = memory_point(MEMORY_COMPRESSED_ROW, MEMORY_COMPRESSED_FALLBACK)
+    return "compressed memory is %.1f%% of this Mac's memory, line %g%%" % (share, line) if share >= line else ""
+
+
+def compressed_hold() -> str:
+    """compressed_hold_text of one read; a read that fails holds nothing."""
+    try:
+        return compressed_hold_text(_read_compressed_share())
+    except Exception:
+        return ""
 
 
 def _judge(per_cpu, limit, caller, mode=MODE_NORMAL) -> dict:
@@ -353,11 +374,11 @@ def push_offer():
 
 
 class CpuWaitTimeout(Exception):
-    """wait_for_cpu ran past its `limit_s` with the CPU still over (`cpu`), the memory pressure still critical (`memory`), or both.
+    """wait_for_cpu ran past its `limit_s` with the CPU still over (`cpu`), memory still holding (`memory`, the hold's text), or both.
     `per_cpu` is the last CPU reading."""
 
-    def __init__(self, per_cpu, mode=MODE_NORMAL, platform=None, memory=False, cpu=True):
-        why = ["memory pressure is critical"] if memory else []
+    def __init__(self, per_cpu, mode=MODE_NORMAL, platform=None, memory="", cpu=True):
+        why = [memory] if memory else []
         if cpu:
             why.append("the CPU is over the load brake's limit (%s%s)" % (_cpu_text(per_cpu, platform), mode_note(mode)))
         super().__init__("%s. %s" % (" and ".join(why), push_offer()))
@@ -368,8 +389,10 @@ def _say_stderr(text):
     print(text, file=sys.stderr, flush=True)
 
 
-# CRITICAL MEMORY HOLDS HEAVY WORK (decision machine-load-brake). While a Mac reports critical pressure, a wait does not end, the
-# compile queue takes no slot and sim-lease grants no simulator. A running agent is not stopped for it.
+# MEMORY HOLDS HEAVY WORK (decision machine-load-brake). While a Mac reports critical pressure, or its compressed memory is at or
+# over the line, a wait does not end, the compile queue takes no slot and sim-lease grants no simulator. A running agent is not
+# stopped for it.
+CRITICAL_TEXT = "memory pressure is critical"
 MEMORY_END_TEXT = "End a server, browser or simulator you started and no longer need"
 
 
@@ -388,12 +411,26 @@ def _tell(say, text, mode, cpu, memory):
     say(text)
 
 
-def _critical(read):
-    """True only for a reading of critical pressure: an unread or failed one is unknown, and holds nothing."""
+def _held_by(read) -> str:
+    """Why memory holds by one call of `read`, else "". `read` answers True for critical pressure, or the hold's own text
+    (read_memory_hold). Anything else, an unread or a failed read included, holds nothing."""
     try:
-        return read() is True
+        value = read()
     except Exception:
-        return False
+        return ""
+    if value is True:
+        return CRITICAL_TEXT
+    return value if isinstance(value, str) else ""
+
+
+def read_memory_hold():
+    """The whole memory hold, read once: True at critical pressure, else compressed_hold's text ("" when it holds nothing)."""
+    try:
+        if _read_memory_critical() is True:
+            return True
+    except Exception:
+        pass
+    return compressed_hold()
 
 
 class MemoryHold:
@@ -403,14 +440,16 @@ class MemoryHold:
 
     def __init__(self, caller, read=None, free=False, say=_say_stderr, lift=None):
         self.caller, self.free, self.say = caller, free, say
-        self.read = read or (lambda: _read_memory_critical())
+        self.read = read or (lambda: read_memory_hold())
         self.lift = lift or _owner_lift
         self.start = self.said = None
+        self.why = ""
 
     def poll(self):
-        """(critical, held), from one read of the pressure. A held run asks for the owner's grant, and says one line at its start
-        and one every CPU_SAY_EVERY_S."""
-        if not _critical(self.read):
+        """(holding, held), from one read of memory: `holding` is True while memory holds anyone, `held` while it holds this run.
+        `why` says why. A held run asks for the owner's grant, and says one line at its start and one every CPU_SAY_EVERY_S."""
+        self.why = _held_by(self.read)
+        if not self.why:
             return False, False
         if not self.free and self.lift():
             self.free = True
@@ -419,10 +458,10 @@ class MemoryHold:
         now = time.monotonic()
         if self.said is None:
             self.start = self.said = now
-            text = "waiting: memory pressure is critical, %s waits for it to ease. " % self.caller
+            text = "waiting: %s, %s waits for it to ease. " % (self.why, self.caller)
         elif now - self.said >= CPU_SAY_EVERY_S:
             self.said = now
-            text = "still waiting: memory pressure is critical, %s has waited %.0f s so far. " % (self.caller, now - self.start)
+            text = "still waiting: %s, %s has waited %.0f s so far. " % (self.why, self.caller, now - self.start)
         else:
             return True, True
         _tell(self.say, text + MEMORY_END_TEXT, MODE_NORMAL, False, True)
@@ -529,28 +568,28 @@ def _wait_row(text):
 
 def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=None, poll=CPU_POLL_S, limit_s=None, lift=None,
                  read_critical=None, judge=None):
-    """The one wait for the CPU and for critical memory (owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU";
+    """The one wait for the CPU and for memory (owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU";
     the lane lint, the ready checks and the compile queue all call it). -> True when the owner's grant lifted it, else False.
     Returns at once when the caller's word for the CPU is not "wait" (judge_cpu: under the limit, an unread load, a platform with
-    no row, a read that fails) and the memory pressure is not critical (an unread one is not). Otherwise says one line, reads both
+    no row, a read that fails) and memory holds nothing (read_memory_hold; an unread value holds nothing). Otherwise says one line, reads both
     again every `poll` seconds, says one more line every CPU_SAY_EVERY_S, and returns when neither holds. Each line it says also
     lands in guard.log as a `wait` row (_tell) and ends with the owner's override line. After each reading that holds it asks
     `lift` (the owner's `override load-brake`, _owner_lift when none is passed), and returns when it says yes. It has no time cap
     unless the caller passes `limit_s`; counted from the call, past it, raises CpuWaitTimeout with the last reading, no later
     than `limit_s` plus one poll (a read that would end past that is not started). `say`, `sleep`, `read`, `platform`, `lift` and
     `read_critical` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads the machine's CPU
-    (_cpu_reader: the 5-minute load per CPU, or on Windows the run queue per CPU), and `read_critical` left out reads
-    _read_memory_critical. `judge` is the verdict on one reading, judge_cpu (the Busy limit) when left out: a caller that waits on
+    (_cpu_reader: the 5-minute load per CPU, or on Windows the run queue per CPU). `read_critical` stands in for the whole memory
+    hold; left out, the wait reads read_memory_hold. `judge` is the verdict on one reading, judge_cpu (the Busy limit) when left out: a caller that waits on
     another limit passes its own (wait_out_full_cpu). The wait takes no lock and writes only its guard.log rows."""
     start = time.monotonic()  # the limit counts from the call, so a first read's window counts against it
     # What one read costs in seconds: the Windows reader's sleeps between its samples, else nothing.
     read_s = (WIN_RUNQ_SAMPLES - 1) * WIN_RUNQ_GAP_S if read is None and _is_windows(platform) else 0.0
     read = read or _cpu_reader(platform)
-    read_critical = read_critical or (lambda: _read_memory_critical())
+    read_critical = read_critical or (lambda: read_memory_hold())
     lift = lift or _owner_lift
     judge = judge or (lambda per_cpu: judge_cpu(per_cpu, caller, platform))
     # The latest poll: the mode it judged under (each poll reads the mode file once, in judge_cpu) and what holds the wait.
-    seen = {"mode": MODE_NORMAL, "per_cpu": None, "cpu": False, "memory": False}
+    seen = {"mode": MODE_NORMAL, "per_cpu": None, "cpu": False, "memory": ""}
 
     def over():
         try:  # the brake's rule: a reading that fails counts as normal
@@ -559,14 +598,14 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
             seen.update(mode=verdict["mode"], per_cpu=per_cpu, cpu=verdict["action"] == "wait")
         except Exception:
             seen["cpu"] = False
-        seen["memory"] = _critical(read_critical)
-        return seen["cpu"] or seen["memory"]
+        seen["memory"] = _held_by(read_critical)
+        return seen["cpu"] or bool(seen["memory"])
 
     def tell(head, waited=""):
         cpu = ("the CPU is over the load brake's limit (%s%s)" % (_cpu_text(seen["per_cpu"], platform), mode_note(seen["mode"]))
                if seen["cpu"] else "")
         if seen["memory"]:
-            why = "memory pressure is critical" + (" and " + cpu if cpu else "")
+            why = seen["memory"] + (" and " + cpu if cpu else "")
             rest = waited or "%s waits for %s to ease" % (caller, "both" if cpu else "it")
             text = "%s: %s, %s. %s" % (head, why, rest, MEMORY_END_TEXT)
         else:
@@ -697,6 +736,34 @@ def _read_memory_critical():
     return level.value >= MACOS_PRESSURE_CRITICAL
 
 
+# host_statistics64's flavor HOST_VM_INFO64, the length of its vm_statistics64 in 32-bit words, and the word of
+# compressor_page_count (byte 128).
+HOST_VM_INFO64, HOST_VM_INFO64_COUNT, COMPRESSOR_PAGE_WORD = 4, 38, 32
+
+
+def _read_compressed_share():
+    """The share of physical memory, in percent, that a Mac's memory compressor holds: its pages over hw.memsize, in-process. None
+    off a Mac, in a cloud session or when unread. vm.compressor_bytes_used is the uncompressed size, so it is not read."""
+    if sys.platform != "darwin" or is_cloud():
+        return None
+    try:
+        import ctypes
+        libc = ctypes.CDLL(None)
+        host = libc.mach_host_self()
+        words = (ctypes.c_uint32 * HOST_VM_INFO64_COUNT)()
+        count = ctypes.c_uint32(HOST_VM_INFO64_COUNT)
+        page = ctypes.c_size_t(0)
+        total, size = ctypes.c_uint64(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_uint64))
+        if (libc.host_statistics64(host, HOST_VM_INFO64, ctypes.byref(words), ctypes.byref(count)) != 0
+                or libc.host_page_size(host, ctypes.byref(page)) != 0
+                or libc.sysctlbyname(b"hw.memsize", ctypes.byref(total), ctypes.byref(size), None, 0) != 0
+                or not total.value):
+            return None
+        return 100.0 * words[COMPRESSOR_PAGE_WORD] * page.value / total.value
+    except Exception:
+        return None
+
+
 def _read_swap_used_gb():
     """GB of swap a Mac has in use (vm.swapusage, one in-process read), None off a Mac or when unread. It judges nothing."""
     if sys.platform != "darwin" or is_cloud():
@@ -774,7 +841,8 @@ def disk_floor(drives=DISK_DRIVES, sweep=None) -> DiskFloor:
 
 
 def read_load() -> dict:
-    """The readings: memory_pct (percent in use, clamped to 0-100), memory_critical (_read_memory_critical), disk_free_gb
+    """The readings: memory_pct (percent in use, clamped to 0-100), memory_critical (_read_memory_critical), compressed_pct
+    (_read_compressed_share), disk_free_gb
     and disk_total_gb (GB, not clamped), load_per_cpu (the 5-minute load average per CPU, not clamped), cpu_limit (the
     Busy limit it is judged by), cpu_full_limit (the Full limit) and brake_mode (the mode both limits were set under, one
     open of the mode file). No child process. A reading that fails or cannot be read is None, and one failure hides no other. The
@@ -797,6 +865,10 @@ def read_load() -> dict:
         out["memory_critical"] = _read_memory_critical()
     except Exception:
         out["memory_critical"] = None
+    try:
+        out["compressed_pct"] = _read_compressed_share()
+    except Exception:
+        out["compressed_pct"] = None
     try:
         # A cloud start reads "/": df "available" (f_bavail, the free that shutil reports) is what it can use.
         out["disk_free_gb"], out["disk_total_gb"] = read_drive("home", start=True)
@@ -883,6 +955,7 @@ def load_hit(tool: str, tool_input) -> tuple:
     cpu_over = judge_reading(reading, "agent")["cpu"] == "over"
     busy_point = None if cloud else memory_point(MEMORY_BUSY_ROW)
     busy = [t for t in (memory is not None and busy_point is not None and memory > busy_point and "memory %.1f%% in use" % memory,
+                        compressed_hold_text(_load_value(reading, "compressed_pct")),
                         cpu_over and "CPU load %.1f per CPU over 5 minutes, limit %.1f%s"
                         % (per_cpu, cpu_limit_now, mode_note(reading.get("brake_mode"))),
                         not cloud and disk_under(LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB) and disk_text) if t]
@@ -1207,14 +1280,14 @@ LOAD_CPU_SHELL_REASON = ("the CPU is busy (%s) and this command is heavy (%s). P
                          "(decision machine-load-brake, a busy CPU holds a heavy shell command)")
 
 
-# AN AGENT'S HEAVY SHELL COMMAND AT CRITICAL MEMORY (decision machine-load-brake). The command is refused, the agent goes on. The
-# main session passes.
-LOAD_MEMORY_SHELL_REASON = ("memory pressure is critical and this command is heavy (%s). Push and let GitHub CI run it%s, or wait for the pressure to ease, then retry. Or run it through "
-                            "`compile-queue run -- <command>`, which waits for the pressure to ease for as long as it needs and then runs it; a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
-                            "(decision machine-load-brake, critical memory holds an agent's heavy shell command)")
-LOAD_MEMORY_CI_JOB_REASON = ("memory pressure is critical and this command is heavy (%s). Push the branch and let CI run this job on the web%s, "
-                             "or wait for the pressure to ease, then retry. "
-                             "(decision machine-load-brake, critical memory holds an agent's heavy shell command)")
+# AN AGENT'S HEAVY SHELL COMMAND WHILE MEMORY HOLDS (decision machine-load-brake). The command is refused, the agent goes on. The
+# main session passes. `why` is the hold, `what` is what eases, `kind` names it in the citation.
+LOAD_MEMORY_SHELL_REASON = ("%(why)s and this command is heavy (%(heavy)s). Push and let GitHub CI run it%(push)s, or wait for %(what)s to ease, then retry. Or run it through "
+                            "`compile-queue run -- <command>`, which waits for %(what)s to ease for as long as it needs and then runs it; a foreground call ends at the tool's own limit, so a run that may wait long belongs in the background (run_in_background). "
+                            "(decision machine-load-brake, %(kind)s memory holds an agent's heavy shell command)")
+LOAD_MEMORY_CI_JOB_REASON = ("%(why)s and this command is heavy (%(heavy)s). Push the branch and let CI run this job on the web%(push)s, "
+                             "or wait for %(what)s to ease, then retry. "
+                             "(decision machine-load-brake, %(kind)s memory holds an agent's heavy shell command)")
 
 
 # A `ci-job <job>` run is the one heavy command whose remedy is not the compile queue: the web CI runs the same job, so the
@@ -1272,7 +1345,7 @@ def queue_required_hit(tool: str, tool_input) -> tuple:
 
 def cpu_shell_hit(tool: str, tool_input, agent_id=None) -> tuple:
     """(rule reason, matched) when this shell call runs a heavy command while the CPU is at or over the Busy limit, or, for an
-    agent's call (`agent_id`), while the memory pressure is critical; else ("", "").
+    agent's call (`agent_id`), while memory holds (critical pressure, or compressed memory over its line); else ("", "").
     A build or a test the queue requires is left to queue_required_hit, which guard.py asks after the other shell rules, so a
     narrower refusal wins (a call that CPU Full would hold gets it at once, full_machine_hit). A platform with no CPU row, an unread load and a call that cannot be read are never refused.
     Never raises."""
@@ -1286,10 +1359,17 @@ def cpu_shell_hit(tool: str, tool_input, agent_id=None) -> tuple:
         reading = read_load()
         if judge_reading(reading, "heavy-shell")["action"] != "refuse":
             agent = isinstance(agent_id, str) and AGENT_ID.match(agent_id)
-            if not agent or reading.get("memory_critical") is not True:
+            if not agent:
+                return "", ""
+            if reading.get("memory_critical") is True:
+                why, what, kind, matched = CRITICAL_TEXT, "the pressure", "critical", "memory pressure critical"
+            else:
+                why = matched = compressed_hold_text(_load_value(reading, "compressed_pct"))
+                what, kind = "it", "compressed"
+            if not why:
                 return "", ""
             reason = LOAD_MEMORY_CI_JOB_REASON if ci_only else LOAD_MEMORY_SHELL_REASON
-            return reason % (heavy, push_note()), "memory pressure critical"
+            return reason % {"why": why, "what": what, "kind": kind, "heavy": heavy, "push": push_note()}, matched
         text = "CPU load %.1f per CPU over 5 minutes, limit %.1f%s" % (_load_value(reading, "load_per_cpu"), _load_value(reading, "cpu_limit"),
                                                                     mode_note(reading.get("brake_mode")))
     except Exception:

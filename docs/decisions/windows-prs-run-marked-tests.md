@@ -10,11 +10,11 @@ Ruling: owner, 2026-11-24 22:27 CST, on landing the cut before the fix that keep
 
 Ruling: owner, 2026-12-21 15:08 CST: lifts the Dec 13 limit, which barred any change to a Windows shard count or to which Windows shards the queue runs. His words: "Remove this fence." The words name no option for the queue's run.
 
-Consultant's pick, not owner-typed, no time recorded; the owner may reverse it: the slice steps sit inside the two base Windows jobs, and no new job is added.
+The slice steps sit inside the two base Windows jobs, and no new job is added. This is the consultant's pick, not owner-typed, with no time recorded. The owner may reverse it.
 
 ## Reading of the ruling
 
-The owner's words (21:19 CST Nov 24 2026) are "a ready PR runs only Windows-marked tests". This cut applies them to the guard and merge shards, where the measured time is. Sixteen of the seventeen flag-gated Windows jobs keep their full suite when a PR touches the files they test. In the other one, `checks-windows-merge`, only its two launcher steps run whole; its git-half suite runs as the slice. That narrower reading is the consultant's pick (23:35 CST Nov 24 2026, undoable). It departs from the plain words. The owner has not confirmed it.
+The owner's words (21:19 CST Nov 24 2026) are "a ready PR runs only Windows-marked tests". This cut applies those words to the guard and merge shards, where the measured time is. Sixteen of the seventeen flag-gated Windows jobs keep their full suite when a PR touches the files they test. In the other one, `checks-windows-merge`, only its two launcher steps run whole; its git-half suite runs as the slice. That narrower reading is the consultant's pick (23:35 CST Nov 24 2026, undoable). It departs from the plain words. The owner has not confirmed it.
 
 ## What runs now
 

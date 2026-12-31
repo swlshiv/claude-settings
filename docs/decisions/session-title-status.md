@@ -80,7 +80,7 @@ The hook does not work out the repo from folders. In a cloud session whose start
 ## When a title changes
 
 - The words and the kind change only after a message the owner typed, or a pull request this session opened or merged. A message typed while a turn runs counts, and so do a slash command and an answer in a question box. A task notice, a check-in or another session's message does not. Opened or merged means `gh pr create`, a `gh api` POST to `/pulls`, the GitHub tool's create or merge call, `gh pr merge` without `--auto` or `--disable-auto`, or the merge tool's merged line. The code changes freely.
-- A role taken or given back, a new repo, a new ending, a first title, a title in an older form, a title that itself breaks the form may change at any time. The word rule covers only a session that renames itself.
+- The title may change at any time for a role taken or given back, a new repo, a new ending, or a first title. A title in an older form, or a title that itself breaks the form, may also change at any time. The word rule covers only a session that renames itself.
 - `bz` is set with a turn's first tool call, unless a higher code applies. At the end of the turn, the session sets the code that is then true. A turn that a message no person typed starts may not set `bz` (see Limits).
 - The other codes are set at the end of a turn, never in the middle of work. Only the end of a `!!` or `??` comes earlier, with the owner's message.
 - The owner's message ends only `!!` and `??`. The message hook prints the rename line (`title_line` in `hooks/local_time.py`), and the session renames itself in that turn. `rev`, `mq`, `W8` and `fin` change when the work changes. `park` changes when he lifts the hold.

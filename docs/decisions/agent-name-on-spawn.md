@@ -21,7 +21,7 @@ The send half, under rule `sendmessage-session-id` (the rule that judges a SendM
   - Denied when that spawn had a non-blank `name`. The reason says to send to the name given at spawn. It names neither the agent id nor the name (rule `git-remedy-never-names-target`: a refusal's remedy never names its target).
   - Passed when that spawn had no name, or a name of spaces only. The `SendMessage` tool text prescribes the raw agent id for an agent with no name, so no name can reach it.
 - Passed in every other case: a name, `main`, an id no spawn holds, a send from an agent, a session that is not a lane, and a transcript that cannot be read.
-- The older of two spawns that took one name passes. The newer spawn holds the name, so the raw id is the only route to the older agent. A send to the newer id still denies.
+- The older of two spawns that took one name passes. The newer spawn holds the name, so the raw id is the only route to the older agent. A send to the newer id is still denied.
 - A spawn's id is the `toolUseResult.agentId` of its launch result. Its name is the `name` input of its Agent or Task call (`spawn_kinds`). `_scan_ready_records` in `hooks/guard_merge.py` and `_scan_audit` in `hooks/reread_check.py` also read `toolUseResult.agentId`. They answer other questions and keep no name, so `spawn_kinds` is a separate reader.
 
 ## What the deny costs

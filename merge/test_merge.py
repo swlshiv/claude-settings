@@ -10776,10 +10776,10 @@ LINT_STATES = {  # what ci-job answers for the batch head's lint, as ci_job_run 
     "unknown": ("unknown", ["unknown: lint-marker"], [], True),
 }
 
-def load_stand_in(case, per_cpu=None, limit=None, reads=None, memory_critical=False):
+def load_stand_in(case, per_cpu=None, limit=None, reads=None, memory_critical=False, compressed=None):
     """Stands the brake's CPU reading in for `case`: `per_cpu` is the 5-minute load per CPU (None is unread, which judges ok), `limit` the
     Busy limit the reading is judged by (the darwin row, on every platform), and the brake mode is normal. Each read of the load appends
-    to `reads` when given. `memory_critical` is the Mac's critical memory pressure reading. The patches end with the case (addCleanup), so the live load is never read by a case that does not ask for it."""
+    to `reads` when given. `memory_critical` is the Mac's critical memory pressure reading, and `compressed` its compressed-memory share in percent (None, unread). The patches end with the case (addCleanup), so the live load is never read by a case that does not ask for it."""
     def read():
         if reads is not None:
             reads.append("load")
@@ -10797,6 +10797,9 @@ def load_stand_in(case, per_cpu=None, limit=None, reads=None, memory_critical=Fa
         patch = unittest.mock.patch.object(guard_load_brake, name, stand_in)
         patch.start()
         case.addCleanup(patch.stop)
+    patch = unittest.mock.patch.object(guard_load_brake, "_read_compressed_share", lambda: compressed, create=True)
+    patch.start()
+    case.addCleanup(patch.stop)
 
 class DraftReady(CloudSession):
     """A lane's draft, as merge --confirm readies it: the ready checks run first, and the mark ready follows only when they pass. The

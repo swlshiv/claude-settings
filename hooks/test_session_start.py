@@ -760,6 +760,14 @@ class SessionStartLaneRouteTests(SessionStartAgentWorktreeNoticeTests):
             self.assertEqual((len(self.route_lines(remote="true")), len(self.mail_lines(remote="true"))), (1, 1),
                              "the list of the clone the global rules file points at was not found")
 
+    def test_the_route_tells_a_lane_to_switch_and_never_to_ask_the_owner_for_the_branch(self):
+        self.listed_clone()
+        self.move_origin(self.CHILD)
+        lines = self.route_lines(remote="true")
+        self.assertEqual(len(lines), 1, "control: no single route line")
+        self.assertIn("git switch -c lane/<slug>", lines[0], "the route does not say to switch to the lane branch")
+        self.assertNotIn("ask the owner", lines[0], "the route sends a lane to the owner about its branch")
+
     def test_no_route_in_an_unlisted_repo_or_a_listed_one_of_another_owner(self):
         self.listed_clone()
         self.move_origin(self.CHILD)

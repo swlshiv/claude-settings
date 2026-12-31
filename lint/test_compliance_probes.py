@@ -2915,6 +2915,114 @@ def hang_line(path="/_actions/swlshiv/claude-settings/stable/bin/hang-shell", va
     return line("import os,runpy; p=%s+'%s'; runpy.run_path(p,run_name='__main__')" % (base % var, path), shell or None)
 
 
+class MergeCheck(unittest.TestCase):
+    """`<group> <root> --merge-check` is the child CI run (card 1493, 01:29 CST Dec 31): it refuses a long name the change
+    adds and a relative hook path. An old long name, a late old-notes line and an unknown only warn."""
+
+    def merged(self, repo, group):
+        done = subprocess.run([sys.executable, PROBES, group, repo.root, "--merge-check"], capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    @staticmethod
+    def lines(out, kind):
+        return [line for line in out.split("\n") if line.startswith("::" + kind)]
+
+    def child(self, old=("b" * 33,)):
+        repo = Repo(self, origin=True)
+        folder = layout.folders(repo.root, "record")[0]
+        for slug in old:
+            repo.write("%s/%s.md" % (folder, slug), "# Record\n\nOne.\nTwo.\nThree.\n")
+        repo.write("%s/short.md" % folder, "# Short\n\nAlpha.\nBeta.\nGamma.\n")
+        return repo.publish().branch("work"), folder
+
+    def test_an_added_long_name_is_refused(self):
+        repo, folder = self.child()
+        new = "%s/%s.md" % (folder, "f" * 33)
+        note = "%s/%s.md" % (layout.path(repo.root, "notes"), "n" * 33)
+        repo.write(new).write(note).commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual(code, 1, out)
+        errors = "\n".join(self.lines(out, "error"))
+        self.assertIn(new, errors, out)
+        self.assertIn(note, errors, out)
+        self.assertNotIn("b" * 33, errors, "an old long name is refused")
+
+    def test_a_rename_to_a_long_name_is_refused(self):
+        repo, folder = self.child()
+        new = "%s/%s.md" % (folder, "r" * 33)
+        repo.git("mv", "%s/short.md" % folder, new)
+        repo.commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual(code, 1, out)
+        self.assertIn(new, "\n".join(self.lines(out, "error")), out)
+
+    def test_old_long_names_only_warn(self):
+        repo, folder = self.child()
+        repo.write("src/a.py").commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+        self.assertEqual(len(self.lines(out, "warning")), 1, out)
+
+    def test_a_touched_old_long_name_warns_to_shorten_it(self):
+        repo, folder = self.child()
+        old = "%s/%s.md" % (folder, "b" * 33)
+        repo.write(old, "# Record\n\nOne.\nTwo.\nThree.\nFour.\n").commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+        self.assertTrue([line for line in self.lines(out, "warning") if "shorten" in line and old in line], out)
+
+    def test_a_long_name_moved_to_another_folder_is_not_added(self):
+        repo, folder = self.child()
+        os.makedirs(os.path.join(repo.root, folder, "sub"))
+        repo.git("mv", "%s/%s.md" % (folder, "b" * 33), "%s/sub/%s.md" % (folder, "b" * 33))
+        repo.commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+
+    def test_an_unknown_only_warns(self):
+        repo = Repo(self)  # no origin/main: the added files are not known
+        repo.write("%s/%s.md" % (layout.folders(repo.root, "record")[0], "b" * 33)).commit("base")
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+        self.assertIn("slugs: unknown", "\n".join(self.lines(out, "warning")), out)
+
+    def test_a_relative_hook_path_is_refused(self):
+        repo = Repo(self)
+        repo.write("scripts/x.py").write(HookPaths.SETTINGS, HookPaths.settings({"PreToolUse": ["python3 scripts/x.py"]}))
+        code, out = self.merged(repo, "hookpaths")
+        self.assertEqual(code, 1, out)
+        self.assertIn("scripts/x.py", "\n".join(self.lines(out, "error")), out)
+
+    def test_a_hook_file_that_cannot_be_read_as_hooks_only_warns(self):
+        repo = Repo(self)
+        repo.write(HookPaths.SETTINGS, "not json")
+        code, out = self.merged(repo, "hookpaths")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+        self.assertIn("hookpaths: unknown", "\n".join(self.lines(out, "warning")), out)
+
+    def test_a_long_name_moved_in_from_a_folder_of_no_records_is_refused(self):
+        repo, folder = self.child()
+        name = "m" * 33 + ".md"
+        repo.write("src/" + name).publish().branch("work2")
+        repo.git("mv", "src/" + name, "%s/%s" % (folder, name))
+        repo.commit()
+        code, out = self.merged(repo, "slugs")
+        self.assertEqual(code, 1, out)
+
+    def test_a_module_run_with_an_anchored_pythonpath_is_not_refused(self):
+        repo = Repo(self)
+        command = 'PYTHONPATH="$CLAUDE_PROJECT_DIR" python3 -m tools.x'
+        repo.write("tools/x.py").write(HookPaths.SETTINGS, HookPaths.settings({"PreToolUse": [command]}))
+        code, out = self.merged(repo, "hookpaths")
+        self.assertEqual((code, self.lines(out, "error")), (0, []), out)
+
+    def test_the_compliance_check_shortens_old_long_names(self):
+        with open(SKILL_MD, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertRegex(text, r"(?i)shorten[^\n]*long name|long name[^\n]*shorten")
+        self.assertIn("re-point", text)
+
+
 HANG_DEFAULTS = "defaults:\n  run:\n    shell: %s\n" % hang_line()
 # git's silence stop for a checkout fetch, as a workflow's top-level variables (decision hang-stop): 1 byte, the hang stop's number.
 HANG_GIT = 'env:\n  GIT_HTTP_LOW_SPEED_LIMIT: "1"\n  GIT_HTTP_LOW_SPEED_TIME: "%d"\n' % _nowindow.HANG_SECONDS_DEFAULT
@@ -9749,12 +9857,14 @@ class ClaudeMdCitesAction(unittest.TestCase):
         self.assertNotIn("continue-on-error", self.step("supersede"),
                          "the supersede step has continue-on-error, so a probe exit 1 would not fail the job")
 
-    def test_the_slugs_and_hookpaths_steps_are_one_report_only_line_each(self):
+    def test_the_slugs_and_hookpaths_steps_are_one_merge_check_line_each(self):
+        # Card 1493, 01:29 CST Dec 31: an added long name and a relative hook path refuse a merge.
         for group in ("slugs", "hookpaths"):
             with self.subTest(group):
                 runs = re.findall(r"(?m)^      run:(.*)$", self.step(group))
                 self.assertEqual(len(runs), 1, "the %s step has %d run lines, not one" % (group, len(runs)))
-                self.assertRegex(runs[0].strip(), one_line_run(group, "--report-only"))
+                self.assertRegex(runs[0].strip(), one_line_run(group, "--merge-check"))
+                self.assertNotIn("continue-on-error", self.step(group))
 
     def test_an_added_files_step_runs_on_a_pull_request_from_its_base(self):
         with open(ACTION_YML, encoding="utf-8") as handle:
