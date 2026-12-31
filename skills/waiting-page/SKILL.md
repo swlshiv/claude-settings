@@ -228,7 +228,7 @@ Read every ISO time you write (`added`, `replied`, `ruled`, `read`, `filed`, `an
   the text as `note`, and `followup: true` (owner, Dec 13 CST). The pick is made. Only the question stays open.
   Act on it as "Route and close" says for a kept pick.
   That answers it writes `act: "close"` with a new `at` on that record: the owner closes the item. Its pick stands. It sends no comment.
-  It is on every open card that carries a `reply`, a task card and a card with no pick included (owner, 19:26 CST Dec 27, 2026). On a card that waits on
+  It is on every open card that carries a `reply`, a task card and a card with no pick included (owner, 19:26 CST Dec 27, 2026). The exception is the change view of a kept pick (decision `answered-returns-waiting`). On a card that waits on
   triage it shows once the line is open. With no record the answer is `item`, `n`, `at` and `act` alone. A pick or a park that no session has filed or
   copied to `lastAnswer` adds `unacted: "pick"` or `"park"`.
   The owner may add to a question that waits on triage: the record then holds `messages`, a list of `{text, at}` whose first

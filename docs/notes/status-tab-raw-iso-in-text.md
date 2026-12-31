@@ -1,0 +1,1 @@
+- status-tab-raw-iso-in-text: the Status tab formats each time field with `fmt`, but it prints a step's note, why and ask as stored (`stepRow`, `skills/waiting-page/page.html`). It also prints a paused step's why as stored (`pausedRow`). A time typed in one of those texts, such as 2026-11-01T17:55:00Z, prints as an ISO string. Unmeasured on the live page. Seen: 2026-12-30 x1

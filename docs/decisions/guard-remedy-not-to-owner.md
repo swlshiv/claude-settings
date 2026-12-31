@@ -389,6 +389,12 @@ Text: inline, in `mail_claim_problem`. Rule: decision `session-messages`, "Recei
 
 - Run `mail status <id>` and claim the mail arrived only when it prints `taken`; else say `sent, not yet received` in that sentence.
 
+### Mail answer guard (every turn that took a mail request)
+
+Text: inline, in `mail_answer_problem`. Rule: decision `session-messages`, "An owed answer".
+
+- Send `mail send --kind reply --re <id>` to the request's Reply-to. "Not done yet, waiting on X" is an answer.
+
 ## Shared tails
 
 - Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with a closing tag, then, from a reply guard, the correction line below. The tag names the guard.log rule id of each check that refused, in reason order, each once, a past-ruling refusal and a triage hold included (`emit_stop`), so a `guard-outcome` claim typed from it lands in the refusals' own row.

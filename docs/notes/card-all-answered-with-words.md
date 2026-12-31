@@ -1,0 +1,1 @@
+- card-all-answered-with-words: on the head of PR 6152 (head a1b935ea), the bar reads "All answered." while a typed reply on a waiting card is still unsent. `renderBar` counts a card answered by its wait as answered, so it is not open. The bar's ready count leaves the same words out (see card-bar-skips-waiting-words). Read on that head only. Seen: 2026-12-30 x1

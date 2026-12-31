@@ -3295,17 +3295,24 @@ class ExportCommit(RecordBranch):
 
     DOC_AND_VIEW = {COPY_FOLDER + "/items/item-051.json", VIEW_FILE}
 
-    def record_with_steps(self, name, file, changed=False):
+    STEP = "roadmap/data/steps/s-one.json"
+    MARK = "roadmap/data/meta/settled.json"
+
+    def record_with_steps(self, name, file, changed=False, mark=False):
         """A record branch with one step, the copy's view committed and a status.json: `file` "built" holds the step
-        folder's tree id as `build.stepsTree`, "keyless" holds none. `changed` edits the step after that. All is pushed."""
+        folder's tree id as `build.stepsTree`, "keyless" holds none. `changed` edits the step after that. `mark` adds the settle
+        mark and the repo's GitHub name, which settle needs. All is pushed."""
         clone, _fetched = self.copy_with_its_view_committed(name)
         step = os.path.join(clone, "roadmap", "data", "steps", "s-one.json")
 
         def commit(message):
-            self.git(clone, "add", "-A", "roadmap", COPY_FOLDER)
+            self.git(clone, "add", "-A", "roadmap", COPY_FOLDER, *([".claude"] if mark else []))
             self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message, when=DAY_TWO)
 
         write_text(step, '{"status": "todo"}\n')
+        if mark:
+            write_text(os.path.join(clone, self.MARK), '{"since": "2026-01-01T00:00:00Z"}\n')
+            write_text(os.path.join(clone, ".claude", "layout-extras.json"), '{"kinds": {}, "roadmap": {"github": "acme/widgets"}}\n')
         commit("a step")
         build = {"builtAt": "2026-11-23T00:00:00+00:00", **status_stub.LIVE_DATA}
         if file == "built":
@@ -3318,11 +3325,116 @@ class ExportCommit(RecordBranch):
         self.push_record(clone)
         return clone
 
-    def export_with_stub_build(self, clone, mode=""):
-        """The export of one more revised item, with the stub build. Returns (run, its one commit's paths, build calls)."""
-        before, log = self.head(clone), os.path.join(self.tmp.name, os.path.basename(clone) + "-builds")
+    def merged_pulls(self, clone, fail=False, base="main"):
+        """(env, reads) for an export whose settle sees one pull merged into `base` with a `done` line for step s-one, or
+        whose read fails. `reads()` counts the GitHub reads made."""
+        path = os.path.join(self.tmp.name, os.path.basename(clone) + "-pulls.json")
+        row = {"number": 7, "title": "Build it", "draft": False, "head": {"ref": "lane/x"}, "base": {"ref": base},
+               "body": "Step: s-one done: the fixture's check", "updated_at": "2026-02-01T00:00:00Z",
+               "merged_at": "2026-02-01T00:00:00Z"}
+        write_text(path, json.dumps(None if fail else [row]))
+
+        def reads():
+            return len(read_text(path + ".reads").splitlines()) if os.path.exists(path + ".reads") else 0
+
+        return {"STUB_BUILD_PULLS": path, "GH_TOKEN": "fixture-token", "GITHUB_TOKEN": ""}, reads
+
+    def assertSettled(self, r, clone):
+        """The committed step is done, the committed status file was built from the committed steps, and nothing under
+        roadmap/ is left uncommitted."""
+        step = json.loads(self.git(clone, "show", "HEAD:" + self.STEP))
+        self.assertEqual(step["status"], "done", "the committed step was not settled. Output:\n" + shown(r))
+        held = json.loads(self.git(clone, "show", "HEAD:" + STATUS_FILE))
+        self.assertEqual(held["build"]["stepsTree"], self.git(clone, "rev-parse", "HEAD:roadmap/data/steps"),
+                         "the status file was not built from the settled steps")
+        self.assertEqual(self.git(clone, "status", "--porcelain", "--", "roadmap"), "",
+                         "settle's writes were left uncommitted")
+
+    def test_a_merged_done_line_settles_its_step_in_the_exports_one_commit(self):
+        clone = self.record_with_steps("settle-changed", "built", mark=True)
+        env, reads = self.merged_pulls(clone)
+        log = os.path.join(self.tmp.name, "settle-no-node-builds")
         r = self.run_cmd("--fetched", self.fetch_120(revised=(50, 51)), "--out", os.path.join(clone, COPY_FOLDER),
-                         env=status_stub.env(git_env(DAY_ONE), log, mode))
+                         env=dict(status_stub.env(git_env(DAY_ONE), log), PATH=self.path_with_git_but_no_node(), **env))
+        self.assertTrue(any(line.startswith("not committed") for line in verdict_lines(r)),
+                        "scope: the run with no node committed. Output:\n" + shown(r))
+        self.assertEqual(self.git(clone, "status", "--porcelain", "--", "roadmap"), "",
+                         "a run that may not commit settled a step")
+        hook = os.path.join(clone, ".git", "hooks", "pre-commit")
+        write_text(hook, "#!/bin/sh\nexit 1\n")
+        os.chmod(hook, 0o755)
+        r = self.run_cmd("--fetched", self.fetch_120(revised=(50, 51)), "--out", os.path.join(clone, COPY_FOLDER),
+                         env=dict(status_stub.env(git_env(DAY_ONE), log), **env))
+        self.assertTrue(any(line.startswith("not committed") for line in verdict_lines(r)),
+                        "scope: the pre-commit hook did not fail the commit. Output:\n" + shown(r))
+        self.assertEqual(reads(), 1, "scope: the run whose commit failed did not reach settle's read. Output:\n" + shown(r))
+        self.assertEqual(self.git(clone, "status", "--porcelain", "--", "roadmap"), "",
+                         "a failed commit left settle's writes on the step or the mark, so no later export commits them")
+        os.remove(hook)
+        before_reads = reads()
+        r, paths, _calls = self.export_with_stub_build(clone, env=env)
+        self.assertEqual(paths, self.DOC_AND_VIEW | {STATUS_FILE, self.STEP, self.MARK},
+                         "the one commit does not hold the copy, the step, the mark and the status file. Output:\n"
+                         + shown(r))
+        self.assertSettled(r, clone)
+        self.assertEqual(reads() - before_reads, 1, "the export did not make one GitHub read")
+
+    def default_branch_is(self, clone, branch):
+        """Makes `branch` the default branch of the clone's origin, as the bare's HEAD and the clone's origin/HEAD say."""
+        origin = self.git(clone, "remote", "get-url", "origin")
+        self.git(clone, "push", "-q", "origin", "HEAD:refs/heads/" + branch)
+        self.git(origin, "symbolic-ref", "HEAD", "refs/heads/" + branch)
+        self.git(clone, "fetch", "-q", "origin")
+        self.git(clone, "remote", "set-head", "origin", branch)
+
+    def test_a_clean_copy_export_still_settles_and_commits_the_step_the_mark_and_the_status_file(self):
+        for branch in ("main", "trunk"):
+            with self.subTest(default_branch=branch):
+                clone = self.record_with_steps("settle-clean-" + branch, "built", mark=True)
+                self.default_branch_is(clone, branch)
+                env, reads = self.merged_pulls(clone, base=branch)
+                r, paths, _calls = self.export_with_stub_build(clone, revised=(50,), env=env)
+                self.assertEqual(paths, {STATUS_FILE, self.STEP, self.MARK},
+                                 "a pull merged into the default branch %s did not give the settled files alone. Output:\n%s"
+                                 % (branch, shown(r)))
+                self.assertSettled(r, clone)
+                self.assertEqual(reads(), 1, "the export did not make one GitHub read")
+                self.assertFalse(says(r, "same"), "`same` reads as exported, and this commit is not pushed. Output:\n"
+                                 + shown(r))
+
+    def test_a_step_file_another_writer_edits_during_the_read_is_neither_committed_nor_overwritten(self):
+        """s-one is the step the pull settles and s-two one no pull names. Both are edited while GitHub is read."""
+        clone = self.record_with_steps("settle-race", "built", mark=True)
+        other = "roadmap/data/steps/s-two.json"
+        write_text(os.path.join(clone, other), '{"status": "todo"}\n')
+        self.git(clone, "add", other)
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a second step", when=DAY_TWO)
+        self.push_record(clone)
+        env, reads = self.merged_pulls(clone)
+        edit = '{"status": "todo", "note": "another writer"}\n'
+        edits = os.path.join(self.tmp.name, "settle-race-edits.json")
+        write_text(edits, json.dumps({os.path.join(clone, rel): edit for rel in (self.STEP, other)}))
+        r, paths, _calls = self.export_with_stub_build(clone, env=dict(env, STUB_BUILD_EDITS=edits))
+        self.assertEqual(reads(), 1, "scope: the export did not read GitHub, so no edit landed. Output:\n" + shown(r))
+        for rel in (self.STEP, other):
+            with self.subTest(rel):
+                self.assertNotIn(rel, paths, "the export committed another writer's edit. Output:\n" + shown(r))
+                self.assertEqual(read_text(os.path.join(clone, rel)), edit, "the export overwrote another writer's edit")
+
+    def test_a_failed_pulls_read_changes_no_step_and_the_export_still_commits(self):
+        clone = self.record_with_steps("settle-unknown", "built", mark=True)
+        env, reads = self.merged_pulls(clone, fail=True)
+        r, paths, _calls = self.export_with_stub_build(clone, env=env)
+        self.assertEqual(reads(), 1, "the export did not try to read the merged pulls. Output:\n" + shown(r))
+        self.assertEqual(paths, self.DOC_AND_VIEW, "an unknown read changed the commit. Output:\n" + shown(r))
+        self.assertEqual(self.git(clone, "status", "--porcelain", "--", "roadmap"), "", "an unknown read wrote a file")
+
+    def export_with_stub_build(self, clone, mode="", revised=(50, 51), env=None):
+        """The export of the copy with `revised` items, with the stub build. Returns (run, its one commit's paths, build
+        calls)."""
+        before, log = self.head(clone), os.path.join(self.tmp.name, os.path.basename(clone) + "-builds")
+        r = self.run_cmd("--fetched", self.fetch_120(revised=revised), "--out", os.path.join(clone, COPY_FOLDER),
+                         env=dict(status_stub.env(git_env(DAY_ONE), log, mode), **(env or {})))
         self.assertEqual(r.returncode, 0, shown(r))
         new = self.new_commits(clone, before)
         self.assertEqual(len(new), 1, "the export made %d commit(s), not one. Output:\n%s" % (len(new), shown(r)))

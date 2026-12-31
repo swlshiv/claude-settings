@@ -1,0 +1,1 @@
+- mail-answer-unseen-forms: the mail answer guard misses a take whose output is cut by `head -1`, and does not see a reply sent by `send_message` or in the background, so it then stops the taker once without cause (PR 6163, `mail_answer_problem`; decision `session-messages`). Seen: 2026-12-30 x1

@@ -186,8 +186,19 @@ Unmeasured: whether the Mac build has the same values; whether a scheduled-task 
   `try` by one, so the peer guard's 30 s same-text check does not drop it. The mailbox does not pass
   through that check. `mail take` moves a message once. A second take is refused, so the receiver acts on
   an id once.
-- The reply is the ack. An `inform` needs no reply. No separate ack message, because each message
-  spends the peer guard and the desktop cap.
+- The reply is the ack. An `inform` needs no reply, unless its taker acts on it (a card, a step, a
+  pull request): then the taker sends one reply after the act, saying what became of it. No separate ack
+  message, because each message spends the peer guard and the desktop cap. `mail send --kind inform` and
+  `mail take` of another session's inform each print one line saying so. It is a printed reminder: nothing
+  refuses a silent taker.
+- **An owed answer.** Ruling `own-request-mail-answered` (owner, page item 1484, Yes, 23:00 CST Dec 30, 2026, relayed by
+  triage with his words: "let me know if there's more nuance to this than just this but yes sounds far better than no"): a
+  check stops the taker once and names each mail request it took and did not answer. A reply that says "not done yet,
+  waiting on X" counts. An inform is not held. `mail take` of another session's request prints the owed line, and the
+  report guard (`mail_answer_problem`) reads it: the turn's takes, less the ids a sent `mail send --re <id>` names. A
+  correction rewrite is not checked, so each request stops its taker once. Cost: two passes over the transcript records inside
+  the Stop guard that already runs, with no process and no file, as
+  `lint/test_report_guard.py::MailRequestNeedsAnswer::test_the_check_starts_no_process` pins.
 - Fit the caps: one request and one reply per exchange. The desktop cap counts `SendMessage` sends to
   sessions on the same computer since the owner last typed. Past 10 such sends, a session routes the rest
   through its parent or a record, never through a peer loop. Cloud `send_message` is not counted (section on item 153). Never use
@@ -273,7 +284,7 @@ Design:
   after the push succeeds, and a session acts only then. In a take race, the loser finds the open path
   gone and exits 1 with "taken by another". It does not act. A second take is refused the same way. A take whose read-back fails (the open file stays in the new tree, or the done file is missing) prints "mail unknown: message file missing from the commit" and exits 1. A
   request gets a reply file: `mail send --kind reply --re <id>`, sent to its Reply-to. An inform closes by
-  the take alone.
+  the take alone; a taker who acts on it still replies.
 - Read. `mail read` lists the open messages under the session's own folders. `mail read [--addr <addr>] <id>`
   prints one message with its body. Without `--addr`, every folder of the session is read. Exit codes
   for all `mail` commands: 0 ok; 1 not sent, not taken, or "mail unknown"; 2 bad use, `MAILBOX_REPO`
