@@ -1199,7 +1199,7 @@ class Capture(MailSide):
                 self.assertEqual(self.doc("answers/" + target), body)
 
     def test_capture_creates_an_ask_and_never_overwrites_one(self):
-        # The hosted page's files: each id is a 40-hex commit of the mailbox repo (docs/plans/page-files.md).
+        # The hosted page's files: each id is a 40-hex commit of the mailbox repo (plan page-files).
         files = [{"id": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567", "name": "shot.png", "type": "image/png", "size": 9}]
         for mid, re, body in (("ask-2", "-", {"id": "ask-2", "text": "Can it wait?", "at": WHEN, "files": files}),
                               ("ask-3", "ask-1", {"id": "ask-3", "text": "Why?", "at": WHEN, "re": "ask-1", "about": 3})):
