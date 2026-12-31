@@ -487,6 +487,9 @@ The opt-in templates of that decision:
   while a copy is missing or behind main.
 - `testing/skip-locally-fail-in-ci.mjs`: wrap an env-dependent probe in `needEnv`. It skips locally,
   and fails when `CI` is set.
+- `sim-boot`: creates and boots an iPhone Duo, an iPhone 18 Pro or both on a GitHub macOS runner, and writes
+  `SIM_UDID_DUO` and `SIM_UDID_PRO` for later steps. The caller sets `with: devices: duo pro`. It refuses outside
+  GitHub Actions.
 
 The other composite actions in `actions/`, in the same home:
 
