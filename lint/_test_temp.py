@@ -8,6 +8,8 @@ and name, so each sweep also cleans the other's crashed runs.
 
 run_folder also removes its folder when the process that made it exits. SIGKILL, os._exit and an
 unhandled SIGTERM run no exit step, so those folders stay the sweep's job, after the hour above.
+
+Importing this module drops MAILBOX_REPO from the process environment, so no suite, and no hook a suite starts, reaches the caller's mail repo.
 """
 import atexit
 import contextlib
@@ -20,6 +22,8 @@ import tempfile
 import time
 import uuid
 import importlib.util
+
+os.environ.pop("MAILBOX_REPO", None)  # settings.json sets it in each session, and the sweep and the state hooks delete and push refs there
 
 TEMP_ROOT = os.path.join(tempfile.gettempdir(), "claude-settings-test-temp")
 RUN_FOLDER_RE = re.compile(r"[0-9]+-[0-9a-f]{32}")
