@@ -17,7 +17,8 @@ Where CI is off in a private repo, `make native-check` on the Mac is the gate fo
 
 When a slow suite runs off CI, the script that ran it posts a commit status on the tested head, one per part. A cheap
 Linux job then gates the pull request on that status. Never post the status by hand. A line in the pull request's text is
-no proof.
+no proof. Today no run on a GitHub Mac posts a `native-check` status: where a repo's gate asks for it, only the Mac
+run counts.
 
 ## The runner and its Xcode
 
@@ -55,15 +56,19 @@ no proof.
   rules are for the owner's Mac only.
 - Boot the phone with `actions/sim-boot`, never with a script of the repo's own:
   `uses: swlshiv/claude-settings/actions/sim-boot@stable` with `devices: duo`, `pro` or `duo pro`.
+- A job that asks for the Duo says `runs-on: xcode-27`. `macos-26` holds no iPhone Duo device type.
 - Later steps of the job run the same commands as on the Mac: `sim-test` (through `make ui-test`), `screen-check` and
   `duo-fold`. The booted UDIDs are in `SIM_UDID_DUO` and `SIM_UDID_PRO`.
 
 ## Screenshots on a GitHub Mac
 
 A workflow that a session starts by hand (decision `iphone-runs-in-two-places`). It is not a required check, and
-`all-jobs-passed` does not need it. Its steps: the checkout, XcodeGen, `actions/sim-boot` with `devices: duo pro`, then
-`TMPDIR="$RUNNER_TEMP/shots" screen-check` (the repo's `.claude/screens-ios.json`, `SKILL.md`, "Checking an app's
-screens"), then an upload of `$RUNNER_TEMP/shots`. A label may start it too. A label's run marks the pull request's head,
+`all-jobs-passed` does not need it. Its job says `runs-on: xcode-27`, for the Duo. Its steps: the checkout, XcodeGen,
+`actions/sim-boot` with `devices: duo pro`, then `mkdir -p "$RUNNER_TEMP/shots"` and
+`TMPDIR="$RUNNER_TEMP/shots" DUO_FOLD_WORK="$RUNNER_TEMP/duo-fold" screen-check` (the repo's `.claude/screens-ios.json`,
+`SKILL.md`, "Checking an app's screens"), then an upload of `$RUNNER_TEMP/shots/screen-check-*`. The folder must exist,
+or the pictures land elsewhere. `DUO_FOLD_WORK` keeps the hinge clone out of it.
+A label may start it too. A label's run marks the pull request's head,
 so a red one blocks the merge: prefer the start by hand.
 
 - Use fixture data, and no secret. Where a secret cannot be avoided, scan the images' folder before the upload.

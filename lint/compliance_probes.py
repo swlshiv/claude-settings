@@ -1651,6 +1651,8 @@ SLOW_TESTS = "slow tests"  # the item's name
 UI_ASKED_EVENTS = ("workflow_dispatch", "schedule")  # a run by hand or at a set time, never one per change
 UI_SPARED_RUNNERS = ("ubuntu-", "windows-")  # a runner with no Xcode runs no command of the workflow-level `env:`
 LABEL_TEST = re.compile(r"contains\(\s*github\.event\.pull_request\.labels\.\*\.name\s*,\s*'[^']*'\s*\)")
+# The label that a `labeled` run just added. Only `== 'name'` is read.
+ADDED_LABEL_TEST = re.compile(r"(?<![\w.-])github\.event\.label\.name\s*==\s*'[^']+'")
 COMPILE_ACTIONS = {"build", "build-for-testing", "test", "archive", "analyze"}
 # `${{ env.NAME }}`, `${NAME}` or `$NAME` in a `run:` script.
 ENV_REF = re.compile(r"\$\{\{ *env\.(\w+) *\}\}|\$\{(\w+)\}|\$(\w+)")
@@ -3489,7 +3491,7 @@ def ci_facts(inner, event, actions, unlabeled):
     """`inner`, an `if:` expression, with what is known of an unlabeled run, and of a ready pull request, put in."""
     if not unlabeled:
         return inner
-    inner = LABEL_TEST.sub("False", inner)
+    inner = ADDED_LABEL_TEST.sub("False", LABEL_TEST.sub("False", inner))
     if event == "pull_request" and set(actions or ()) <= set(CI_EVENT_TYPES):
         inner = CI_PR_REF_TEST.sub(lambda m: str(m.group(1) == "!="), inner)
         inner = CI_PR_MERGED_TEST.sub(lambda m: str(bool(m.group(1)) and (m.group(1) == "==") == (m.group(2) == "false")), inner)

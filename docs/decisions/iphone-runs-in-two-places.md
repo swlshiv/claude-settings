@@ -14,12 +14,12 @@ slug: iphone-runs-in-two-places
 
 - One command, two places. A repo's own make target and the shared tools run the same on the owner's Mac and on a GitHub Mac. Not yet run on a real GitHub runner.
 - `actions/sim-boot` is the one home of booting a phone simulator on a GitHub Mac. It takes `devices` (`duo`, `pro` or both), writes `SIM_UDID_DUO` and `SIM_UDID_PRO`, and puts `sim-test`, `screen-check`, `duo-fold` and `compile-queue` on PATH and in `~/.claude/bin`. `bin/sim-test` then uses the booted device with no lease (decision `sim-test-is-the-one-boot-path`). It refuses outside GitHub Actions. Test: `actions/sim-boot/test_sim_boot.py`, on a fake `xcrun`.
+- The starter writes `.github/workflows/iphone.yml`: one job on `xcode-27` that boots a Duo and runs `make native-check`, started by hand or by adding the label `iphone-ci`. Test: `skills/ios-apps/tests/test_new_app.py`. Not yet run on a real GitHub runner. The `slow tests` probe reads `github.event.label.name == '<name>'` as a named-label test.
 - A private repo waits for its CI switch (decision `private-repos-no-ci`).
 - When UI tests run stays as decisions `swift-tests-at-milestones` and `opt-in-ci-templates-composite` have it: no pull request starts them unasked.
 
 ## Not built yet
 
-- The starter workflow has no job that runs `make native-check` on a GitHub Mac, started by the label `iphone-ci` or by hand.
 - A GitHub Mac run posts no `native-check` commit status, so its result does not yet count where a repo asks for that status.
 - The compile queue's wait message and the load brake's refusal do not name the GitHub route.
 - The compliance check of an iOS repo does not report whether the repo has the GitHub route.
