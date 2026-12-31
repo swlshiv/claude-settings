@@ -6,7 +6,7 @@ question-form holds the ruling; rule `style-question-form` holds the text.
     chat_hit(tool_input) -> (rule, matched)   an AskUserQuestion input; judges each question with 2+ options
     item_hit(op, entry, cwd) -> (rule, matched)   one waiting-page write: set, update or str_replace
 
-("", "") is a pass. Both, and a reply's Input Needed item (reply_form_hit), judge one record, Ask. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard_pages.py data_tool_hit calls
+("", "") is a pass. Both, and a reply's Input Needed item (reply_form_hit), judge one record, a QuestionRecord. hooks/call_judge.py calls chat_hit and page_item_hit; hooks/guard_pages.py data_tool_hit calls
 page_item_hit, which filters the ArtifactData writes by collection and url and then calls item_hit; a write to another page gets only the check for an option keyed none. Nothing here writes a file. The only processes it starts are the git reads of past_rulings (the roadmap step notes, and the ruled store: one ls-tree, one cat-file, and one more when an entry names `lands_in`), for a caller that makes a model call anyway, and, for rule `item-home-step`, the two git starts that read the roadmap steps for an open decision or task added after HOME_CUTOFF.
 
     past_rulings(text, repo_root) -> (candidates, unknown)   the decision, debt and step rulings the judge reads
@@ -1487,9 +1487,9 @@ def _told_by_another_check(line) -> bool:
 
 # ------------------------------------------------------------------ one record for an ask, and the form checks on it
 #
-# A question box, a waiting-page decision write and a reply's Input Needed item each become an Ask (box_asks, page_ask,
-# reply_asks), and the form checks read that record. Each surface runs its own checks in its own order (BOX_CHECKS,
-# PAGE_CHECKS, REPLY_CHECKS). A str_replace is no Ask: it keeps its old and new text (form_str_replace_hit).
+# A question box, a waiting-page decision write and a reply's Input Needed item each become a QuestionRecord (box_records, page_record,
+# reply_records), and the form checks read that record. Each surface runs its own checks in its own order (BOX_CHECKS,
+# PAGE_CHECKS, REPLY_CHECKS). A str_replace is no QuestionRecord: it keeps its old and new text (form_str_replace_hit).
 
 # `n` is the option's position from 1: a box counts only its dict options, a page counts every entry. `parts` is
 # [(how|gain|lose, text)] for the sentence check, a list so that a second `Gain:` of one description is judged too.
@@ -1498,7 +1498,7 @@ Option = collections.namedtuple("Option", "n label description parts has_gain ha
 # `text` holds the form lines (box question, page context, reply question), `options` is [Option] and `why` the page's
 # reason: each is None when this write does not carry it. `added` is a page item's date. `raw` is the surface's own
 # dict (the box question, the page data), for the checks that read every string of it.
-Ask = collections.namedtuple("Ask", "surface op text options why added raw")
+QuestionRecord = collections.namedtuple("QuestionRecord", "surface op text options why added raw")
 
 
 def _box_option(n, option) -> Option:
@@ -1512,15 +1512,15 @@ def _box_option(n, option) -> Option:
                   bool(LOSE_TEXT.search(description)), source)
 
 
-def box_asks(tool_input):
-    """The Ask of each question of an AskUserQuestion input with two or more options, in order. A question with fewer
+def box_records(tool_input):
+    """The QuestionRecord of each question of an AskUserQuestion input with two or more options, in order. A question with fewer
     asks the owner no choice."""
     questions = tool_input.get("questions") if isinstance(tool_input, dict) else None
     for question in questions if isinstance(questions, list) else []:
         options = question.get("options") if isinstance(question, dict) else None
         options = [o for o in options if isinstance(o, dict)] if isinstance(options, list) else []
         if len(options) >= 2:
-            yield Ask("box", "box", str(question.get("question") or ""),
+            yield QuestionRecord("box", "box", str(question.get("question") or ""),
                       [_box_option(n, o) for n, o in enumerate(options, 1)], None, None, question)
 
 
@@ -1533,16 +1533,16 @@ def _page_options(options):
             for n, o in enumerate(options, 1) if isinstance(o, dict)]
 
 
-def page_ask(op, data) -> Ask:
-    """The Ask of a waiting-page set or update. An update that carries no `context` has no text to judge."""
+def page_record(op, data) -> QuestionRecord:
+    """The QuestionRecord of a waiting-page set or update. An update that carries no `context` has no text to judge."""
     why = data.get("why")
-    return Ask("page", op, str(data.get("context") or "") if op == "set" or "context" in data else None,
+    return QuestionRecord("page", op, str(data.get("context") or "") if op == "set" or "context" in data else None,
                _page_options(data.get("options")), why if isinstance(why, str) else None, data.get("added"), data)
 
 
-def reply_asks(section) -> list:
-    """One Ask for each question of a reply's Input Needed item (reply_questions). The form reads its text alone."""
-    return [Ask("reply", "reply", text, None, None, None, None) for text in reply_questions(section)]
+def reply_records(section) -> list:
+    """One QuestionRecord for each question of a reply's Input Needed item (reply_questions). The form reads its text alone."""
+    return [QuestionRecord("reply", "reply", text, None, None, None, None) for text in reply_questions(section)]
 
 
 def _old_item(ask, cutoff) -> bool:
@@ -1670,7 +1670,7 @@ def decision_form_hit(op: str, data):
     and each option's how, gain and lose to one sentence."""
     if not isinstance(data, dict) or data.get("status") == "closed":
         return PASS
-    ask = page_ask(op, data)
+    ask = page_record(op, data)
     if op == "set":
         if data.get("kind") not in (None, "decision"):
             return PASS
@@ -2742,7 +2742,7 @@ def _option_text(option, key) -> str:
 def chat_hit(tool_input):
     """(rule, matched) for the first question of an AskUserQuestion input that breaks a rule, else
     ("", ""). A question with fewer than two options asks the owner no choice and passes."""
-    for ask in box_asks(tool_input):
+    for ask in box_records(tool_input):
         hit = _first_hit(ask, BOX_CHECKS)
         if hit[0]:
             return hit
@@ -2827,7 +2827,7 @@ def page_pointer_hit(op: str, data) -> str:
 
 
 def chat_recommendation_miss(ask) -> str:
-    """NO_RECOMMENDATION_MISS when no option label or description of a box Ask, and not its question text, holds the word
+    """NO_RECOMMENDATION_MISS when no option label or description of a box QuestionRecord, and not its question text, holds the word
     recommend, else ""."""
     texts = [ask.text] + [text for o in ask.options for text in (o.label, o.description)]
     return "" if any(RECOMMEND_WORD.search(text) for text in texts) else NO_RECOMMENDATION_MISS
@@ -3826,7 +3826,7 @@ def reply_form_hit(section):
     """(rule, matched) for the first Goal, Problem or Based on line of a reply's Input Needed item that breaks the
     form (the lines the box and the page check), else ("", ""). Each question of the item (reply_questions) is judged
     on its own. The caller calls it for an item that offers a pick."""
-    for ask in reply_asks(section):
+    for ask in reply_records(section):
         hit = _first_hit(ask, REPLY_CHECKS)
         if hit[0]:
             return hit
@@ -4203,7 +4203,7 @@ def page_consult_units(judged, cwd="") -> list:
         if write.get("op") == "set" and data.get("added") not in (None, "") \
                 and not _added_after_cutoff(data["added"], CONSULT_FROM, unreadable=True):
             continue
-        ask = page_ask(write.get("op"), data)
+        ask = page_record(write.get("op"), data)
         labels = [o.label.strip() for o in ask.options or ()]
         if len(labels) < 2:
             continue
@@ -4227,7 +4227,7 @@ def _option_label(text) -> str:
 def consult_units(tool_input) -> list:
     """(question text, option labels) for each question of a box with 2+ options."""
     units = []
-    for ask in box_asks(tool_input):
+    for ask in box_records(tool_input):
         labels = [RECOMMENDED.sub("", o.label).strip() for o in ask.options]
         units.append((ask.text, [label for label in labels if label]))
     return units
