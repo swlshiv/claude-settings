@@ -445,7 +445,7 @@
       "mechanism": {
         "kind": "check",
         "ref": "lint/test_scanner_traps.mjs",
-        "test": "lint/test_scanner_traps.mjs::decision-watch machinePaths: comment opener // in a string does not hide the defect after it"
+        "test": "lint/test_scanner_traps.mjs::time-pinned finder: comment opener // in a string does not hide the defect after it"
       }
     },
     "building-land-design-or-abandon": {

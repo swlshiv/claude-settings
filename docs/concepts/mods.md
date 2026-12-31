@@ -14,6 +14,10 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 - record: safe-stop-queues-one-prompt
 - record: usage-brake
 - record: adoptions-declined-2026-09-28
+- record: session-messages
+- record: intercom
+- record: cloud-mods-before-launch
+- ruling: own-delete-decision-watch
 - ruling: r41
 
 ## Rulings

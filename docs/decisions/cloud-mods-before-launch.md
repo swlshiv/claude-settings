@@ -49,6 +49,7 @@ Read from the mods' code and from Claude's docs, which list the pane and the ban
 - `frontend-design`: a skill, so it works in every app.
 - `token-weather`, `desktop-statusline`, `plain-diff`: they draw, so they are of use in the desktop app only.
 - `session-board`: `/board` and `/intercom` cover the sessions of one machine, and a cloud machine holds one session. `/brake` should still apply to that session (unmeasured).
+- `git-mail`: its README says a cloud session still runs `mail wait` by hand. Its wake in a cloud session is unmeasured (decision `session-messages`).
 - `start-lane`: of no use there. The cloud's `start_session` tool gives the owner a card to press, and `create_session` starts a cloud session. It stays, by the owner's limit above.
 
 ## Rejected

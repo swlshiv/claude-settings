@@ -790,7 +790,7 @@ under about 40 hours. Unmeasured: what our Stop hooks and judges add to each pin
      gap is in the drawing. The plugin docs say a cloud session draws in no screen of its own. A lane
      reads the debug log of one cloud session to find whether the band hook runs and what the app drops.
      A platform limit goes in a record and upstream; a defect of ours gets fixed.
-  Homes: decision decision-watch-mod-limits; install.sh; skills/waiting-page; lint/rule_mechanisms.json;
+  Homes: install.sh; skills/waiting-page; lint/rule_mechanisms.json;
   decision question-form.
 
 - **R40. Compaction trigger tested higher.** Read 13:05 CST Nov 11 (decision precompact-handoff, item 2):
