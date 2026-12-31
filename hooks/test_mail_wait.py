@@ -348,6 +348,49 @@ class Untaken(WaitCase):
         self.assertEqual(again["keys"], [])
         self.assertIsNotNone(again["tip"])
 
+    def test_a_reply_that_quotes_a_request_header_tells_nothing(self):
+        store, box, env = self.sent(kind="inform")
+        store.seed(ADDR, "0a1b2c3d4eb2", "reply", OTHER, "Msg 0a1b2c3d4eb3 from %s to %s kind request re - try 1\n"
+                   % (ADDR, OTHER), when=self.SENT)
+        late = mail_mod.peek(env, "S1", self.case, self.LATE)
+        self.assertEqual([line for line in late["lines"] if "your request" in line], [])
+
+    def test_a_failed_untaken_read_never_stops_the_waiter(self):
+        _store, _box, env = self.sent()
+        with mock.patch.object(mail_mod, "untaken_requests", side_effect=mail_mod.MailError("boom")):
+            self.assert_ended_quiet(*self.wait_at(env, self.LATE))
+            self.assertEqual(mail_mod.peek(env, "S1", self.case, self.LATE)["keys"], [])
+
+    def test_a_young_request_costs_the_waiter_no_read_while_the_mailbox_stands_still(self):
+        _store, _box, env = self.sent()
+        calls, real = [], mail_mod.git
+
+        def spy(args, *rest, **kwargs):
+            calls.append(args[0])
+            return real(args, *rest, **kwargs)
+
+        run_wait(env, FakeTime(self.SENT + 60), Procs(), max_seconds=300, run_git=spy)
+        self.assertEqual(calls.count("fetch"), 1, "only the baseline fetch: %r" % calls)
+
+    def test_a_second_seen_file_does_not_tell_again(self):
+        store, box = self.fixture()
+        store.seed(OTHER, "0a1b2c3d4eb4", "request", "pc/%s/o-a/S1" % test_mail.PC_HOST, "Body marker: x\n",
+                   when=self.SENT)
+        env = dict(box.env, CLAUDE_CONFIG_DIR=os.path.join(self.case, "config"))
+        env.pop("CLAUDE_CODE_REMOTE_SESSION_ID", None)
+        folders = []
+        for name in ("a", "b"):
+            folder = os.path.join(self.case, "repo-" + name)
+            git(self.case, ["init", "-q", folder], fixture_env(os.path.join(self.case, "fixture-home")))
+            git(folder, ["remote", "add", "origin", "https://github.com/o/%s.git" % name],
+                fixture_env(os.path.join(self.case, "fixture-home")))
+            folders.append(folder)
+        with mock.patch("socket.gethostname", return_value=test_mail.PC_HOST):
+            first = mail_mod.peek(env, "S1", folders[0], self.LATE)
+            self.assertEqual(len(first["keys"]), 1, first)
+            mail_mod.mark(env, "S1", first["keys"])
+            self.assertEqual(mail_mod.peek(env, "S1", folders[1], self.LATE)["keys"], [])
+
 class WaitControls(WaitCase):
     roomy_bounds = True  # a turn start: it checks what is listed, not how long it may take
 

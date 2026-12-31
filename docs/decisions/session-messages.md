@@ -204,9 +204,10 @@ Unmeasured: whether the Mac build has the same values; whether a scheduled-task 
   The sender is told once when its request is still open 30 minutes after the send (measured 2026-12-30 over 791
   requests: median take 0.7 min, p90 19.8 min). Its own `mail wait` and `mail peek` tell it; no other reader, process or
   file. The ids told sit in the waiter's seen file under `<own address>/untaken`. A session with no live waiter and no
-  git-mail mod is not told. While a sent request is under 30 minutes old, each beat reads the mailbox whole. Cost per
-  read: one grep, and one log per open request of the session's own, as
-  `hooks/test_mail_wait.py::Untaken` exercises.
+  git-mail mod is not told. A mailbox read adds one grep, and one log per open request of the session's own.
+  `mail wait` reads once more when a request falls due. `mail peek` keeps no time between beats, so while a sent request is
+  under 30 minutes old each beat does a fetch and the greps (at most 60 beats a request; 9 in 10 are taken within 20).
+  A local session in a folder with no repo origin is not told. `hooks/test_mail_wait.py::Untaken` pins the waiter's cost.
 - Fit the caps: one request and one reply per exchange. The desktop cap counts `SendMessage` sends to
   sessions on the same computer since the owner last typed. Past 10 such sends, a session routes the rest
   through its parent or a record, never through a peer loop. Cloud `send_message` is not counted (section on item 153). Never use

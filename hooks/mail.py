@@ -578,8 +578,8 @@ def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
 
 
 def untaken_requests(env, session_id, tip, now, run=None):
-    """(late, young) for the mail requests this session sent that are still open at `tip`: `late` is the lines' messages
-    [{id, to, sent}] sent more than UNTAKEN_SECONDS ago, `young` is True while a newer one is open (decision
+    """(late, due) for the mail requests this session sent that are still open at `tip`: `late` is the lines' messages
+    [{id, to, sent}] sent more than UNTAKEN_SECONDS ago, `due` is when the first newer one gets that old, else None (decision
     session-messages, "An untaken request"). A local session matches its id under any repo of this host, so a change of
     folder loses none. Cost: one grep, and one log per open request of its own."""
     cloud = env.get("CLAUDE_CODE_REMOTE_SESSION_ID")
@@ -588,26 +588,41 @@ def untaken_requests(env, session_id, tip, now, run=None):
     elif session_id and safe(session_id):
         sender = "pc/%s/[^/ ]+/%s" % (host_slug(), session_id)
     else:
-        return [], False
+        return [], None
     pattern = "^Msg [0-9a-f]+ from %s to [^ ]+ kind request " % sender.replace(".", "[.]")
     cache = cache_path(env)
-    code, out, err = (run or git)(["grep", "-l", "-I", "-E", "-e", pattern, tip, "--", "mail/"], env, cache, None)
+    code, out, err = (run or git)(["grep", "-n", "-I", "-E", "-e", pattern, tip, "--", "mail/"], env, cache, None)
     if code not in (0, 1):  # 1 is no match
         raise MailError(reason(err))
-    late, young = [], False
+    late, due = [], None
     for row in out.split("\n"):
-        path = row.partition(":")[2]
-        if not path:
-            continue
+        parts = row.split(":", 3)  # tip, path, line number, text
+        if len(parts) != 4 or parts[2] != "1":
+            continue  # only the first line is a header: a body may quote one
+        path = parts[1]
         stamp = must(["log", "-1", "--format=%ct", "--diff-filter=A", tip, "--", path], env, cache, run=run).strip()
         if not stamp:
             continue  # an age that cannot be read is never "late"
         if now - int(stamp) < UNTAKEN_SECONDS:
-            young = True
+            due = min(due or int(stamp) + UNTAKEN_SECONDS, int(stamp) + UNTAKEN_SECONDS)
             continue
         folder, _, name = path[len("mail/"):].rpartition("/")
         late.append({"id": name[:-len(".md")], "to": folder, "sent": int(stamp)})
-    return late, young
+    return late, due
+
+
+def _told(known):
+    """The ids of the sent requests this session was already told of, under any repo's seen file."""
+    return {mid for addr, ids in known.items() if addr.endswith(UNTAKEN_KEY) for mid in ids}
+
+
+def _seen_of(env, session_id):
+    """{address: ids} of every seen file of this session."""
+    known = {}
+    for path in _session_files(env, session_id, ".seen"):
+        for addr, ids in _read_seen(path).items():
+            known.setdefault(addr, set()).update(ids)
+    return known
 
 
 def untaken_line(message, now):
@@ -918,15 +933,15 @@ def peek(env, session_id, cwd, now, known_tip=None):
         addrs += role_addrs(cwd)
         if _holds_role(env, session_id, cwd, "triage"):
             addrs.append(page)
-    late, young = untaken_requests(env, session_id, tip, now)
+    try:
+        late, due = untaken_requests(env, session_id, tip, now)
+    except MailError:
+        late, due = [], now  # no new mail is hidden by it; the next beat reads again
     if not addrs:
         return nothing
     found = open_messages(env, tip, addrs, grep_bound=None, log_bound=None)
     found, problem = keep_own_roles(env, session_id, cwd, found)
-    known = {}
-    for path in _session_files(env, session_id, ".seen"):
-        for addr, ids in _read_seen(path).items():
-            known.setdefault(addr, set()).update(ids)
+    known = _seen_of(env, session_id)
     if shared and shared not in known:
         here = {m["id"] for m in found if m["addr"] == shared}
         stem = _session_stem(env, shared, session_id)
@@ -939,10 +954,10 @@ def peek(env, session_id, cwd, now, known_tip=None):
     if mine:
         key = mine[0] + UNTAKEN_KEY
         for message in late:
-            if message["id"] not in known.get(key, ()):
+            if message["id"] not in _told(known):
                 lines.append(untaken_line(message, now))
                 keys.append("%s/%s" % (key, message["id"]))
-    if problem or young:
+    if problem or due:
         tip = None  # an unjudged hat, or a young sent request: no tip to skip by, so the next check reads again
     return {"tip": tip, "lines": lines, "keys": keys}
 
@@ -1022,11 +1037,18 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     mine = addrs[0] + UNTAKEN_KEY  # the seen file's own entry for the sent requests already told
 
     def read_untaken(tip_):
-        return untaken_requests(env, session_id, tip_, clock(), run_git) if tip_ else ([], False)
+        """A lookup that fails hides no new mail: it is tried again after one interval."""
+        if not tip_:
+            return [], None
+        try:
+            return untaken_requests(env, session_id, tip_, clock(), run_git)
+        except MailError:
+            return [], clock() + interval
 
     def tell_untaken(known_, late_):
         """The lines for the late requests not told before; `known_` then holds every late one that is still open."""
-        fresh_ = [m for m in late_ if m["id"] not in known_.get(mine, ())]
+        told_before = _told(known_) | _told(_seen_of(env, session_id))
+        fresh_ = [m for m in late_ if m["id"] not in told_before]
         if late_ or mine in known_:
             known_[mine] = {m["id"] for m in late_}
         return [untaken_line(m, clock()) for m in fresh_]
@@ -1096,30 +1118,30 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         unnamed = [m for m in opened if not m["close"] and m["addr"] in known and m["id"] not in known[m["addr"]]]
         known = _keep_open(known, watched, opened)
         named, lines = _wake_lines(env, tip, unnamed, run_git)
-        late, young = read_untaken(tip)
+        late, due = read_untaken(tip)
         told = tell_untaken(known, late)
         # Wake only when the ids are recorded: a file that cannot be written would wake every start.
         if _write_seen(seen_file, known, named) and (unnamed or told):
             print("\n".join(lines + told))
             return 0
-        if problem or young:
-            tip = None  # an unjudged hat, or a sent request that is not old enough yet: the next poll reads this tip again
+        if problem:
+            tip = None  # an unjudged hat: the next poll reads the same tip again
         while clock() < deadline:
             sleep(interval)
             if not still_mine():
                 break
             try:
                 now_tip = remote_tip(env, run_git, bound=None)
-                if not now_tip or now_tip == tip:
+                if not now_tip or (now_tip == tip and not (due and clock() >= due)):
                     continue
                 fetch(env, run=run_git)
                 was, (opened, problem) = problem, read_open(now_tip)
                 if problem and problem != was:
                     print("mail unknown: %s" % problem)
                 fresh = [m for m in opened if not m["close"] and m["id"] not in seen]
-                late, young = read_untaken(now_tip)
+                late, due = read_untaken(now_tip)
                 told = tell_untaken(known, late)
-                tip = None if problem or young else now_tip
+                tip = None if problem else now_tip
                 if fresh or told:
                     named, lines = _wake_lines(env, now_tip, fresh, run_git)
                     print("\n".join(lines + told))
