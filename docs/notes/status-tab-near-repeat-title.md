@@ -1,0 +1,1 @@
+- status-tab-near-repeat-title: the Status tab hides a session title only when it repeats its step's title exactly, or with the step id in front (`repeats` in `hostedSteps`, `skills/waiting-page/page.html`). A title with other words, such as a near-repeat, still shows in the step rows. The Sessions list (`sessionRow`) checks no repeat at all. Seen: 2026-12-30 x1

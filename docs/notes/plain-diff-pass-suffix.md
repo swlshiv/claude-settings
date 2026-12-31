@@ -1,0 +1,1 @@
+- plain-diff-pass-suffix: a value under a name ending in _PASS, such as TCG_PASS=, passes plain-diff's own secret list (mods/plain-diff hooks/lib.mjs SECRET_BODY), while the waiting-page export scan refuses it (skills/waiting-page/export_page.py). Seen: 2026-12-31 x1

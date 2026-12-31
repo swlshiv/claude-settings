@@ -1,6 +1,6 @@
 # Plan: the hosted Status tab reads live work
 
-Status: not built. Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
+Status: part 1 built and deployed 00:29 CST Dec 31, 2026 (its Worker version and commit: `skills/waiting-page/host/README.md`, "The live program is"). Parts 2 and 3: see below. Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
 
 Refuter: refuter, 2026-12-30, revise (run a49581ac769f85256), on an earlier draft.
 
@@ -12,7 +12,7 @@ The tab draws `waiting/status.json` on the record branch. A session builds that 
 
 ## Part 1: open pulls, merged pulls and step leases come live
 
-Branch `lane/status-live`. Needs one deploy, which only the owner runs. The page part works before the deploy, on the file's rows.
+Branch `lane/status-live`. Deployed by the owner at 00:29 CST Dec 31, 2026, with the files of commit 65b4569739cfdd26d817197bc35e6fe356c178cd. The page part also works on the file's rows alone.
 
 **Worker** (`skills/waiting-page/host/core.mjs`, `core.test.mjs`, `host/README.md`): a new route `GET /live?addr=`, device key needed.
 
@@ -91,7 +91,7 @@ A question box makes no save in this design, so its event is not probed.
 
 Parts 1 and 2 are built at the same time, and share no file. Part 2 names the field `build.stepsTree`; part 1 reads it, and treats a missing one as unknown.
 
-Before the merge: each screen gets a verdict at each size and theme (skill `design-review`). After the deploy: the owner opens the tab for claude-settings and for one private repo, and a session compares both with GitHub and reads Cloudflare's CPU figure for that minute.
+Before the merge: each screen gets a verdict at each size and theme (skill `design-review`). After the part 1 deploy, the CPU figure for its first minute is under "Risks". A comparison of the tab with GitHub, for claude-settings and one private repo, is not recorded here.
 
 ## What stays unknown
 
@@ -106,7 +106,7 @@ Each opening of the tab: one Worker request, one GitHub call, and one token requ
 ## Risks
 
 - A leaked device key would also read pull titles and bodies of private repos. The page-move decision's risk line must say so.
-- The CPU cost of `/live` is unmeasured, against the free plan's 10 ms.
+- CPU against the free plan's 10 ms. In the first minute after the deploy of 00:29 CST Dec 31, 2026 (Worker version f7305fbc-480e-4a71-9789-ad1237690e9d), the Worker measured 14 requests and no errors. Processor time: median 2.5 ms, highest 14.3 ms, over the 10 ms limit. None was refused. Which request took 14.3 ms is unknown. One minute is one sample.
 
 ## Weakest premises
 

@@ -487,6 +487,9 @@ The opt-in templates of that decision:
   while a copy is missing or behind main.
 - `testing/skip-locally-fail-in-ci.mjs`: wrap an env-dependent probe in `needEnv`. It skips locally,
   and fails when `CI` is set.
+- `sim-boot`: creates and boots an iPhone Duo, an iPhone 18 Pro or both on a GitHub macOS runner, and writes
+  `SIM_UDID_DUO` and `SIM_UDID_PRO` for later steps. The caller sets `with: devices: duo pro`. It refuses outside
+  GitHub Actions.
 
 The other composite actions in `actions/`, in the same home:
 
@@ -514,6 +517,9 @@ The other composite actions in `actions/`, in the same home:
 - `silent-undo`: fails when a merge lost lines (`merge.md`). The caller needs checkout at `fetch-depth: 0`.
 - `phone-install`: installs an app file on the iPhone from a Linux job (skill `ios-apps`).
 - `push-skip` (step 20), `queue-scope` and `touched-tests` (`snippets.md`, section 5a).
+- `full-run-once`: a repo with a merge queue and a `workflow_dispatch` full run calls it in `scope`, so a run by hand on
+  proven work skips the jobs the queue runs. Declare an `again` input and pass it, joined by `||` with any input that widens the run. Gate those jobs on the `skip` output
+  (decision `full-run-once`).
 - Also there: `branch-sweep`, `mutation-report`, `pages`, `excel-checks` and `stable-mover`. Read each `action.yml` before you use it.
 
 ## Audit a repo

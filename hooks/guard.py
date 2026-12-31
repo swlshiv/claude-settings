@@ -630,7 +630,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_pr_close", "guard_amend", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_builder_js_merge", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_builder_js_merge", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout", "guard_edit_lease",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -994,6 +994,8 @@ while True:
             drive_form_cwd,  # noqa: F401  re-export: tests read guard.drive_form_cwd
             write_targets,
         )
+        _loading = "guard_edit_lease"
+        import guard_edit_lease  # noqa: F401  guard_handoff runs it on the allow path
         _loading = "guard_handoff"
         import guard_handoff  # noqa: F401  its names come in by the from-import below
         from guard_handoff import (
@@ -2352,9 +2354,10 @@ def judge(payload) -> None:
     # sent, which rule agent-mcp-kind judges.
     if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
         own = tool_input.get("cwd")
+        tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
         if isinstance(own, str) and own:
             cwd = os.path.join(cwd, os.path.expanduser(own))
-        tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
+            tool_input["cwd"] = own  # rule agent-mcp-kind asks whether the call named a folder
         payload = dict(payload, tool_name=tool, sent_tool=sent_tool, tool_input=tool_input, cwd=cwd)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of

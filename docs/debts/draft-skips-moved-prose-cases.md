@@ -8,7 +8,7 @@
 python3 -c "import ast,subprocess,sys; sys.path.insert(0,'hooks'); import mutate_guard as m; s=subprocess.check_output(['git','show',sys.argv[1]+':merge/test_merge.py'],encoding='utf-8'); d=next(n for n in ast.parse(s).body if getattr(n,'name','')=='put'); print(sorted(c for c in m.reached_test_classes(s,{d.lineno}) if c.startswith(('ProseJudge','Audit','TypeLabel','StatusLabel','StatusWrite','PrType','PrStatus'))))" HEAD
 ```
 
-**Where.** `.github/scripts/touched-tests.py`, the draft run's selector. `merge/test_merge_prose_judge.py` and `merge/test_merge_audit_prs.py` are `HEAVY` suites there and in `PLAIN_HEAVY`, so the Linux and Windows legs run one, whole, only when the draft edits that file. The class units come from `merge/test_merge.py` alone (`CLASS_UNIT_SUITE`), and `reached_test_classes` in `hooks/mutate_guard.py` lists only classes of the one file it is given. `REACHED_SUITES` lists neither file.
+**Where.** `.github/scripts/touched-tests.py`, the draft run's selector. `merge/test_merge_prose_judge.py` and `merge/test_merge_audit_prs.py` are `HEAVY` suites there and in `PLAIN_HEAVY`. The Linux leg runs one when the draft edits it or the selector picks it, and the selector follows no import of an edited test file. The Windows leg runs one only when the draft edits that file. The class units come from `merge/test_merge.py` alone (`CLASS_UNIT_SUITE`), and `reached_test_classes` in `hooks/mutate_guard.py` lists only classes of the one file it is given. `REACHED_SUITES` lists neither file.
 
 **Decision.** `draft-until-reviewed` (every PR opens as a draft, and a draft runs the lint jobs and the touched tests).
 

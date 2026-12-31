@@ -1,0 +1,1 @@
+- failed-pr-read-case-repeats-row: `hooks/test_guard_inject.py` case `fill_pr_says_unknown_when_the_read_fails` (near line 1697) runs the same setup as the "failed PR read" row of `pr_rulings_unknown_problems` (near line 1665). Its one check, "unknown" in the fill, is a subset of the row's check, so the case adds nothing. Seen: 2026-12-30 x1

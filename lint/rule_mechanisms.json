@@ -803,7 +803,7 @@
     "roles-each-layer-proves-once": {
       "mechanism": {
         "kind": "unmechanized",
-        "reason": "Which layer ran which proof lives in agent transcripts and briefs. No check reads who reran a passing suite."
+        "reason": "Which layer ran which proof lives in agent transcripts and briefs. No check reads who reran a passing suite. One case is closed in CI: actions/full-run-once skips a repeat full run by hand in a repo that calls it (decision full-run-once)."
       }
     },
     "building-mistake-names-its-guard": {
@@ -1232,6 +1232,13 @@
         ]
       }
     },
+    "full-run-once": {
+      "child": {
+        "none": "no-file",
+        "names": "",
+        "why": "Only a repo with a merge queue and a full run by hand calls it, and no rule asks every child to."
+      }
+    },
     "hidden-starts": {
       "child": {
         "rows": [
@@ -1257,6 +1264,13 @@
       "child": {
         "open": [
           "child-phone-install"
+        ]
+      }
+    },
+    "sim-boot": {
+      "child": {
+        "open": [
+          "child-sim-boot"
         ]
       }
     },
@@ -1413,6 +1427,13 @@
       "child": {
         "open": [
           "child-folder-rules"
+        ]
+      }
+    },
+    "hand:writing-rule-shown": {
+      "child": {
+        "open": [
+          "child-writing-rule-shown"
         ]
       }
     },

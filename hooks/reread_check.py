@@ -986,8 +986,9 @@ def read_pr_states(numbers, cwd, max_ids=PROOF_MAX_IDS, repo=None):
     return _read_group(numbers, cwd, max_ids, repo, threading.Event())
 
 
-def _read_group(numbers, cwd, max_ids, repo, hung):
-    """read_pr_states, under `hung`: the threading.Event a caller with more than one repo shares between its calls."""
+def _read_group(numbers, cwd, max_ids, repo, hung, cache=None):
+    """read_pr_states, under `hung`: the threading.Event a caller with more than one repo shares between its calls.
+    `cache`, a dict when the caller wants each open PR's head, takes _goal_pr_state's entries."""
     numbers = list(dict.fromkeys(numbers))
     out = {n: None for n in numbers}
     todo = numbers[:max_ids]
@@ -996,7 +997,7 @@ def _read_group(numbers, cwd, max_ids, repo, hung):
     try:
         importlib.import_module("ci_wake")   # by name, and before the threads: one import, no race
         from concurrent.futures import ThreadPoolExecutor
-        cache, now = {}, time.time()
+        cache, now = {} if cache is None else cache, time.time()
 
         def read(number):
             if hung.is_set():

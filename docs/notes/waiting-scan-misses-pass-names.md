@@ -1,0 +1,1 @@
+- waiting-scan-misses-pass-names: on main, the waiting-page password scan refuses `TCG_PASS=hunter2` (the `_pass` rule has landed), but still passes `TCG_PASS?=hunter2` and the JSON form `"TCG_PASS": "hunter2"`. Seen: 2026-12-31 x1

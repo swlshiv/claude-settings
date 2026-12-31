@@ -1,0 +1,1 @@
+- page-swift-app: Owner, 2026-12-31 00:37 CST, words: "idk if now's the right time or muchmuch later after we already first move over but we can probably make this a proper swift app". Making the page a proper Swift app is not decided. The session's pick is after the page move. Seen: 2026-12-31 x1

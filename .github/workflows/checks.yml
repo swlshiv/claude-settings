@@ -920,6 +920,11 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' lint/test_screen_check.py ')) }}
         run: python3 lint/test_screen_check.py
 
+      - name: Simulator boot action fixture suite
+        background: true
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/sim-boot/test_sim_boot.py ')) }}
+        run: python3 actions/sim-boot/test_sim_boot.py
+
       - name: Wait for every suite
         wait-all:
 
@@ -1189,6 +1194,11 @@ jobs:
         background: true
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/phone-install/test_phone_install.py ')) }}
         run: python3 actions/phone-install/test_phone_install.py
+
+      - name: Full run once action suite
+        background: true
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' actions/full-run-once/test_full_run_once.py ')) }}
+        run: python3 actions/full-run-once/test_full_run_once.py
 
       # The suite's own watchdog (actions/stamp/suite_watchdog.mjs) sets no time limit: the hang stop
       # (decision hang-stop) ends a hang. A process the suite started and left running reads red,
@@ -2284,6 +2294,10 @@ jobs:
       - name: Prior-work inject suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_guard_inject.py ')) }}
         run: python3 hooks/test_guard_inject.py
+
+      - name: Edit lease suite
+        if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_guard_edit_lease.py ')) }}
+        run: python3 hooks/test_guard_edit_lease.py
 
       - name: Simulator boot-record fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' && (needs.scope.outputs.suites == 'all' || contains(needs.scope.outputs.suites, ' hooks/test_sim_boot_record.py ')) }}
@@ -4249,6 +4263,10 @@ jobs:
       - name: Prior-work inject suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
         run: python3 hooks/test_guard_inject.py
+
+      - name: Edit lease suite
+        if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
+        run: python3 hooks/test_guard_edit_lease.py
 
       - name: Janitor triggers fixture suite (SessionEnd hook)
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}

@@ -6,7 +6,7 @@ workers_dev = true
 preview_urls = false
 
 # Secrets are never listed here: APP_PRIVATE_KEY, READ_APP_ID, READ_INSTALLATION_ID, READ_APP_PRIVATE_KEY,
-# DEVICE_KEY_HASHES, CHAT_KEY_HASHES and CHAT_SEND_KEY_HASHES go in through `wrangler secret put`, by the owner.
+# DEVICE_KEY_HASHES, READ_KEY_HASHES, CHAT_KEY_HASHES and CHAT_SEND_KEY_HASHES go in through `wrangler secret put`, by the owner.
 # A var with the name of a secret would clash with it.
 # APP_ID and INSTALLATION_ID are the owner's GitHub App and its install on the mailbox repo. Neither is a secret.
 # The three READ_ names are the read-only App for the store reads. With none of them set, the store reads use the
