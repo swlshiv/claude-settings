@@ -2,23 +2,28 @@
 
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the brief-claim probe
 scan (rule brief-claim-has-probe), the prior-work search check on a spawn (rule spawn-searches-existing-builds), the
-destructive-git scan of a brief (rule brief-destructive-git), and the reader the brief printer shares
+destructive-git scan of a brief (rule brief-destructive-git), the dead-name check on a start (rule brief-dead-name), and the reader the brief printer shares
 (spawn_brief_hits).
 Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
 here; guard.py's header lists the earlier ones.
 """
 # INSTALL_ID = "uninstalled"
 
+import difflib
+import os
 import re
+import sys
 
+from git_reads import checkout_repo, fetch_remote, silence_window
 from guard_agent_spawn import WORKFLOW_TOOL, role_key, spawn_inputs
 from guard_core import (
-    PRIOR_WORK_EXEMPT_ROLES, _segment_cd_target, _segment_git_c_target, segment_tokens, shell_abs, split_segments,
+    PRIOR_WORK_EXEMPT_ROLES, REFUTER_ROLE, _segment_cd_target, _segment_git_c_target, lint_dir, segment_tokens,
+    shell_abs, split_segments,
 )
-from guard_merge import prior_work_agent_hit, prior_work_lane_hit
+from guard_merge import prior_work_agent_hit, prior_work_lane_hit, spawn_role_of
 from guard_rule9 import SPAWN_TOOLS, script_agent_calls
 from guard_shared_tree import in_any_session_scratchpad, shared_tree_match
-from shared_names import opens_fence
+from shared_names import CREATE_SESSION_TOOL, lane_source_repo, opens_fence
 
 
 # BRIEF CLAIMS NEED A PROBE (rule brief-claim-has-probe, decision brief-claim-has-probe). A brief to a builder or a
@@ -467,6 +472,96 @@ def brief_destructive_check(tool: str, tool_input):
     if not ordered:
         return None
     return BRIEF_DESTRUCTIVE_REASON, ordered
+
+
+# A BRIEF NAMES NO DEAD STEP OR RULING (rule brief-dead-name, decision lane-brief-from-step). An Agent, Task or
+# create_session brief with a whole `Step:` or `Ruling:` line (brief_from_step.named_ids) whose name the records do not
+# hold is refused. Only a read that worked can say a name is dead: before refusing, the record branch is fetched once,
+# and a failed fetch or read passes. A `Lane brief:` slug is never judged. A blind, refuter or audit brief is not judged.
+# Cost: none for a brief with no such line. Else two or three git reads, plus one fetch and the reads again when a name
+# is missing. No file written, no process kept.
+BRIEF_DEAD_NAME_REASON = (
+    "This brief's `%s` line names `%s`, which %s does not hold (fetched just now). The closest real name is `%s`. "
+    "Correct the line, or drop it: work with no roadmap step writes `Step: none`.")
+
+
+def _known_names(root, ref, steps, rulings):
+    """(step slugs, ruling ids and aliases) the records hold, each None when it was not asked for, cannot be read or
+    holds nothing. A ruling is read on the record branch and on main; a file that cannot be read counts by its name."""
+    import ruled_store  # lint/, on the path once brief_from_step is loaded
+    held_steps = ruled_store.file_stems(root, ref, ruled_store.STEP_DIR) if steps else None
+    held = ruled_store.file_stems(root, ref, ruled_store.STORE_DIR) if rulings else None
+    if held is not None:
+        held |= ruled_store.file_stems(root, ruled_store.MAIN_REF, ruled_store.STORE_DIR) or set()
+        if not {r.lower() for r in rulings} <= {h.lower() for h in held}:  # an alias needs the files' text
+            for at in (ref, ruled_store.MAIN_REF):
+                for entry in ruled_store.read_store(root, at)[0]:
+                    aliases = entry.get("aliases")
+                    listed = aliases if isinstance(aliases, list) else []
+                    held |= {n for n in [entry.get("id")] + listed if isinstance(n, str) and n}
+    return held_steps or None, held or None
+
+
+def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
+    """(reason, matched) when an Agent, Task or create_session brief names a step or ruling that does not exist (rule
+    brief-dead-name), else None."""
+    from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
+    prompt = tool_input.get("prompt") if isinstance(tool_input, dict) else None
+    if (tool not in SPAWN_TOOLS and tool != CREATE_SESSION_TOOL) or not isinstance(prompt, str) \
+            or ("Step:" not in prompt and "Ruling:" not in prompt):
+        return None
+    role = spawn_role_of(tool_input) if tool in SPAWN_TOOLS else ""
+    from blind_brief import is_blind  # the one home of the blind tag
+    from guard_agent_spawn import marker_hits
+    if role == REFUTER_ROLE or is_blind(prompt, role) or ("audit", None) in marker_hits(prompt):
+        return None
+    scripts = os.path.join(os.path.dirname(lint_dir()), "skills", "project-ops", "scripts")
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    import brief_from_step
+    steps, rulings = brief_from_step.named_ids(prompt)
+    if not steps and not rulings:
+        return None
+    from guard_inject import _repo_root  # lazy: a later family
+    root = _repo_root(cwd)
+    if not root:
+        return None
+    if tool == CREATE_SESSION_TOOL:
+        # The records read are this checkout's, so a start on another repo has none to judge its names by here.
+        named = lane_source_repo(tool_input)
+        if named and (checkout_repo(cwd) or "").lower() != named.lower():
+            return None
+    try:
+        ref = brief_from_step.default_ref(root)
+    except brief_from_step.NoStep:
+        return None
+
+    def judge_names():
+        """((line, name, place, held names) of the first dead name or None, whether a record could not be read)."""
+        held_steps, held_rulings = _known_names(root, ref, steps, rulings)
+        if held_steps is not None:  # a step file is read by its exact name
+            for name in steps:
+                if name not in held_steps:
+                    return ("Step:", name, "the step folder of " + ref, held_steps), False
+        if held_rulings is not None:  # a ruling id matches in any case, as the brief printer matches it
+            folded = {h.lower() for h in held_rulings}
+            for name in rulings:
+                if name.lower() not in folded:
+                    return ("Ruling:", name, "the ruling store of %s or main" % ref, held_rulings), False
+        return None, bool((steps and held_steps is None) or (rulings and held_rulings is None))
+
+    found, unread = judge_names()
+    if found is None and not unread:
+        return None
+    remote, _, branch = ref.partition("/")
+    if not fetch_remote(root, remote, hang=silence_window(), branches=(branch,)):
+        return None
+    found = judge_names()[0]
+    if found is None:
+        return None
+    line, name, place, held = found
+    closest = difflib.get_close_matches(name, sorted(held), n=1, cutoff=0)[0]
+    return BRIEF_DEAD_NAME_REASON % (line, name, place, closest), name
 
 
 def spawn_brief_hits(tool_input, transcript, tool: str = "Agent", session: str = "") -> list:

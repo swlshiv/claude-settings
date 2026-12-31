@@ -492,6 +492,11 @@ Other tools, in `judge` order:
                        `Add a case:` before the span; a span with never, do not, don't or no in its own clause
                        (no `;`, `.` or `,` between) within 4 words before it. Prose with no span is not read. Any
                        role. An override lifts it. (brief-destructive-git)
+  brief-dead-name      deny. An Agent, Task or create_session brief with a whole `Step:` or `Ruling:` line outside
+                       fences that names a step with no file on the record branch, or a ruling that neither the
+                       record branch nor main holds, after one fetch. A failed read or fetch passes, and so do
+                       `Step: none`, a `Lane brief:` slug, a start on another repo and a blind, refuter or audit
+                       brief. An override lifts it. (brief-dead-name)
   lane-effort-pin      deny. A `create_session` call that is a lane start (a line of its prompt starts
                        `Lane brief:`, whatever its tags: `is_lane_create_session`) whose `effort` field is not
                        exactly `medium` (LANE_EFFORT), or whose prompt's first non-blank line does not
@@ -1371,6 +1376,7 @@ while True:
             brief_claim_check,
             spawn_search_check,
             brief_destructive_check,
+            brief_dead_name_check,
         )
         _loading = "guard_throwaway"
         import guard_throwaway  # noqa: F401  its names come in by the from-import below
@@ -2604,6 +2610,12 @@ def judge(payload) -> None:
     ordered = brief_destructive_check(tool, tool_input)
     if ordered:
         refuse(tool, "deny", "brief-destructive-git", ordered[0], ordered[1][:120])
+
+    # 9e3. A brief that names a step or ruling that does not exist (rule brief-dead-name). An override lifts it, because
+    # the owner may mean the name as it stands.
+    dead_name = brief_dead_name_check(tool, tool_input, cwd)
+    if dead_name:
+        refuse(tool, "deny", "brief-dead-name", dead_name[0], dead_name[1][:120])
 
     # A merge through the MCP tool is judged by the same merge guard as `gh pr merge`.
     if tool in MERGE_TOOLS and merge_tool_merges(tool, tool_input):
