@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T04:31:57+00:00",
+    "builtAt": "2026-12-31T04:49:27+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -835,12 +835,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "54263fdd55"
+        "read": "a53cf7be04"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "be96488a9c"
+        "read": "f936852219"
       },
       {
         "home": null,
@@ -870,7 +870,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "54263fdd55"
+        "read": "a53cf7be04"
       },
       {
         "home": null,
@@ -891,7 +891,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "add365d26793ee2e347ad5fa130252eb0cc53fc2"
+    "stepsTree": "9bd0c4f112d4ed23070ea5a27f7ac2b2e5e8e11d"
   },
   "meta": {
     "advisor": {
@@ -1044,8 +1044,8 @@
       "timebox": "Mon Oct 19"
     },
     "page-built": {
-      "at": "2026-12-30T21:43:08-06:00",
-      "blob": "f0704e7b8ce3441aeea998674946c5bf0a00c0d6"
+      "at": "2026-12-30T22:45:16-06:00",
+      "blob": "37c3fdc44fc8d7893c8bc26854a3e2d0c0408a3d"
     },
     "phases": {
       "design": {
@@ -12449,6 +12449,19 @@
       "title": "`merge --fix-check` records a fix check after a notes-only commit",
       "updatedAt": "2026-12-06T17:56:39-06:00",
       "why": "Incident #1515 (coordinator, 15:03 CST): a fix check could not be recorded after a notes-only commit on the PR."
+    },
+    "fix-check-after-pass-refused-early": {
+      "blockedBy": [],
+      "id": "fix-check-after-pass-refused-early",
+      "note": "Records were not yet posted, so nothing refused the spawn or the push.",
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "lane child-repo-pass, mail dd911815d2e0, 2026-12-30 22:45 CST",
+      "status": "todo",
+      "title": "Say \"new pull request\" at the failed fix check, not at the late log post",
+      "updatedAt": "2026-12-30T22:46:00-06:00",
+      "why": "On swlshiv/home#923 a fix verifier failed after round 2 had passed (a6076c28), so a new pull request was owed (decision pr-review-record). The lane ran six more fix checks before the log post showed it."
     },
     "fix-check-any-round": {
       "note": "Nov 6 11:51 CST (coordinator audit, Explore sonnet; PR head reachable from origin/main): DONE, evidence #1289 on main.\nNov 5 21:35 CST (coordinator): lane started, [ended:lane:-fix-check-any-round]; hold on round-1 fix-check lanes lifted.\nNov 5 21:33 CST (triage): the lane rewrites rule roles-review-cap-three and decision hold-unsafe-after-round-3 to match agents/reviewer.md's Fix check paragraph, and the coordinator lifts its hold on lanes whose fix check followed a round-1 FAIL. The coordinator starts the lane.",
