@@ -1,10 +1,11 @@
-# Sentences the plain rewrite could not read one way
+# Sentences in governing text that read two ways
 
-Lane plain-writing-mandate (step `rule-sentences-cold-read`) left these sentences as they were.
-A writer found two readings for each one. Each needs the code, a record or the owner to pick one.
-Delete a line when its sentence is fixed.
+- **What.** The plain rewrite left these sentences as they were, because each has two readings. Each needs the code, a record or the owner to pick one. Delete a sentence from the list when it is fixed.
+- **Where.** The files named in the list below.
+- **Decision.** `speak-rule-reads-one-way` (a rule sentence reads one way).
+- **Retire.** The list is empty, and `lint/test_ste_lint.py` passes.
 
-
+```text
 ## `.claude/rules/ci.md`
 
 - Sentence: Not all their suites run there.
@@ -70,11 +71,11 @@ Delete a line when its sentence is fixed.
 - Sentence: It goes out as `updatedInput` with no `permissionDecision` when the call is allowed or an override lifts it; a refusal or an ask carries none.
   - Reading A: A refusal or an ask carries no `updatedInput`: nothing is filled.
   - Reading B: A refusal or an ask carries no `permissionDecision`.
-- Sentence: Explore stays a Haiku role, so Sonnet is the floor for the judge only.
-  - Reading A: Only the Agent prompt judge requires Sonnet or higher for an audit Explore; the floor guard does not.
-  - Reading B: Sonnet is the lowest model only for an Explore that judges (an audit), not for other Explores.
+- Sentence: Explore stays a Haiku role, so Sonnet is the floor for the judge only. model-row-ok: a quoted sentence
+  - Reading A: Only the Agent prompt judge requires Sonnet or higher for an audit Explore; the floor guard does not. model-row-ok: a quoted sentence
+  - Reading B: Sonnet is the lowest model only for an Explore that judges (an audit), not for other Explores. model-row-ok: a quoted sentence
 - Sentence: `take()` lifts neither, since those refusals pass no spawn model, so `_take_opus` finds no match.
-  - Reading A: `take()` lifts neither the Haiku floor refusal nor the held-ceiling refusal.
+  - Reading A: `take()` lifts neither the Haiku floor refusal nor the held-ceiling refusal. model-row-ok: a quoted sentence
   - Reading B: `take()` lifts neither a refusal under a held haiku nor one under any other held model.
 - Sentence: a reply with a `>` block counts as a report when its shape test raises (`_report_since`)
   - Reading A: The reply counts as a report when the report shape test reports a problem with it.
@@ -1069,3 +1070,4 @@ Delete a line when its sentence is fixed.
 - Sentence: It starts with `mail wait:`, never `mail: new`, so a waiting session does not read it as a message.
   - Reading A: Only the last "showing 5 of" line starts with `mail wait:`.
   - Reading B: All of the `mail wait` output (each line) starts with `mail wait:`.
+```
