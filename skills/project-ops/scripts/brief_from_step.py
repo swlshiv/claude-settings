@@ -492,6 +492,7 @@ PR_LINE = re.compile(r"PR:\s*#?(\d+)\.?")
 STEP_BRANCH = "lane/"
 READ_ONLY_ROLES = ("plan", "explore", "reviewer", "design-reviewer")
 # (the line that shows the typed brief has the part, the note for a brief that lacks it).
+NO_RULINGS = "Rulings: unknown (%s)"
 PUSH_NOTE = "No push line: push nothing, and report it."
 NOTES = (
     (r"Push(?: to)?\s*:", PUSH_NOTE),
@@ -545,7 +546,8 @@ def step_parts(typed, slug, root, ref):
 
 def pr_parts(typed, number, root, repo_name, ref, has_step, hang=None):
     """(lines, errors) for `PR: <number>`: the changed files and the step its head branch
-    names when the brief names none. A GitHub read that fails says "unknown"; gh stops on a hang (`hang`)."""
+    names when the brief names none. A GitHub read that fails says "unknown", and so does a brief with no `Step:` line
+    when no ruling can be read, with the reason; gh stops on a hang (`hang`)."""
     out, errors = ["Pull request #%d" % number], []
     try:
         import ci_wake  # the one home of a gh read
@@ -556,16 +558,27 @@ def pr_parts(typed, number, root, repo_name, ref, has_step, hang=None):
         files = [str(f["filename"]) for f in listed]
     except Exception as error:
         errors.append("PR #%d not read: %s: %s" % (number, type(error).__name__, " ".join(str(error).split())[:100]))
-        return out + ["Changed files: unknown (GitHub read failed)"], errors
+        out.append("Changed files: unknown (GitHub read failed)")
+        return out + ([] if has_step else [NO_RULINGS % "the pull request was not read"]), errors
     out += ["Head branch: " + head, "Changed files%s:" % (" (the first 100 only)" if len(files) >= 100 else "")]
     out += ["- " + f for f in files]
     out.append("Tests for them: not listed at start.")
     slug = head[len(STEP_BRANCH):] if head.startswith(STEP_BRANCH) else ""
-    if slug and not has_step and ref:
+    if has_step:
+        return out, errors
+    if not slug:
+        out.append(NO_RULINGS % "the head branch names no step")
+    elif not root:
+        out.append(NO_RULINGS % ("step %s: no checkout of its repo here" % slug))
+    elif not ref:
+        out.append(NO_RULINGS % ("step %s: the record branch cannot be read" % slug))
+    else:
         try:
             out += step_parts(typed, slug, root, ref)
-        except NoStep:
-            out.append("Step: none found for the head branch")
+        except Exception as error:
+            why = " ".join(str(error).split())[:100]
+            errors.append("step %s not read: %s: %s" % (slug, type(error).__name__, why))
+            out.append(NO_RULINGS % ("step %s was not read" % slug))
     return out, errors
 
 
@@ -639,6 +652,8 @@ def start_fill(typed, agent, root, repo_name="", hang=None, lane=False):
     if number and not root and not repo_name:
         # With neither, gh would read the repo of the hook process's own folder, which can be another one.
         records += ["Pull request #%d" % number, "Changed files: unknown (no repo to read the pull request of)"]
+        if not named:
+            records.append(NO_RULINGS % "no repo to read the pull request of")
     elif number:
         found, errors = pr_parts(typed, number, root, repo_name, ref, bool(named), hang)
         records += found
@@ -652,6 +667,20 @@ def start_fill(typed, agent, root, repo_name="", hang=None, lane=False):
         out += [QUOTED_RECORD] + _quoted(typed, records)
     out += role_lines(typed, agent) + notes
     return "\n".join([ADDED] + out) if out else "", errors
+
+
+def withheld_note(added, slug, agent):
+    """The text that stands in for a fill that a brief check would refuse: it says the parts were not added and how to
+    read them. `slug` is the brief's `Step:` slug, or None; the step of a pull request's head branch is read from
+    `added`."""
+    if not slug or slug.lower() == "none":
+        found = re.search(r"(?m)^(?:> )?Step ([\w.-]+)$", added)
+        slug = found.group(1) if found else None
+    if not slug:
+        return ADDED + "\nThe pull request's parts were not added: their text would fail a check on briefs."
+    role = next((r for r, name in ROLE_AGENT.items() if name.lower() == agent), "lane")
+    return ("%s\nThe parts of step %s were not added: their text would fail a check on briefs. Read them with "
+            "`~/.claude/bin/brief %s --role %s`." % (ADDED, slug, slug, role))
 
 
 REFUTER_VERDICT = "Give one verdict: `holds`, `revise` or `refuted` (decision plan-refuter)."
