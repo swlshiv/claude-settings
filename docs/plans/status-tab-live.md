@@ -1,6 +1,6 @@
 # Plan: the hosted Status tab reads live work
 
-Status: part 1 built and deployed 00:29 CST Dec 31, 2026 (its Worker version and commit: `skills/waiting-page/host/README.md`, "The live program is"). Parts 2 and 3: see below. Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
+Status: part 1 built and deployed 00:29 CST Dec 31, 2026 (its Worker version and commit: `skills/waiting-page/host/README.md`, "The live program is"). Part 2 is built. Part 3: its records are built; the page's session reader reads a file tree, not refs (step 6 changes it); the writer, the sweep and the Worker's `list=sessions` are not built. Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
 
 Refuter: refuter, 2026-12-30, revise (run a49581ac769f85256), on an earlier draft.
 
@@ -39,7 +39,11 @@ Branch `lane/status-file-build`. No deploy.
 
 `build.py --status-json` with no `--live` reads every step from the record branch (measured 2026-12-30: 11.4 s, 6.27 MB). `export_page.py` (a repo not yet moved) and `store_write.py` (a moved repo) run it inside the commit they already make, only when the step files changed since the file's own build. The file records the tree id of `roadmap/data/steps` it was built from. No timer, no new long-lived process. An automatic build has no live file, so it carries over the old file's live data (open pulls, acts and owners, merged pulls, stalled items) with its old read times. Without that, a hosted repo would lose its pull list until part 1 is deployed.
 
-- A step commit pushed with plain git passes through neither tool. The next export or store write picks it up. The page says "steps changed since <time>" when the tree id it reads live differs from the file's. So `/live` also returns that tree id.
+- A step commit pushed with plain git passes through neither tool. The next export or store write picks it up. The page compares the tree id it reads live with the file's, so `/live` also returns that tree id. Under the read time, after the live read answers, one line says which holds:
+  - Same tree: "No step file has changed since then."
+  - Different tree: "Steps changed since <time>: Open items is older than the step files."
+  - The status file has no tree id: it is not known if the list is current, because the file does not say which step files it was built from.
+  - The live read gave no tree id: it is not known if the list is current, because of the live read.
 - Red: a changed step file gives a new status file in the same commit; no change gives none; a failed build leaves the old file, commits the rest and says so.
 
 ## Part 3: sessions and threads
