@@ -791,12 +791,15 @@ class Cli(BriefCase):
         cases = [("no --task", flag, (*step, "--role", role, flag, value)) for flag, value, role in (
             ("--done", DONE_WORDS, "builder"), ("--push", PUSH_BRANCH, "builder"),
             ("--finding", FINDING_WORDS, "fix-verifier"), ("--fences", FENCE_WORDS, "builder"),
-            ("--pr", PR_NUMBER, "reviewer"), ("--head", HEAD_SHA, "reviewer"), ("--old-sha", OLD_SHA, "test-author"))]
+            ("--pr", PR_NUMBER, "reviewer"), ("--head", HEAD_SHA, "reviewer"), ("--old-sha", OLD_SHA, "test-author"),
+            ("--checkout", CHECKOUT, "reviewer"))]
         cases += [("wrong role", flag, (*typed, "--role", role, flag, value)) for flag, value, role in (
             ("--done", DONE_WORDS, "explore"), ("--finding", FINDING_WORDS, "builder"),
             ("--fences", FENCE_WORDS, "reviewer"), ("--old-sha", OLD_SHA, "builder"), ("--pr", PR_NUMBER, "builder"),
-            ("--head", HEAD_SHA, "builder"), ("--screens", "home", "builder"))]
+            ("--head", HEAD_SHA, "builder"), ("--screens", "home", "builder"),
+            ("--checkout", CHECKOUT, "builder"))]
         cases += [("blank value", flag, (*typed, "--role", "builder", flag, "  ")) for flag in ("--done", "--push")]
+        cases += [("blank value", "--checkout", (*typed, "--role", "reviewer", "--checkout", "  "))]
         cases += [("blank value", "--task", ("--task", " ", "--role", "builder")),
                   ("--repo with no slug", "--repo", (*typed, "--role", "builder", "--repo", repo))]
         for why, flag, args in cases:
