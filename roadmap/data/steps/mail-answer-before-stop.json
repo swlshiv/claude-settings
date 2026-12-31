@@ -1,13 +1,13 @@
 {
  "id": "mail-answer-before-stop",
  "title": "A session answers a mail request before it ends its turn (card 1484)",
- "status": "todo",
+ "status": "doing",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "owner": "triage",
  "blockedBy": [],
  "why": "A taken mail owes nothing today; the sender of 560afb884dec was not told the outcome until asked.",
  "source": "lane inform-tell-back and a refuter, 2026-12-30",
- "note": "Waits on card 1484. PR 6160 holds the printed reminders.",
- "updatedAt": "2026-12-30T22:59:00-06:00"
+ "note": "Card 1484: yes, 23:00 CST Dec 30. Lane session_01CTP6d3Jd4i6zuqDeidPMJj builds it after PR 6160.",
+ "updatedAt": "2026-12-30T23:00:30-06:00"
 }

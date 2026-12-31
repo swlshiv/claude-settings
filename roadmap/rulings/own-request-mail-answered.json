@@ -1,0 +1,11 @@
+{
+ "id": "own-request-mail-answered",
+ "at": "2026-12-30T23:00:26-06:00",
+ "title": "A taken mail request is answered before the session stops",
+ "ruling": "Owner, saved on the waiting page at 23:00 CST Dec 30, card 1484: option a, yes. A check stops the session once and names each request it took and did not answer; 'not done yet' counts; news mail is not held. It lifts the git-mail hold (decision mailbox-core-waits) for this check only. He asked to be told of any further nuance; triage put it on the card.",
+ "quote": "let me know if there's more nuance to this than just this but yes sounds far better than no",
+ "source": "answers/mail-answer-before-stop on the waiting page",
+ "status": "open",
+ "supersedes": [],
+ "step": "mail-answer-before-stop"
+}
