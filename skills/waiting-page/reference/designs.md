@@ -55,7 +55,7 @@ The guard runs `check_designs.mjs` on the published page at each item write that
      to the end. In the view, "Whole screen" fits it, and the same button goes back ("Reading size", or
      "Back to the part" for a design with a `focus`). The
      card's 480px height limit can still scale a tall part under reading size. On a wider screen it shows
-     whole. The one exception is a two-screen shot that says to open it (see `device`): its card draws it
+     whole. One kind of card does not keep reading size or slide. It is a two-screen shot that says to open it (see `device`). Its card draws the shot
      whole, fitted.
    - A design may carry `device`, the name of the device it is drawn on. A two-screen device (an open
      Duo) has its fold at half of `drawn`. Write "Duo" before "open" or "unfolded": "Duo, open" matches, "Open Duo" does not. On a phone card, a part that fits one half shows as usual.

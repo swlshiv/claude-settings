@@ -14,7 +14,7 @@ Nothing argued back against a Plan agent.
   own-1117-b-print-refuter-brief-amend-plan-refuter): "Also print a refuter brief and amend the plan-refuter decision."
 - It tries to refute the plan's premises (`premise-format`) and to find a simpler route. It gives one
   verdict: `holds`, `revise` or `refuted`.
-- A clash, a `revise` or `refuted` verdict the orchestrator does not take, goes to the orchestrator first.
+- A clash is a `revise` or `refuted` verdict that the orchestrator does not take. A clash goes to the orchestrator first.
   When the clash stakes a rule, money or an act that cannot be undone, it goes to the owner as a question
   (rule `questions-go-to-owner`).
 - The verdict goes on the plan record's `Refuter:` line, which names the run: `Refuter: refuter <model>, <date>, <verdict> (run <agent id>)` (decision `plan-needs-refuter`). Lane step-done-needs-check, pending, adds that line.

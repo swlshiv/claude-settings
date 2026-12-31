@@ -62,13 +62,14 @@ The owner's grant (owner, 2026-12-27 19:01 CST), exact words: "let me know if an
 - Our reading, not the owner's words, for those eight: the split into rules, the list of acts that wait, and the two
   budgets (q_max D-716, owner, 2026-10-06). The shared part is the rules, one test in `docs/design/saves.md` and four rows
   in `compliance-check`. It is no shared code: the three repos run on three stacks, and two already have a line of saves.
-  A script that counts the writes was weighed and dropped, because it reads the line that sends and not the press that
-  waits: on banchi's Review, the line is in use and a busy flag still drops the next press (refuter, 2026-12-27).
+  We weighed a script that counts the writes, and dropped it. It reads the line of saves that sends the writes, not the
+  press that waits. On banchi's Review, the line of saves is in use, and a busy flag still drops the next press (refuter, 2026-12-27).
 - Guidance, not house rules: `ux-order-holds-still`, `ux-statements-are-true`, `ux-no-dead-end`,
   `ux-machine-text-hidden`, `ux-a11y-floor`, `ux-press-reads-as-press`, `ux-text-zooms` (P), `ux-control-beside-area` (L) and `ux-row-controls-share-height` (L). Each entry says
   "Guidance", and a miss is advice, not a finding.
-- Not adopted: `ux-press-moves-nothing` (P), item 183 option b (owner, 2026-11-06 13:11 CST). A lane checks
-  `ux-swift-same-intent` (L), roadmap step ux-swift-same-intent-check.
+- Not adopted: `ux-press-moves-nothing` (P), item 183 option b (owner, 2026-11-06 13:11 CST). A lane checked whether
+  `ux-swift-same-intent` (L) holds for Swift screens (roadmap step ux-swift-same-intent-check). The owner then kept that
+  rule as written (pick 272 b, 11:46 CST Nov 6).
 - `ux-empty-one-action` is part of `ux-unknown-is-not-empty`. `ux-ask-or-undo` is not a rule.
 - Touch size is the Target size row in `docs/design/a11y.md`: 44px on touch, 24px for mouse.
 - House design values are in `docs/design/tokens.md`, and a repo may override them. Motion durations and easing are

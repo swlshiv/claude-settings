@@ -9,11 +9,11 @@ recommended pick:
 1. Gate the named act in the receiving session, before the auto-mode classifier.
 2. A fixed grant word, with its act catalogue in code. No free-text grant.
 3. The first catalogue is `merge <pr>` and `self-edit`. Open for the owner's ruling: the plan's measurements (2026-11-06) show `self-edit` gates nothing and `merge <pr>` is covered by decision `standing-merge-grant`. The plan recommends the lane's `Agent` spawn first.
-4. `self-edit` reaches the target's agents. `merge` does not reach a session's agents (it was to stay with the batch runner, a role since retired, ruling `own-eliminate-batch-runner`). Moot while `self-edit` gates nothing.
+4. `self-edit` reaches the target's agents. `merge` does not reach a session's agents (it was to stay with the batch runner, a role since retired, ruling `own-eliminate-batch-runner`). All of item 4 is moot while `self-edit` gates nothing.
 5. Probe the `PreToolUse` hook gate first, the mod `tool.check` gate second.
 6. Design A, the server-attested pointer, only. Design B only if Design A's computer probes fail.
 7. Keep the cloud merge allow rule (`merge/cloud_allow.json`) until the probe shows why batch
-   runner 8 was refused. Superseded, pending ruling 3: the later merge refusal (2026-11-07 13:05 CST) was covered by the "Relayed Merge Yes" entry in settings.json, since removed (ruling `own-eliminate-batch-runner`).
+   runner 8 was refused. Superseded: the later merge refusal (2026-11-07 13:05 CST) was covered by the "Relayed Merge Yes" entry in settings.json, since removed (ruling `own-eliminate-batch-runner`).
 
 Build step 1 is a probe in one session. Nothing past it is built until the probe reads back.
 

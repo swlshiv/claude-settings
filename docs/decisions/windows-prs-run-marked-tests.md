@@ -33,7 +33,7 @@ The owner's words (21:19 CST Nov 24 2026) are "a ready PR runs only Windows-mark
 
 ## The accepted risk
 
-A Windows-only break in an unmarked guard or git-half test now reaches main. A ready pull request does not run it, and a merge queue run does not run it either, except where it sits in guard shard 1, 6, 11 or 16 of 20. An unmarked git-half test of part 1 therefore first shows in the daily run (or a manual run). An unmarked guard test outside those four guard shards also first shows there.
+A Windows-only break in an unmarked guard or git-half test now reaches main. A ready pull request does not run it, and a merge queue run does not run it either, except where it sits in guard shard 1, 6, 11 or 16 of 20. So an unmarked git-half test in shard 1 of 10 first shows in the daily run (or a manual run). An unmarked guard test outside those four guard shards also first shows there.
 
 ## What narrows it
 
@@ -44,7 +44,7 @@ A Windows-only break in an unmarked guard or git-half test now reaches main. A r
 
 - The marking audit judged 130 cases: 67 guard, 59 merge, and 4 merge-skip-by-nature cases marked today. It did not judge 638 more: 261 guard and 377 merge. Count: `grep -v '^#' claude-settings-windows-unmarked-cases.tsv | cut -f1,6 | sort | uniq -c`, run on the audit file, which sits outside this repo. The slice stays incomplete until the marking build lands. Debt `windows-slice-marks-incomplete`.
 - 82 of 1,948 distinct guard log checks carry the Windows flag. Measured at commit b731279b501 by importing `hooks/test_guard.py` and counting `WINDOWS_CHECKERS` against `LOG_CHECKS`. The set is 18 checks listed by hand in `tests/guard/s40805-role-model.py`, plus the fail-closed set (48), the load-brake set (13) and three override checks, added by `WINDOWS_CHECKERS.update`.
-- A red daily on a Windows shard that left the rollup is shown to the next merge: the red-main read takes the scheduled runs as their own list (`push-skip-on-proven-tree`, Risk C). No revert lifts it. Debt `red-daily-not-yet-visible`.
+- A red daily on a Windows shard that left the rollup is shown to the next merge: the red-main read takes the scheduled runs as their own list (`push-skip-on-proven-tree`, Risk C). Reverting a merge does not clear that red. Debt `red-daily-not-yet-visible`.
 
 ## Departs from
 

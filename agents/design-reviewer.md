@@ -25,7 +25,7 @@ same screens on main instead, plus the lane's branch to diff against main. When 
 Judge each changed screen at every size and theme the repo ships, against three things:
 
 1. The mockup. Say where the built screen differs from it. A difference is a finding unless the
-   mockup's notes or an owner ruling moved it. A text-only change has no mockup. Compare each built
+   mockup's notes or an owner ruling calls for it. A text-only change has no mockup. Compare each built
    screen with main's screenshots of the same screen, at every size and theme. The new copy is the
    intended difference. A finding is overflow, new wrapping of a label, button or heading that fit on one line, truncation, or any change beyond the copy;
    look hardest at the first three. Read the built diff too: any element, class, style, token or

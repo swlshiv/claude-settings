@@ -11,7 +11,7 @@ already follow it:
   and `git checkout -B main origin/main`, from a checkout on or off `main`, when local `main` is an ancestor of
   `origin/main`, so the reset drops no local commit. The proof is one `git merge-base --is-ancestor main origin/main`
   read that exits 0. Exit 1 (local `main` holds a commit that `origin/main` lacks), exit 128 (no local `main` or no
-  `origin/main`) and a read that did not run keep main's verdict, the refusal. Lane orchestrator ruling (process-only):
+  `origin/main`) and a read that did not run keep the verdict from before this exception: the guard refuses the command. Lane orchestrator ruling (process-only):
   a failed read keeps today's verdict. Any other `-C` or `-B` name stays refused.
 - **The clone is not frozen.** Rule 7 freezes these: `hooks`, `lint`, `agents` and `state` under the config
   directory; the live pinned checkout `<clone>-live`; and the stamped worktree
@@ -22,7 +22,7 @@ already follow it:
   fixed at its source and reinstalled. `bash merge/install_from_main.sh` and `python3 bin/merge N --confirm`
   stay allowed, from the clone and from the pin (`hooks/guard_frozen.py`, "THE CLONE ITSELF IS NOT FROZEN").
 
-Reason: a guard on the recovered state is silent on the day of loss. The principle comes from mailaudit,
+Reason: a recovery control that depends on the state it recovers does not work on the day that state is lost. The principle comes from mailaudit,
 which recorded three incidents of it. This repo has no such defect.
 
 Kind: process

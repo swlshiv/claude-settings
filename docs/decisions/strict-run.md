@@ -50,7 +50,7 @@ Session picks, 2026-12-23 04:23 CST, after a refuter read the plan at 04:22 CST.
 - Runs every probe in `GROUPS` except `scorecard`, plus `lint/find_copies.py`, and `lint/check_agent_models.py` on
   each tracked `.claude/agents/*.md` of the child. `hooks` runs on the parent.
 - Counts each `lag` item as its own miss, so the verdict holds what the start line lists. An exception row names one as `lag: <name>`. Session pick, Dec 24, 2026, after a refuter ("holds with changes"). Not an owner ruling.
-- Leaves `no test on merge` out, in one line, while a private repo has `requiredChecks` "none" and no workflow has a `pull_request` trigger: `ci` already gives that wait as a known gap.
+- Leaves `no test on merge` out while a private repo has `requiredChecks` "none" and no workflow has a `pull_request` trigger. One line says that it was left out. `ci` already gives that wait as a known gap.
 - Counts a rolled-out mark or extras file that `layout` misses once, under `layout`.
 - Prints each `pinned on purpose` line. It is a miss unless its comment cites a grant in the form an exception row needs: a date, a time and quoted words. No exception row reaches it.
 - Sets its base from the child's origin/main. An uncommitted child tree is unknown.
@@ -73,7 +73,7 @@ Session picks, 2026-12-23 12:00 CST. Not owner rulings.
 - Each row of skill `compliance-check`'s probe table and each audit item of `ci-hygiene` carries one marker: `hand`, `probe` or `none`. A row a probe reads only in part is a `hand` row.
 - The readings are the `hand` group of the child's scorecard. The skill holds their form and what strict checks.
 - The row `hand:silent-undo` asks for no unjudged hit, not for no hit: nothing can remove a hit of an old merge. Session pick, 2026-12-24 01:29 CST, after a refuter's read.
-- A reading is stale, and unknown, when a file that its row reads changed since the child commit it names. The row's marker lists those files as git pathspecs under `reads:`. A file that the reading cites counts too. A row with no list is stale after any change. The scorecard never counts. A list too narrow passes a broken row, so a row gets one only when no file outside it can break its answer.
+- A reading is stale, and unknown, when a file that its row reads changed since the child commit it names. The row's marker lists those files as git pathspecs under `reads:`. A file that the reading cites counts too. A row with no list is stale after any change. A change to the scorecard file never makes a reading stale. A list too narrow passes a broken row, so a row gets one only when no file outside it can break its answer.
 - A reading is also stale when the row's question changed since the parent commit it names. A new text is a question change unless each commit on the parent's first-parent line that changed the text raised the marker's `w` number. An unrelated parent commit keeps it fresh.
 - The group line may name a further pair of commits for the rows read later, so no reading claims a head it was not read at.
 
@@ -92,7 +92,7 @@ The reviewer of the child's pull request reads these.
 
 ## This repo, judged as a child
 
-claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, the single items are `PARENT_ITEM_SKIPS`, and a lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) leaves that step green.
+claude-settings' own tree is judged by the same groups: the checks.yml job `checks` runs `compliance_probes.py parent .` on every run of the job. The groups it does not take, each with its reason, are `PARENT_SKIPS` in `lint/compliance_probes.py`, the single items are `PARENT_ITEM_SKIPS`. A lane that adds a group (`fixed-wait`, `secrets`, `scripts`, `markers`, `map`) must leave that step green.
 
 ## Every code file (test-pick)
 

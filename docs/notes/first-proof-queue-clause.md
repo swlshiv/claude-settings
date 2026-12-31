@@ -1,0 +1,1 @@
+- first-proof-queue-clause: skills/project-ops/templates/operating-model.md says a local lane-lint PASS proves a head, with no queue condition; decision `draft-until-reviewed` allows it only where main has no merge queue. Seen: 2026-12-31 x1

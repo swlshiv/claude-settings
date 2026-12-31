@@ -51,10 +51,10 @@ Times are CST. Each quote is the owner's text as written, typos included, except
 
 ## What exists
 
-- On main: step R29 in `docs/plans/restart-plan.md`. Its text covers three things: look back at each compliance check, look ahead at the plan refuter, and keep one job list. It starts after step R28, step 3.
+- On main: step R29 in `docs/plans/restart-plan.md`. Its text covers three things: look back at each compliance check, look ahead at the plan refuter, and keep one job list. It starts after step 3 of step R28.
 - On main: decision `where-else-judge-prints-places` (merged Nov 14). It prints where else a landed ruling applies, in one repo. Its prompt says other repos are unread. A plan review outside this repo (Nov 25 19:22 CST, verdict ACCEPT WITH CHANGES) named it the look-back half of step R29. It reads one repo only, so only its in-repo part exists.
 - On `origin/roadmap`, not main: roadmap step `shared-job-finder` (status "doing", blocked by `prose-tending-move-stores`, last updated Nov 17). Ruling `own-shared-savings-widened` (status open).
-- No plan or refuter read exists for R1, parts 1-2, themselves.
+- No plan or refuter read exists for parts 1-2 of step R29 themselves (option R1 of question 48).
 
 ## Open
 

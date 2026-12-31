@@ -1,0 +1,1 @@
+- test-temp-sweep-ages: agents/test-author.md says the first request of a run keeps sibling run folders newer than one day; decision `test-temp-standard` also removes a sibling over one hour old whose pid is dead. Seen: 2026-12-31 x1

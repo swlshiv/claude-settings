@@ -3,8 +3,7 @@
 ## The ruling
 
 The session-board mod (`mods/session-board`, commands `/board`, `/brake`, `/safe-stop` and `/intercom`) gives one view of all
-sessions and a safe stopping point, with no typing of "status?" into each one. Reason: each record is
-small. It holds names and counts, no prompt and no file content. `/safe-stop` is in
+sessions and a safe stopping point, with no typing of "status?" into each one. The records are small. Each holds names and counts, no prompt and no file content. `/safe-stop` is in
 `safe-stop-queues-one-prompt`.
 
 Update-ready holds only when all five conditions hold (the owner's definition):
@@ -51,7 +50,7 @@ session-board holds four refusing rules. Rule `question-box-while-work` refuses 
 - **Unknown.** An agent list that throws or takes over 3 s lets the box through. The debug log and `guard.log` each get one line that says unknown.
 - **Not covered.** An agent that starts in the same response as the box, if the box is checked first. A background task that started before the mod last loaded, or that another tool started, until its notice or a TaskStop. A Routine (`create_trigger`, `fire_trigger`): its sessions do not wait on the caller. A restart under a new id. A session stopped over a day may lose its count at the next sweep, and a resume then reopens the box.
 
-Why: Oct 26, a UI session waited on a question box while its background agents filled the disk and crashed it. Oct 27, an orchestrator with no agent or command of its own opened the box, and the lane sessions it had started waited on it.
+Why: on Oct 26, a UI session waited on a question box. Meanwhile its background agents filled the disk, and the agents crashed. Oct 27, an orchestrator with no agent or command of its own opened the box, and the lane sessions it had started waited on it.
 
 Risk kind: incident, per `building-guard-needs-mistake-or-grant`. Landed 2026-10-27.
 

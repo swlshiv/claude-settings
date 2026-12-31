@@ -1,0 +1,1 @@
+- round-three-ask-owner: output-styles/shiv-stylisms.md says to ask the owner when no split works after round 3; decision `hold-unsafe-after-round-3` says no change is held for the owner. Seen: 2026-12-31 x1

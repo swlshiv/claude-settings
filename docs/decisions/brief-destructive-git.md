@@ -6,7 +6,7 @@ Rule `brief-destructive-git` in `hooks/guard_brief.py` refuses an Agent, Task or
 
 - The mistake: a lane's brief ordered an agent to run `git reset --hard` (lane reviewed-sends-back). No guard read a brief for destructive git.
 - The harm: the agent obeys in a shared tree and loses another session's uncommitted work, or stalls on the shell guard's refusal and works around it.
-- What is read: backtick spans, fenced lines, and lines led by `$ `. Each runs through the shell guard's own `split_segments` (`hooks/guard_core.py`) and `shared_tree_match` (`hooks/guard_shared_tree.py`), so the verb list is the shell guard's constant, never a copy (rule `building-allow-list-is-the-constant`). No subject read: a brief has no tree.
+- What is read: backtick spans, fenced lines, and lines led by `$ `. Each runs through the shell guard's own `split_segments` (`hooks/guard_core.py`) and `shared_tree_match` (`hooks/guard_shared_tree.py`), so the verb list is the shell guard's constant, never a copy (rule `building-allow-list-is-the-constant`). The check makes no subject read: it does not ask git what the command would discard. A brief has no working tree.
 - Each Workflow `agent()` call is read for its prompt and `agentType`, whatever its model. An unread `agentType` is judged as a writing role. An unread prompt passes.
 - Judged: working-tree discards only. Branch delete, worktree remove and worktree prune are left to the shell guard.
 - Passes:

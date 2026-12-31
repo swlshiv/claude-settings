@@ -9,7 +9,7 @@ slug: child-list
 
 Owner ruling, 14:27 CST, Nov 25, 2026, relayed by the coordinator: `private repo names and ids may appear in this public repo`.
 
-An earlier relay from Sim Manager's chat, 14:12 CST, Nov 25, 2026, not typed in the consultant's chat, said the same. The owner ruled that private repo names and ids may appear in this repo. The list keeps names only, which works either way.
+An earlier relay from Sim Manager's chat, 14:12 CST, Nov 25, 2026, not typed in the consultant's chat, said the same. The owner ruled that private repo names and ids may appear in this repo. The list keeps names only.
 
 ## The decision
 

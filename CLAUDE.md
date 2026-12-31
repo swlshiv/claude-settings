@@ -35,7 +35,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 - Move main only by pull request. You may merge any PR in any repo of mine, with the merge tool, under every merge check (decision `standing-merge-grant`). Any other merge needs a repo grant, or my words that name the act.<!-- rule:git-main-only-by-pr -->
 - Never merge a PR whose own run is red.<!-- rule:git-never-merge-failing-ci -->
 - In a cloud session, a `gh api` call that opens a pull request is refused unless it opens a draft with a description that names the session. Every other `gh` write meets the same rules as on a computer (read hooks/guard.py).<!-- rule:gh-write-cloud -->
-- A PR may merge onto a red main. When a merge first turns main red, rerun its failed jobs. If the rerun is red too, the red becomes the top lane: a revert of the breaking merge, or a fix. A failed read stays UNKNOWN and refuses. `stable` moves only on green (decision `no-merge-onto-red-main`).<!-- rule:git-red-main-reverts -->
+- A PR may merge onto a red main. When a merge first turns main red, rerun its failed jobs. If the rerun is red too, the red becomes the top lane: a revert of the breaking merge, or a fix. If the read of main's run fails, main reads UNKNOWN, and the merge is refused. `stable` moves only on green (decision `no-merge-onto-red-main`).<!-- rule:git-red-main-reverts -->
 - The watcher wakes a session on red or green. It covers the run after `gh pr ready`, a draft create or a push to a draft, except a run whose call starts no watch (a failed call is one), and in a local or desktop session a covered run needs no check-in. Fallback: one-time check-in, never past 55 minutes. Set it at the run's expected end for a run the watcher does not cover, after an unknown verdict, after an app restart and in a cloud session. Set one after each red job too. In the desktop app, enable Auto-fix. A run with a red job sends no "all checks done" wake (decision `ci-wait-reads-run-status`).<!-- rule:git-ci-wait-checks-in -->
 - Keep git write output. Discarded output hides failures from the reader.<!-- rule:git-never-discard-output -->
 - A refusal's printed remedy never names the forbidden target.<!-- rule:git-remedy-never-names-target -->
@@ -55,9 +55,9 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 - A green check proves only its platform and the states its fixtures build.<!-- rule:verification-green-proves-only-its-fixtures -->
 - A recovery control must not depend on the state it recovers, or it fails on the one day it is needed.<!-- rule:verification-recovery-independent-of-state -->
 - Verify long work against the repo, not your status line.<!-- rule:verification-verify-against-repo -->
-- Never dry-run a refusal list.<!-- rule:verification-never-dry-run-refusal-list -->
+- Never run a command from a refusal list, not even as a dry run.<!-- rule:verification-never-dry-run-refusal-list -->
 - Take the newest version that passes its checks. Read its changelog first. If it breaks a check, pin the newest one that passes and say why.<!-- rule:verification-newest-that-passes -->
-- If this repo lints markdown, give every published number and path a checked reader.<!-- rule:verification-checked-reader-for-numbers -->
+- If this repo lints markdown, give every published number and path a checked reader. A checked reader is a check that catches the number or path when it goes stale.<!-- rule:verification-checked-reader-for-numbers -->
 - Verify a claim before you rely on it, a document's own claims too. Report a read that could not run as unknown, never as clear or broken.<!-- rule:verification-report-unknown-reads -->
 - Counts and states (open, closed, merged, CI status) come from the GitHub REST API, not a search. A search only finds candidates; confirm each one with REST.<!-- rule:verification-counts-from-rest -->
 

@@ -43,7 +43,7 @@ A roadmap that cannot be read prints unknown and refuses nothing. A repo with no
 
 - Nobody types a step's `doing` status. It comes from open pull requests (not yet built, see Mechanisms). GitHub Issues play no part. Ruling: owner 2026-11-11 16:44 CST, "agreed on p". p′ is the refuter's revised plan, in restart plan commit 69fb75f.
 - Triage closes the stale drafts on build.py's upkeep list (the row "draft PRs over STALE_DRAFT_HOURS h with no live lane") once, then again at each batch.
-- Until no `doing` status is typed, a `doing` or `active` step with no live lane is a **stalled step**. A live lane is a live step lease `step-<id>`, or an open PR on branch `<id>` or `lane/<id>`. The build also still holds a parked read of old session tags (skill `roadmap`). Rulings: owner 2026-11-07 12:22 CST; coordinator 2026-11-07 12:33 CST and 14:40 CST.
+- Until no `doing` status is typed, a `doing` or `active` step with no live lane is a **stalled step**. A live lane is a live step lease `step-<id>`, or an open PR on branch `<id>` or `lane/<id>`. The build also still reads old session tags, although nothing writes them now. That read is parked: it stays in the code and no one is working on it (skill `roadmap`). Rulings: owner 2026-11-07 12:22 CST; coordinator 2026-11-07 12:33 CST and 14:40 CST.
 - An answered waiting-page item whose lane is gone is stalled too.
 - Each stalled step needs a disposition:
   - **resume**: a lane goes live.

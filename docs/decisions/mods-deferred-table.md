@@ -7,7 +7,7 @@ same vetting as the first eight mods (desktop support first). No row authorizes 
 
 | Item | Status | Reason |
 | --- | --- | --- |
-| Robot Workers | Try later | Owner wants a trial. It adds files touched per agent. |
+| Robot Workers | Try later | Owner wants a trial. It shows the files each agent touched (unchecked). |
 | claude-flightdeck | Reference only | Per-session depth. The session board builds its own (session-board-mod-limits). Verify its README claims in code. Lowest reach. |
 | hamzafer/claude-code-mods | Consider later. Do not touch it now. | About 24 separate mods in one marketplace. The owner picks each one. |
 | claude-pokemon-mod | Later, optional | Fun only. It fetches sprites from the network and states no license. Skip unless the sprites are copied in and the license is clear. |

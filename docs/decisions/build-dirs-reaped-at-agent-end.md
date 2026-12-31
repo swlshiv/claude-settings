@@ -26,7 +26,7 @@ deletes a folder only when each check gives a confirmed yes. Any read that canno
 4. No live session has a cwd inside the tree (`git_reads.worktree_live_session`).
 5. No process has a cwd anywhere in the tree. This is read again after the edit read and just before the pass, so a build started during the hook keeps. The
    reap stops no process there. A build runs from the worktree root and writes
-   into the folder, so a cwd check on the folder alone deleted live builds (likely risk, 2026-10-27).
+   into the folder, so a cwd check on the folder alone could delete live builds (likely risk, 2026-10-27).
 6. The reap never follows a link. A link named as a build folder is kept.
 
 - The worktree stage runs the build pass on each tree it keeps (dirty, unpushed, and so on). A tree it removes whole needs no pass.
