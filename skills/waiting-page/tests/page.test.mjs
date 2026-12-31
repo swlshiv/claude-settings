@@ -20353,12 +20353,23 @@ async function askLive(page, store, n) {
 const sessionsReply = (rows) => ({ data: { repository: { sessions: rows && { entries: rows.map((r, i) => ({ name: (r.id || "bad" + i) + ".json",
   object: { text: typeof r === "string" ? r : JSON.stringify(r), isTruncated: false } })) } } } });
 const SESSIONS_FAIL = { "sessions:null": 500 };
-async function openLive(t, { file = { ...HOSTED_STEPS, build: HOSTED_BUILD }, live = liveReply(), pages = {}, sessions = null } = {}) {
+// hold: the page returns with its first live read unanswered, and answer() sends the reply and waits for its drawing.
+async function openLive(t, { file = { ...HOSTED_STEPS, build: HOSTED_BUILD }, live = liveReply(), pages = {}, sessions = null, hold = false } = {}) {
   const store = hostStore({ view: viewOf({ items: [DECISION] }) });
   Object.assign(store, { status: file, live, livePages: { "sessions:null": typeof sessions === "number" ? sessions : sessionsReply(sessions), ...pages } });
+  let release;
+  if (hold) store.liveHold = new Promise((r) => { release = r; });
   const page = await openHost(t, store, { timers: true, clock: LIVE_NOW }); if (!page) return {};
-  await askLive(page, store, 1);
-  return { page, store };
+  if (!hold) { await askLive(page, store, 1); return { page, store }; }
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+  assert.ok(await store.until(() => store.liveSeen.some((x) => !x.list)), "setup: the Status tab sent no GET /live");
+  const answer = async () => {
+    release();
+    assert.ok(await store.until(() => store.liveSeen.some((x) => !x.list && x.done)), "setup: the held live read never ended");
+    await page.evaluate(() => fetch("/turn").catch(() => {}));
+    await frameWait(page, 3);
+  };
+  return { page, store, answer };
 }
 const textOf = (page, sel) => page.locator(sel).textContent().then((s) => s.replace(/\s+/g, " "));
 const hasText = (page, sel, text) => holds(page, ([s, w]) => !!document.querySelector(s)?.textContent.includes(w), [sel, text]);
@@ -20635,13 +20646,13 @@ test("hosted page: a live step tree that differs from the file's says the steps 
   const unknown = (why) => `Not known if Open items is current: ${why}.`;
   const lineAt = (page) => page.locator(".sv-head > :not(details)");
   const lineUnder = (page) => lineAt(page).allTextContents().then((all) => all.map((x) => x.replace(/\s+/g, " ").trim()));
-  // says: the one line under the read time, given the file's build time as the head shows it. warns: the line is in the warning colour.
+  // says: the one line under the read time. warns: the line is in the warning colour.
   const rows = [
     { name: "no tree in the status file", says: () => unknown("the status file names no step files"), warns: true },
     { name: "a live read with a stepsTree error", file: same, live: liveReply({ over: { stepsTree: null }, errors: [{ path: ["repository", "stepsTree"], message: "no" }] }), says: () => unknown("the live read gave no step files"), warns: true },
     { name: "a live read with no tree", file: same, live: liveReply({ over: { stepsTree: null } }), says: () => unknown("the live read gave no step files"), warns: true },
     { name: "a failed live read", file: same, live: 500, says: () => unknown("the live read failed"), warns: true },
-    { name: "the same tree", file: same, says: (built) => `No step file has changed since ${built}.` },
+    { name: "the same tree", file: same, says: () => "No step file has changed since then." },
     { name: "another tree", file: other, says: () => /^steps changed since [^.]*(Nov 1|2026-11-01)[^.]*: Open items is older than the step files\.$/i },
   ];
   for (const { name, file, live = liveReply(), says, warns = false } of rows) {
@@ -20650,45 +20661,45 @@ test("hosted page: a live step tree that differs from the file's says the steps 
       if (live !== 500) assert.ok(await hasText(page, "#sPanel", "Live merged teal"), `setup, ${name}: the live read is not drawn`);
       const lines = await lineUnder(page);
       assert.equal(lines.length, 1, `${name}: not one line under the read time: ${JSON.stringify(lines)}`);
-      const read = (await textOf(page, ".sv-head details.readat summary")).trim(), lead = "Open items read ";
-      assert.ok(read.startsWith(lead) && read.includes("Nov 1"), `setup, ${name}: the head shows no build time: ${read}`);
-      const want = says(read.slice(lead.length));
+      const read = (await textOf(page, ".sv-head details.readat summary")).trim();
+      assert.ok(read.startsWith("Open items read ") && read.includes("Nov 1"), `setup, ${name}: the head shows no build time: ${read}`);
+      const want = says();
       if (want instanceof RegExp) assert.match(lines[0], want, `${name}: wrong words`);
       else assert.equal(lines[0], want, `${name}: wrong words`);
       if (name !== "another tree") assert.doesNotMatch(await textOf(page, "#sPanel"), /steps changed since/i, `${name}: the page says the steps changed`);
     });
-    // Each place and colour claim is its own subtest, so wrong words do not hide it.
+    // Place, colour and stillness have their own subtest at each width, so wrong words do not hide them.
     for (const width of [390, 1100]) {
-      await t.test(`${name}, ${width} px: under the read time${warns ? ", in the warning colour" : ""}`, async (t) => {
-        const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree: file } }, live }); if (!page) return;
+      await t.test(`${name}, ${width} px: under the read time${warns ? ", in the warning colour" : ""}, and no box moves when the live read answers`, async (t) => {
+        const { page, answer } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree: file } }, live, hold: true }); if (!page) return;
         await page.setViewportSize({ width, height: 900 });
         await frameWait(page, 3);
+        // The top of the highest box under the head, from the top of the document.
+        const boxTop = () => page.locator(".sv .lists > .box").evaluateAll((all) => Math.min(...all.map((el) => el.getBoundingClientRect().top + window.scrollY)));
+        assert.equal(await page.locator(".sv-head details.readat").count(), 1, "setup: the read time is not drawn");
+        const said = (await lineAt(page).allInnerTexts()).filter((x) => x.trim());
+        assert.deepEqual(said, [], "a line stands under the read time before the live read has answered");
+        const before = await boxTop();
+        assert.ok(Number.isFinite(before), "setup: no box is drawn under the head");
+        await answer();
+        const after = await boxTop();
         const head = await page.locator(".sv-head details.readat").boundingBox(), line = await lineAt(page).boundingBox();
         assert.ok(line.y >= head.y + head.height - 0.5, `the line is not under the read time: it starts at ${line.y}, the read time ends at ${head.y + head.height}`);
-        if (!warns) return;
-        const [ink, due] = await lineAt(page).evaluate((el) => {
-          const probe = document.createElement("i");
-          probe.style.color = "var(--due)";
-          el.parentElement.append(probe);
-          const got = [getComputedStyle(el).color, getComputedStyle(probe).color];
-          probe.remove();
-          return got;
-        });
-        assert.equal(ink, due, "the line is not in the warning colour");
+        if (warns) {
+          const [ink, due] = await lineAt(page).evaluate((el) => {
+            const probe = document.createElement("i");
+            probe.style.color = "var(--due)";
+            el.parentElement.append(probe);
+            const got = [getComputedStyle(el).color, getComputedStyle(probe).color];
+            probe.remove();
+            return got;
+          });
+          assert.equal(ink, due, "the line is not in the warning colour");
+        }
+        assert.ok(Math.abs(after - before) <= 0.5, `the first box under the head moved ${after - before} px when the live read answered`);
       });
     }
   }
-  await t.test("before the live read answers", async (t) => {
-    let release;
-    const store = hostStore({ view: viewOf({ items: [DECISION] }) });
-    Object.assign(store, { status: { ...HOSTED_STEPS, build: HOSTED_BUILD }, live: liveReply(), liveHold: new Promise((r) => { release = r; }), livePages: { "sessions:null": sessionsReply(null) } });
-    const page = await openHost(t, store); if (!page) return;
-    assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
-    assert.ok(await store.until(() => store.liveSeen.some((x) => !x.list)), "setup: the Status tab sent no GET /live");
-    assert.equal(await page.locator(".sv-head details.readat").count(), 1, "setup: the read time is not drawn");
-    assert.deepEqual(await lineUnder(page), [], "a line stands under the read time before the live read has answered");
-    release();
-  });
 });
 
 // ---------------------------------------------------------------- the hosted page: session files (list=sessions)
