@@ -57,7 +57,8 @@ as changed), so such a run commits it even when no doc changed. What that build 
 Before a commit, in a checkout whose roadmap data holds the settle mark, the commit step files the `Step:` lines of
 merged pull requests on the step files (`build.py settle`, decision stalled-steps). The same commit holds those step
 files, the mark and the status file built from them, so a clean copy can get a commit too. A step file with uncommitted
-edits stays out. A run that may not commit settles nothing. A read that fails prints `steps not settled: <why>`, changes
+edits stays out, also one made while GitHub is read. Pulls merged into the repo's default branch count. A run that may
+not commit settles nothing, and a commit that fails puts back what settle wrote. A read that fails prints `steps not settled: <why>`, changes
 no step and leaves the exit code as it was.
 
 An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
@@ -204,9 +205,9 @@ transcript twice, and adds 3 git starts (and up to 2 `git show` where the checko
 find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
 verdict. --all runs the check and that find per artifact,
 with one fetch for the run, and commits once. A committing export of the waiting page adds one `git ls-tree`, and when the
-steps changed one roadmap build (about 11 s). With a settle mark, a committing export also adds two `git status`, the
-cost of `build.settle` (usually one GitHub read), and, when a step settled, four git starts for the tree the status
-build reads. No timer.
+steps changed one roadmap build (about 11 s). With a settle mark, a committing export also adds the default-branch read
+(two git starts, more where origin/HEAD is unset), the cost of `build.settle` (usually one GitHub read), when a step
+settled four git starts for the tree the status build reads, and one `git reset` when its writes are put back. No timer.
 """
 import argparse
 import hashlib
@@ -1492,38 +1493,54 @@ def commit_refusal(top, placed, unchecked):
 
 
 def settle_steps(top):
-    """Runs `roadmap build`'s settle on the checkout `top` and returns the step files and the mark it wrote, as repo
-    paths. A file that was uncommitted before the run is not among them. [] for a checkout with no roadmap data or no
-    settle mark, and, after one line that says why, when the steps cannot be settled. It never stops the export."""
+    """Runs `roadmap build`'s settle on the checkout `top` and returns what it wrote (`build.settle`'s `wrote`). {} for a
+    checkout with no roadmap data or no settle mark, and, after one line that says why, when the steps cannot be settled,
+    with anything a partial run wrote put back. It never stops the export."""
+    wrote = {}
     try:
         lint_on_path()
         import ruled_store  # the one home of the step folder and its reads
         if not ruled_store.has_data_dir(top):
-            return []
+            return {}
         sys.path.insert(0, os.path.join(os.path.dirname(HERE), "roadmap"))  # first: an installed package is named build
         import build
+        import git_reads  # page_check put hooks/ on the path
         if not os.path.isfile(os.path.join(top, build.SETTLED_MARK)):
-            return []
-        watched = [ruled_store.STEP_DIR, build.SETTLED_MARK]
-        before = ruled_store.uncommitted_paths(top, watched)
-        if before is None:
-            raise OSError("git status could not run")
+            return {}
+        base = git_reads.resolve_default_base(top) or "main"  # no ref names a default branch: settle's own default
         root = pathlib.Path(top)
         extra = build.extras(root, build.Tree(root))[0]
-        found = build.settle(top, build.github_slug(root, extra))
+        found = build.settle(top, build.github_slug(root, extra), base.removeprefix("origin/"), wrote=wrote)
         if found["why"]:
             print("steps not settled: %s" % found["why"])
-            return []
-        if found["noLine"]:
+        elif found["noLine"]:
             print("steps left as they were, for want of a usable Step: line: %s"
                   % ", ".join("#%d" % number for number in found["noLine"]))
-        after = ruled_store.uncommitted_paths(top, watched)
-        if after is None:
-            raise OSError("git status could not run")
-        return [path for path in after if path not in before]
+        return wrote
     except Exception as err:
         print("steps not settled: unknown (%s)" % (str(err) or type(err).__name__))
-        return []
+        unsettle(top, wrote)
+        return {}
+
+
+def unsettle(top, wrote):
+    """Puts back each file settle wrote, and its index entry, so the next export settles again. A file that no longer
+    holds what settle wrote has another writer's edit and stays."""
+    if not wrote:
+        return
+    try:
+        for rel, (prior, written, _clean) in wrote.items():
+            path = pathlib.Path(top, rel)
+            if written is None or path.read_bytes() == written:
+                path.write_bytes(prior)
+        # only an entry that was clean before settle: HEAD is what it held
+        clean = [rel for rel, row in wrote.items() if row[2]]
+        if clean:
+            run = git_run(top, "reset", "-q", "--", *clean)
+            if run.returncode != 0:
+                raise OSError(run.stderr.strip())
+    except (OSError, Stop) as err:
+        print("the settled steps were not put back, check them by hand: %s" % err)
 
 
 def tree_with(top, paths):
@@ -1560,6 +1577,7 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
     folders = [folder for folder in folders if in_checkout(folder)]
     if not folders:
         return True, None
+    top, wrote, committed = None, {}, False
     try:
         placed = [place_in_checkout(folder) for folder in folders]
         top, wheres, views, statuses = placed[0][0], [], {}, []  # statuses: (status path, folder, old text)
@@ -1582,7 +1600,8 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
             if not wheres and (not stale or not (unchecked or "." in [where for _top, where in placed])):
                 return True, None
             raise Stop(refusal, UNKNOWN)
-        settled = settle_steps(top)
+        wrote = settle_steps(top)
+        settled = [rel for rel, row in wrote.items() if row[2]]
         ref = "HEAD"
         if settled:
             ref = tree_with(top, settled)
@@ -1621,6 +1640,7 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
             holds = [w for w in wheres if any(path == w or path.startswith(w + "/") for path in staged)]
             run = git_run(top, "commit", "-q", *message, "--", *holds)  # naming paths leaves other staged files staged
         if run.returncode == 0:
+            committed = True
             made = git_out(top, "rev-parse", "--short", "HEAD")[1]
             print("committed %s" % made)
             if any("%s/%s" % (where, STATUS_FILE) in staged for where in views):
@@ -1629,6 +1649,9 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
         why = "commit it by hand. %s" % (run.stderr + run.stdout).strip()
     except Stop as stop:
         why = str(stop)
+    finally:
+        if not committed:
+            unsettle(top, wrote)
     print("not committed: the copy is written; %s" % why)
     return False, None
 

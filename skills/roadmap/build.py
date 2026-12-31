@@ -1924,7 +1924,7 @@ def write_json(path, value, ascii_only=False):
     path.write_text(json.dumps(value, indent=2, ensure_ascii=ascii_only) + "\n", encoding="utf-8", newline="\n")
 
 
-def settle(repo, slug, main_branch="main"):
+def settle(repo, slug, main_branch="main", wrote=None):
     """Files the `Step:` lines of the pulls merged into `main_branch` since the mark on the step files of the record
     checkout `repo`, oldest merge first. {"why": None or "unknown (...)", "noLine": [pull number]}. `noLine` lists each
     pull that names a step with no valid line, has a malformed `Step:` line or a line naming no step, or has a `done`
@@ -1932,21 +1932,27 @@ def settle(repo, slug, main_branch="main"):
     not filed on a step the same body has a `left` line for.
 
     The mark, SETTLED_MARK {"since": ISO}, is the newest `updated_at` GitHub gave, so no local clock is compared. It
-    stays when a read fails or an uncommitted step is skipped. It commits nothing. Cost: one git status, one git
-    ls-files, and one GitHub read for each REST_PAGE_SIZE pulls updated since the mark; no process per step."""
+    stays when a read fails or an uncommitted step is skipped. The steps are read again after GitHub, so one another
+    writer edits during that read counts as uncommitted.
+
+    It commits nothing. A dict passed as `wrote` gets {repo path: (prior bytes, written bytes or None, clean)} for each
+    file written, filled before the write so a caller can put back a partial run. `clean` is False for a mark that was
+    already uncommitted. Cost: at most two git status, two git ls-files, and one GitHub read for each REST_PAGE_SIZE
+    pulls updated since the mark; no process per step."""
     repo = pathlib.Path(repo)
 
     def unknown(why):
         return {"why": why, "noLine": []}
 
-    dirty = ruled_store.uncommitted_steps(str(repo))
-    if dirty is None:
-        return unknown("unknown (git status could not run)")
-    try:
-        data = load(Tree(repo))
-    except (ValueError, SystemExit) as err:
-        return unknown("unknown (the step files could not be read: %s)" % err)
-    steps = {k: d for k, d in data["steps"].items() if isinstance(d, dict)}
+    def read():
+        try:
+            return load(Tree(repo)), None
+        except (ValueError, SystemExit) as err:
+            return None, "unknown (the step files could not be read: %s)" % err
+
+    data, why = read()
+    if why:
+        return unknown(why)
     mark = data["meta"].get("settled")
     since = zoned_time(mark.get("since")) if isinstance(mark, dict) else None
     if since is None:
@@ -1960,6 +1966,16 @@ def settle(repo, slug, main_branch="main"):
                           last=lambda row: zoned_time(row["updated_at"]) < since)
     if why:
         return unknown(why)
+    dirty = ruled_store.uncommitted_steps(str(repo))
+    if dirty is None:
+        return unknown("unknown (git status could not run)")
+    data, why = read()
+    if why:
+        return unknown(why)
+    steps = {k: d for k, d in data["steps"].items() if isinstance(d, dict)}
+    mark = data["meta"].get("settled")
+    if not isinstance(mark, dict):
+        return unknown("unknown (%s holds no usable since)" % SETTLED_MARK)
     import step_line  # here, so a plain build does not load the PR body reader
 
     fresh = [r for r in rows if zoned_time(r["updated_at"]) >= since]
@@ -1995,13 +2011,23 @@ def settle(repo, slug, main_branch="main"):
                 changed.add(sid)
     parents, parent_skipped = close_parents(steps, dirty, changed)
     now = local_time.central_iso(local_time.clock())
+
+    def put(rel, value, ascii_only=False, clean=True):
+        path = repo / rel
+        prior = path.read_bytes()
+        if wrote is not None:
+            wrote[rel] = (prior, None, clean)
+        write_json(path, value, ascii_only)
+        if wrote is not None:
+            wrote[rel] = (prior, path.read_bytes(), clean)
+
     for sid in sorted(changed | parents):
-        path = repo / ruled_store.step_path(sid)
         steps[sid]["updatedAt"] = now
-        write_json(path, steps[sid], ruled_store.step_is_ascii(repo, sid))
+        put(ruled_store.step_path(sid), steps[sid], ruled_store.step_is_ascii(repo, sid))
     newest = max((r["updated_at"] for r in fresh), key=zoned_time, default=None)
     if not (skipped or parent_skipped) and newest and zoned_time(newest) > since:
-        write_json(repo / SETTLED_MARK, dict(mark, since=newest))
+        clean = ruled_store.uncommitted_paths(str(repo), [SETTLED_MARK]) == []
+        put(SETTLED_MARK, dict(mark, since=newest), clean=clean)
     return {"why": None, "noLine": sorted(no_line)}
 
 
