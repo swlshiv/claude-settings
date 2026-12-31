@@ -13,11 +13,11 @@ Rule index:
                    holds and that is no decision or rule name, after a fetch. A decision, rule or ruling of the
                    pointer checkout or the guard's own folder passes, and so does a step on the shared home's record
                    branch. So does any step or ruling name when the shared record cannot be read, and any ruling name
-                   when no shared home is found. A name in a fence, an indented block or
-                   an HTML comment is not judged. A failed read or fetch passes, and so do a repo with no record branch
-                   here, `Step: none`, a plan label, a `Lane brief:` slug, a brief whose repo, checkout or
-                   worktree line may name another repo, a cloud start on another repo and a blind, refuter or audit
-                   brief. An override lifts it. (decision lane-brief-from-step)
+                   when no shared home is found. A name in a fence, an indented block or an HTML comment is not judged.
+                   A failed read or fetch passes, and so do a repo with no record branch here, `Step: none`, a plan
+                   label, a line that ends in a period, a `Lane brief:` slug, a brief that may name another repo (a repo,
+                   checkout or worktree line, a path, a URL or an `owner/name` word), a cloud start on another repo and
+                   a blind, refuter or audit brief. An override lifts it. (decision lane-brief-from-step)
 """
 # INSTALL_ID = "uninstalled"
 
@@ -490,9 +490,8 @@ def brief_destructive_check(tool: str, tool_input):
 
 # A BRIEF NAMES NO DEAD STEP OR RULING (rule brief-dead-name, decision lane-brief-from-step). An Agent, Task or
 # create_session brief with a whole `Step:` or `Ruling:` line (brief_from_step.named_ids) whose name the records do not
-# hold is refused. A doubt passes. Only a read that worked can say a name is dead: the record branch is fetched once
-# before refusing,
-# and a failed fetch or read passes. A `Lane brief:` slug is never judged. A blind, refuter or audit brief is not judged.
+# hold is refused. A doubt passes. Only a read that worked can say a name is dead: the record branch and main are
+# fetched once before refusing, and a failed fetch or read passes. A `Lane brief:` slug is never judged. A blind, refuter or audit brief is not judged.
 # Cost: none for a brief with no such line. Else git reads; when a name is missing, a fetch of the record branch, and
 # reads of the shared checkouts and a fetch of the pointer's. No file written, no process kept.
 BRIEF_DEAD_NAME_REASON = (
@@ -536,6 +535,40 @@ def _names_another_repo(prompt, root):
     return False
 
 
+# A repo named outside those lines: a path, a GitHub URL, or a bare `owner/name`.
+UP_PATH_WORD = re.compile(r"(?<![\w./-])\.\./[^\s,;`'\"()]*")
+REPO_URL = re.compile(r"(?i)github\.com[:/]([\w-]+/[\w.-]+)")
+REPO_WORD = re.compile(r"(?<![\w./~\\:#@-])([A-Za-z0-9][A-Za-z0-9-]{0,38})/([\w.-]+)(?![\w/\\-])")
+NOT_OWNERS = ("origin", "lane", "claude", "archive", "refs", "feat", "feature", "fix")  # how a branch name starts
+FILE_END = re.compile(r"(?i)\.(?:py|md|json|ya?ml|toml|txt|sh|[jt]sx?|swift|html|css)$")
+
+
+def _mentions_another_repo(prompt, root):
+    """True when a path, a GitHub URL or an `owner/name` word anywhere in the brief may name a repo that is neither the
+    one at `root` nor the shared home, whose records are read anyway. A doubt counts."""
+    from guard_inject import _repo_root  # lazy: a later family
+    home = _shared_home()
+    shared = [os.path.realpath(repo) for repo in settings_roots() + ([home] if home else [])]
+    known = {(checkout_repo(repo) or "").lower() for repo in [root] + shared} - {""}
+    for found in PATH_WORD.findall(prompt) + UP_PATH_WORD.findall(prompt):
+        path = os.path.join(root, os.path.expanduser(found.rstrip(".:")))
+        there = _repo_root(path)
+        if there is None:  # a path that is not on this machine may be in a repo elsewhere
+            if len([part for part in found.split("/") if part]) > 1 and not os.path.exists(path):
+                return True
+        elif there != os.path.realpath(root) and there not in shared \
+                and (checkout_repo(there) or "").lower() not in known:
+            return True
+    words = REPO_URL.findall(prompt)
+    for owner, name in REPO_WORD.findall(prompt):
+        name = name.rstrip(".")
+        if name and owner.lower() not in NOT_OWNERS and not FILE_END.search(name) \
+                and re.search("[A-Za-z]", owner) and re.search("[A-Za-z]", name) \
+                and not os.path.exists(os.path.join(root, owner)):
+            words.append(owner + "/" + name)
+    return any(word.rstrip(".").lower().removesuffix(".git") not in known for word in words)
+
+
 def _shared_home():
     """The claude-settings folder that holds the records every repo shares: the pointer checkout, else the folder this
     guard runs from. None when that folder is neither a clone nor a copy of claude-settings, so it holds none."""
@@ -577,8 +610,13 @@ def _is_record_name(root, name):
                 record = "%s/%s.md" % (folder, name)
                 if os.path.isfile(os.path.join(repo, record)) or ruled_store.ref_holds(repo, ruled_store.MAIN_REF, record):
                     return True
-            texts = list(ruled_store.blob_texts(repo, ruled_store.MAIN_REF, ["CLAUDE.md"]).values())
-            for path in [os.path.join(repo, "CLAUDE.md")] + glob.glob(os.path.join(repo, "output-styles", "*.md")):
+            at_main = ["CLAUDE.md", ".claude/CLAUDE.md"] + ruled_store.ref_files(repo, ruled_store.MAIN_REF,
+                                                                                  ".claude/rules")
+            texts = list(ruled_store.blob_texts(repo, ruled_store.MAIN_REF, at_main).values())
+            on_disk = [os.path.join(repo, "CLAUDE.md"), os.path.join(repo, ".claude", "CLAUDE.md")]
+            on_disk += glob.glob(os.path.join(repo, "output-styles", "*.md"))
+            on_disk += glob.glob(os.path.join(repo, ".claude", "rules", "**", "*.md"), recursive=True)
+            for path in on_disk:
                 if os.path.isfile(path):
                     texts.append(rule_audit.read(path))
             if any(name in rule_audit.claude_md_anchors(text) for text in texts):
@@ -594,11 +632,13 @@ def _is_record_name(root, name):
 
 
 def _fetch_record(repo, ref):
-    """True when one fetch of the record branch `ref` in `repo` brought its tracking ref up to date."""
+    """True when one fetch brought the tracking refs of the record branch `ref` in `repo`, and of main, up to date."""
     remote, _, branch = ref.partition("/")
     # The refspec names the tracking ref, which a single-branch clone's own refspec would leave as it was.
     refspec = "+refs/heads/%s:refs/remotes/%s/%s" % (branch, remote, branch)
-    return fetch_remote(repo, remote, hang=silence_window(), branches=(branch, refspec))
+    # A pattern, so a remote with no main does not fail the fetch.
+    main = "+refs/heads/main*:refs/remotes/%s/main*" % remote
+    return fetch_remote(repo, remote, hang=silence_window(), branches=(branch, refspec, main))
 
 
 def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
@@ -645,7 +685,7 @@ def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
         return None
 
     # A repo with no record branch here holds nothing to judge by, so it starts no fetch.
-    if first_dead() is None or not _fetch_record(root, ref):
+    if first_dead() is None or _mentions_another_repo(prompt, root) or not _fetch_record(root, ref):
         return None
     found = first_dead()
     if found is None:

@@ -953,6 +953,12 @@ def ruling_names(repo_dir, ref, wanted):
     return held
 
 
+def ref_files(repo_dir, ref, folder):
+    """The paths of the files under `folder` at `ref`, [] when they cannot be listed. One ls-tree."""
+    code, listing = _git(repo_dir, ["ls-tree", "-r", "-z", "--name-only", ref, folder + "/"])
+    return [] if code != 0 else [n for n in listing.decode("utf-8", "replace").split("\0") if n]
+
+
 def ref_holds(repo_dir, ref, path):
     """True when `ref` holds `path`. One cat-file."""
     return _git(repo_dir, ["cat-file", "-e", "%s:%s" % (ref, path)])[0] == 0

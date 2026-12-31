@@ -656,10 +656,11 @@ def _prose_lines(typed):
 def named_ids(typed):
     """(step slugs, ruling ids) of the brief's whole `Step:` and `Ruling:` prose lines (_prose_lines), for the guard to
     judge (rule brief-dead-name). A name is judged only when it is shaped as one, with a letter and a hyphen or a digit,
-    and is no plan label such as `2a` or `A1`, so `none` and a plain word are not. No process and no file."""
+    and is no plan label such as `2a` or `A1`, so `none` and a plain word are not. Nor is a line that ends in a period,
+    which may be a sentence (`Step: double-check.`). No process and no file."""
     lines = _prose_lines(typed) or []
     return tuple([m.group(1) for m in map(pattern.fullmatch, lines)
-                  if m and re.search(r"[A-Za-z]", m.group(1)) and re.search(r"[-\d]", m.group(1))
+                  if m and not m.string.endswith(".") and re.search(r"[A-Za-z]", m.group(1)) and re.search(r"[-\d]", m.group(1))
                   and not PLAN_LABEL.fullmatch(m.group(1))]
                  for pattern in (STEP_LINE, RULING_LINE))
 
