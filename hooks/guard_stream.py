@@ -2387,7 +2387,7 @@ TRIAGE_BG_REASON = (
     "this session holds lease/triage, and its main loop runs no background shell call: each long job runs in one "
     "agent (ruling own-record-writes-and-long-jobs-leave-triage, owner, 2026-12-31 02:13 CST). Remedy: start one Agent "
     "for this job, and have it run the command in its own foreground. One foreground call stops at 10 minutes: for a "
-    "longer job the agent sets run_in_background itself and waits with `~/.claude/bin/wait-pid`, since an agent's calls "
+    "longer job the agent sets run_in_background itself and waits for the completion notice, since an agent's calls "
     "pass this rule. A short call may run in this session's foreground, `merge <pr> --ready` and `--confirm` included. "
     "An agent cannot set a check-in: when it reports on a run that is still open, set the check-in here. The doorbell "
     "passes as one lone call: `~/.claude/bin/mail wait`. If you took the lease for one write only, give it back first: "
@@ -2420,6 +2420,7 @@ FG_BACKGROUND_REASON = (
     "background command or agent that is still running. A long foreground call holds the session still, so no "
     "notice from that work can be read until it ends (decision fg-bash-while-bg, owner, 2026-11-16 13:47 CST). "
     "Remedy: rerun it with run_in_background and it is allowed. Read its result when its notice arrives. "
+    "A session that holds lease/triage gives it to one agent instead (rule triage-bg-job). "
     "A quick call stays in the foreground: when it is quick, drop its timeout to 60000 ms or less, or omit it."
 )
 
