@@ -2679,6 +2679,72 @@ class CompileStartHoldTest(CompileCase):
         self.assertEqual(self.finish(c), 0, "C did not exit 0: " + self.text("C"))
         self.assertNotIn("H-start", self.events_list(), "the held run started too")
 
+    def browser_cmd(self, label, name=None):
+        """A latch command run from a script file that launches Chromium (in a function nothing calls, so no browser opens): the
+        browser run of this class. The queue reads the file."""
+        latch = self.latch_cmd(label)
+        script = os.path.join(self.base, name or "shot_%s.py" % label)
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(PY_LATCH + "\n\ndef _never(chromium):\n    chromium.launch()\n")
+        return [latch[0], script] + latch[3:]  # latch[1:3] is `-c` and its code
+
+    def browser(self, label, age, held=False, **extra):
+        """Start a browser run through the command path at fake second `age`. It ends at once unless `held`."""
+        cmd = self.browser_cmd(label)
+        if not held:
+            self.open_latch(label)
+        return self.run_at(label, age, cmd=cmd, via="main", **extra)
+
+    def test_a_browser_run_does_not_wait_for_the_last_build_start(self):
+        self.building()
+        self.assert_not_held(self.browser("B", 10), 10, "a browser run that is not a build or a test does not wait for the last start")
+
+    def test_a_browser_run_records_no_start(self):
+        a = self.browser("A", 0, held=True)
+        self.wait_for("A-start")
+        self.assertIsNone(a.poll(), "scope: the browser run ended: " + self.text("A"))
+        self.assert_not_held(self.run_at("B", 10), 10, "a browser run records no build start")
+
+    def test_a_browser_run_passes_a_build_that_only_the_start_hold_stops(self):
+        self.building()
+        self.run_at("H", 10, body=FROZEN_BODY)
+        ticket = "refs/heads/lease/" + waiter_name(QUEUE_HOST, 1)
+        self.wait_until(lambda: "H-start" in self.events_list() or ticket in self.cell_refs(), "H neither waited nor ran")
+        self.assertNotIn("H-start", self.events_list(), "scope: the start hold did not stop the earlier build: " + self.text("H"))
+        c = self.browser("C", 10, body=FROZEN_BODY)
+        self.wait_until(lambda: "C-start" in self.events_list(), "a browser run stayed behind a build that only the start hold "
+                        "stops, with slots free: " + self.text("C"), SLOT_WAIT_CAP_S)
+        self.assertEqual(self.finish(c), 0, "C did not exit 0: " + self.text("C"))
+        self.assertNotIn("H-start", self.events_list(), "the held build started too")
+
+    def test_control_a_browser_run_still_waits_for_a_busy_cpu(self):
+        run = self.browser("B", 10, held=False, body=FROZEN_BODY, COMPILE_QUEUE_LOAD_PER_CPU="6.0")
+        self.wait_until(lambda: "the CPU is over" in self.text("B") or run.poll() is not None, "B neither waited nor ended")
+        self.assertIsNone(run.poll(), "a browser run did not wait for the CPU: " + self.text("B"))
+        self.assertNotIn("B-start", self.events_list(), "a browser run started on a busy CPU")
+
+    def test_control_a_test_file_that_launches_a_browser_keeps_the_start_hold(self):
+        self.building()
+        cmd = self.browser_cmd("B", name="test_shot.py")
+        self.open_latch("B")
+        self.assert_started_once_60_s_old(self.run_at("B", 10, cmd=cmd, via="main"), "a browser test file")
+
+    def test_a_third_browser_run_waits_while_a_build_takes_the_third_slot(self):
+        """At most 2 live browser runs (owner row, value 2, hooks/limits.json); the queue has 3 slots."""
+        for label in ("A", "B"):
+            self.browser(label, 70 if label == "B" else 0, held=True)
+            self.wait_for(label + "-start")
+        c = self.browser("C", 400)
+        third = "refs/heads/lease/" + waiter_name(QUEUE_HOST, 1)
+        self.wait_until(lambda: "C-start" in self.events_list() or third in self.cell_refs(), "C neither waited nor ran")
+        self.assertNotIn("C-start", self.events_list(), "a third browser run took a slot: " + self.text("C"))
+        d = self.run_at("D", 500)
+        self.assertEqual(self.finish(d, SLOT_WAIT_CAP_S), 0, "the build did not pass the waiting browser run: " + self.text("D"))
+        self.assertIn("D-start", self.events_list(), "the build never ran: " + self.text("D"))
+        self.assertNotIn("C-start", self.events_list(), "the third browser run started while two still ran")
+        self.open_latch("A")
+        self.assertEqual(self.finish(c, SLOT_WAIT_CAP_S), 0, "C did not run once a browser run ended: " + self.text("C"))
+
     def assert_not_held(self, proc, age, why):
         second = self.started_at(proc, age)
         self.assertEqual(second, age, "%s, yet the run waited until the last start was %d s old: %s"

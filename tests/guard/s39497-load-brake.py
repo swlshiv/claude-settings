@@ -470,7 +470,7 @@ def lb_hat_checkout(where, hat, holder, line="holder"):
 
 
 def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own_env=None, transcript=None,
-           spy=False, limits_rows=None, mode=None, clock=None, desktop=None, hat=None, mac=True):
+           spy=False, limits_rows=None, mode=None, clock=None, desktop=None, hat=None, mac=True, files=None):
     """One guard run in the probe. `desktop` is the desktop app's record of this session (a dict, or a str written as it is), put in
     a home folder of the run with the env id that names it; None leaves both out, and `mac` says whether that app runs on a Mac. `hat` is (hat, holder), with
     an optional place and lease line: the cwd becomes a checkout, and the fetched lease ref of that hat names the holder there, or in
@@ -480,13 +480,19 @@ def lb_run(tool, spec, tool_input=None, event=None, agent=None, remote=None, own
     value of CLAUDE_CODE_REMOTE; None leaves it unset. The runner's own value never reaches a case, so
     every case judges a local machine unless it names `remote`. `own_env` is a dict of env values that name the
     session's own id (CLAUDE_CODE_REMOTE_SESSION_ID); None leaves it unset, as the runner's value is never kept.
-    `transcript` is the payload's transcript_path: a list of JSONL lines written to the run folder. `spy` counts the opens of that transcript path, into side["opened"]."""
+    `transcript` is the payload's transcript_path: a list of JSONL lines written to the run folder. `spy` counts the opens of that transcript path, into side["opened"].
+    `files` maps a path under the run's cwd to its text, written before the run."""
     os.makedirs(LB_DIR, exist_ok=True)
     run = tempfile.mkdtemp(dir=LB_DIR)
     try:
         dirs = {name: os.path.join(run, name) for name in ("cfg", "tmp", "side", "cwd")}
         for path in dirs.values():
             os.makedirs(path)
+        for name, text in (files or {}).items():
+            path = os.path.join(dirs["cwd"], name)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
         side_file = os.path.join(dirs["side"], "probe.json")
         spec = dict(spec, watch=[dirs["cfg"], dirs["tmp"]])
         if limits_rows is not None:
@@ -1856,15 +1862,16 @@ LB_QUEUE_RUN = re.compile(re.escape("compile-queue run --"))   # the remedy's ow
 LB_REQUIRED_LACKS = (LB_CPU_WORD, LB_CI_PUSH, LB_WAIT_LOAD, LB_CAP_540)   # the required reason names no CPU, CI push, load wait or cap
 
 
-def lb_required_run(command, fake, background=None, agent=None, remote=None, env=None):
+def lb_required_run(command, fake, background=None, agent=None, remote=None, env=None, files=None):
     """A Bash call of `command`, judged in main under THE FAKE HOST `fake` (the platform and the files main sees are the fake's)."""
     tool_input = {"command": command}
     if background is not None:
         tool_input["run_in_background"] = background
-    return lb_run("Bash", {"mode": "judge", "fake": fake, "loaded": fake}, tool_input, agent=agent, remote=remote, own_env=env)
+    return lb_run("Bash", {"mode": "judge", "fake": fake, "loaded": fake}, tool_input, agent=agent, remote=remote, own_env=env,
+                  files=files)
 
 
-def lb_required_check(command, want, fake=None, background=None, agent=None, remote=None, env=None, names=(), lacks=()):
+def lb_required_check(command, want, fake=None, background=None, agent=None, remote=None, env=None, names=(), lacks=(), files=None):
     """`command` at `fake` (an idle darwin host when None) is judged `want`. An allow is scoped first: `pytest -q` on a plain local
     darwin host with the queue on must be refused by load-brake, so an allow cannot pass because the queue is off in the fixture.
     A deny must be the load-brake rule, name each of `names`, no `lacks` pattern, read no load average, and start no uname."""
@@ -1877,7 +1884,7 @@ def lb_required_check(command, want, fake=None, background=None, agent=None, rem
                 return False, reason
             if got != "deny" or not LB_SHELL_RULE.search(reason):
                 return False, "scope: 'pytest -q' on a plain local darwin host is %s, want a load-brake refusal: %s" % (got, reason[:100])
-        got, reason, side = lb_required_run(command, fake, background, agent, remote, env)
+        got, reason, side = lb_required_run(command, fake, background, agent, remote, env, files)
         if got == "error":
             return False, reason
         if got != want:
@@ -1945,6 +1952,45 @@ lb_add("'pytest -q' at 4.1 per CPU on linux (no CPU row): allowed, no load read"
        lb_required_check("pytest -q", "allow", lb_fake("linux", load5=61.5)))
 lb_add("'pytest -q' at 4.1 per CPU on win32 (no load average to read): allowed, the per-call brake judges no Windows CPU",
        lb_required_check("pytest -q", "allow", lb_fake("win32", load5=61.5, no_loadavg=True)))
+# A BROWSER RUN GOES THROUGH THE QUEUE (owner, 00:39 and 13:04 CST Dec 31 2026). A headless Chrome binary, inline launch code, or
+# `node|python|bash FILE` where FILE, or a file it imports or sources by a literal path (one hop), launches Chromium. The code is
+# masked first, so a launch named in a string or a comment is no launch. Each launch carries both keychain switches, so the
+# browser-keychain rule stays quiet and only the queue decides.
+LB_LAUNCH = "await chromium.launch({ args: ['--use-mock-keychain', '--password-store=basic'] });\n"
+LB_SHOT = "import { chromium } from 'playwright';\n" + LB_LAUNCH
+LB_PY_SHOT = ("from playwright.sync_api import sync_playwright\n"
+              "with sync_playwright() as p:\n"
+              "    p.chromium.launch(args=['--use-mock-keychain', '--password-store=basic'])\n")
+LB_SWITCHES = "--headless=new --use-mock-keychain --password-store=basic"
+LB_BROWSER_REFUSE = (
+    ("node shot.mjs", {"shot.mjs": LB_SHOT}),
+    ("python3 shot.py", {"shot.py": LB_PY_SHOT}),
+    ("node run.mjs", {"run.mjs": "import { go } from './lib/open.mjs';\nawait go();\n", "lib/open.mjs": LB_SHOT}),
+    ("bash run.sh", {"run.sh": ". ./lib.sh\nshot\n", "lib.sh": "shot() { chrome %s about:blank; }\n" % LB_SWITCHES}),
+    ('node -e "require(\'playwright\').chromium.launch({args:[\'--use-mock-keychain\',\'--password-store=basic\']})"', {}),
+    ("chrome %s --screenshot about:blank" % LB_SWITCHES, {}),
+    ('"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" %s about:blank' % LB_SWITCHES, {}),
+)
+for _command, _files in LB_BROWSER_REFUSE:
+    lb_add("browser run %r at an idle CPU: refused by load-brake, names compile-queue run" % _command,
+           lb_required_check(_command, "deny", names=LB_REQUIRED_NAMES, lacks=(LB_CPU_WORD,), files=_files))
+LB_BROWSER_ALLOW = (
+    ("compile-queue run -- node shot.mjs", {"shot.mjs": LB_SHOT}),
+    ("bin/shoot --config shoot.json --out out", {"bin/shoot": "#!/usr/bin/env node\n" + LB_SHOT}),
+    ("node skills/waiting-page/check_designs.mjs", {"skills/waiting-page/check_designs.mjs": LB_SHOT}),
+    ("grep chromium.launch shot.mjs", {"shot.mjs": LB_SHOT}),
+    ("chrome --version", {}),
+    ("node text.mjs", {"text.mjs": "// chromium.launch() in a comment\n"
+                                   "const a = 'chromium.launch()';\n"
+                                   "const b = \"/* chromium.launch()\";\n"
+                                   "const c = `\n// ${1}\nchromium.launch()\n`;\n"
+                                   "const d = \"Don't\";\n"}),
+    ("python3 text.py", {"text.py": "# chromium.launch()\nx = 'chromium.launch() #'\ny = \"\"\"\np.chromium.launch()\n\"\"\"\n"}),
+    ("node two.mjs", {"two.mjs": "import './one.mjs';\n", "one.mjs": "import './far.mjs';\n", "far.mjs": LB_SHOT}),
+)
+for _command, _files in LB_BROWSER_ALLOW:
+    lb_add("control, %r at an idle CPU: allowed (queued, a queuing or exempt tool, no launch in code, or two hops away)" % _command,
+           lb_required_check(_command, "allow", files=_files))
 # The busy-CPU read of lint, installers and a CI job is unchanged: refused at 4.1 per CPU, naming the CPU, never as a required run.
 for _command in ("ruff check .", "mypy .", "make lint", "npm run lint", "pip install x", "npm ci", "brew install x"):
     lb_add("%r at 4.1 per CPU: refused by load-brake for the CPU, names compile-queue run (lint and installers stay busy-only)" % _command,
