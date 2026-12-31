@@ -7,6 +7,9 @@
    `tee`, `sed -i`, `cp`, `mv`, `rm`) into the pin and into the stamped worktree the pin link points at. In any locked pin it also refuses the
    git verbs that `pin_hit` reads, such as `commit`, `switch`, `reset` and `add`. Other verbs pass, for example `stage`, `bisect`,
    `update-ref`, `symbolic-ref`, `submodule` and `sparse-checkout`, and it cannot see a path a script builds in a variable.
+   After a `cd` into the pin, other commands that change files (such as `dd`, `touch`, `rsync`, `perl -pi`, `sort -o`, `unlink` and
+   inline `python3 -c`) still pass on files outside the names an override opens, such as CLAUDE.md and `bin/merge`.
+   owner, 2026-12-30 16:52 CST: the guard is not widened to refuse those commands.
    `merge/install_from_main.sh` runs inside the merge tool, not as an agent tool call, so that refusal does not touch it.
 2. This repo's `merge.afterMerge` runs `merge/install_from_main.sh` after each merge. The script moves the pinned checkout to
    origin's `stable` commit, which follows each green push run of main (decision `stable-branch`, the stable branch follows each
