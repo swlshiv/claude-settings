@@ -1,8 +1,8 @@
 # Concept: lucidity
 
-Built from commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
+Built from commit 6094b55837ab3b75a401b268e19102103c9fbee6
 
-Lucidity covers whether the owner and the leading session can see, current, what waits, how items relate, what comes first, what is already built or decided, and what has gone stale. A record belongs here when it governs how waiting work is placed, ranked, grouped, dated or checked for staleness, or how prior work is found before a build. Each such record is a member below; its rule stays in its own record, so this page is an index and not a second home. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
+Lucidity covers whether the owner and the leading session have a current view of what waits, how items relate, what comes first, what is already built or decided, and what has gone stale. A record belongs here when it governs how waiting work is placed, ranked, grouped, dated or checked for staleness, or how prior work is found before a build. Each such record is a member below; its rule stays in its own record, so this page is an index and not a second home. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
 Prior work and shared savings (decisions `shared-savings-mandate`, `check-before-add`) belong to the shared-savings concept page (planned by lane even-mechanization, not yet on main), which owns the prior-work read. This page keeps placement, rank, groups, parked lines and stale.
 
@@ -19,7 +19,7 @@ Outcome with no check on main: closed items need proof (owner, 23:50 CST Dec 3, 
 <!-- concept-rulings:begin -->
 Built from store commit 3cfcb13cf33546af75a1ace3a1acb25cdfe28eec
 
-Built from records commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
+Built from records commit 6094b55837ab3b75a401b268e19102103c9fbee6
 
 - record, 2026-12-06: Lucidity: the owner and the leader see what waits, how it relates, and what is stale, ruling text: `Owner words, 2026-12-06 CST, verbatim:` — lucidity-design, no step
 - record, no date: Open and done work move to roadmap steps, ruling text: `Owner, 18:04 CST Dec 5, 2026, relayed by the Sim Manager session.` — open-work-to-roadmap, no step

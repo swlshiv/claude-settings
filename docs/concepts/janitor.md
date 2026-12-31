@@ -1,6 +1,6 @@
 # Concept: janitor
 
-Built from commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
+Built from commit 6094b55837ab3b75a401b268e19102103c9fbee6
 
 Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says how the janitor or a reap finds and removes machine leftovers, or what it keeps. Leftovers are branches, worktrees, orphan processes, temp or run folders, and idle simulators. Each ruling or record that governs that work is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -30,7 +30,7 @@ Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says
 <!-- concept-rulings:begin -->
 Built from store commit 3cfcb13cf33546af75a1ace3a1acb25cdfe28eec
 
-Built from records commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
+Built from records commit 6094b55837ab3b75a401b268e19102103c9fbee6
 
 - owner, 2026-11-14T19:57:58-06:00: `"a"` — store own-828-a-sessionend-this-repo-only, step watcher-builtin-hook-survey
 - owner, 2026-11-07T15:05:00-06:00: `"a live-form lock whose pid is dead keeps the tree unless the agent's stop row and idle proof exist (owner pick 15:05 CST Nov 7, confirmed 07:51 CST Nov 12)"` — store dead-host-lock-keeps-tree, step backlog-drain
@@ -60,7 +60,7 @@ Built from records commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
 - record, no date: Agent-end reap stops what a finished agent left, ruling text: `The goal: when an agent ends, each process it left under its own worktree stops.` — agent-end-reap-stops-leftovers, no step
 - record, 2026-10-11: Build folders are reaped at agent end, ruling text: `Owner, 2026-10-11: the agent-end reap also deletes build folders.` — build-dirs-reaped-at-agent-end, no step
 - record, no date: The SessionEnd sweep is armed, because Windows liveness is proven, ruling text: `` The `SessionEnd` hook in `settings.json` runs `janitor/session_end_sweep.py`. `` — session-sweep-armed-on-liveness, no step
-- record, 2026-11-24: A session record whose folder is gone stands in no tree, ruling text: `A session record whose folder is gone stands in no tree, for a removal that the dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026).` — session-record-gone-folder, no step
+- record, 2026-11-24: A session record whose folder is gone stands in no tree, ruling text: `A session record whose folder is gone stands in no tree.` — session-record-gone-folder, no step
 - record, no date: A branch is redundant by patch, not by ancestry, ruling text: `` The sweep (`janitor-one-machine-wide-sweep`, the janitor is one machine-wide sweep) reaps a local branch when the branch is an ancestor of the base, or when `gi… `` — branch-redundant-by-patch, no step
 - record, 2026-10-22: Test temp files live in one run folder per test run, ruling text: `Each test run writes temp files only in its own run folder, under one temp root per repo, and removes that folder at teardown.` — test-temp-standard, no step
 - record, 2026-11-20: A red run or mutant copies an old commit to the test temp root, and the copy goes when its run ends, ruling text: `Owner, 2026-11-20 13:26 CST: a red-run or mutant copy of an old commit is made where the guards allow and the sweep knows, and is removed when its run ends.` — red-run-copies-in-temp, no step

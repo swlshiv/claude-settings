@@ -1,6 +1,6 @@
 # Concept: testing
 
-Built from commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
+Built from commit 6094b55837ab3b75a401b268e19102103c9fbee6
 
 Testing covers test practices, red runs, and mutants. A record or ruling belongs here when it governs how a test is written, how it is isolated, how it is proven red, how mutants score it, how it is timed, or how its cases are kept from being lost in a merge. Where suites run, how browsers install, and how CI steps stop belong on other pages. Each ruling or record that governs these things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -38,7 +38,7 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 <!-- concept-rulings:begin -->
 Built from store commit 3cfcb13cf33546af75a1ace3a1acb25cdfe28eec
 
-Built from records commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
+Built from records commit 6094b55837ab3b75a401b268e19102103c9fbee6
 
 - owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
 - owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
@@ -46,7 +46,7 @@ Built from records commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
 - owner, 2026-11-09T13:09:33-06:00: `"a"` — store mutation-harness-lane-run, step mutate-harness-change-timed-run
 - owner, 2026-11-07T13:32:00-06:00: `"A per-test or per-suite time limit is a hang guard too (coordinator pick, 13:32 CST)."` — store time-limit-is-a-hang-guard, step timing-tests
 - owner, 2026-11-07T13:00:00-06:00: `"P5 never meant to ban timed waits. A timed test is allowed, and catching a hung test is a good reason for one. A test whose verdict depends on speed uses a synthetic clock, so machine load cannot change it."` — store timed-tests-hang-guard-ok, step timing-tests
-- record, 2026-11-07: Tests earn their keep by catching a real defect first, ruling text: `A test must catch a real defect before the person meets it; a test that misses it, or fails with no defect, costs time and trust and catches nothing.` — test-practices, no step
+- record, 2026-11-07: Tests earn their keep by catching a real defect first, ruling text: `A test must catch a real defect before the person meets it.` — test-practices, no step
 - record, no date: Tests prove outcomes, run where their subject lives, and never fail on runner speed, ruling text: `A test must not fail on runner speed.` — test-strategy-reset, no step
 - record, 2026-11-01: Builders cannot edit tests, ruling text: `A builder that cannot pass a test must not delete, skip or rewrite it.` — builders-cannot-edit-tests, no step
 - record, no date: "The line." — red-run-trailer-on-test-commits, no step

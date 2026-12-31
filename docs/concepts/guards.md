@@ -1,6 +1,6 @@
 # Concept: guards
 
-Built from commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
+Built from commit 6094b55837ab3b75a401b268e19102103c9fbee6
 
 Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -152,7 +152,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit 3cfcb13cf33546af75a1ace3a1acb25cdfe28eec
 
-Built from records commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
+Built from records commit 6094b55837ab3b75a401b268e19102103c9fbee6
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -261,6 +261,7 @@ Built from records commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
 - record, no date: "Not covered." — machine-load-brake, no step
 - record, no date: "Full only." — machine-load-brake, no step
 - record, 2026-12-24: "Critical memory (owner, 2026-12-24 16:46 CST; the ruling above; Windows, owner, 2026-12-28 11:08 CST, pick B)." — machine-load-brake, no step
+- record, no date: "Compressed memory (owner, typed, 01:02 CST Dec 31 2026)." — machine-load-brake, no step
 - record, 2026-12-24: "Critical memory: the accepted hole (owner, 2026-12-24 16:46 CST)." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
 - record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
@@ -346,7 +347,7 @@ Built from records commit 910a6d9df24158d0b1eb98219574f51f8a1d4464
 - record, 2026-12-23: A cloud session opens a pull request with `gh api` only as a draft, ruling text: `` Question: what does a cloud session owe for a `gh` write that a computer does not? `` — gh-write-cloud, no step
 - record, 2026-12-03: The guard reads the code inside python3 -c and node -e, and a call with a single-quoted body runs with no prompt, ruling text: `` Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a: the guard reads the code inside `python3 -c` and `node -e`, and both are allowed (the two entries below). `` — inline-code-guard, no step
 - record, no date: Every pull request names its session in the body, ruling text: `Question: may a session open a pull request whose body does not name that session?` — pr-create-session-link, no step
-- record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, and `gh pr checkout`, run by a read-only agent … `` — readonly-agent-moves-no-checkout, no step
+- record, no date: A read-only agent moves no checkout it does not own, ruling text: `` Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses two things when a read-only agent runs them in a folder it did not make: a git verb that c… `` — readonly-agent-moves-no-checkout, no step
 - record, no date: A re-run after a pull request body edit reads the old body, ruling text: `Question: may a session re-run a CI run after it edits the pull request body, with no push between?` — rerun-after-body-edit-guard, no step
 - record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
 - record, 2026-11-13: A hand-made change to the waiting store is refused, ruling text: `` Owner, 2026-11-13 13:20 CST, typed "565 a": a guard refuses a session write to `waiting/answers/**`. `` — waiting-raw-commit, no step
