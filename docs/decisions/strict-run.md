@@ -21,6 +21,8 @@ Owner, 13:56 CST Dec 27, 2026: "New compliance checks start as warnings; bring m
 
 A new hand row starts with `warn` in its marker until he has its trial numbers and says yes: `strict` prints its gap or unread reading as a `warning:` line and counts neither. That those words of 13:56 CST Dec 27, 2026 cover hand rows is the session's reading of them, not his words; a refuter checked it on Dec 28, 2026. `presses-never-wait`, `save-tests`, `route-trips` and `screen-requests` landed after his words, so they hold `warn`.
 
+Each warning check's verdict is a roadmap step that waits on the owner or a trial. `WARNING_STEPS` in `lint/compliance_probes.py` names the step, or holds the recorded verdict, and `test_compliance_probes.py WarningSteps` fails a warning check with no entry. A status build of the two page writers prints `step <id> waits on the owner or a trial, and no open item names it`. Cost: the line is read in the build that already runs when the step files change; the writer passes it a scratch copy of the items; no process is added and no file is kept. So it shows at a write that rebuilds the status file, not at every write.
+
 ## Status
 
 Lane 1, the command, lane 2, the exception list, lane 3, the hand readings, lane 4, the CI probe unknowns, and lane 5, the UI row, are built. A strict run can print pass.

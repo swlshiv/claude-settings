@@ -161,7 +161,7 @@ To edit a hand row in the parent:
 - A new or wider question: change the text and leave `w` alone.
 - Adding or dropping `warn` changes no question, so no reading goes stale.
 - Wording only: raise `w` by one (`w1` first), once per pull request, and only when the pull request changes no question in the row.
-- A new row: its marker takes `warn` (decision `strict-run`, "The owner's rulings"). Add `reads:` only when no file outside it can break the answer, and add a sample path to `SHIPPED_SAMPLES` in `lint/test_compliance_probes.py`. In doubt, leave `reads:` out.
+- A new row: its marker takes `warn` (decision `strict-run`, "The owner's rulings"), and `WARNING_STEPS` in `lint/compliance_probes.py` names the roadmap step that waits for its verdict, as for any new warning check. Add `reads:` only when no file outside it can break the answer, and add a sample path to `SHIPPED_SAMPLES` in `lint/test_compliance_probes.py`. In doubt, leave `reads:` out.
 
 The reviewer of the child's pull request runs strict again on the same head, and reads each hand row again.
 

@@ -2157,6 +2157,20 @@ def swift_code(source):
     return "".join(kept + [source[done:]])
 
 
+# The grade of a check that warns and counts nothing.
+WARNING_GRADE = "warning"
+# Each warning check (a WARNING_GROUPS group, a `warn` hand row, a function that returns WARNING_GRADE) and the roadmap
+# step that waits for its verdict, or "verdict: <the recorded one>". The one home of that mapping.
+WARNING_STEPS = {
+    "fixed-wait": "trial-fixed-wait",
+    "presses-never-wait": "trial-presses-never-wait",
+    "route-trips": "trial-route-trips",
+    "save-tests": "trial-save-tests",
+    "screen-requests": "trial-screen-requests",
+    "ui-wait": "trial-ui-wait",
+}
+
+
 def ui_wait(root, files):
     """(grade, why) of the `ui wait` item, or None for an app with no UI tests: a tracked Swift file whose code names
     XCUIApplication. The grade is `pass` or `warning`, never a miss."""
@@ -2164,17 +2178,17 @@ def ui_wait(root, files):
     sources = {f: read(root, f) for f in swift}
     lost = [f for f, source in sources.items() if source is None]
     if not any(source is not None and "XCUIApplication" in swift_code(source) for source in sources.values()):
-        return ("warning", "%s cannot be read, so whether the app has UI tests is unknown" % ", ".join(lost)) if lost else None
+        return (WARNING_GRADE, "%s cannot be read, so whether the app has UI tests is unknown" % ", ".join(lost)) if lost else None
     home = file_bytes(IOS_UI_WAIT)
     if home is None:
-        return "warning", "the template UIWait.swift.tmpl of skill ios-apps cannot be read, so no copy is compared"
+        return WARNING_GRADE, "the template UIWait.swift.tmpl of skill ios-apps cannot be read, so no copy is compared"
     copies = {f: file_bytes(os.path.join(root, *f.split("/"))) for f in swift if f.split("/")[-1] == "UIWait.swift"}
     if not copies:
-        return "warning", "the UI tests hold no UIWait.swift; copy the UIWait.swift.tmpl of skill ios-apps"
+        return WARNING_GRADE, "the UI tests hold no UIWait.swift; copy the UIWait.swift.tmpl of skill ios-apps"
     off = ["%s %s" % (f, "cannot be read" if data is None else "differs from the template of skill ios-apps")
            for f, data in copies.items() if data != home]
     if off:
-        return "warning", "; ".join(off)
+        return WARNING_GRADE, "; ".join(off)
     return "pass", "%s equals the template of skill ios-apps" % ", ".join(copies)
 
 
@@ -2417,7 +2431,7 @@ def probe_ios(root):
     waits = ui_wait(root, files)
     if waits:
         grade, why = waits
-        if grade == "warning":  # beside the grades, so it changes neither the verdict nor the exit code
+        if grade == WARNING_GRADE:  # beside the grades, so it changes neither the verdict nor the exit code
             lines.append("  ui wait: warning - %s" % why)
         else:
             item("ui wait", grade, why)

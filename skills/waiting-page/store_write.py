@@ -336,15 +336,19 @@ def new_status(top, tip, status):
     return None if code == 0 and unbuilt(held) == unbuilt(status) else status
 
 
-def built_status(top, branch, tip):
+def built_status(top, branch, tip, docs):
     """The status data built from `tip` of the store branch `branch`, when its step files changed since the status file's
-    own build; else None."""
+    own build; else None. `docs` is the store after the write's own changes, or None when the write makes no commit."""
     code, held, _ = run_git(top, ["cat-file", "blob", "%s:%s" % (tip, STATUS_PATH)])
     if code != 0:
         held = None
     if not export_page.status_stale(top, tip, held):
         return None
-    return export_page.build_status(top, branch, tip, held)
+    try:
+        items = list((docs or read_docs(top, tip))[question_form.WAITING_ITEMS].values())
+    except Exception:  # an unread item never stops the write: the build then says the items are unknown
+        items = None
+    return export_page.build_status(top, branch, tip, held, items)
 
 
 def doc_path(write):
@@ -1098,7 +1102,7 @@ def main(argv):
             builds it: the check before the review must not spend the review's time on a build. --setup builds none, and
             a branch origin does not have holds no step file."""
             new = build(tip)
-            fresh = None if status is not None or args.setup or tip is None else built_status(top, args.branch, tip)
+            fresh = None if status is not None or args.setup or tip is None else built_status(top, args.branch, tip, docs_of.get(new))
             if fresh is None:
                 return new
             return batch_commit(top, args.branch, args.tip, writes, tip, lines, docs_of, fresh, identity)
