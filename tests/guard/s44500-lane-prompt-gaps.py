@@ -1,15 +1,16 @@
 # section 44500
 # The lane prompt gaps on a cloud start (ruling own-lane-start-refused-without-brief, "which is correct/fine."): a
 # create_session is refused when it has no `Lane brief:` line and is no standing role and no not-a-lane start
-# (lane-start-no-brief-line), and when it hands the lane's merge to another session (lane-start-merge-handover).
+# (lane-start-no-brief-line), and when it gives the lane's merge to another session.
 FAMILY = "rule9"
 
 LPG_TOKEN = "lane-prompt-gaps"  # every label carries it, so MUTATE_ONLY=lane-prompt-gaps runs these cases alone
 LPG_NO_BRIEF = "lane-start-no-brief-line"
-LPG_HANDOVER = "lane-start-merge-handover"
+LPG_MERGE_AWAY = "lane-start-merge-handover"
 LPG_TEMPLATES = os.path.join(REPO, "skills", "project-ops", "templates")
-LPG_OTHER_RULES = ("lane-one-topic", "lane-effort-pin", "lane-start-settings", "brief-ids-in-roster", "lane-step-dup",
-                   "lane-start rules broken")
+# copy-of: hooks/guard_lane_start.py: a refusal case states the other rules it must not name, written out here
+LPG_OTHER_RULES = ("lane-one-topic", "lane-effort-pin", "lane-start-settings", "brief-ids-in-roster", "lane-step-dup")
+LPG_NOT_PRINTED = LPG_OTHER_RULES + ("lane-start rules broken",)  # nor the count line of several rules
 # The sentence that handed a lane's merge away, word for word.
 LPG_INCIDENT_SENTENCE = "Send questions and merge requests by mail to repo/swlshiv-claude-settings/triage."
 # The three lane start prompts of Dec 30, 2026, word for word. None has a brief line, and each hands the merge away.
@@ -56,7 +57,7 @@ def lpg_case(name, expected, prompt, rule=None, **kw):
 
 
 def lpg_no_brief(name, prompt):
-    lpg_case(name, "deny", prompt, LPG_NO_BRIEF, carries=("bin/lane-start",), lacks=LPG_OTHER_RULES)
+    lpg_case(name, "deny", prompt, LPG_NO_BRIEF, carries=("bin/lane-start",), lacks=LPG_NOT_PRINTED)
 
 
 def lpg_brief(body):
@@ -84,12 +85,12 @@ lpg_case("a brief line after two Grant lines is allowed", "allow",
          LANE_GRANT + "\n" + lpg_brief("Do the task in the brief file."))
 
 # ---- A merge handed to another session.
-lpg_case("the incident's sentence in a lane brief is refused", "deny", lpg_brief(LPG_INCIDENT_SENTENCE), LPG_HANDOVER,
-         lacks=LPG_OTHER_RULES)
+lpg_case("the incident's sentence in a lane brief is refused", "deny", lpg_brief(LPG_INCIDENT_SENTENCE), LPG_MERGE_AWAY,
+         lacks=LPG_NOT_PRINTED)
 lpg_case("the second lane's merge-request sentence is refused", "deny", lpg_brief(LPG_SEND_IT_SENTENCE),
-         LPG_HANDOVER, lacks=LPG_OTHER_RULES)
+         LPG_MERGE_AWAY, lacks=LPG_NOT_PRINTED)
 lpg_case("an order to ask triage to merge is refused", "deny",
-         lpg_brief("When your pull request is green, ask triage to merge it."), LPG_HANDOVER, lacks=LPG_OTHER_RULES)
+         lpg_brief("When your pull request is green, ask triage to merge it."), LPG_MERGE_AWAY, lacks=LPG_NOT_PRINTED)
 _LPG_TEMPLATE_MERGE = [line for line in lpg_template_lines("brief.md")
                        if line.startswith("A coordinator-started lane merges its own PR")]
 for _name, _body in (
@@ -124,7 +125,7 @@ def lpg_incident_check():
             or LPG_SEND_IT_SENTENCE not in LPG_INCIDENTS[1] or LPG_INCIDENT_SENTENCE not in LPG_INCIDENTS[2]:
         return False, "fixture setup failed: the template line or an incident sentence is missing"
     for at, prompt in enumerate(LPG_INCIDENTS):
-        wrong = lpg_refused_naming(prompt, (LPG_NO_BRIEF, LPG_HANDOVER), "lane-prompt-gaps-incident-%d" % at,
+        wrong = lpg_refused_naming(prompt, (LPG_NO_BRIEF, LPG_MERGE_AWAY), "lane-prompt-gaps-incident-%d" % at,
                                    "session_LPGINC0%d" % at)
         if wrong:
             return False, "incident prompt %d: %s" % (at + 1, wrong)
@@ -133,8 +134,8 @@ def lpg_incident_check():
 
 def lpg_ask_sentence_check():
     """The first lane's sentence in a lane brief is refused. It holds a bare session id, so a second rule fires too."""
-    wrong = lpg_refused_naming(lpg_brief(LPG_ASK_SENTENCE), (LPG_HANDOVER,), "lane-prompt-gaps-ask", "session_LPGASK01")
-    return not wrong, wrong or "the sentence is refused under the handover rule"
+    wrong = lpg_refused_naming(lpg_brief(LPG_ASK_SENTENCE), (LPG_MERGE_AWAY,), "lane-prompt-gaps-ask", "session_LPGASK01")
+    return not wrong, wrong or "the sentence is refused under that rule"
 
 
 for _label, _check in (("the incident prompts are refused under both rules", lpg_incident_check),
