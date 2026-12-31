@@ -19,7 +19,8 @@ is read.
 
 Its UserPromptSubmit side blocks a started session's prompts when its model is above Sonnet, unless the start call with the
 session's first prompt or the owner's typed grant before that call named the model (StartedSessionFirstPrompt). Its
-SessionStart side records the started session's model in one state file (CostProof).
+SessionStart side records the started session's model in one state file (CostProof). A started session's first prompt
+with a `Step:` or `PR:` line gets the parts it lacks (FirstPromptFill).
 """
 import collections
 import json
@@ -29,6 +30,7 @@ import subprocess
 from datetime import datetime, timezone
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -45,6 +47,8 @@ import precompact_handoff  # noqa: E402  the one home of the handoff and re-read
 import start_check  # noqa: E402  the one home of the remedy text the flag emits (hooks/start_check.py)
 import shared_names  # noqa: E402  the one home of the repo name and the lane switch line
 import override  # noqa: E402  the one reader of a model name in an owner turn (model_mentions, latest_owner_text)
+import test_guard_inject as inject_cases  # noqa: E402  the one home of the step store and the gh stub of the brief fill
+import test_ruled_store as ruled_fixture  # noqa: E402  the git fixture helpers, the one home (lint/test_ruled_store.py)
 
 START_TOOL = "mcp__ccd_session__start_session"  # the tool a caller starts a session with
 START_LANE_TOOL = "mcp__start-lane__start_lane"  # the tool the start-lane mod starts a session with (mods/start-lane)
@@ -96,7 +100,14 @@ def refuse(*args, **kwargs):
     raise OSError("a process was started")
 
 
-subprocess.Popen = refuse
+class Logged(subprocess.Popen):
+    def __init__(self, args, *rest, **kwargs):
+        sys.stderr.write("SPAWN\n")
+        super().__init__(args, *rest, **kwargs)
+
+
+# "allow_spawn" lets a process run and still logs it, for a case whose hook must read git or gh.
+subprocess.Popen = Logged if patch.get("allow_spawn") else refuse
 os.system = refuse
 os.popen = refuse
 sys.path.insert(0, hooks)
@@ -165,8 +176,10 @@ def new_case():
     return case
 
 
-def run_hook(case, stdin_text, patch=None, cloud=False, hook=HOOK):
-    env = dict(os.environ)
+def run_hook(case, stdin_text, patch=None, cloud=False, hook=HOOK, extra_env=None):
+    # No git or gh variable of the caller may point a read at another repository.
+    env = {key: value for key, value in os.environ.items()
+           if key not in ruled_fixture.STRIPPED + ("GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST")}
     env.pop("CLAUDE_CODE_REMOTE", None)
     if cloud:
         env["CLAUDE_CODE_REMOTE"] = "true"
@@ -174,6 +187,7 @@ def run_hook(case, stdin_text, patch=None, cloud=False, hook=HOOK):
     env.update({"HOME": home, "USERPROFILE": home, "CLAUDE_CONFIG_DIR": os.path.join(home, ".claude"),
                 "PYTHONDONTWRITEBYTECODE": "1", "START_CHECK_HOOKS": HERE, "START_CHECK_HOOK": hook,
                 "START_CHECK_PATCH": json.dumps(dict(patch or {}, cloud=cloud))})
+    env.update(extra_env or {})
     proc = subprocess.run([sys.executable, "-c", DRIVER], input=stdin_text.encode("utf-8"),
                           cwd=os.path.join(case, "cwd"), env=env, capture_output=True, timeout=HOOK_WAIT)
     return Run(proc.returncode, proc.stdout.decode("utf-8", "replace"), proc.stderr.decode("utf-8", "replace"))
@@ -1276,6 +1290,144 @@ class RoleWordPrompt(unittest.TestCase):
         run = prompt_run(case, transcript, ROLE_PROMPT)
         assert_blocked(self, run, "a started session on Opus with no model named, its first prompt the role words")
         self.assertNotIn("hookSpecificOutput", run.out, "the blocked first prompt printed a role line too: %r" % run.out)
+
+
+FILL_TYPED = inject_cases.TYPED  # a brief with a whole `Step:` line
+FILL_PR_TYPED = inject_cases.PR_TYPED  # a brief with a whole `PR:` line
+FILL_PARTS = (inject_cases.STEP_TITLE, inject_cases.STEP_WHY, inject_cases.STEP_SOURCE, inject_cases.QUOTE_SLUG,
+              inject_cases.QUOTE_NOTE)
+CHANGED_FILE = "skills/project-ops/scripts/brief_from_step.py"
+
+
+def fill_session(prompt, running=SONNET, named=ABSENT, record_branch=True, owner_session=False):
+    """A case whose cwd is a repo that holds the step store on its record branch, and a session on model `running` whose
+    SessionStart has run. A started session's caller holds the start call with `prompt`. Returns (case, transcript)."""
+    case = new_case()
+    repo = ruled_fixture.init_repo(os.path.join(case, "cwd"))
+    ruled_fixture.git(repo, "remote", "add", "origin", "https://github.com/example/repo.git")
+    if record_branch:
+        inject_cases.step_store(types.SimpleNamespace(repo=repo, folder=case))
+    if owner_session:
+        transcript = owner_session_transcript(case)
+        run_hook(case, payload_text(case, model=running, transcript=transcript), {"reading": NORMAL})
+        return case, transcript
+    return case, start_record(case, running, [("start", prompt, named)])
+
+
+def gh_env(case, mode):
+    """PATH with the stub gh first. Mode "ok" answers a pull request whose head branch names the step; "fail" exits 1."""
+    if sys.platform == "win32":
+        raise unittest.SkipTest("the stub gh is a POSIX script with a shebang line")
+    bin_dir = os.path.join(case, "bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    stub = os.path.join(bin_dir, "gh")
+    with open(stub, "w", encoding="utf-8") as handle:
+        handle.write(inject_cases.GH_STUB % {"python": sys.executable, "log": os.path.join(case, "gh.log"), "mode": mode,
+                                             "sleep": 0, "changed": CHANGED_FILE,
+                                             "head": "lane/" + inject_cases.STEP_SLUG})
+    os.chmod(stub, 0o755)
+    return {"PATH": bin_dir + os.pathsep + os.environ["PATH"]}
+
+
+def fill_prompt_run(case, transcript, prompt, patch=None, extra_env=None):
+    """One UserPromptSubmit of the session, with git and gh allowed to run."""
+    return run_hook(case, prompt_text(case, transcript, prompt), dict({"allow_spawn": True}, **(patch or {})),
+                    extra_env=extra_env)
+
+
+class FirstPromptFill(unittest.TestCase):
+    """A started session's first prompt with a whole `Step:` or `PR:` line gets the parts it lacks as UserPromptSubmit
+    additionalContext (decision lane-brief-from-step, "Fill it in")."""
+
+    def filled(self, run, cause):
+        """The additionalContext the session received. The prompt is not blocked."""
+        assert_not_blocked(self, run, cause)
+        self.assertTrue(run.out.strip(), "%s: the session received nothing, stderr %r" % (cause, run.err[-300:]))
+        return role_context(self, run, cause)
+
+    def scope_fill(self):
+        """A started session with a `Step:` line is filled, so a silence in the same case is not a hook that never fills."""
+        case, transcript = fill_session(FILL_TYPED)
+        text = self.filled(fill_prompt_run(case, transcript, FILL_TYPED), "scope: a started session with a Step line")
+        self.assertIn(inject_cases.QUOTE_SLUG, text, "scope: the fill lacks the step's ruling")
+
+    def test_a_first_prompt_with_a_step_line_gets_the_title_why_and_rulings(self):
+        for where, running, named, prompt in (("a Sonnet session", SONNET, ABSENT, FILL_TYPED),
+                                              ("a host-wrapped prompt", SONNET, ABSENT, HOST_WRAP % FILL_TYPED),
+                                              ("an Opus session the caller named", OPUS, "opus", FILL_TYPED)):
+            with self.subTest(where):
+                case, transcript = fill_session(FILL_TYPED, running, named)
+                text = self.filled(fill_prompt_run(case, transcript, prompt), where)
+                for part in FILL_PARTS:
+                    self.assertIn(part, text, "%s: the session did not receive %r" % (where, part))
+
+    def test_a_first_prompt_with_a_pr_line_gets_the_changed_files(self):
+        case, transcript = fill_session(FILL_PR_TYPED)
+        run = fill_prompt_run(case, transcript, FILL_PR_TYPED, extra_env=gh_env(case, "ok"))
+        text = self.filled(run, "a started session with a PR line")
+        self.assertIn(CHANGED_FILE, text, "the session did not receive the pull request's changed file")
+
+    def test_a_later_prompt_of_the_same_session_gets_no_fill(self):
+        for where, running, named in (("a Sonnet session", SONNET, ABSENT), ("a named Opus session", OPUS, "opus")):
+            with self.subTest(where):
+                case, transcript = fill_session(FILL_TYPED, running, named)
+                self.filled(fill_prompt_run(case, transcript, FILL_TYPED), "scope: the first prompt of " + where)
+                later = fill_prompt_run(case, transcript, FILL_TYPED)
+                assert_silent(self, later, "the second prompt of " + where)
+
+    def test_a_blocked_first_prompt_and_an_owner_session_get_no_fill(self):
+        self.scope_fill()
+        case, transcript = fill_session(FILL_TYPED, OPUS)
+        run = fill_prompt_run(case, transcript, FILL_TYPED)
+        assert_blocked(self, run, "an Opus session with no model named")
+        self.assertNotIn(inject_cases.QUOTE_SLUG, run.out, "the blocked prompt carried the step's ruling")
+        case, transcript = fill_session(FILL_TYPED, owner_session=True)
+        assert_silent(self, fill_prompt_run(case, transcript, FILL_TYPED), "a session the owner started")
+
+    def test_a_first_prompt_with_neither_line_starts_no_process(self):
+        self.scope_fill()
+        for prompt in ("Start the work.", "The Step: %s line is missing here." % inject_cases.STEP_SLUG):
+            with self.subTest(prompt=prompt):
+                case, transcript = fill_session(prompt)
+                run = fill_prompt_run(case, transcript, prompt)
+                assert_silent(self, run, "a first prompt %r" % prompt)
+                self.assertNotIn("SPAWN", run.err, "a first prompt %r started a process" % prompt)
+
+    def test_a_prompt_that_already_holds_parts_gets_none_of_them_twice(self):
+        typed = '%s\n\n## Rulings\n\n- r-slug: "%s" (%s, page item 1)' % (FILL_TYPED, inject_cases.QUOTE_SLUG,
+                                                                          ruled_fixture.AT)
+        case, transcript = fill_session(typed)
+        text = self.filled(fill_prompt_run(case, transcript, typed), "a prompt that holds one ruling line")
+        self.assertIn(inject_cases.QUOTE_NOTE, text, "the ruling the prompt lacks was not added")
+        self.assertNotIn(inject_cases.QUOTE_SLUG, text, "the ruling the prompt holds was added again")
+        # A prompt that was filled at an earlier start carries the fill's own first line.
+        whole = typed + "\n\n" + text
+        case, transcript = fill_session(whole)
+        assert_silent(self, fill_prompt_run(case, transcript, whole), "a prompt that was filled already")
+
+    def test_a_failed_read_never_blocks_and_says_unknown_or_nothing(self):
+        self.scope_fill()
+        for where, prompt, branch, mode in (("no record branch", FILL_TYPED, False, "ok"),
+                                            ("a failed gh read", FILL_PR_TYPED, True, "fail")):
+            with self.subTest(where):
+                case, transcript = fill_session(prompt, record_branch=branch)
+                run = fill_prompt_run(case, transcript, prompt, extra_env=gh_env(case, mode))
+                assert_not_blocked(self, run, where)
+                if run.out.strip():
+                    self.assertIn("unknown", role_context(self, run, where).lower(),
+                                  "%s: the added text does not say unknown" % where)
+
+    def test_a_filler_that_cannot_load_leaves_the_prompt_and_the_role_line(self):
+        prompt = ROLE_PROMPT + "\n" + FILL_TYPED
+        case, transcript = fill_session(prompt)
+        text = self.filled(fill_prompt_run(case, transcript, prompt), "scope: a role sentence and a Step line")
+        self.assertIn(inject_cases.QUOTE_SLUG, text, "the fill was lost when the prompt names a role")
+        self.assertIn("lease take coordinator", text, "the role line was lost when the prompt was filled")
+        case, transcript = fill_session(prompt)
+        run = fill_prompt_run(case, transcript, prompt, patch={"hide": ["brief_from_step"]})
+        text = self.filled(run, "a filler that cannot load")
+        self.assertIn("lease take coordinator", text, "a filler that cannot load silenced the role line")
+        self.assertNotIn(inject_cases.QUOTE_SLUG, text, "scope: the filler was not hidden, so the fail-open is untested")
 
 
 if __name__ == "__main__":
