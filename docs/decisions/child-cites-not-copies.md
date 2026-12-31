@@ -60,7 +60,7 @@ Step 7, `python3 lint/added_files.py <root>`, is a check on the files a pull req
 
 ### The slug and hook path steps
 
-Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's checkout with `--merge-gate`. They check no copied text. They share this action so that a child gets them with no new pin.
+Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's checkout with `--merge-check`. They check no copied text. They share this action so that a child gets them with no new pin.
 
 Owner, card 1493, 01:29 CST Dec 31 (ruling `own-long-names-and-hook-paths-refuse`, options a and b): an added long name and a relative hook path refuse a merge. On old names: "id prefer old ones are also corrected as they're touched upon and/or especially during. aocmpliance check run id imagine they'd get shrinked on the spot as part of full compliance?"
 

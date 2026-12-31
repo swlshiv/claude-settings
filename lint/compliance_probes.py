@@ -41,7 +41,7 @@ cannot run, so the group is unknown.
 `<group> <child root> --report-only` prints the same lines, then turns a gap or an unknown into one
 `::warning::` line of a CI run and exits 0. A usage error still exits 2.
 
-`slugs|hookpaths <child root> --merge-gate` is the child CI run of the claude-md-cites action. It exits 1 on a
+`slugs|hookpaths <child root> --merge-check` is the child CI run of the claude-md-cites action. It exits 1 on a
 long record or note name the change brings in (slugs) and on a relative hook path (hookpaths). Every other gap
 and every unknown is a warning, exit 0.
 
@@ -131,7 +131,7 @@ slugs: each tracked record or note file in the child's own record and notes fold
   HEAD and did not hold in the commit that brought the first one-file note (first parent of origin/main, else of
   HEAD) is one item line. A moved or deleted line is none. No old notes file, or no note file ever, has none. A
   shallow clone, or a git read of that history that fails, is unknown. With no record file, no note file and no
-  item the group is n/a. A run that judges one change takes `--merge-gate` or `--report-only`, so an old name fails no
+  item the group is n/a. A run that judges one change takes `--merge-check` or `--report-only`, so an old name fails no
   pull request.
 restates: a unit of the child's rule Markdown that copies the text of a claude-settings record (decision
   child-cites-not-copies). It reads the units of supersede's files, plus every docs/rules file, each
@@ -2789,12 +2789,17 @@ def script_runs(command, moves=()):
                 yield tuple(moves), operand.rstrip(")"), after, None if module else False
 
 
+ANCHORED_PYTHONPATH = re.compile(r"\bPYTHONPATH=[\"']?[/~$`]")
+
+
 def relative_scripts(command, files, folder=""):
     """The files of `files` that shell text `command` runs by a relative path. `folder` is the folder it starts in, None
     when that is not one of the tree. A `cd` that leaves the tree for a place a relative path may be right in ends the
     read of what follows it."""
     found = []
-    for moves, script, _, _ in script_runs(command):
+    for moves, script, _, runs in script_runs(command):
+        if runs is None and ANCHORED_PYTHONPATH.search(command):  # a `-m` module found through an anchored path
+            continue
         if folder is None or any(not target or target.startswith(ANCHORED) for target in moves):
             continue
         if not script or script.startswith(ANCHORED):
@@ -9141,7 +9146,7 @@ def report_only(group, root):
     return 0
 
 
-def gate_slugs(root, code, text):
+def refuse_slugs(root, code, text):
     """The refusal text for a long name the change brings in, or "". An old long name that the change touches warns.
     A git or layout read that fails gives "": the group's own lines already say unknown."""
     try:
@@ -9157,18 +9162,18 @@ def gate_slugs(root, code, text):
     return "%s: a record name is %d characters or fewer; rename it and re-point its cites" % (", ".join(new), check_record_slugs.MAX)
 
 
-def gate_hookpaths(root, code, text):
+def refuse_hookpaths(root, code, text):
     """The refusal text for a gap (exit 1) of hookpaths, or "". An unknown (exit 2) is no gap."""
     return text if code == 1 else ""
 
 
-MERGE_GATES = {"slugs": gate_slugs, "hookpaths": gate_hookpaths}
+MERGE_CHECKS = {"slugs": refuse_slugs, "hookpaths": refuse_hookpaths}
 
 
-def merge_gate(group, root):
-    """The child CI run of `group`: exit 1 only for what MERGE_GATES refuses. Every other gap or unknown is one warning."""
+def merge_check(group, root):
+    """The child CI run of `group`: exit 1 only for what MERGE_CHECKS refuses. Every other gap or unknown is one warning."""
     code, text = run_warned(group, root)
-    refused = MERGE_GATES[group](root, code, text)
+    refused = MERGE_CHECKS[group](root, code, text)
     if refused:
         command("error", group, refused)
         return 1
@@ -10005,16 +10010,16 @@ def main(argv):
         return main_strict(argv[1:])
     if argv and argv[0] == "parent":
         return main_parent(argv[1:])
-    mode = argv.pop() if len(argv) == 3 and argv[2] in ("--report-only", "--merge-gate") else None
+    mode = argv.pop() if len(argv) == 3 and argv[2] in ("--report-only", "--merge-check") else None
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
-    if len(argv) != 2 or argv[0] not in (MERGE_GATES if mode == "--merge-gate" else GROUPS) or argv[1].startswith("-") or not os.path.isdir(argv[1]):
-        print("usage: compliance_probes.py {%s} <child root> [--report-only | --merge-gate]\n"
+    if len(argv) != 2 or argv[0] not in (MERGE_CHECKS if mode == "--merge-check" else GROUPS) or argv[1].startswith("-") or not os.path.isdir(argv[1]):
+        print("usage: compliance_probes.py {%s} <child root> [--report-only | --merge-check]\n"
               "       compliance_probes.py strict <child root>\n"
               "       compliance_probes.py parent <claude-settings root>" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
     if mode:
-        return (merge_gate if mode == "--merge-gate" else report_only)(argv[0], root)
+        return (merge_check if mode == "--merge-check" else report_only)(argv[0], root)
     try:
         return GROUPS[argv[0]](root)
     except CannotRun as err:

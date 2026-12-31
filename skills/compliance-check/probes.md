@@ -14,7 +14,7 @@ hosts have no `python3`. A probe that cannot run is `unknown`. Every probe reads
 | `check_silent_undo.py` | `$PY $P/lint/check_silent_undo.py --repo . --history --window 0` | lost lines and reversals on main |
 
 The `slugs` group calls `check_record_slugs.py` on the child's root. It reads the child's own record folders and notes folder.
-Each long slug is one gap, one already on main too. The child CI run takes `--merge-gate`: it fails only on a long name that the change adds, and warns on the rest.
+Each long slug is one gap, one already on main too. The child CI run takes `--merge-check`: it fails only on a long name that the change adds, and warns on the rest.
 A change that touches an old long name shortens it and re-points its cites.
 The old notes file takes deletes only: each line added or edited after the child's first one-file note landed is one gap.
 No `origin/main`, a shallow clone beside an old notes file, or a failed git read is `unknown`. No record and no note is `n/a`.

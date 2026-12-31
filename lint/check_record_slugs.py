@@ -550,7 +550,8 @@ def long_names(root):
     `touched` is an old long name that the change edits or moves. Raises Unknown or layout.LayoutError."""
     dirs = record_dirs(root) + (note_dir(root),)
     added_, moved = changes(root)
-    gone = {os.path.basename(old) for status, old, _ in moved if status in "DR"}
+    kinds = {folder.rstrip("/").rsplit("/", 1)[-1] for folder in dirs}  # a record folder of any layout ends so
+    gone = {os.path.basename(old) for status, old, _ in moved if status in "DR" and kinds & set(old.split("/")[:-1])}
     brought = added_ + [new for status, old, new in moved if status == "R"]
     new = [f for f in too_long(brought, dirs) if os.path.basename(f) not in gone]
     kept = [f for status, _, f in moved if status != "D"] + [f for f in added_ if os.path.basename(f) in gone]
