@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-30T18:20:00-06:00",
+  "alone": true,
+  "context": "Goal: no session raises privacy work you did not ask for.\nProblem (rule): a banchi session called a log on your Mac a privacy gap on its own and you objected, so should the new rule come with a check?\nBased on (ruling): decisions/public-paths-no-scrub (2026-12-24): only secrets are private, and no session holds work back for anything else.\nBased on (notes): the banchi session reports that today's check flags only calling a thing private or holding work back for it.\nDeparts from: main has no line on unasked privacy work \u2014 adds one, and maybe a wider check.\nWaiting on: the rule change; you pick, then a session builds it.\nThe secret checks and the page copy's refusal of emails, phones and addresses stay as they are.",
+  "home": "step no-unasked-privacy-work",
+  "kind": "decision",
+  "n": 1476,
+  "options": [
+    {
+      "gain": "A slip is caught when it is written.",
+      "how": "One line in the session-start stance and the shared rules, and the reply check also flags unasked masking and claims of a privacy gap.",
+      "id": "rule-and-check",
+      "key": "a",
+      "label": "Rule and check",
+      "lose": "The check may flag an honest security point, and how often is unmeasured.",
+      "source": "unmeasured: checked the banchi mail's read of hooks/privacy_stance.py; the wider check is not built"
+    },
+    {
+      "gain": "No new false alarms.",
+      "how": "The one line, with no change to the check.",
+      "id": "rule-only",
+      "key": "b",
+      "label": "Rule only",
+      "lose": "A session or planning agent can still raise it, and nothing catches it.",
+      "source": "hooks/privacy_stance.py"
+    }
+  ],
+  "rank": 34,
+  "rankAt": "2026-12-30T18:20:00-06:00",
+  "rankWhy": "A banchi session waits to hear the rule landed.",
+  "recommended": "a",
+  "ref": "decision public-paths-no-scrub (only secrets are private); your banchi card 313",
+  "repo": "swlshiv/claude-settings",
+  "short": "Unasked privacy work",
+  "shown": [
+    {
+      "id": "rule-and-check",
+      "key": "a",
+      "label": "Rule and check"
+    },
+    {
+      "id": "rule-only",
+      "key": "b",
+      "label": "Rule only"
+    }
+  ],
+  "status": "open",
+  "title": "Should sessions be stopped from raising privacy work you did not ask for, by a rule alone or with a check?",
+  "why": "This slip was written in a reply, where the check already looks."
+}

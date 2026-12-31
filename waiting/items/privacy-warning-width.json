@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-30T18:20:00-06:00",
+  "alone": true,
+  "context": "Goal: no session is more careful with public data than you ask.\nProblem (risk): shrinking the warning drops it for client records, which are other people's data, so it needs your plain word.\nBased on (notes): on Dec 27 you wrote on banchi card 313 that all privacy rules should sit at that level, no more holding back than you ask.\nBased on (notes): the banchi session read that card as home address, email and phone only.\nDeparts from: main warns you before a client's personal data or an email address lands in a public repo \u2014 it would warn only for a home address, email or phone.\nWaiting on: nothing stopped; you.\nThe shrink would also reword two lines that say personal data, in the designer agent and the CI skill, to say secrets.",
+  "home": "step no-unasked-privacy-work",
+  "kind": "decision",
+  "n": 1477,
+  "options": [
+    {
+      "gain": "Less caution text, matching how you read public data.",
+      "how": "The warning and the two other lines name only home address, email and phone, or secrets.",
+      "id": "narrow",
+      "key": "a",
+      "label": "Shrink it",
+      "lose": "A client's billing or health records could land in a public repo with no warning.",
+      "source": "lint/layout.json"
+    },
+    {
+      "gain": "Other people's records still get a warning.",
+      "how": "Nothing changes in the warning.",
+      "id": "keep",
+      "key": "b",
+      "label": "Keep it",
+      "lose": "Sessions stay a little more careful than your banchi card reads.",
+      "source": "lint/layout.json"
+    }
+  ],
+  "rank": 35,
+  "rankAt": "2026-12-30T18:20:00-06:00",
+  "rankWhy": "It goes with the card above it; nothing waits.",
+  "recommended": "b",
+  "ref": "decision public-paths-no-scrub (only secrets are private); your banchi card 313",
+  "repo": "swlshiv/claude-settings",
+  "short": "Narrow data warning?",
+  "shown": [
+    {
+      "id": "narrow",
+      "key": "a",
+      "label": "Shrink it"
+    },
+    {
+      "id": "keep",
+      "key": "b",
+      "label": "Keep it"
+    }
+  ],
+  "status": "open",
+  "title": "Should the public-repo warning shrink to home address, email and phone?",
+  "why": "It only warns, holds nothing back, and protects people other than you."
+}

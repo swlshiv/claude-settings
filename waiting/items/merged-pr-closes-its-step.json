@@ -1,20 +1,32 @@
 {
   "added": "2026-12-30T17:10:00-06:00",
   "alone": true,
-  "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges, but a merge does not prove a step is finished, so how should they be closed?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (notes): a probe sorted 39 doing steps with a merged pull request and found only 15 finished.\nDeparts from: main closes a step only by hand \u2014 the page would show the true state and one judged pass would close the finished ones.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+  "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges and a merge alone does not prove one is finished, so may a script close them from what the pull request says?\nBased on (measured): 103 roadmap steps read doing on 2026-12-30.\nBased on (notes): two planners and two refuters agree that the author should say at merge time what the merge leaves.\nBased on (ruling): decisions/stalled-steps (2026-11-11), may be stale: nobody types a doing status, and it is not built.\nDeparts from: main closes a step only by hand \u2014 a script closes it, or files what is left, from one line in the pull request.\nWaiting on: nothing stopped; you pick, then a session builds it.\nTriage stays the only writer of the roadmap: the script runs inside its page save. A CI job would be a second writer.\nA lease cannot mean being worked: 16 of 38 live step leases sit on finished steps.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-31T00:07:02.243Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "not good enough, more refuters and planners"
+      },
+      "replied": "2026-12-30T18:08:00-06:00",
+      "reply": "Two planners are on it from opposite ends, then refuters. The new design comes back on this card."
+    }
+  ],
   "home": "step step-state-reads-live",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-31T00:07:02.243Z",
+    "at": "2026-12-31T00:15:49.853Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "not good enough, more refuters and planners"
+    "note": "ok lmk "
   },
   "n": 1467,
   "options": [
     {
       "gain": "A finished step closes at the next publish.",
-      "how": "Marking a pull request ready refuses a body with no step line, and triage's publish closes the steps it names.",
+      "how": "A pull request with no step line is refused, and triage's publish closes the steps it names.",
       "id": "name-and-close",
       "key": "a",
       "label": "Require the step line and close by script",
@@ -47,15 +59,24 @@
       "label": "Show the true state, then one judged pass",
       "lose": "The pile can build again, since nothing closes a step by itself.",
       "source": "unmeasured: checked the refuter's read; an earlier sweep on Nov 19 did not hold"
+    },
+    {
+      "gain": "Finished steps close by themselves, and unfinished ones show what is left.",
+      "how": "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once.",
+      "id": "say-what-is-left",
+      "key": "e",
+      "label": "Each pull request says done or what is left",
+      "lose": "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open.",
+      "source": "unmeasured: checked both refuter reports; no build exists to measure"
     }
   ],
   "rank": 30,
   "rankAt": "2026-12-30T17:10:00-06:00",
   "rankWhy": "You asked why this is not solved by itself.",
-  "recommended": "d",
+  "recommended": "e",
   "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
-  "replied": "2026-12-30T18:08:00-06:00",
-  "reply": "Two planners are on it from opposite ends, then refuters. The new design comes back on this card.",
+  "replied": "2026-12-30T18:18:00-06:00",
+  "reply": "The new design is option e, and I now recommend it over d. Two planners built it from opposite ends and two refuters broke parts of it. They fixed these: a work branch may not say it has no step, a half-done step reads blocked with what is left, and being worked means an open pull request names it.",
   "repo": "swlshiv/claude-settings",
   "short": "steps close on merge",
   "shown": [
@@ -78,9 +99,14 @@
       "id": "true-state-then-sweep",
       "key": "d",
       "label": "Show the true state, then one judged pass"
+    },
+    {
+      "id": "say-what-is-left",
+      "key": "e",
+      "label": "Each pull request says done or what is left"
     }
   ],
   "status": "open",
   "title": "Should a pull request have to name its step, so steps close themselves?",
-  "why": "It is honest about what a merge proves."
+  "why": "The one who did the work knows what is left, and nobody has to remember to close anything."
 }

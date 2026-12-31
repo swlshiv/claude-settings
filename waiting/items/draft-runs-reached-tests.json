@@ -2,13 +2,25 @@
   "added": "2026-12-30T15:28:32-06:00",
   "alone": true,
   "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): about half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft had found and left out, and your Dec 13 ruling keeps those tests off drafts.\nBased on (notes): the CI speed lane measured that 17 of the 36 real breaks first seen in the merge queue from Dec 25 to 30 sit in reached tests.\nBased on (notes): a probe found the test times are a hand-kept list of measured runs, which never stops a running test.\nDeparts from: a draft runs only the tests that the change edits, plus two named suites \u2014 it also runs the reached tests that your pick names, on Linux.\nWaiting on: the lane's build of the wider draft run; the CI speed lane acts next.",
+  "earlier": [
+    {
+      "answer": {
+        "at": "2026-12-30T23:48:48.794Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "i wonder if we let some stuff run on the draft run then would we take them out correspnodningly fromt he merge run? or it needs to run again? i think we generally avoid that right "
+      },
+      "replied": "2026-12-30T18:01:00-06:00",
+      "reply": "Numbers now exist, and they change my pick back to a. On 36 real queue breaks, a and e each show the same 17. With a, the new jobs end in 4.5 minutes, and in 10.3 for the slowest fifth of drafts. With e it is 11.4, and 34 for the slowest fifth, against a draft wait of 22 today. b adds the guard and browser tests and shows 28. The limit: six days of breaks, so a long test could still catch something later."
+    }
+  ],
   "home": "step draft-runs-reached-tests",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-30T23:48:48.794Z",
+    "at": "2026-12-31T00:15:49.853Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "i wonder if we let some stuff run on the draft run then would we take them out correspnodningly fromt he merge run? or it needs to run again? i think we generally avoid that right "
+    "note": "I still lean E but my question is separate, if we add more things that run at one part of CI stages (ie draft runs vs ready runs vs merge queue etc) we generally also need to decide if it should be tkaen out somewhere else os it doesnt repeat rihgt? so if we did E, do runs come out from somewhere else or no?"
   },
   "n": 1456,
   "options": [
@@ -64,8 +76,8 @@
   "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
   "recommended": "a",
   "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
-  "replied": "2026-12-30T18:01:00-06:00",
-  "reply": "Numbers now exist, and they change my pick back to a. On 36 real queue breaks, a and e each show the same 17. With a, the new jobs end in 4.5 minutes, and in 10.3 for the slowest fifth of drafts. With e it is 11.4, and 34 for the slowest fifth, against a draft wait of 22 today. b adds the guard and browser tests and shows 28. The limit: six days of breaks, so a long test could still catch something later.",
+  "replied": "2026-12-30T18:17:00-06:00",
+  "reply": "Nothing comes out of the merge queue. It tests your change on top of the newest main and whatever is ahead of it in line, which the draft never saw, so those tests run again there. Your rule does hold for the other run: the ready run repeats none of what the draft passed, and e would be built the same way. So with e each reached test runs twice, on the draft and in the queue, never three times. The extra runner minutes are unmeasured.",
   "repo": "swlshiv/claude-settings",
   "short": "Drafts run reached tests?",
   "shown": [

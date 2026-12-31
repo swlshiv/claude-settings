@@ -12,6 +12,16 @@
     ],
     "commentOnly": true,
     "followup": true,
+    "messages": [
+      {
+        "at": "2026-12-31T00:07:02.243Z",
+        "text": "C could be more mechanized cant it "
+      },
+      {
+        "at": "2026-12-31T00:15:50.740Z",
+        "text": "ok lmk"
+      }
+    ],
     "note": "C could be more mechanized cant it "
   },
   "multi": true,
@@ -79,8 +89,8 @@
     "e"
   ],
   "ref": "step handoff-stale-guard (the handoff check after a summary)",
-  "replied": "2026-12-30T18:08:00-06:00",
-  "reply": "Recorded b and e; they build after a change to the same code that is in review. Yes, C can be mechanical: a planner is working out a check that catches a copied value when the notes are saved.",
+  "replied": "2026-12-30T18:17:00-06:00",
+  "reply": "Yes. C becomes a plain code check: when the notes are saved, it names each line that copies a changing state beside a pull request or card, such as draft or open. A refuter showed it should point at the line, not block the save, because the value is usually true when written. It is small and would go first; b and e follow the change now in review. Say yes and it is built with them.",
   "repo": "swlshiv/claude-settings",
   "short": "Old facts after summary",
   "shown": [

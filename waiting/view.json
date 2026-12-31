@@ -1,22 +1,22 @@
 {
   "answers": {
     "brief-check-tell-or-refuse": {
-      "at": "2026-12-31T00:08:11.085Z",
+      "at": "2026-12-31T00:15:49.853Z",
       "choice": "none",
       "commentOnly": true,
       "item": "brief-check-tell-or-refuse",
       "label": "comment",
       "n": 1474,
-      "note": "explain C? A+B also sounds appealing?"
+      "note": "explain why no blend of this is best? send more refuters/planners on this i feel like this isn't being htought well enough about have the refuters be of differing viewpoints "
     },
     "draft-runs-reached-tests": {
-      "at": "2026-12-30T23:48:48.794Z",
+      "at": "2026-12-31T00:15:49.853Z",
       "choice": "none",
       "commentOnly": true,
       "item": "draft-runs-reached-tests",
       "label": "comment",
       "n": 1456,
-      "note": "i wonder if we let some stuff run on the draft run then would we take them out correspnodningly fromt he merge run? or it needs to run again? i think we generally avoid that right "
+      "note": "I still lean E but my question is separate, if we add more things that run at one part of CI stages (ie draft runs vs ready runs vs merge queue etc) we generally also need to decide if it should be tkaen out somewhere else os it doesnt repeat rihgt? so if we did E, do runs come out from somewhere else or no?"
     },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
@@ -28,13 +28,13 @@
       "note": "Send two refuters on this idea"
     },
     "merged-pr-closes-its-step": {
-      "at": "2026-12-31T00:07:02.243Z",
+      "at": "2026-12-31T00:15:49.853Z",
       "choice": "none",
       "commentOnly": true,
       "item": "merged-pr-closes-its-step",
       "label": "comment",
       "n": 1467,
-      "note": "not good enough, more refuters and planners"
+      "note": "ok lmk "
     },
     "old-facts-after-summary": {
       "at": "2026-12-31T00:07:02.243Z",
@@ -47,6 +47,16 @@
       "label": [
         "B: Have the audit re-read them",
         "E: Blend all three"
+      ],
+      "messages": [
+        {
+          "at": "2026-12-31T00:07:02.243Z",
+          "text": "C could be more mechanized cant it "
+        },
+        {
+          "at": "2026-12-31T00:15:50.740Z",
+          "text": "ok lmk"
+        }
       ],
       "n": 1471,
       "note": "C could be more mechanized cant it ",
@@ -898,14 +908,26 @@
     "brief-check-tell-or-refuse": {
       "added": "2026-12-30T17:56:00-06:00",
       "alone": true,
-      "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): your Dec 7 pick refuses hand-written briefs, and four refuters say that stops some work and misses most agents, so what should replace it?\nBased on (ruling): on Dec 7 you picked refusing any brief the shared tool did not make, and your words today describe one template that is filled out and then checked.\nBased on (notes): a refuter measured that 895 of 1,247 agents in three days started inside workflows, where a refusal cannot read the brief.\nDeparts from: main has your Dec 7 refusal, not built \u2014 one shared tool fills one template wherever a brief starts, and a plain code check reads it.\nWaiting on: the brief work; you pick here or in that session's chat.",
+      "context": "Goal: every brief for a new agent or session comes from what is built, not from memory.\nProblem (rule): your Dec 7 pick refuses hand-written briefs, and a blend now does better than that or than only telling, so which should be built?\nBased on (ruling): on Dec 7 you picked refusing any brief the shared tool did not make.\nBased on (notes): the step note holds your Dec 30 17:06 words, relayed, that sessions are forced to use what is built.\nBased on (measured): the guard already adds text to an agent's brief as it starts, so a tool can fill a brief in.\nDeparts from: main has your Dec 7 refusal, not built \u2014 the machinery fills the brief in, and refuses only a step or ruling that does not exist.\nWaiting on: the brief work; you pick here or in that session's chat.\nWhy no earlier blend: a and b both assumed a brief can only be judged after it is written. Three refuters with different views and a planner all landed on filling it in.\nThe limit: an agent started inside a workflow can be told to fetch the parts, not forced.\nThe refusals that are live today, such as on destructive git, stay.",
+      "earlier": [
+        {
+          "answer": {
+            "at": "2026-12-31T00:08:11Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "explain C? A+B also sounds appealing?"
+          },
+          "replied": "2026-12-30T18:10:00-06:00",
+          "reply": "C is your Dec 7 pick: a brief is accepted only if the shared tool made it, so anything typed by hand is refused, and work with no roadmap step stops until the tool has a form for it. A plus B is what b already is: one template, the check tells you what is wrong, and it also refuses the few things that are plainly false."
+        }
+      ],
       "home": "step brief-pointer-from-bin-brief",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-31T00:08:11Z",
+        "at": "2026-12-31T00:15:49.853Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "explain C? A+B also sounds appealing?"
+        "note": "explain why no blend of this is best? send more refuters/planners on this i feel like this isn't being htought well enough about have the refuters be of differing viewpoints "
       },
       "n": 1474,
       "options": [
@@ -935,15 +957,24 @@
           "label": "Keep the Dec 7 refusal",
           "lose": "Work with no roadmap step stops until each case has a form.",
           "source": "skills/project-ops/scripts/brief_from_step.py"
+        },
+        {
+          "gain": "Nobody pays to write a brief and then rewrite it, and work with no step does not stop.",
+          "how": "The session writes only the step, the task, the limits and the check, the machinery adds your rulings and the rest at the start, and only a step or ruling that does not exist is refused.",
+          "id": "fill-then-refuse-dead",
+          "key": "d",
+          "label": "Fill it in, refuse only a dead name",
+          "lose": "A session can still write a long brief by hand, and a workflow agent is only told to fetch the parts.",
+          "source": "unmeasured: checked four agent reports against main; no fill of this kind is built"
         }
       ],
       "rank": 20,
       "rankAt": "2026-12-30T17:56:00-06:00",
       "rankWhy": "A lane waits on it now.",
-      "recommended": "a",
+      "recommended": "d",
       "ref": "your Dec 7 pick on hand-written briefs; card 1470 and your note on it",
-      "replied": "2026-12-30T18:10:00-06:00",
-      "reply": "C is your Dec 7 pick: a brief is accepted only if the shared tool made it, so anything typed by hand is refused, and work with no roadmap step stops until the tool has a form for it. A plus B is what b already is: one template, the check tells you what is wrong, and it also refuses the few things that are plainly false.",
+      "replied": "2026-12-30T18:19:00-06:00",
+      "reply": "There is a better blend, now option d, and I recommend it. Do not judge the brief after it is written: fill it in as the agent or session starts, which the guard can already do. Missing parts are added or noted, and only a step or ruling that does not exist is refused.",
       "repo": "swlshiv/claude-settings",
       "short": "Briefs: tell or refuse?",
       "shown": [
@@ -961,23 +992,40 @@
           "id": "keep-dec-7",
           "key": "c",
           "label": "Keep the Dec 7 refusal"
+        },
+        {
+          "id": "fill-then-refuse-dead",
+          "key": "d",
+          "label": "Fill it in, refuse only a dead name"
         }
       ],
       "status": "open",
       "title": "One template for every brief: when the check finds a fault, does it only tell, or also refuse?",
-      "why": "It keeps your template idea and stops no good work."
+      "why": "It keeps what you liked in a and b, and forces the built parts in wherever a start can be changed."
     },
     "draft-runs-reached-tests": {
       "added": "2026-12-30T15:28:32-06:00",
       "alone": true,
       "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): about half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft had found and left out, and your Dec 13 ruling keeps those tests off drafts.\nBased on (notes): the CI speed lane measured that 17 of the 36 real breaks first seen in the merge queue from Dec 25 to 30 sit in reached tests.\nBased on (notes): a probe found the test times are a hand-kept list of measured runs, which never stops a running test.\nDeparts from: a draft runs only the tests that the change edits, plus two named suites \u2014 it also runs the reached tests that your pick names, on Linux.\nWaiting on: the lane's build of the wider draft run; the CI speed lane acts next.",
+      "earlier": [
+        {
+          "answer": {
+            "at": "2026-12-30T23:48:48.794Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "i wonder if we let some stuff run on the draft run then would we take them out correspnodningly fromt he merge run? or it needs to run again? i think we generally avoid that right "
+          },
+          "replied": "2026-12-30T18:01:00-06:00",
+          "reply": "Numbers now exist, and they change my pick back to a. On 36 real queue breaks, a and e each show the same 17. With a, the new jobs end in 4.5 minutes, and in 10.3 for the slowest fifth of drafts. With e it is 11.4, and 34 for the slowest fifth, against a draft wait of 22 today. b adds the guard and browser tests and shows 28. The limit: six days of breaks, so a long test could still catch something later."
+        }
+      ],
       "home": "step draft-runs-reached-tests",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-30T23:48:48.794Z",
+        "at": "2026-12-31T00:15:49.853Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "i wonder if we let some stuff run on the draft run then would we take them out correspnodningly fromt he merge run? or it needs to run again? i think we generally avoid that right "
+        "note": "I still lean E but my question is separate, if we add more things that run at one part of CI stages (ie draft runs vs ready runs vs merge queue etc) we generally also need to decide if it should be tkaen out somewhere else os it doesnt repeat rihgt? so if we did E, do runs come out from somewhere else or no?"
       },
       "n": 1456,
       "options": [
@@ -1033,8 +1081,8 @@
       "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
       "recommended": "a",
       "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
-      "replied": "2026-12-30T18:01:00-06:00",
-      "reply": "Numbers now exist, and they change my pick back to a. On 36 real queue breaks, a and e each show the same 17. With a, the new jobs end in 4.5 minutes, and in 10.3 for the slowest fifth of drafts. With e it is 11.4, and 34 for the slowest fifth, against a draft wait of 22 today. b adds the guard and browser tests and shows 28. The limit: six days of breaks, so a long test could still catch something later.",
+      "replied": "2026-12-30T18:17:00-06:00",
+      "reply": "Nothing comes out of the merge queue. It tests your change on top of the newest main and whatever is ahead of it in line, which the draft never saw, so those tests run again there. Your rule does hold for the other run: the ready run repeats none of what the draft passed, and e would be built the same way. So with e each reached test runs twice, on the draft and in the queue, never three times. The extra runner minutes are unmeasured.",
       "repo": "swlshiv/claude-settings",
       "short": "Drafts run reached tests?",
       "shown": [
@@ -1204,20 +1252,32 @@
     "merged-pr-closes-its-step": {
       "added": "2026-12-30T17:10:00-06:00",
       "alone": true,
-      "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges, but a merge does not prove a step is finished, so how should they be closed?\nBased on (measured): 101 roadmap steps read doing on 2026-12-30 17:10 CST.\nBased on (notes): a probe sorted 39 doing steps with a merged pull request and found only 15 finished.\nDeparts from: main closes a step only by hand \u2014 the page would show the true state and one judged pass would close the finished ones.\nWaiting on: nothing stopped; you pick, then a session builds it.",
+      "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges and a merge alone does not prove one is finished, so may a script close them from what the pull request says?\nBased on (measured): 103 roadmap steps read doing on 2026-12-30.\nBased on (notes): two planners and two refuters agree that the author should say at merge time what the merge leaves.\nBased on (ruling): decisions/stalled-steps (2026-11-11), may be stale: nobody types a doing status, and it is not built.\nDeparts from: main closes a step only by hand \u2014 a script closes it, or files what is left, from one line in the pull request.\nWaiting on: nothing stopped; you pick, then a session builds it.\nTriage stays the only writer of the roadmap: the script runs inside its page save. A CI job would be a second writer.\nA lease cannot mean being worked: 16 of 38 live step leases sit on finished steps.",
+      "earlier": [
+        {
+          "answer": {
+            "at": "2026-12-31T00:07:02.243Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "not good enough, more refuters and planners"
+          },
+          "replied": "2026-12-30T18:08:00-06:00",
+          "reply": "Two planners are on it from opposite ends, then refuters. The new design comes back on this card."
+        }
+      ],
       "home": "step step-state-reads-live",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-31T00:07:02.243Z",
+        "at": "2026-12-31T00:15:49.853Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "not good enough, more refuters and planners"
+        "note": "ok lmk "
       },
       "n": 1467,
       "options": [
         {
           "gain": "A finished step closes at the next publish.",
-          "how": "Marking a pull request ready refuses a body with no step line, and triage's publish closes the steps it names.",
+          "how": "A pull request with no step line is refused, and triage's publish closes the steps it names.",
           "id": "name-and-close",
           "key": "a",
           "label": "Require the step line and close by script",
@@ -1250,15 +1310,24 @@
           "label": "Show the true state, then one judged pass",
           "lose": "The pile can build again, since nothing closes a step by itself.",
           "source": "unmeasured: checked the refuter's read; an earlier sweep on Nov 19 did not hold"
+        },
+        {
+          "gain": "Finished steps close by themselves, and unfinished ones show what is left.",
+          "how": "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once.",
+          "id": "say-what-is-left",
+          "key": "e",
+          "label": "Each pull request says done or what is left",
+          "lose": "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open.",
+          "source": "unmeasured: checked both refuter reports; no build exists to measure"
         }
       ],
       "rank": 30,
       "rankAt": "2026-12-30T17:10:00-06:00",
       "rankWhy": "You asked why this is not solved by itself.",
-      "recommended": "d",
+      "recommended": "e",
       "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
-      "replied": "2026-12-30T18:08:00-06:00",
-      "reply": "Two planners are on it from opposite ends, then refuters. The new design comes back on this card.",
+      "replied": "2026-12-30T18:18:00-06:00",
+      "reply": "The new design is option e, and I now recommend it over d. Two planners built it from opposite ends and two refuters broke parts of it. They fixed these: a work branch may not say it has no step, a half-done step reads blocked with what is left, and being worked means an open pull request names it.",
       "repo": "swlshiv/claude-settings",
       "short": "steps close on merge",
       "shown": [
@@ -1281,11 +1350,66 @@
           "id": "true-state-then-sweep",
           "key": "d",
           "label": "Show the true state, then one judged pass"
+        },
+        {
+          "id": "say-what-is-left",
+          "key": "e",
+          "label": "Each pull request says done or what is left"
         }
       ],
       "status": "open",
       "title": "Should a pull request have to name its step, so steps close themselves?",
-      "why": "It is honest about what a merge proves."
+      "why": "The one who did the work knows what is left, and nobody has to remember to close anything."
+    },
+    "no-unasked-privacy-work": {
+      "added": "2026-12-30T18:20:00-06:00",
+      "alone": true,
+      "context": "Goal: no session raises privacy work you did not ask for.\nProblem (rule): a banchi session called a log on your Mac a privacy gap on its own and you objected, so should the new rule come with a check?\nBased on (ruling): decisions/public-paths-no-scrub (2026-12-24): only secrets are private, and no session holds work back for anything else.\nBased on (notes): the banchi session reports that today's check flags only calling a thing private or holding work back for it.\nDeparts from: main has no line on unasked privacy work \u2014 adds one, and maybe a wider check.\nWaiting on: the rule change; you pick, then a session builds it.\nThe secret checks and the page copy's refusal of emails, phones and addresses stay as they are.",
+      "home": "step no-unasked-privacy-work",
+      "kind": "decision",
+      "n": 1476,
+      "options": [
+        {
+          "gain": "A slip is caught when it is written.",
+          "how": "One line in the session-start stance and the shared rules, and the reply check also flags unasked masking and claims of a privacy gap.",
+          "id": "rule-and-check",
+          "key": "a",
+          "label": "Rule and check",
+          "lose": "The check may flag an honest security point, and how often is unmeasured.",
+          "source": "unmeasured: checked the banchi mail's read of hooks/privacy_stance.py; the wider check is not built"
+        },
+        {
+          "gain": "No new false alarms.",
+          "how": "The one line, with no change to the check.",
+          "id": "rule-only",
+          "key": "b",
+          "label": "Rule only",
+          "lose": "A session or planning agent can still raise it, and nothing catches it.",
+          "source": "hooks/privacy_stance.py"
+        }
+      ],
+      "rank": 34,
+      "rankAt": "2026-12-30T18:20:00-06:00",
+      "rankWhy": "A banchi session waits to hear the rule landed.",
+      "recommended": "a",
+      "ref": "decision public-paths-no-scrub (only secrets are private); your banchi card 313",
+      "repo": "swlshiv/claude-settings",
+      "short": "Unasked privacy work",
+      "shown": [
+        {
+          "id": "rule-and-check",
+          "key": "a",
+          "label": "Rule and check"
+        },
+        {
+          "id": "rule-only",
+          "key": "b",
+          "label": "Rule only"
+        }
+      ],
+      "status": "open",
+      "title": "Should sessions be stopped from raising privacy work you did not ask for, by a rule alone or with a check?",
+      "why": "This slip was written in a reply, where the check already looks."
     },
     "old-facts-after-summary": {
       "added": "2026-12-30T17:44:00-06:00",
@@ -1301,6 +1425,16 @@
         ],
         "commentOnly": true,
         "followup": true,
+        "messages": [
+          {
+            "at": "2026-12-31T00:07:02.243Z",
+            "text": "C could be more mechanized cant it "
+          },
+          {
+            "at": "2026-12-31T00:15:50.740Z",
+            "text": "ok lmk"
+          }
+        ],
         "note": "C could be more mechanized cant it "
       },
       "multi": true,
@@ -1368,8 +1502,8 @@
         "e"
       ],
       "ref": "step handoff-stale-guard (the handoff check after a summary)",
-      "replied": "2026-12-30T18:08:00-06:00",
-      "reply": "Recorded b and e; they build after a change to the same code that is in review. Yes, C can be mechanical: a planner is working out a check that catches a copied value when the notes are saved.",
+      "replied": "2026-12-30T18:17:00-06:00",
+      "reply": "Yes. C becomes a plain code check: when the notes are saved, it names each line that copies a changing state beside a pull request or card, such as draft or open. A refuter showed it should point at the line, not block the save, because the value is usually true when written. It is small and would go first; b and e follow the change now in review. Say yes and it is built with them.",
       "repo": "swlshiv/claude-settings",
       "short": "Old facts after summary",
       "shown": [
@@ -1411,7 +1545,13 @@
     "open-page-tool-to-agents": {
       "added": "2026-12-30T17:59:00-06:00",
       "alone": true,
-      "context": "Goal: triage's agents can read and write your page, so triage can hand out work.\nProblem (rule): you agreed on Dec 26 to open the tools to agents, but the record says you make that edit and it is not made, so who should?\nBased on (ruling): decisions/agent-no-remote-tools (2026-12-26 13:48), may be stale: it says you make the edit yourself and does not say whether a session may, or whether the page tool alone would do.\nBased on (ruling): on Nov 24 you ruled that the triage session's own agents may write the page.\nDeparts from: main switches the page tool off in every named agent type \u2014 a session would switch it on, all the way or for the page only.\nWaiting on: nothing stopped; you.",
+      "context": "Goal: triage's agents can read and write your page, so triage can hand out work.\nProblem (rule): you agreed on Dec 26 to open the tools to agents and only the guard rules were built, so should a session make the opening now?\nBased on (ruling): decisions/agent-no-remote-tools (2026-12-26 13:48), may be stale: it says you make the edit yourself.\nBased on (ruling): on Nov 24 you ruled that the triage session's own agents may write the page.\nBased on (notes): the session opened for this card found the guard rules merged in pull request 5992 and no ruling against the opening.\nDeparts from: main switches the page tool off in every named agent type \u2014 a session would switch it on, all the way or for the page only.\nWaiting on: nothing stopped; you.\nYes is option a and no is option c.",
+      "earlier": [
+        {
+          "replied": "2026-12-30T18:10:00-06:00",
+          "reply": "Opened: a session titled [cs-c] Rule: Open Tools to Agents. Take this question to its chat; it has your words and what was read, and it builds nothing before your pick there. https://claude.ai/code/session_01CTP6d3hUjRjdWfw95J9mLv"
+        }
+      ],
       "home": "step items-get-own-agent",
       "kind": "decision",
       "lastAnswer": {
@@ -1453,10 +1593,10 @@
       "rank": 31,
       "rankAt": "2026-12-30T17:59:00-06:00",
       "rankWhy": "You asked whether triage's agents can write this page.",
-      "recommended": "b",
+      "recommended": "a",
       "ref": "decision agent-no-remote-tools (which tools an agent may call)",
-      "replied": "2026-12-30T18:10:00-06:00",
-      "reply": "Opened: a session titled [cs-c] Rule: Open Tools to Agents. Take this question to its chat; it has your words and what was read, and it builds nothing before your pick there. https://claude.ai/code/session_01CTP6d3hUjRjdWfw95J9mLv",
+      "replied": "2026-12-30T18:20:00-06:00",
+      "reply": "The session on this card narrowed it to one question: make the whole opening now? Its pick is yes, option a, and mine now matches. No is option c.",
       "repo": "swlshiv/claude-settings",
       "short": "Let agents write page?",
       "shown": [
@@ -1477,8 +1617,8 @@
         }
       ],
       "status": "open",
-      "title": "Who should open the tools to triage's agents, and how widely?",
-      "why": "It gets what you asked about with the least new reach."
+      "title": "Should a session make the whole opening now, as a pull request you merge?",
+      "why": "You already agreed to it, and only the edit is missing."
     },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
@@ -1538,6 +1678,56 @@
       "status": "open",
       "title": "Give PowerShell its own GitHub login back?",
       "why": "You gave it up with your last yes, and the size of the work is not known."
+    },
+    "privacy-warning-width": {
+      "added": "2026-12-30T18:20:00-06:00",
+      "alone": true,
+      "context": "Goal: no session is more careful with public data than you ask.\nProblem (risk): shrinking the warning drops it for client records, which are other people's data, so it needs your plain word.\nBased on (notes): on Dec 27 you wrote on banchi card 313 that all privacy rules should sit at that level, no more holding back than you ask.\nBased on (notes): the banchi session read that card as home address, email and phone only.\nDeparts from: main warns you before a client's personal data or an email address lands in a public repo \u2014 it would warn only for a home address, email or phone.\nWaiting on: nothing stopped; you.\nThe shrink would also reword two lines that say personal data, in the designer agent and the CI skill, to say secrets.",
+      "home": "step no-unasked-privacy-work",
+      "kind": "decision",
+      "n": 1477,
+      "options": [
+        {
+          "gain": "Less caution text, matching how you read public data.",
+          "how": "The warning and the two other lines name only home address, email and phone, or secrets.",
+          "id": "narrow",
+          "key": "a",
+          "label": "Shrink it",
+          "lose": "A client's billing or health records could land in a public repo with no warning.",
+          "source": "lint/layout.json"
+        },
+        {
+          "gain": "Other people's records still get a warning.",
+          "how": "Nothing changes in the warning.",
+          "id": "keep",
+          "key": "b",
+          "label": "Keep it",
+          "lose": "Sessions stay a little more careful than your banchi card reads.",
+          "source": "lint/layout.json"
+        }
+      ],
+      "rank": 35,
+      "rankAt": "2026-12-30T18:20:00-06:00",
+      "rankWhy": "It goes with the card above it; nothing waits.",
+      "recommended": "b",
+      "ref": "decision public-paths-no-scrub (only secrets are private); your banchi card 313",
+      "repo": "swlshiv/claude-settings",
+      "short": "Narrow data warning?",
+      "shown": [
+        {
+          "id": "narrow",
+          "key": "a",
+          "label": "Shrink it"
+        },
+        {
+          "id": "keep",
+          "key": "b",
+          "label": "Keep it"
+        }
+      ],
+      "status": "open",
+      "title": "Should the public-repo warning shrink to home address, email and phone?",
+      "why": "It only warns, holds nothing back, and protects people other than you."
     },
     "put-checks-key-on-windows-and-cloud": {
       "added": "2026-12-24T19:54:00-06:00",
@@ -1855,7 +2045,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T00:08:11.085Z",
+    "lastSend": "2026-12-31T00:15:49.853Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -1870,7 +2060,8 @@
   },
   "receipts": {
     "draft-runs-reached-tests": {
-      "read": "2026-12-30T23:15:00Z"
+      "filed": "2026-12-31T00:17:00Z",
+      "read": "2026-12-31T00:17:00Z"
     },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
