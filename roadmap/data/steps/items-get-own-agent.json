@@ -1,14 +1,14 @@
 {
- "id": "items-get-own-agent",
- "title": "Each new item that needs facts goes to its own agent",
- "status": "todo",
- "repo": "swlshiv/claude-settings",
- "phase": "next",
- "owner": "triage",
- "blockedBy": [],
- "why": "Triage works comments, answers and mail one after another instead of handing them out.",
- "source": "Owner, 16:57 and 17:20 CST Dec 30; workflow and refuter on the session's own calls.",
- "note": "Page card asks how to fix the habit. Nothing built.",
- "order": 2306,
- "updatedAt": "2026-12-30T17:43:06-06:00"
+  "id": "items-get-own-agent",
+  "title": "Each new item that needs facts goes to its own agent",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Triage works comments, answers and mail one after another instead of handing them out.",
+  "source": "Owner, 16:57 and 17:20 CST Dec 30; workflow and refuter on the session's own calls.",
+  "note": "Page card asks how to fix the habit. Nothing built. Dec 30 19:10: card 1472 a (a mod cuts the do-it-yourself lines from the agent tool text). Card 1475: \"Make the full opening\" (19:11, typed in session_01CTP6d3hUjRjdWfw95J9mLv), which is building it.",
+  "order": 2306,
+  "updatedAt": "2026-12-30T19:13:00-06:00"
 }

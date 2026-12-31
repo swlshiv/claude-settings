@@ -8,7 +8,7 @@
   "blockedBy": [],
   "why": "A banchi session called a local log a privacy gap unasked, and the owner objected.",
   "source": "Owner, 17:43 and 18:05 CST Dec 30, relayed by banchi session 8b8a90a6 (mail 038022d9ff40).",
-  "note": "Page cards 1476 (rule and check) and 1477 (narrow the warning) ask him. Nothing built. Done check: the line is on main, then mail repo/swlshiv-banchi.",
+  "note": "Page cards 1476 (rule and check) and 1477 (narrow the warning) ask him. Nothing built. Done check: the line is on main, then mail repo/swlshiv-banchi. Dec 30 19:10: card 1477 a (narrow the public-repo warning to home address, email, phone; reword agents/designer.md and ci-hygiene to secrets). Card 1476 b, rule only, and probe whether an existing judge covers it.",
   "order": 2310,
-  "updatedAt": "2026-12-30T18:20:00-06:00"
+  "updatedAt": "2026-12-30T19:13:00-06:00"
 }
