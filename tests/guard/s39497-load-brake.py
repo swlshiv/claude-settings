@@ -1991,6 +1991,22 @@ LB_BROWSER_ALLOW = (
 for _command, _files in LB_BROWSER_ALLOW:
     lb_add("control, %r at an idle CPU: allowed (queued, a queuing or exempt tool, no launch in code, or two hops away)" % _command,
            lb_required_check(_command, "allow", files=_files))
+LB_REVIEW = (
+    ("a script over 1,000,000 bytes is not read", "node big.mjs", {"big.mjs": LB_SHOT + "//" + "x" * 1000000 + "\n"}, "allow"),
+    ("a commented-out import is not followed", "node off.mjs",
+     {"off.mjs": "// import './open.mjs';\n/* import './open.mjs'; */\n", "open.mjs": LB_SHOT}, "allow"),
+    ("a shell script that only calls shoot", "bash s.sh",
+     {"s.sh": "bin/shoot --config shoot.json --out out\n", "bin/shoot": "#!/usr/bin/env node\n" + LB_SHOT}, "allow"),
+    ("a shell script that only calls check_designs.mjs", "bash s.sh",
+     {"s.sh": "node skills/waiting-page/check_designs.mjs\n", "skills/waiting-page/check_designs.mjs": LB_SHOT}, "allow"),
+    ("a syntax check runs nothing", "node --check shot.mjs", {"shot.mjs": LB_SHOT}, "allow"),
+    ("a syntax check runs nothing", "bash -n run.sh", {"run.sh": "chrome %s about:blank\n" % LB_SWITCHES}, "allow"),
+    ("webkit is a browser too", "playwright screenshot -b webkit about:blank a.png", {}, "deny"),
+    ("webkit is a browser too", "playwright pdf --browser=webkit about:blank a.pdf", {}, "deny"),
+)
+for _why, _command, _files, _want in LB_REVIEW:
+    lb_add("review case, %r at an idle CPU: %s (%s)" % (_command, "allowed" if _want == "allow" else "refused, names compile-queue run", _why),
+           lb_required_check(_command, _want, names=LB_REQUIRED_NAMES if _want == "deny" else (), files=_files))
 # The busy-CPU read of lint, installers and a CI job is unchanged: refused at 4.1 per CPU, naming the CPU, never as a required run.
 for _command in ("ruff check .", "mypy .", "make lint", "npm run lint", "pip install x", "npm ci", "brew install x"):
     lb_add("%r at 4.1 per CPU: refused by load-brake for the CPU, names compile-queue run (lint and installers stay busy-only)" % _command,
