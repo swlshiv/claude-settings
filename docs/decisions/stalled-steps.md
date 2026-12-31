@@ -18,11 +18,10 @@ Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carrie
 |---|---|
 | `Step: <id> done: <check that proves it>` | `done` |
 | `Step: <id> done: <check> covers #N` | `done`, the wait that pull request N left included |
-| `Step: <id> left session: <what remains>` | `todo`, with that text |
-| `Step: <id> left owner: <what remains>` or `left trial: <what to run>` | `blocked`, with that text |
+| `Step: <id> left <session, owner or trial>: <what remains>` | `blocked`, with that text |
 | `Step: none: <why>` | no step changes |
 
-The newest `left` line is the whole remainder. These body lines replace the `Step:` commit trailer when the close is built.
+The word after `left` says who holds the rest. A `left session` step also stays on the ready list, so a session can start it. The newest `left` line is the whole remainder. These body lines replace the `Step:` commit trailer when the close is built.
 
 **The refusal.** `merge N --ready` refuses:
 
@@ -34,7 +33,7 @@ The newest `left` line is the whole remainder. These body lines replace the `Ste
 
 A roadmap that cannot be read prints unknown and refuses nothing. A repo with no roadmap has no check. A pull request that combines lanes carries their lines. The reviewer compares each line with the step's text and its done check. A false `done` is a finding.
 
-**The close.** The page writer's next export commit files each merged line on its step. No CI job writes a step: the roadmap has one writer (decision `session-tiers`). A `done` line sets `done` and writes `Done check green on main: #N` on the step. A `left` line sets the status above. The page writer closes a `blocked` step when the owner's answer or the trial result finishes it. A step with `parts` closes when every part is done and it holds no wait. A merged pull request with no valid line closes nothing and is listed. A failed GitHub read changes nothing, and the next run reads the same pull requests again. A step of another repo closes by hand.
+**The close.** The page writer's next export commit files each merged line on its step. No CI job writes a step: the roadmap has one writer (decision `session-tiers`). A `done` line sets `done` and writes `Done check green on main: #N` on the step. A feel step that owes a device trial does not close on it: it reads `blocked` until the trial (decision `feel-fix-waits-device-check`). A `left` line sets the status above. The page writer closes a `blocked` step when the owner's answer or the trial result finishes it. A step with `parts` closes when every part is done and it holds no wait. A merged pull request with no valid line closes nothing and is listed. A failed GitHub read changes nothing, and the next run reads the same pull requests again. A step of another repo closes by hand.
 
 **Doing.** A step reads `doing` while an open pull request has a `Step:` line for it. No step file stores it, and a stored `doing` with no such pull request reads `todo`. A lease or a session tag alone does not make a step read `doing`.
 

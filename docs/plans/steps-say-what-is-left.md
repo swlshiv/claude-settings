@@ -12,7 +12,7 @@ Owner, 2026-12-30 19:10 CST, card 1467, option e: "The brief carries the exact l
 
 - The close runs at the next page save. No CI job.
 - One `Step:` body line carries the outcome. No `Left:` line. The `Step:` commit trailer is retired when the close is built.
-- Three forms: `done`, `left`, `none`. `left` names who holds the rest: `session` reads `todo`, `owner` and `trial` read `blocked`.
+- Three forms: `done`, `left`, `none`. `left` reads `blocked` and names who holds the rest: `session`, `owner` or `trial`. A `session` one stays on the ready list.
 - "Being worked" means an open pull request has a `Step:` line for the step. A lease does not count.
 - A revert reopens nothing (note `revert-reopens-no-step`).
 
@@ -23,7 +23,7 @@ Owner, 2026-12-30 19:10 CST, card 1467, option e: "The brief carries the exact l
    - Reuse: `last_paragraph` or `body_paragraphs` in `lint/check_silent_undo.py` for the body, `step_statuses` or `step_files_at` in `lint/ruled_store.py` for the ids, `rest_get` and its page loop in `build.py` for GitHub.
    - `settle` reads pull requests merged into the default branch, changed since a saved mark, oldest merge first. The mark is one file on the record branch. It starts at the merge of slice 4.
    - A step records each pull request it took, so a repeat changes nothing.
-   - `done` sets `done` and writes `Done check green on main: #N`, which `done_without_check` reads. `left` sets `todo` or `blocked`, and replaces an earlier wait.
+   - `done` sets `done` and writes `Done check green on main: #N`, which `done_without_check` reads. `left` sets `blocked`, and replaces an earlier wait. `ready_steps` lists a `left session` step. A `done` on a feel step with no device trial (`build.py device_check`) sets `blocked`.
    - A `done` does not close a step that holds a wait from another pull request, unless it says `covers #N`. This also catches two pull requests open at once.
    - A step with `parts` closes when each part is done and it holds no wait.
    - A merged pull request that names a step in its branch or title and has no valid line is listed.
@@ -45,5 +45,4 @@ No timer, new process or log. Each ready: one fetch and one search of the step f
 ## Unknown
 
 - Whether each page writer holds a GitHub token. With none, the close prints unknown and changes nothing.
-- How a `done` line meets the device trial that a feel step still owes. Slice 2 reads `build.py device_check` first.
 - Steps of another repo close by hand.
