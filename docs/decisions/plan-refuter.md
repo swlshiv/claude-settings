@@ -29,8 +29,19 @@ The ask. Owner, 2026-11-25 10:02 CST: that rule, as prose. Owner, 2026-12-07 18:
 pland refute round before being asked to me?" They had not. Owner, 2026-12-17 10:14 CST: "wait this hasn't been landed yet?
 land it then?" The last ask is the go for the guard below.
 
-Practice, not ruled: the refuter gets one pick, the question, its options and the session's lean, word for word, and nothing
-else. It runs the refuter's model, as decision `agent-model-cap` sets it.
+owner, 2026-12-30 19:48 CST: the process that gave him a good result runs before he sees a question (waiting-page card 1478).
+A session does these steps, in this order, before it writes the card:
+
+1. Count first. When the question rests on how things behave, count real cases. The count goes on the card as a
+   `Based on (measured): <the count, and the file or command it came from>` line.
+2. Work the options through. Offer only options that could really be the pick. Drop filler: no option that only fills
+   a list.
+3. One refuter reads the finished question, its options and its pick, word for word, and nothing else, before the card
+   is written. It runs the refuter's model, as decision `agent-model-cap` sets it.
+4. Ask yes or no where the question allows it. Use a multi-tick card (`multi: true`) where options can all be done
+   together. Split a complex question into several yes/no cards, one decision each.
+
+The form of the card is decision `question-form`. This section holds only the steps before the card.
 
 Practice, not ruled (Sim Manager's pick, not an owner ruling; roadmap step `refuter-runs-guard-on-main`, filed by Triage): a refuter or reviewer runs the guard on main for any premise about that guard's verdict, before it agrees.
 Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-ok`) was built on the premise that main refuses a plain `merge --review-record`; nobody ran the guard, and main never did.
