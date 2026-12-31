@@ -1120,6 +1120,8 @@ def undo(doc_id, of, prior=None, coll="answers", act=None):
 class MailSide(StoreCase):
     """StoreCase plus a fixture mailbox whose page address is this checkout's repo."""
 
+    addr = PAGE_ADDR  # a subclass that sets `owner` sets this to match
+
     def seed(self):
         docs = seed_docs()
         docs["meta/page"]["parked"] = [{"id": "line-1", "title": "A parked line", "ref": "step"}]
@@ -1129,17 +1131,19 @@ class MailSide(StoreCase):
 
     def setUp(self):
         super().setUp()
-        self.assertEqual("repo/%s" % mail.repo_slug(self.clone), PAGE_ADDR, "setup: the checkout is not the page's repo")
+        self.assertEqual("repo/%s" % mail.repo_slug(self.clone), self.addr, "setup: the checkout is not the page's repo")
         self.mailbox = test_mail.Store(self.base, "mailbox")
         self.env.update(MAILBOX_REPO=self.mailbox.url, MAILBOX_CACHE=os.path.join(self.base, "mail-cache.git"),
                         MAILBOX_HOLD_OFF="1")
 
-    def mail(self, mid, kind, body, re="-", sender="page/phone", addr=PAGE_ADDR):
+    def mail(self, mid, kind, body, re="-", sender="page/phone", addr=None):
+        addr = addr or self.addr
         text = body if isinstance(body, str) else json.dumps(body)
         self.mailbox.seed(addr, mid, kind, sender, text, re_id=re)
         return mid
 
-    def take(self, mid, branch=STORE, env=None, addr=PAGE_ADDR):
+    def take(self, mid, branch=STORE, env=None, addr=None):
+        addr = addr or self.addr
         flag = ["--store-branch", branch] if branch else []
         return subprocess.run([sys.executable, MAIL_CLI,"take", "--addr", addr, mid, *flag], cwd=self.clone,
                               env=env or self.env, capture_output=True, text=True, timeout=120)
@@ -1149,14 +1153,15 @@ class MailSide(StoreCase):
         names = self.git(self.bare, "diff", "--name-only", since, ref).splitlines()
         return sorted(name for name in names if name != "waiting/view.json")
 
-    def assertOpen(self, mid, addr=PAGE_ADDR):
+    def assertOpen(self, mid, addr=None):
+        addr = addr or self.addr
         self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)],
                          ["mail/%s/%s.md" % (addr, mid)], "the mail did not stay open")
 
     def assertTaken(self, done, mid):
         self.assertEqual(done.returncode, 0, "the mail was not taken: " + done.stdout + done.stderr)
         self.assertEqual([path for path in self.mailbox.files() if path.endswith("/%s.md" % mid)],
-                         ["done/%s/%s.md" % (PAGE_ADDR, mid)], "the take exited 0 and the mail is not under done/")
+                         ["done/%s/%s.md" % (self.addr, mid)], "the take exited 0 and the mail is not under done/")
 
     def assertCaptured(self, mid, doc, since, *also):
         """The mail `mid` is taken after one commit on `since` that changes `doc` and `also` alone and names the mail."""
