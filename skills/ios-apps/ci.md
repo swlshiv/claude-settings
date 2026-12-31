@@ -22,7 +22,8 @@ no proof.
 The `native-check` status has one poster, `native-check-post` (its header holds the refusals). The repo's script calls it
 after the checks pass, on the owner's Mac or in a GitHub Mac job. The job's checkout takes the head commit, not a
 pull request's merge commit, and the job holds `statuses: write`. The starter's `iphone.yml` is the form. On the Mac,
-the starter's `make native-check` posts nothing by itself.
+the starter's `make native-check` posts after its checks pass. When the post is refused (an uncommitted file, no GitHub
+repo, a commit not pushed), the run still passes, prints why and posts no status.
 
 ## The runner and its Xcode
 

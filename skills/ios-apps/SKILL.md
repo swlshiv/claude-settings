@@ -214,7 +214,7 @@ the CI workflows (`ios.yml` and `iphone.yml`) and the `tools/ios-ship.json` entr
 
 1. Run `compile-queue run -- make native-check` on the Mac, or start the `iphone` workflow (by hand, or with the label
    `iphone-ci`) to run it on a GitHub Mac (decision `iphone-runs-in-two-places`). A pass there posts the `native-check`
-   status on the head.
+   status on the head. On the Mac, commit and push first: else the checks can pass with no status posted.
 2. Add a 1024 px icon to `native/Tally/Assets.xcassets/AppIcon.appiconset`. App Store Connect
    refuses an app with no icon.
 3. Register the bundle ID on the Apple team, then run `make phone`.
