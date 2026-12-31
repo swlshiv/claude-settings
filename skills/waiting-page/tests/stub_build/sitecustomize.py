@@ -5,6 +5,10 @@ of roadmap/build.py then runs this file in its place, and an in-process `import 
 build.py takes, logs its argv, and writes the status file with `build.stepsTree`, the tree id of roadmap/data/steps on the
 record branch, and the `build.live` and `build.stalled` of a real build with no --live file. STUB_BUILD_MODE: `fail` writes no file and exits 1; `red` writes the file and exits 1, as a real build does
 when it reports a stalled step; `landed` writes the file with one `build.landed` mark, for step s-two.
+
+With STUB_BUILD_PULLS set, an in-process `import build` gets the real build.py instead, with this `main` and with GitHub
+faked: `rest_get` answers from that JSON file, a list of closed-pulls rows, or raises HTTP 500 when the file holds null.
+Each read's URL goes to STUB_BUILD_PULLS + ".reads".
 """
 import json
 import os
@@ -44,10 +48,11 @@ def main(argv=None):
     def git(*args):
         return _nowindow.run(["git", "-C", repo, *args], capture_output=True, text=True).stdout.strip()
 
-    ref = "HEAD"
-    if git("symbolic-ref", "--quiet", "--short", "HEAD") != branch:
+    ref = flag("--record-ref")
+    if ref is None and git("symbolic-ref", "--quiet", "--short", "HEAD") != branch:
         git("fetch", "--quiet", "origin", "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch))
         ref = "origin/" + branch
+    ref = ref or "HEAD"
     data = {"steps": {}, "build": {"builtAt": "2026-12-03T00:00:00+00:00", "builtBy": "stub",
                                    "stepsTree": git("rev-parse", "%s:roadmap/data/steps" % ref), **NO_LIVE}}
     if mode == "landed":
@@ -65,6 +70,28 @@ def _is_build(word):
     return os.path.basename(path) == "build.py" and os.path.basename(os.path.dirname(path)) == "roadmap"
 
 
+def _real_build(pulls):
+    """The real build.py as module `build`, its one network call answered from the file `pulls`."""
+    import importlib.util
+    import urllib.error
+    folder = os.path.join(HOOKS, "..", "skills", "roadmap")
+    sys.path.append(folder)  # settle imports step_line from beside build.py
+    spec = importlib.util.spec_from_file_location("build", os.path.join(folder, "build.py"))
+    module = sys.modules["build"] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    def rest_get(url, token):
+        with open(pulls + ".reads", "a", encoding="utf-8") as handle:
+            handle.write(url + "\n")
+        with open(pulls, encoding="utf-8") as handle:
+            rows = json.load(handle)
+        if rows is None:
+            raise urllib.error.HTTPError(url, 500, "stub", {}, None)
+        return rows, {}
+
+    module.rest_get, module.main = rest_get, main
+
+
 if __name__ == "__main__":
     sys.path.insert(0, HOOKS)
     import utf8_streams  # the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
@@ -79,5 +106,8 @@ elif LOG:
         _start(self, args, *more, **kw)
 
     subprocess.Popen.__init__ = _popen
-    sys.modules["build"] = types.ModuleType("build")
-    sys.modules["build"].main = main
+    if os.environ.get("STUB_BUILD_PULLS"):
+        _real_build(os.environ["STUB_BUILD_PULLS"])
+    else:
+        sys.modules["build"] = types.ModuleType("build")
+        sys.modules["build"].main = main
