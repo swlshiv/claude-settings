@@ -3386,6 +3386,7 @@ async function writeAdd(it, text) {
   if (reply) delete state.draft[it.id];
   if (typedAdd(it) === text) { delete state.add[it.id]; saveAdd(); }
   delete state.replying[it.id];
+  if ("waits" in it) state.unfold[it.id] = true; // a sunk card folds its thread, and the sent words stay in sight
   shutStripBox(it.id);
   return { prior, changing, draft };
 }
@@ -3495,6 +3496,9 @@ function buildCard(it) {
     if (!miss.length) { if (Number.isFinite(K(it).rank)) why = h("p", { class: "whyhere" }, svgEl(ORDER_SVG), h("span", {}, placeFirst(it, showsWhy) ? [h("span", { class: "w" }, "Why here:"), " "] : h("span", { class: "sr" }, "Why here: "), it.rankWhy.trim())); }
     else card.append(h("div", { class: "status unplaced" }, h("span", {}, "Not placed. Missing:"), h("ul", {}, miss.map((m) => h("li", {}, m)))));
   }
+  const notice = () => (state.notice[it.id] ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null);
+  // A waiting card's messages sent after the pick draw as a returned kept card's thread does.
+  const sent = saved && "waits" in it && Array.isArray((keptOf(it) || {}).messages) ? keptOf(it) : null;
   // The held words and their Send stay outside the fold.
   const held = saved ? waitReply(it) : null;
   const endRow = () => (held ? h("div", { class: "keptend" }, held.send, replyOf(it) ? closeBtn(it) : null) : closeRow(it) || "");
@@ -3502,17 +3506,17 @@ function buildCard(it) {
     // The fold holds the parts below the answer line, named by the parts that are present. With none, there is no control.
     const sv = savedOf(it) || lastOf(it), noteOk = typeof sv.note === "string" && sv.note && sv.note !== LEGACY_NOTE;
     // Answered by its wait, the answer line is lastAnswer, so the fold does not show it again.
-    const parts = [noteOk ? "note" : null, !byWait && saidOf(it) ? "last answer" : null, replyOf(it) ? "reply" : earlierOf(it).length ? "earlier messages" : null].filter(Boolean);
+    const parts = [noteOk && !sent ? "note" : null, sent ? "your messages" : !byWait && saidOf(it) ? "last answer" : null, replyOf(it) ? "reply" : earlierOf(it).length ? "earlier messages" : null].filter(Boolean);
     card.append(receipt(it, true));
     if (parts.length) {
       const list = parts.length < 2 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
-      card.append(...foldEls(it, [parts[0] === "note" ? h("p", { class: "rnote" }, "Note: " + sv.note) : null, threadEl(it, byWait)], 0, { show: "Show " + list, hide: "Hide " + list }));
+      card.append(...foldEls(it, [parts[0] === "note" ? h("p", { class: "rnote" }, "Note: " + sv.note) : null, threadEl(it, byWait, [], [], sent)], 0, { show: "Show " + list, hide: "Hide " + list }));
     }
     if (held) card.append(h("section", { class: "thread rows", "aria-label": "Comment on No. " + it.n }, held.box));
-    card.append(endRow());
+    card.append(notice() || "", endRow());
     return card;
   }
-  if (saved) { card.append(receipt(it)); const th = threadEl(it, byWait, [], held ? [held.box] : []); if (th) card.append(th); card.append(endRow()); return card; }
+  if (saved) { card.append(receipt(it, !!sent)); const th = threadEl(it, byWait, [], held ? [held.box] : [], sent); if (th) card.append(th); card.append(notice() || "", endRow()); return card; }
   if (!back && looseDesigns(it).length) card.append(designPreview(it));
   const { ctx: ctxText, wait, departs } = splitFacts(it.context);
   const facts = [
@@ -3543,7 +3547,7 @@ function buildCard(it) {
     if (!rest && !long && !facts.length) card.append(text);
     else card.append(h("div", { class: "bg", id: "bg-" + it.id }, text, more(), factsEl()));
   }
-  if (state.notice[it.id]) card.append(h("p", { class: "status", role: "status" }, state.notice[it.id]));
+  card.append(notice() || "");
   if (back) { card.append(...keptBackEls(it, back).filter(Boolean)); return card; }
   // A sunk card changed on the page (a Change keeps it in the Answered section) folds every part the owner answers with, behind one control. An item the owner still owes never folds. Outside the fold: the top row, title, stakes, context and the Lands-in line.
   let ncmd = 0; const fold = sunk && !changed ? [] : null, put = (...n) => { const els = n.filter(Boolean); if (fold) fold.push(...els); else card.append(...els); }; // a part with nothing to draw is null
