@@ -10371,8 +10371,19 @@ const srRowText = async (row) => flat((await row.innerText()) || "");
 const srWeight = (loc) => loc.evaluate((e) => (e.classList.contains("alt") ? "outlined" : e.classList.contains("quiet") ? "quiet" : "solid"));
 // The foot of an open row: Reply and Mark unread from the left, Close at the right edge, all on one line.
 async function srFoot(row, label) {
-  const box = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: (r.top + r.bottom) / 2 }; });
-  const [reply, unread, close, full] = [await box(srReplyPress(row)), await box(row.getByRole("button", { name: "Mark unread" })), await box(row.getByRole("button", { name: "Close", exact: true })), await box(row.locator(".rs-reply"))];
+  // The read mark's save rebuilds the strip, so one evaluate takes every box from one drawing. A row that was rebuilt before the read is read again.
+  const read = () => row.evaluate((li) => {
+    if (!li.isConnected) return null;
+    const box = (e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, mid: (r.top + r.bottom) / 2 }; };
+    const one = (found) => { const drawn = [...found].filter((e) => e.getClientRects().length); return drawn.length === 1 ? box(drawn[0]) : null; };
+    const press = (words) => one([...li.querySelectorAll("button")].filter((b) => words.test(b.textContent.trim())));
+    return { reply: press(/^Reply\b/), unread: press(/^Mark unread$/), close: press(/^Close$/), full: one(li.querySelectorAll(".rs-reply")) };
+  });
+  let got = null;
+  for (let tries = 0; !got && tries < 5; tries++) got = await read();
+  assert.ok(got, `${label}: the row was rebuilt before each of 5 reads`);
+  const { reply, unread, close, full } = got;
+  assert.ok(reply && unread && close && full, `${label}: the open row does not draw one each of Reply, Mark unread, Close and the reply`);
   const near = (a, b) => Math.abs(a - b) <= 2;
   assert.ok(near(reply.mid, unread.mid) && near(unread.mid, close.mid), `${label}: Reply, Mark unread and Close are not on one line: their middles are at ${[reply.mid, unread.mid, close.mid].map(Math.round)}`);
   assert.ok(reply.right <= unread.left && unread.right <= close.left, `${label}: the order is not Reply, Mark unread, Close`);
