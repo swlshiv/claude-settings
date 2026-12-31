@@ -25,6 +25,7 @@ from guard_checkout import AGENT_ID
 from guard_core import SHELL_TOOLS, WRITE_TOOLS, is_cloud, split_segments, strip_heredoc_bodies
 from guard_handoff import AUDIT_SPAWN_PASSED
 from guard_rule9 import SESSION_TOOL, SPAWN_TOOLS
+from guard_browser import browser_run_hit
 from guard_stream import CHECK_COMMANDS, cpu_heavy_hits, lint_start_hit, queue_required_hits
 from override import BRAKE_MODES, WAIT_RULE, brake_mode_path
 
@@ -490,6 +491,7 @@ class StartHold:
         self.start = self.said = None
         self.why = self.until = self.waited = ""
         self.mode, self.cpu = MODE_NORMAL, False
+        self.builds = True   # False for a run that is no build: it judges the load, and waits for no build's load to show
 
     def stops(self, last):
         """True when `last` holds the next build now. It says nothing and asks for no grant."""
@@ -502,7 +504,7 @@ class StartHold:
             if age < 0 or per_cpu is None or (age < settles and new is None):
                 return False
             build = "the build %s (pid %s)" % (last.get("prog") or "-", last.get("pid"))
-            if age < shows and self.alive(last) and not self.waits(last.get("pid")):
+            if self.builds and age < shows and self.alive(last) and not self.waits(last.get("pid")):
                 self.why = "%s started %.0f s ago and its load does not show yet" % (build, age)
                 self.until, self.waited = "it", build + " to show its load"
                 self.mode, self.cpu = MODE_NORMAL, False
@@ -1119,7 +1121,7 @@ def full_machine_hit(payload, tool: str, reading, stop_reason: str, held_end: st
     other, cpu = load_full(reading, critical=False), cpu_full(reading)
     if cpu and not other and cpu_hold_seconds():
         given = payload.get("tool_input")
-        reason, matched = queue_required_hit(tool, given)
+        reason, matched = queue_required_hit(tool, given, payload.get("cwd"))
         if not reason:
             reason, matched = cpu_shell_hit(tool, given, payload.get("agent_id"))
         if reason:
@@ -1303,7 +1305,7 @@ LOAD_CPU_CI_JOB_REASON = ("the CPU is busy (%s) and this command is heavy (%s). 
 
 # THE REQUIRED COMPILE QUEUE (decision machine-load-brake, "The compile queue is required, and its wait has no cap"). Where the queue
 # is on, a build or test shell is refused at any load, and no load is read for it.
-LOAD_QUEUE_REQUIRED_REASON = ("this command builds or runs tests (%s), and on this machine such a run goes through the compile queue. Run it as "
+LOAD_QUEUE_REQUIRED_REASON = ("this command builds, runs tests or starts a browser (%s), and on this machine such a run goes through the compile queue. Run it as "
                               "`compile-queue run -- <command>`, which waits for its turn with no time limit and then runs it (one whole test file on a busy "
                               "machine may be refused instead, with the line that says what to do); start it in the "
                               "background (run_in_background), as a foreground call ends at the tool's own limit. A simulator test runs "
@@ -1332,13 +1334,17 @@ def _shell_segments(tool, tool_input):
     return split_segments(strip_heredoc_bodies(tool_input.get("command") or ""))
 
 
-def queue_required_hit(tool: str, tool_input) -> tuple:
-    """(rule reason, matched) when this shell call runs a build or a test where the compile queue is required, else ("", ""). A cloud
-    session, CI, a missing launcher and a host with no queue require none. It reads no load. Never raises."""
+def queue_required_hit(tool: str, tool_input, cwd=None) -> tuple:
+    """(rule reason, matched) when this shell call runs a build, a test or a browser where the compile queue is required, else
+    ("", ""). A cloud session, CI, a missing launcher and a host with no queue require none. A browser run is read from the script
+    files under `cwd` (guard_browser.browser_run_hit). It reads no load. Never raises."""
     try:
         if is_cloud():
             return "", ""
         required = queue_required_hits(_shell_segments(tool, tool_input))
+        if not required and tool in SHELL_TOOLS and isinstance(tool_input, dict):
+            browser = browser_run_hit(tool_input.get("command") or "", cwd)
+            required = [browser] if browser else []
         if required and queue_required_here():
             return LOAD_QUEUE_REQUIRED_REASON % required[0], required[0]
     except Exception:

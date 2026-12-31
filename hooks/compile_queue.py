@@ -733,7 +733,7 @@ class GitStore:
                     entry = {"holder": fields["holder"], "pid": fields.get("pid"), "start": fields.get("start"),
                              "at": fields.get("at"), "seq": int(fields.get("seq") or 0)}
                     entry["pid"] = int(entry["pid"]) if re.fullmatch(r"[0-9]+", entry["pid"] or "") else None
-                    for key in ("free", "lifted"):
+                    for key in ("free", "lifted", "browser"):
                         if fields.get(key):
                             entry[key] = 1
                     for key in ("began", "prog"):
@@ -745,7 +745,7 @@ class GitStore:
             raise StoreUnread(str(err)) from None
 
     def take(self, name, entry, token):
-        lines = ["lease " + name] + ["%s: %s" % (key, entry[key]) for key in ("holder", "pid", "start", "at", "seq", "free", "lifted", "began", "prog")
+        lines = ["lease " + name] + ["%s: %s" % (key, entry[key]) for key in ("holder", "pid", "start", "at", "seq", "free", "lifted", "browser", "began", "prog")
                                      if key in entry]
         while True:
             try:
@@ -896,6 +896,34 @@ def run_entry(host):
             "pid": os.getpid(), "start": start, "at": now_utc()}
 
 
+BROWSER_SLOTS_ROW = "browser-slots"   # the row of hooks/limits.json: the most browser runs that hold a slot at once
+
+
+def _browser_slots():
+    import limits
+    return int(limits.limit(BROWSER_SLOTS_ROW))
+
+
+def browser_only(cmd):
+    """True when CMD starts a browser and is no build or test: it then records no build start, waits for none, and counts
+    against BROWSER_SLOTS_ROW. A command that cannot be read is not one."""
+    try:
+        import guard_browser
+        import guard_core
+        import guard_stream
+        text = shlex.join(cmd)
+        return bool(guard_browser.browser_run_hit(text, os.getcwd(), exempt=False)) and not guard_stream.queue_required_hits(
+            guard_core.split_segments(text))
+    except Exception:
+        return False
+
+
+def browser_holders(cells, slot_names, own):
+    """How many slots another live browser run holds."""
+    held = (cells[n].entry for n in slot_names if n in cells and cells[n].entry)
+    return sum(1 for one in held if one.get("browser") and one.get("holder") != own and alive(one))
+
+
 def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=()):
     """Take a slot for `entry`, in the order runs arrived, save that a run memory or the start hold does not hold (`lifted`: the
     owner's grant; `booted`, memory only: its own sim-test booted the simulator) passes the runs that one holds. A slot is taken only
@@ -905,6 +933,13 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
     waiter_names = [cell_name(host, "w%d" % k) for k in range(1, WAITER_CELLS + 1)]
     ticket, my_key, told, marked = None, None, set(), {}
     hold, start = memory_hold(lifted or booted), start_hold()
+    browser, most = browser_only(cmd), 0
+    if browser:
+        most = _browser_slots()
+        entry = dict(entry, browser=1)
+        if start:
+            start.builds = False   # it keeps the load re-check, and waits for no build's load to show
+    others = start_hold() if browser else None   # what holds a build, which a browser run passes
     try:
         while True:
             cells = store.read(host)
@@ -917,6 +952,7 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
                 if hold:
                     hold.free = True
             waiting_start = stopped and not lifted
+            builds_held = bool(others) and last is not None and others.stops(last)
             if waiting_start:
                 start.tell()
             free = bool(hold and hold.free)
@@ -935,25 +971,32 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
                 theirs = (cell.entry.get("seq") or 0, cell.entry["holder"])
                 if holding and free and not cell.entry.get("free"):
                     continue  # memory holds that run, not this one
-                if stopped and lifted and not cell.entry.get("lifted"):
+                if (stopped and lifted or builds_held and not cell.entry.get("browser")) and not cell.entry.get("lifted"):
                     continue  # the start hold holds that run, not this one
+                if cell.entry.get("browser") and not browser and browser_holders(cells, slot_names, entry["holder"]) >= _browser_slots():
+                    continue  # the browser cap holds that run, not this one
                 if (my_key is None or theirs < my_key) and alive(cell.entry):
                     ahead = True
                     break
             raced = False  # another run holds the start cell or wrote it first
-            if not ahead and not held and not waiting_start:
+            capped = browser and browser_holders(cells, slot_names, entry["holder"]) >= most
+            if not ahead and not held and not waiting_start and not capped:
                 claimed = False
                 for name in slot_names:
                     cell = cells.get(name, Cell(None, None))
                     dead = cell.entry is not None and not alive(cell.entry)
                     if cell.entry is not None and not dead:
                         continue
-                    if start and not claimed:
+                    if start and not browser and not claimed:
                         claimed = claim_start(store, start_name, start_token, entry, cmd)
                         if not claimed:
                             raced = True
                             break  # another run is starting: judge its start at the next read
                     if store.take(name, {k: v for k, v in entry.items() if k != "seq"}, cell.token):
+                        # Two browser runs can take two slots from one read. The later taker sees the earlier and gives back.
+                        if browser and browser_holders(store.read(host), slot_names, entry["holder"]) >= most:
+                            store.give(name, entry["holder"])
+                            break
                         return Grant(name, "takeover" if dead else "taken")
                     # Lost: another run took this cell first. Try the next free or dead cell of the same read; when every one is lost,
                     # fall through to the ticket and the wait as any waiter does, and read again after the store's poll.
@@ -974,7 +1017,8 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=
             if line not in told and not held and not waiting_start:  # a held run has said its own line
                 told.add(line)
                 unheld = [n for n in slot_names if cells.get(n, Cell(None, None)).entry is None or not alive(cells[n].entry)]
-                why = ("another run is writing its build start, which is read again" if raced else
+                why = ("%d browser runs hold slots, the most at once (%s)" % (most, holders_text(cells, slot_names)) if capped else
+                       "another run is writing its build start, which is read again" if raced else
                        "every slot is held (%s)" % holders_text(cells, slot_names) if not unheld else
                        "an earlier waiter takes the next free slot first (%d of %d slots free; %s)" % (
                            len(unheld), len(slot_names), holders_text(cells, slot_names)))

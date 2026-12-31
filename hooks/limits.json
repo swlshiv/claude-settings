@@ -226,6 +226,16 @@
       "note": "Seconds of no output and no CPU that stop a git read inside a hook (hooks/git_reads.py _default_bound). A Windows file replace that stays refused this long stops too (hooks/file_lock.py replace_file)."
     },
     {
+      "id": "browser-slots",
+      "value": 2,
+      "unit": "browser runs that hold a compile-queue slot at once",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 13:04 CST Dec 31 2026: \"id rather u do it here\", after being told the existing heavy queue would take browser runs, at most 2 of its 3 slots",
+      "date": "2026-12-31",
+      "source_kind": "owner-ruling"
+    },
+    {
       "id": "cpu-full-hold-seconds",
       "value": 420,
       "unit": "s",

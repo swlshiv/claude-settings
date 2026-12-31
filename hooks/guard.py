@@ -2724,7 +2724,7 @@ def judge(payload) -> None:
                 scratchpad_owner_write(payload, tool, tool_input, cwd, record=False)   # an overwrite, `rm` or `mv` of another agent's file is a refusal too: judged before the run refusal
                 refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_OWNER_REASON, owned)
             # Last of the shell denies: a build or test run that no narrower rule refused goes through the compile queue.
-            queue_reason, queue_matched = queue_required_hit(tool, tool_input)
+            queue_reason, queue_matched = queue_required_hit(tool, tool_input, cwd)
             # A brake lifted above covers this refusal of the same rule: a one-act grant is already spent.
             if queue_reason and not brake_lifted:
                 refuse(tool, "deny", "load-brake", queue_reason, queue_matched, continue_on_lift=True)
