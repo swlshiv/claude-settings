@@ -26,7 +26,7 @@ One job step on a run by hand: a full checkout, one runs read, one jobs read per
 
 ## Limits
 
-- Only the newest 100 green hand-started runs are read. An older proof is not seen, and the run goes on in full.
+- Only the newest 100 completed hand-started runs are read. An older proof is not seen, and the run goes on in full.
 - A join that conflicted is not a join: the run goes on in full.
 - A first full run on a join of an unproven head is not skipped, also when the merge queue will run the same suite.
 - A repo gets this only when its workflow calls the action. claude-settings does not: its run by hand holds macOS jobs that the queue does not run.

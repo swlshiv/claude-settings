@@ -1232,6 +1232,13 @@
         ]
       }
     },
+    "full-run-once": {
+      "child": {
+        "none": "no-file",
+        "names": "",
+        "why": "Only a repo with a merge queue and a full run by hand calls it, and no rule asks every child to."
+      }
+    },
     "hidden-starts": {
       "child": {
         "rows": [
