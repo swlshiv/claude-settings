@@ -1,0 +1,1 @@
+- lease-listing-unknown-tail-match: The `unknown (...)` branch of `_LEASE_LISTING` in `tests/lift_line.py` uses `.*` inside its parentheses. So `live step leases: unknown (a) then more text (b)` fully matches, and `lease_listing()` returns True. The comment says text before or after the listing fails the full match. That holds only for the step-lease lines. Seen: 2026-12-31 x1
