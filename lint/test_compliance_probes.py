@@ -2745,6 +2745,110 @@ class HookPaths(unittest.TestCase):
         self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py hookpaths`")
 
 
+class StartHooks(unittest.TestCase):
+    """The start-hooks group: a tracked SessionStart hook of the child that sets up beside `session-setup` needs a
+    decision record that names its script (decision worktree-setup-is-per-repo). A warning group."""
+
+    SHARED = 'if [ -f ~/.claude/bin/session-setup ]; then ~/.claude/bin/session-setup start; fi'
+    RUN = 'bash "$CLAUDE_PROJECT_DIR/tools/start.sh"'
+    PY = 'python3 "$CLAUDE_PROJECT_DIR/tools/start.py"'
+
+    def run_on(self, *commands, files=None, event="SessionStart"):
+        repo = Repo(self)
+        for path, text in (files or {}).items():
+            repo.write(path, text)
+        repo.write(".claude/settings.json", HookPaths.settings({event: commands}))
+        return repo.run("start-hooks")
+
+    def check(self, want_code, want_head, *commands, **kwargs):
+        code, out = self.run_on(*commands, **kwargs)
+        self.assertEqual(code, want_code, out)
+        self.assertTrue(head(out).startswith("start-hooks: " + want_head), out)
+        return out
+
+    def test_a_setup_hook_with_no_record_is_red(self):
+        for command, files in (
+                ("npm ci", None),
+                (self.SHARED + "; pip install -r requirements.txt", None),
+                (self.RUN, {"tools/start.sh": "#!/bin/sh\nnpm ci\n"}),
+                (self.RUN, {"tools/start.sh": "#!/bin/sh\necho port > .launch\n"}),
+                (self.PY, {"tools/start.py": "import subprocess\nsubprocess.run(['npm', 'ci'])\n"}),
+                ('"$CLAUDE_PROJECT_DIR/tools/run-hook.sh" guard.sh',
+                 {"tools/run-hook.sh": "#!/bin/sh\necho\n", "tools/guard.sh": "#!/bin/sh\ngit config core.hooksPath h\n"})):
+            with self.subTest(command=command, files=files):
+                out = self.check(1, "out - 1 ", command, files=files)
+                self.assertIn(": gap - ", out)
+
+    def test_a_record_that_names_the_script_passes(self):
+        files = {"tools/start.sh": "#!/bin/sh\nnpm ci\n",
+                 "docs/decisions/start.md": "`tools/start.sh` installs what the two shared files cannot.\n"}
+        self.check(0, "in shape", self.RUN, files=files)
+
+    def test_a_note_is_no_record(self):
+        files = {"tools/start.sh": "#!/bin/sh\nnpm ci\n", "docs/notes/start.md": "start.sh\n"}
+        self.check(1, "out - ", self.RUN, files=files)
+
+    def test_a_notice_and_the_shared_command_pass(self):
+        for command, files in (
+                (self.SHARED, None),
+                ("echo 'run make -> setup'", None),
+                ("[ -d node_modules ] || echo 'no packages; run npm ci'", None),
+                ("git status --short >&2", None),
+                (self.RUN, {"tools/start.sh": "#!/bin/sh\n# npm ci is not run here\ncat <<'END'\nRun npm ci.\nEND\n"
+                                              "if [ -z \"${X:-}\" ]; then echo unset >&2; fi\nexit 0\n"}),
+                (self.PY, {"tools/start.py": '"""Runs no npm ci."""\nimport sys\nprint("run npm ci")\n'
+                                             "sys.exit(0)\n"})):
+            with self.subTest(command=command, files=files):
+                self.check(0, "in shape", command, files=files)
+
+    def test_another_event_is_not_read(self):
+        self.check(0, "in shape", "npm ci", event="Stop")
+
+    def test_a_script_it_cannot_judge_is_unknown(self):
+        self.check(2, "unknown - ", 'node "$CLAUDE_PROJECT_DIR/tools/start.mjs"', files={"tools/start.mjs": "x()\n"})
+        self.check(2, "unknown - ", 'bash "$CLAUDE_PROJECT_DIR/tools/gone.sh"')
+
+    def test_a_setup_call_behind_a_helper_or_a_path_open_is_red(self):
+        for text in ('import subprocess\n\n\ndef run(*a):\n    subprocess.run(a, check=True)\n\n\nrun("npm", "ci")\n',
+                     'from pathlib import Path\nwith Path(".launch").open("w") as f:\n    print(3000, file=f)\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.PY, files={"tools/start.py": text})
+
+    def test_more_plain_notices_pass(self):
+        for text in ('case "$1" in\n  startup|resume) echo hi ;;\n  *) echo no ;;\nesac\n',
+                     'input=$(cat)\necho "$input" | jq -r .source\n',
+                     "ls\nsed -n 1p notes.txt\n",
+                     "n=2\n(( n > 1 )) && echo many\n[[ b > a ]] && echo after\n",
+                     "git -C sub status\n"):
+            with self.subTest(text=text):
+                self.check(0, "in shape", self.RUN, files={"tools/start.sh": text})
+        read = 'import subprocess\nprint(subprocess.run(["git", "status"], capture_output=True, text=True).stdout)\n'
+        self.check(0, "in shape", self.PY, files={"tools/start.py": read})
+
+    def test_a_write_beside_those_shapes_is_red(self):
+        for text in ('case "$1" in startup) npm ci ;; esac\n', "sed -i s/a/b/ f\n", "git -C sub config a b\n",
+                     "(( 1 > 0 )) && echo x > f\n"):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.RUN, files={"tools/start.sh": text})
+
+    def test_setup_hidden_in_a_test_a_flag_a_subshell_or_an_open_is_red(self):
+        for text in ('[[ -n $(npm ci) ]] && echo ok\n', 'if [[ "$(npm install 2>&1)" == *ERR* ]]; then echo bad; fi\n',
+                     "sed -Ei s/a/b/ f\n", "sed -ni p f\n", 'case "$1" in a) echo a ;; esac\n(make)\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.RUN, files={"tools/start.sh": text})
+        for text in ('import codecs\ncodecs.open("notes", "w")\n', 'import gzip\ngzip.open("log.gz", "wt")\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.PY, files={"tools/start.py": text})
+
+    def test_a_two_part_test_and_a_read_open_pass(self):
+        self.check(0, "in shape", self.RUN, files={"tools/start.sh": "[[ -d a || -d b ]] && echo found\n"})
+        self.check(0, "in shape", self.PY, files={"tools/start.py": 'from pathlib import Path\n'
+                                                  'print(open("a.txt").read(), Path("b").open("r").read())\n'})
+
+    def test_it_is_a_warning_group(self):
+        self.assertIn("start-hooks", load_probes().WARNING_GROUPS)
+
+
 class ReportOnly(unittest.TestCase):
     """`<group> <root> --report-only` prints the group's lines, turns a gap or an unknown into one warning, and exits 0."""
 
