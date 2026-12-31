@@ -52,7 +52,7 @@ Measured with the real models on Dec 24, 2026: main's code let the incident's se
 Known limits:
 
 - The note on a reply comes after the owner has read the reply.
-- A brief or a script reaches the check only when its words match the prefilter (`limits`), so "this is a privacy gap" with no flat claim and no hold word beside it is not judged.
+- A brief or a script reaches the check only when its words match the prefilter (`limits`), so "this is a privacy gap" with no flat claim and no hold word beside it is not judged, nor is "mask the user name in the local log", which has no privacy word.
 - A claim with no privacy word is not judged, such as "I left the repo names out".
 - A message to another session, a session start brief, a pull request text and a saved workflow started by name are not judged.
 - One model answer can be wrong. All four misses above were in a brief or a script, none in a reply.

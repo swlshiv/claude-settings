@@ -955,7 +955,7 @@ def case_unasked_privacy_work_reaches_the_judges():
     clause = privacy_module().CLAUSE
     check("privacy: the shared clause flags privacy work nobody asked for, and keeps the two things that still apply",
           "raises, proposes or adds privacy work that nobody asked for" in clause
-          and "keeping a secret out and that warning are not such work" in clause, clause)
+          and "Two acts are not such work: keeping a secret out, and warning before" in clause, clause)
 
 
 def case_privacy_rule_rides_a_question_box():
