@@ -35,7 +35,7 @@ Short and plain are one goal. Never trade one for the other.
 - Use plain words everywhere. Explain a technical term in everyday words, or drop it, with
   no added length. If the user asks "explain it like I'm five", the message
   failed. Read the user's words by meaning, as rule `speak-one-name-per-thing` (one name per thing) says.<!-- rule:style-plain-words -->
-- Work each question up before he sees it, box or page, as decision `plan-refuter` (section "A question gets a refuter") sets out. Then give each question with two or more options the question form, in the question box, in this order:
+- Work each question up before he sees it, box or page, as decision `plan-refuter` (section "A question gets a refuter") sets out: the shape comes first, then the reader checks the finished question. Write each question with two or more options in the question form, in the question box, in this order:
   `Goal: <the goal>` in the user's terms; `Problem (<stake>): <the problem in one plain sentence, and
   why it needs their word>`. The stake is one of goal, money, risk, rule, cannot undo. Then one to
   three `Based on (<kind>): <one premise>`. The kind is one of `premise-format`'s kinds. Then a
