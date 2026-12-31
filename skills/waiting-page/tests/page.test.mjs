@@ -5428,6 +5428,78 @@ for (const k of KEPT_KINDS) {
   });
 }
 
+// Two cards, a kept pick in its change view with words typed: they are one thing ready to send, on the bar and the rail.
+async function typedOnChange(t, id) {
+  const c = await openChange(t, KEPT_KINDS[0], id); if (!c) return null;
+  await need(c.page.locator(`#add-${c.it.id}`), `the change view of No. ${c.it.n} has no message box`);
+  await c.page.fill(`#add-${c.it.id}`, "Blue would also do.");
+  return c;
+}
+test("reopen: words typed under Change on a kept pick count once on the bar, as ready and not as open", async (t) => {
+  const c = await typedOnChange(t, "kept-bar"); if (!c) return;
+  const bar = flat(await c.page.locator("#barStatus").textContent());
+  assert.match(bar, /1 ready\. 1 stays open\./, `the bar counts the typed reply twice: ${bar}`);
+});
+
+test("reopen: words typed under Change on a kept pick leave it counted as sent once on the rail's track", async (t) => {
+  const c = await typedOnChange(t, "kept-track"); if (!c) return;
+  const widths = await c.page.locator("#rail .ov-prog .track i").evaluateAll((els) => els.map((e) => parseFloat(e.style.width)));
+  assert.equal(await railSent(c.page), "1of2sent", "the kept pick with typed words is no longer counted as sent");
+  assert.deepEqual(widths, [50, 0], `the track adds the kept pick twice: sent and ready widths are ${widths}`);
+});
+
+test("reopen: words typed under Change on a kept pick mark its rail chip ready", async (t) => {
+  const c = await typedOnChange(t, "kept-chip"); if (!c) return;
+  const chip = c.page.locator(`#c-${c.it.id}`);
+  assert.match(await chip.getAttribute("class"), /\bready\b/, `the rail chip of No. ${c.it.n} is not marked ready`);
+  assert.match(await chip.getAttribute("aria-label"), /, ready to send/, `the rail chip of No. ${c.it.n} does not read ready to send`);
+});
+
+// The change view's two Sends: a reply with the same pick, and a different pick with words.
+const CHANGE_SENDS = [
+  { what: "words and the same pick", differ: false, choice: "a" },
+  { what: "a different pick and words", differ: true, choice: "b" },
+];
+async function typedSend(t, w, id, o = {}) {
+  const c = await typedOnChange(t, id); if (!c) return null;
+  if (w.differ) await KEPT_KINDS[0].differ(c.page, c.it);
+  await c.page.evaluate((hold) => { if (hold) window.__hold = { answer: 0 }; else window.__failAnswers = true; }, o.hold === true);
+  if (o.press !== false) await c.page.click(`#b-send-${c.it.id}`);
+  return c;
+}
+for (const w of CHANGE_SENDS) {
+  test(`reopen: a refused Send under Change, ${w.what}, keeps the words, the pick and the record`, async (t) => {
+    const c = await typedSend(t, w, "kept-refused"); if (!c) return;
+    const { page, it, prior } = c;
+    assert.ok(await holds(page, () => /Not (saved|added) \(denied\)/.test(document.getElementById("barStatus").textContent)), `the refused save of No. ${it.n} says nothing`);
+    // A repaint draws the box again from what the page holds.
+    await repaintKept(page, it);
+    assert.equal(await page.inputValue(`#add-${it.id}`), "Blue would also do.", `the refused save of No. ${it.n} lost the words`);
+    assert.equal(await page.isChecked(`#o-${it.id}-${w.choice}`), true, `the refused save of No. ${it.n} lost the pick`);
+    assert.deepEqual((await answers(page))[it.id], prior, `the refused save changed the record of No. ${it.n}`);
+  });
+
+  test(`reopen: a Send under Change, ${w.what}, says nothing is saved while its write is held`, async (t) => {
+    const c = await typedSend(t, w, "kept-held", { hold: true }); if (!c) return;
+    assert.ok(await holds(c.page, () => window.__held === 1), "the write of the answer is not held");
+    const shown = await c.page.evaluate(() => [document.getElementById("barStatus"), document.getElementById("sent")].map((e) => (e ? e.innerText : "")).join(" "));
+    assert.doesNotMatch(shown, /\b(saved|sent)\b/i, `the page says saved before the write landed: ${shown}`);
+    assert.equal(await c.page.locator("button:visible", { hasText: /^Undo/ }).count(), 0, "an Undo shows before the write landed");
+  });
+
+  test(`reopen: Undo of a Send under Change, ${w.what}, brings back the record and the words`, async (t) => {
+    const c = await typedSend(t, w, "kept-undo", { press: false }); if (!c) return;
+    const { page, it, prior } = c;
+    await page.evaluate(() => { window.__failAnswers = false; });
+    await page.click(`#b-send-${it.id}`);
+    const undo = page.locator("button:visible", { hasText: /^Undo/ }).first();
+    await need(undo, `the Send of No. ${it.n} offers no Undo`);
+    await undo.click();
+    assert.ok(await holds(page, ([id, at]) => { const a = window.__answers()[id]; return a.at === at && a.choice === "a" && !(a.messages || []).some((m) => m.text === "Blue would also do."); }, [it.id, prior.at]), `Undo did not bring back the record of No. ${it.n}`);
+    assert.ok(await holds(page, (id) => (document.getElementById("add-" + id) || {}).value === "Blue would also do.", it.id), `Undo did not bring back the words of No. ${it.n}`);
+  });
+}
+
 // Owner, Dec 13 CST: Change on a kept pick opens its options with the pick marked. Send stays off until a different pick. A different pick saves as a
 // follow-up, and the messages he sent stay. Item search (skills/waiting-page/tests) found no case for the kept card's Change.
 test("reopen: Change on a kept pick opens its options with the pick marked, and a different pick saves as a follow-up with its messages kept", async (t) => {
