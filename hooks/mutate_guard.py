@@ -3742,16 +3742,6 @@ MUTATIONS = [
      "            if in_window(sid):",
      "            if True:",
      "audit", "the agent's write outside the window owes no read"),
-    # agent-no-mcp-tools (hooks/guard.py 8c, tests/guard/s43811-agent-no-mcp-tools.py): with the agent-and-MCP test off, an
-    # agent's call to an unlisted MCP tool passes, so the "refused" cases fail. The required name is one of them.
-    ("agent-no-mcp-tools: the agent MCP call is not judged, so an unlisted MCP tool is allowed",
-     'payload.get("agent_id") and tool.startswith("mcp__")', 'False and tool.startswith("mcp__")',
-     "guard", "agent-no-mcp-tools: mcp__computer-use__app_click from a general-purpose agent is refused"),
-    # agent-no-mcp-tools, fail closed (hooks/guard.py mcp_allow_entries): when no settings.json yields an allow list, nothing is
-    # covered. The mutant covers every MCP tool then, so an agent's listed call is allowed; the copy case names that call.
-    ("agent-no-mcp-tools: with no readable allow list every MCP tool is covered, so an agent's listed call is allowed",
-     '    return ()\n\n\ndef mcp_allow_covers', '    return ("mcp__*",)\n\n\ndef mcp_allow_covers',
-     "guard", "agent-no-mcp-tools: mcp__Claude_Browser__navigate from a designer agent is refused when settings.json has no permissions key"),
     # ---- handoff-plan-unread (decision precompact-handoff, item 20): the refusal in guard_handoff.py. Its cases are
     # tests/guard/s43888-handoff-plan-unread.py, run by test_guard.py under GUARD_FAMILY=handoff-plan-unread.
     ("handoff-plan-unread: the refusal is never printed",
@@ -4328,7 +4318,7 @@ GUARD_MODULE_FAMILIES = {
     # those three family sections.
     "hooks/guard_paths.py": ["paths", "diff", "builder-refuse"],
     # hooks/guard_rule9.py holds the rule 9 family moved out of guard.py: the model floor, the lane-start field rules and the
-    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list. The role-model
+    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, whose section holds the MCP allow-list cases. The role-model
     # section's Workflow loop cases reach the script reader too (script_loop_hits), so its loop mutant meets role-model.
     "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools", "role-model"],
     # hooks/guard_agent_spawn.py holds the agent-spawn rules moved out of guard.py: the role model check, the Opus ceiling,

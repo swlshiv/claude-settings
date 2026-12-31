@@ -17,11 +17,9 @@ An agent body must not state the agent's own model in fixed text: a sentence wit
 in it, or a backticked PASS/FAIL/PARTIAL header that names a model. A body whose report header has a model slot
 (`the model` or `<model>`) must also name the line that gives the model: `powered by the model named`. Each failure
 names its file and line as file:line.
-Every agent file withholds the claude-code-remote server: disallowedTools: names the whole server (`mcp__claude-code-remote__*`
-or bare `mcp__claude-code-remote`), or tools: is an allow-list with no entry for it. Only the frontmatter counts, never the
-body or a description. The glob `mcp__*` counts as withholding the server. The seven roles builder, test-author,
-record-writer, reviewer, Explore, Plan and refuter withhold every MCP tool: `mcp__*` in disallowedTools, or a tools:
-allow-list with no MCP name. designer and design-reviewer keep the server withheld and nothing more.
+Every agent file withholds `mcp__ccd_session__*`, `mcp__start-lane__*` and `mcp__remote-devices__computer_*`:
+disallowedTools: covers each (by the pattern, the bare server name, or `mcp__*`), or tools: is an allow-list with no entry
+that reaches one. Only the frontmatter counts, never the body or a description. No other MCP tool must be withheld.
 An agent file's `effort:` must equal the first word of its role's Effort cell in the same record. A cell may hold a word
 and a note after it, as the lane row does. A role with no row is not compared. A file with no effort value fails where its
 row names one, and so does a file whose effort is only a comment, a decoy line or a null. The failure names the file, the
@@ -914,167 +912,18 @@ class PinControls(unittest.TestCase):
                 self.assertTrue(C.scalar(keys.get("model", "")), "agents/%s has no model: pin" % name)
 
 
-REMOTE = "mcp__claude-code-remote"
+# Every agent file withholds the two session servers and the remote desktop's computer tools (decision
+# agent-no-remote-tools, "The opening change"). Every other MCP tool is the guard's to judge.
+CCD = "mcp__ccd_session__*"
+LANE = "mcp__start-lane__*"
+DESKTOP = "mcp__remote-devices__computer_*"
+THREE = (CCD, LANE, DESKTOP)
+REMOTE_ALL = "mcp__claude-code-remote__*"
 
 
 def agent_with(*lines, body="body\n"):
-    """A fixture agents/designer.md: the design pair's real pins and effort, the given lines, then the body. Only the
-    design pair keeps the remote server withheld alone, so every case here is about that withhold."""
+    """A fixture agents/designer.md: the design pair's real pins and effort, the given lines, then the body."""
     return role_with("designer", *lines, body=body)
-
-
-def server_withheld(keys):
-    """True when the agent cannot reach the claude-code-remote server: disallowedTools: names the whole server or every MCP
-    tool (the glob covers the server too), or tools: is an allow-list with no entry for it. It reads the files, not the
-    check, so the real-folder case is red before the check is built."""
-    denied = tokens(keys.get("disallowedTools", ""))
-    if REMOTE in denied or REMOTE + "__*" in denied or MCP_GLOB in denied:
-        return True
-    if "tools" in keys:
-        return not any(item == REMOTE or item.startswith(REMOTE + "__") for item in tokens(keys["tools"]))
-    return False
-
-
-class SessionTools(unittest.TestCase):
-    # Every agent file withholds the claude-code-remote server, since an agent that reaches it can create or message
-    # sessions it was not briefed on. Only the frontmatter counts. The cases go through main(), so a red case fails on
-    # its exit-code assert, not on a missing name.
-    def scope(self, text, absent=(), present=()):
-        """The fixture's frontmatter has the keys the case means, so the verdict reads the key it tests."""
-        keys, _, problem = agent_parts(text)
-        self.assertIsNone(problem, "fixture error: %s" % problem)
-        for key in absent:
-            self.assertNotIn(key, keys, "fixture error: the frontmatter has a %s: key" % key)
-        for key in present:
-            self.assertIn(key, keys, "fixture error: the frontmatter has no %s: key" % key)
-
-    def red(self, text, what):
-        code, out = verdict("agents/fixture.md", text=text)
-        self.assertEqual(code, 1, "%s passes the check: %r" % (what, out))
-        self.assertTrue(names(out, "fixture.md"), "no line names fixture.md for %s: %r" % (what, out))
-
-    def clean(self, text, what):
-        code, out = verdict("agents/fixture.md", text=text)
-        self.assertEqual((code, out), (0, ""), "%s is flagged: %r" % (what, out))
-
-    def test_agent_with_no_tools_or_refuse_key_is_flagged(self):
-        text = agent_with()
-        self.scope(text, absent=("tools", "disallowedTools"))
-        self.red(text, "an agent with no tools: and no disallowedTools: key")
-
-    def test_refuse_list_without_the_server_is_flagged(self):
-        self.red(agent_with("disallowedTools: Edit, Write, NotebookEdit"), "a deny list with no remote entry")
-
-    def test_empty_refuse_list_is_flagged(self):
-        self.red(agent_with("disallowedTools:"), "an empty disallowedTools: that withholds nothing")
-
-    def test_refuse_of_one_remote_tool_is_flagged(self):
-        # The server is withheld whole. A deny of one remote tool leaves the other remote tools reachable.
-        self.red(agent_with("disallowedTools: Edit, Write, mcp__claude-code-remote__create_session"),
-                 "a deny of one remote tool, not the server")
-
-    def test_refuse_of_another_server_is_flagged(self):
-        self.red(agent_with("disallowedTools: Edit, Write, mcp__claude-code-remoteX__*"),
-                 "a deny of another server, named by a prefix")
-
-    def test_allow_list_naming_a_remote_tool_is_flagged(self):
-        self.red(agent_with("tools: Bash, Read, mcp__claude-code-remote__create_session"),
-                 "a tools: allow-list that names a remote tool")
-
-    def test_allow_list_in_yaml_form_naming_a_remote_tool_is_flagged(self):
-        self.red(agent_with("tools: [Bash, Read, mcp__claude-code-remote__create_session]"),
-                 "a YAML-list tools: that names a remote tool")
-
-    def test_allow_list_naming_the_whole_server_is_flagged(self):
-        self.red(agent_with("tools: mcp__claude-code-remote__*"), "a tools: allow-list that names the whole server")
-
-    def test_allow_list_naming_the_bare_server_is_flagged(self):
-        self.red(agent_with("tools: Bash, mcp__claude-code-remote"), "a tools: allow-list that names the bare server")
-
-    def test_refuse_only_in_the_body_is_flagged(self):
-        text = agent_with(body="disallowedTools: mcp__claude-code-remote__*\n")
-        self.scope(text, absent=("tools", "disallowedTools"))
-        self.red(text, "a deny written in the body, not the frontmatter")
-
-    def test_refuse_only_in_the_description_is_flagged(self):
-        text = agent_with('description: "Withheld with disallowedTools: mcp__claude-code-remote__* in its file."')
-        self.scope(text, absent=("tools", "disallowedTools"), present=("description",))
-        self.red(text, "a deny written in the description, not as a frontmatter key")
-
-    def test_refuse_written_as_an_indented_block_line_is_flagged(self):
-        text = agent_with("description: |", "  disallowedTools: mcp__claude-code-remote__*")
-        self.scope(text, absent=("tools", "disallowedTools"))
-        self.red(text, "a deny indented under a block scalar, so it is not a key")
-
-    def test_lone_quote_in_another_key_does_not_hide_a_remote_tool(self):
-        text = agent_with("description: Don't use // or # here.",
-                          "tools: Bash, mcp__claude-code-remote__create_session")
-        self.scope(text, absent=("disallowedTools",), present=("tools",))
-        self.red(text, "a remote tool after a description with a lone quote and comment openers")
-
-    def test_refuse_of_the_whole_server_passes(self):
-        self.clean(agent_with("disallowedTools: Edit, Write, NotebookEdit, mcp__claude-code-remote__*"),
-                   "a deny that names the whole server")
-
-    def test_refuse_of_the_bare_server_passes(self):
-        self.clean(agent_with("disallowedTools: Edit, Write, mcp__claude-code-remote"),
-                   "a deny that names the bare server")
-
-    def test_yaml_list_refuse_passes(self):
-        self.clean(agent_with("disallowedTools: [Edit, mcp__claude-code-remote__*]"), "a YAML-list deny of the server")
-
-    def test_refuse_with_a_trailing_comment_passes(self):
-        self.clean(agent_with("disallowedTools: Edit, Write, mcp__claude-code-remote__*  # the server is never needed"),
-                   "a deny of the server with a trailing comment")
-
-    def test_full_size_refuse_list_passes(self):
-        refuse = ", ".join(["Edit", "Write", "NotebookEdit", "Bash", "Read", "Glob", "Grep", "WebFetch", "WebSearch",
-                         "Task", "TodoWrite", "mcp__claude-code-remote__*"])
-        self.clean(agent_with("disallowedTools: %s" % refuse), "a full-size deny list that ends in the server")
-
-    def test_allow_list_without_a_remote_entry_passes(self):
-        self.clean(agent_with("tools: Bash, Read, WebFetch, WebSearch, TaskStop"),
-                   "a tools: allow-list with no remote entry")
-
-    def test_allow_list_naming_another_server_passes(self):
-        self.clean(agent_with("tools: Bash, Read, mcp__claude-code-remoteX__ping"),
-                   "a tools: allow-list that names another server")
-
-    def test_lone_quote_in_another_key_does_not_hide_a_refuse(self):
-        self.clean(agent_with("description: Don't use // or # here.", "disallowedTools: Edit, mcp__claude-code-remote__*"),
-                   "a deny after a description with a lone quote and comment openers")
-
-
-class SessionToolsRepo(unittest.TestCase):
-    def test_main_with_no_args_passes_on_the_real_repo(self):
-        # A control: it passes on the old code, where the check is not built yet. It guards the real agent files once it is.
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = C.main([])
-        self.assertEqual((code, out.getvalue()), (0, ""), "main() with no args flags the real repo: %r" % out.getvalue())
-
-    def test_every_real_agent_file_withholds_the_remote_server(self):
-        folder = os.path.join(ROOT, "agents")
-        files = sorted(name for name in os.listdir(folder) if name.endswith(".md"))
-        self.assertTrue(files, "agents/ holds no agent file to read")
-        for name in files:
-            with self.subTest(agent=name):
-                with open(os.path.join(folder, name), encoding="utf-8-sig") as handle:
-                    keys, _, problem = agent_parts(handle.read())
-                self.assertIsNone(problem, "%s: %s" % (name, problem))
-                field = unread_list(keys)
-                self.assertIsNone(field, "%s: the %s list sits below its key, which this check does not read" % (name, field))
-                self.assertTrue(server_withheld(keys),
-                                "agents/%s can reach the claude-code-remote server: disallowedTools: names no remote "
-                                "entry, and it has no tools: allow-list" % name)
-
-
-# Every role but the design pair withholds every MCP tool, so an agent never answers a permission prompt for an MCP call
-# (rule agent-no-mcp-tools in hooks/guard.py). The MCP glob also withholds the remote server. Each fixture is written as
-# its real file is (the row's model pin and effort, the name as the file names it), so only the MCP fault can fail it.
-MCP_ROLES = ("builder", "test-author", "record-writer", "reviewer", "Explore", "Plan", "refuter")
-DESIGN_ROLES = ("designer", "design-reviewer")
-MCP_GLOB = "mcp__*"
 
 
 def role_with(role, *lines, body="body\n"):
@@ -1087,90 +936,127 @@ def role_verdict(role, *lines):
     return verdict("agents/%s.md" % role.lower(), text=role_with(role, *lines))
 
 
-def withholds_every_mcp(keys):
-    """True when the agent reaches no MCP tool: disallowedTools holds the MCP glob, or tools: is an allow-list with no MCP
-    name. It reads the files, not the check, so the real-folder case is red before the check is built."""
-    if MCP_GLOB in tokens(keys.get("disallowedTools", "")):
-        return True
-    if "tools" in keys:
-        return not any(item.startswith("mcp__") for item in tokens(keys["tools"]))
-    return False
+def refuse(*entries):
+    return "disallowedTools: %s" % ", ".join(entries)
 
 
-class McpTools(unittest.TestCase):
-    def test_every_mcp_glob_withholds_the_remote_server_too(self):
-        # Today's check reads the server's own name, so it refuses the glob form. The glob names every MCP tool, the server too.
-        for role in MCP_ROLES:
+WITHHELD = refuse("Edit", "Write", *THREE)
+# A keep role and a role that held no MCP tool before the opening.
+LINT_ROLES = ("designer", "reviewer")
+
+
+class SessionTools(unittest.TestCase):
+    # Only the frontmatter counts. The cases go through main(), so a red case fails on its exit-code assert, not on a
+    # missing name. A flag case keeps the whole remote server withheld too, which the check before the opening accepted
+    # from a design agent, so its red names the missing entry.
+    def scope(self, text, absent=(), present=()):
+        """The fixture's frontmatter has the keys the case means, so the verdict reads the key it tests."""
+        keys, _, problem = agent_parts(text)
+        self.assertIsNone(problem, "fixture error: %s" % problem)
+        for key in absent:
+            self.assertNotIn(key, keys, "fixture error: the frontmatter has a %s: key" % key)
+        for key in present:
+            self.assertIn(key, keys, "fixture error: the frontmatter has no %s: key" % key)
+
+    def red(self, text, what, role="designer"):
+        code, out = verdict("agents/%s.md" % role, text=text)
+        self.assertEqual(code, 1, "%s passes the check: %r" % (what, out))
+        self.assertTrue(names(out, "%s.md" % role), "no line names %s.md for %s: %r" % (role, what, out))
+
+    def clean(self, text, what, role="designer"):
+        code, out = verdict("agents/%s.md" % role, text=text)
+        self.assertEqual((code, out), (0, ""), "%s is flagged: %r" % (what, out))
+
+    def test_every_role_that_withholds_the_three_passes(self):
+        for role in ("builder", "test-author", "record-writer", "reviewer", "Explore", "Plan", "refuter", "designer",
+                     "design-reviewer"):
             with self.subTest(role=role):
-                code, out = role_verdict(role, "disallowedTools: Edit, Write, NotebookEdit, %s" % MCP_GLOB)
-                self.assertEqual((code, out), (0, ""), "%s with the MCP glob is flagged: %r" % (role, out))
+                self.clean(role_with(role, WITHHELD), "%s withholding the three" % role, role.lower())
 
-    def test_a_role_that_withholds_only_the_remote_server_is_flagged(self):
-        for role in MCP_ROLES:
-            with self.subTest(role=role):
-                code, out = role_verdict(role, "disallowedTools: Edit, Write, NotebookEdit, %s__*" % REMOTE)
-                self.assertEqual(code, 1, "%s withholds only the remote server and passes the check: %r" % (role, out))
-                self.assertTrue(names(out, "%s.md" % role.lower()), "no line names %s.md: %r" % (role.lower(), out))
+    def test_leaving_out_any_one_of_the_three_is_flagged(self):
+        for role in LINT_ROLES:
+            for left_out in THREE:
+                with self.subTest(role=role, left_out=left_out):
+                    kept = [entry for entry in THREE if entry != left_out]
+                    self.red(role_with(role, refuse(REMOTE_ALL, *kept)), "a list without %s" % left_out, role)
 
-    def test_designer_and_design_reviewer_with_only_the_remote_withheld_pass(self):
-        for role in DESIGN_ROLES:
-            with self.subTest(role=role):
-                self.assertEqual(role_verdict(role, "disallowedTools: %s__*" % REMOTE), (0, ""),
-                                 "%s with only the remote server withheld is flagged" % role)
+    def test_agent_with_no_tools_or_refuse_key_is_flagged(self):
+        text = agent_with()
+        self.scope(text, absent=("tools", "disallowedTools"))
+        self.red(text, "an agent with no tools: and no disallowedTools: key")
 
-    def test_allow_list_with_no_mcp_name_passes(self):
-        self.assertEqual(role_verdict("reviewer", "tools: Read, Grep, Glob"), (0, ""),
-                         "a tools: allow-list with no MCP name is flagged")
+    def test_empty_refuse_list_is_flagged(self):
+        self.red(agent_with("disallowedTools:"), "an empty disallowedTools: that withholds nothing")
 
-    def test_allow_list_naming_an_mcp_tool_is_flagged(self):
-        code, out = role_verdict("reviewer", "tools: Read, Grep, mcp__Claude_Browser__navigate")
-        self.assertEqual(code, 1, "a tools: allow-list that names an MCP tool passes the check: %r" % out)
-        self.assertTrue(names(out, "reviewer.md"), "no line names reviewer.md: %r" % out)
+    def test_refuse_of_one_session_tool_is_flagged(self):
+        self.red(agent_with(refuse(REMOTE_ALL, "mcp__ccd_session__start_session", LANE, DESKTOP)),
+                 "a deny of one session tool, not the server")
 
-    def test_full_size_refuse_list_ending_in_the_mcp_glob_passes(self):
-        refuse = ", ".join(["Edit", "Write", "NotebookEdit", "Bash", "Read", "Glob", "Grep", "WebFetch", "WebSearch",
-                            "Task", "TodoWrite", MCP_GLOB])
-        self.assertEqual(role_verdict("builder", "disallowedTools: %s" % refuse), (0, ""),
-                         "a full-size deny list that ends in the MCP glob is flagged")
+    def test_refuse_of_a_lookalike_server_is_flagged(self):
+        self.red(agent_with(refuse(REMOTE_ALL, "mcp__ccd_session_mgmt__*", LANE, DESKTOP)),
+                 "a deny of another server, whose name starts the same")
 
-    def test_every_real_agent_file_except_the_keep_roles_withholds_every_mcp_tool(self):
-        # The keep roles come from the lint's MCP_KEEPING_ROLES, never a copy. Scope first: each keep role has an agent file,
-        # so a misspelt role cannot exempt nothing and pass.
-        folder = os.path.join(ROOT, "agents")
-        files = sorted(name for name in os.listdir(folder) if name.endswith(".md"))
-        self.assertTrue(files, "agents/ holds no agent file to read")
-        kept = sorted(name[:-len(".md")] for name in files if name[:-len(".md")] in C.MCP_KEEPING_ROLES)
-        self.assertEqual(kept, sorted(C.MCP_KEEPING_ROLES), "a keep role in MCP_KEEPING_ROLES has no agent file in agents/")
-        for name in files:
-            if name[:-len(".md")] in C.MCP_KEEPING_ROLES:
-                continue
-            with self.subTest(agent=name):
-                with open(os.path.join(folder, name), encoding="utf-8-sig") as handle:
-                    keys, _, problem = agent_parts(handle.read())
-                self.assertIsNone(problem, "%s: %s" % (name, problem))
-                self.assertTrue(withholds_every_mcp(keys),
-                                "agents/%s reaches an MCP tool: disallowedTools has no %s and it has no tools: allow-list "
-                                "with no MCP name" % (name, MCP_GLOB))
+    def test_allow_list_naming_a_withheld_tool_is_flagged(self):
+        for entry in ("mcp__ccd_session__spawn_task", "mcp__start-lane__start_lane",
+                      "mcp__remote-devices__computer_batch", CCD, "mcp__ccd_session"):
+            with self.subTest(entry=entry):
+                self.red(agent_with("tools: Bash, Read, %s" % entry), "a tools: allow-list that names %s" % entry)
 
-    def test_each_keep_role_real_file_passes_the_lint_and_is_flagged_without_the_remote_server(self):
-        # The keep roles keep the browser pane, so the lint asks each one for the remote server withheld, and no more. Each
-        # real file passes main(). The same file with that one entry taken out is flagged, so a lint that passed every keep
-        # role would fail here.
-        folder = os.path.join(ROOT, "agents")
-        entry = "%s__*, " % REMOTE
-        for role in sorted(C.MCP_KEEPING_ROLES):
-            with self.subTest(role=role):
-                path = os.path.join(folder, "%s.md" % role)
-                with open(path, encoding="utf-8-sig") as handle:
-                    text = handle.read()
-                self.assertIn(entry, text, "fixture error: agents/%s.md does not list %s first" % (role, entry))
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out):
-                    code = C.main([path])
-                self.assertEqual((code, out.getvalue()), (0, ""), "agents/%s.md is flagged by the lint: %r" % (role, out.getvalue()))
-                code, out = verdict("agents/%s.md" % role, text=text.replace(entry, "", 1))
-                self.assertEqual(code, 1, "agents/%s.md with no remote server withheld passes the lint: %r" % (role, out))
-                self.assertTrue(names(out, "%s.md" % role), "no line names %s.md: %r" % (role, out))
+    def test_allow_list_in_yaml_form_naming_a_withheld_tool_is_flagged(self):
+        self.red(agent_with("tools: [Bash, Read, mcp__ccd_session__spawn_task]"), "a YAML-list tools: that names one")
+
+    def test_refuse_only_in_the_body_is_flagged(self):
+        text = agent_with(body=WITHHELD + "\n")
+        self.scope(text, absent=("tools", "disallowedTools"))
+        self.red(text, "a deny written in the body, not the frontmatter")
+
+    def test_refuse_only_in_the_description_is_flagged(self):
+        text = agent_with('description: "Withheld with %s in its file."' % WITHHELD)
+        self.scope(text, absent=("tools", "disallowedTools"), present=("description",))
+        self.red(text, "a deny written in the description, not as a frontmatter key")
+
+    def test_refuse_written_as_an_indented_block_line_is_flagged(self):
+        text = agent_with("description: |", "  " + WITHHELD)
+        self.scope(text, absent=("tools", "disallowedTools"))
+        self.red(text, "a deny indented under a block scalar, so it is not a key")
+
+    def test_lone_quote_in_another_key_does_not_hide_a_withheld_tool(self):
+        text = agent_with("description: Don't use // or # here.", "tools: Bash, mcp__ccd_session__spawn_task")
+        self.scope(text, absent=("disallowedTools",), present=("tools",))
+        self.red(text, "a session tool after a description with a lone quote and comment openers")
+
+    def test_refuse_of_the_bare_servers_passes(self):
+        self.clean(agent_with(refuse("mcp__ccd_session", "mcp__start-lane", DESKTOP)), "a deny that names the bare servers")
+
+    def test_refuse_of_every_mcp_tool_passes(self):
+        self.clean(agent_with(refuse("Edit", "mcp__*")), "a deny of every MCP tool, which covers the three")
+
+    def test_yaml_list_refuse_passes(self):
+        self.clean(agent_with("disallowedTools: [Edit, %s]" % ", ".join(THREE)), "a YAML-list deny of the three")
+
+    def test_refuse_with_a_trailing_comment_passes(self):
+        self.clean(agent_with(WITHHELD + "  # never needed"), "a deny of the three with a trailing comment")
+
+    def test_allow_list_without_a_withheld_entry_passes(self):
+        self.clean(agent_with("tools: Bash, Read, WebFetch, WebSearch, TaskStop"),
+                   "a tools: allow-list with no MCP entry")
+
+    def test_allow_list_naming_an_open_mcp_tool_passes(self):
+        self.clean(role_with("reviewer", "tools: Read, mcp__Claude_Browser__navigate, mcp__ccd_session_mgmt__list_sessions"),
+                   "a tools: allow-list that names MCP tools outside the three", "reviewer")
+
+    def test_lone_quote_in_another_key_does_not_hide_a_refuse(self):
+        self.clean(agent_with("description: Don't use // or # here.", WITHHELD),
+                   "a deny after a description with a lone quote and comment openers")
+
+
+class SessionToolsRepo(unittest.TestCase):
+    def test_main_with_no_args_passes_on_the_real_repo(self):
+        # A control: it guards the real agent files. lint/test_settings_matcher.py pins what each one withholds.
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = C.main([])
+        self.assertEqual((code, out.getvalue()), (0, ""), "main() with no args flags the real repo: %r" % out.getvalue())
 
 
 # THE JUDGE CALLS (decision agent-model-cap): one table holds each judge's model and effort, and no call types them.
