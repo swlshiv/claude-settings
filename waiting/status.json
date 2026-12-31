@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T07:23:15+00:00",
+    "builtAt": "2026-12-31T07:32:02+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -836,12 +836,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "d376fa52aa"
+        "read": "00549edfcf"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "593e2d2fe8"
+        "read": "9fe13c1dbf"
       },
       {
         "home": null,
@@ -871,7 +871,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "d376fa52aa"
+        "read": "00549edfcf"
       },
       {
         "home": null,
@@ -892,7 +892,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "0ff7ec493755cadafe2465bba0c59ddafaf619a9"
+    "stepsTree": "37c00f555ff8784a0d5686d841ed542418cc781e"
   },
   "meta": {
     "advisor": {
@@ -9046,6 +9046,21 @@
       "updatedAt": "2026-11-15T23:19:04-06:00",
       "why": "A git read that times out or fails left the conflict-markers check silent, so a commit with markers could pass unread."
     },
+    "code-check-knows-excel-macros": {
+      "ask": "Relayed: ask claude-settings triage for the file-type inclusions.",
+      "blockedBy": [],
+      "id": "code-check-knows-excel-macros",
+      "lane": "session_01CTP6d5DCC4bQTQZYGhiuVE",
+      "note": "Go: his 16:52 CST Dec 30 ruling (card 1458, plumbing gaps need no ask). Refuter pass 01:28. .bas .cls .frm get a language row, .frx not_code.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "mail 08ee1236d6f9, job-cost-reporting session, 01:23 CST Dec 31; owner's pick on its page (item 18, 01:22 CST), relayed",
+      "status": "doing",
+      "title": "The shared code check knows Excel macro file types",
+      "updatedAt": "2026-12-31T01:31:00-06:00",
+      "why": "A repo with Excel macro files must exclude their folder to add the shared code check."
+    },
     "code-check-mjs-ts-graph": {
       "lane": "",
       "note": "Nov 6 14:50 CST (triage audit): status to doing; open PR #1325.\nCoordinator 12:39 CST: extend claude-settings actions/code-check mjs-imports for three gaps: tsx roots, bare packages, and .ts graph depth. The coordinator starts the lane. Step qmax-load-files-dedupe waits on it. Triage sweep 03:45 CST Nov 10: stays doing; no lane session named, open PR #1325. Back to ready 07:22 CST Nov 12 (coordinator yes 07:21 CST): no live lane (was open PR #1325).",
@@ -9520,6 +9535,21 @@
       "title": "Re-run compliance probes on q_max and mailaudit main; send triage the r1 lanes still open",
       "updatedAt": "2026-12-30T17:37:05-06:00",
       "why": "Re-run compliance probes on q_max and mailaudit main; send triage the r1 lanes still open"
+    },
+    "compliance-sees-own-session-hooks": {
+      "ask": "Relayed: tell claude-settings triage about this gap. The sender says the owner called it a devastating fault.",
+      "blockedBy": [],
+      "id": "compliance-sees-own-session-hooks",
+      "lane": "session_01CTP6d4WYCcuTGJ4sTJp7ht",
+      "note": "Go: his 16:52 CST Dec 30 ruling (card 1458). Refuter pass 01:28: SessionStart probe as a warning, setup hooks only, plus arrives.md; measure a shared-guard-name probe first; tell him the hand row local-rule-checks should have caught it.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "mail e696625a1534, job-cost-reporting session, 01:23 CST Dec 31; owner's pick on its page (item 24, 01:22 CST), relayed",
+      "status": "doing",
+      "title": "The compliance check flags a repo's own session hook and copied guards",
+      "updatedAt": "2026-12-31T01:31:00-06:00",
+      "why": "A hand-built SessionStart hook beside session-setup, and a hook that redoes shared guards, passed /compliance-check."
     },
     "concept-index-lint": {
       "blockedBy": [],
@@ -20156,14 +20186,14 @@
     "mail-answer-before-stop": {
       "blockedBy": [],
       "id": "mail-answer-before-stop",
-      "note": "Card 1484: yes, 23:00 CST Dec 30. Lane session_01CTP6d3Jd4i6zuqDeidPMJj builds it after PR 6160.",
+      "note": "Card 1484: yes, 23:00 CST Dec 30. Lane session_01CTP6d3Jd4i6zuqDeidPMJj builds it after PR 6160. Done check green on main: #6163.",
       "owner": "triage",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "lane inform-tell-back and a refuter, 2026-12-30",
-      "status": "doing",
+      "status": "done",
       "title": "A session answers a mail request before it ends its turn (card 1484)",
-      "updatedAt": "2026-12-30T23:00:30-06:00",
+      "updatedAt": "2026-12-31T01:25:00-06:00",
       "why": "A taken mail owes nothing today; the sender of 560afb884dec was not told the outcome until asked."
     },
     "mail-check-races-read-unknown": {
@@ -23611,14 +23641,14 @@
     "no-repeat-full-run": {
       "blockedBy": [],
       "id": "no-repeat-full-run",
-      "note": "Lane no-repeat-full-run builds it.",
+      "note": "Lane no-repeat-full-run builds it. Done check green on main: #6175.",
       "owner": "triage",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "owner via the banchi lead, 2026-12-30 23:30 and 23:34 CST; mail 28c24c0727d1",
-      "status": "doing",
+      "status": "done",
       "title": "No full CI run is started again on work that has a green one",
-      "updatedAt": "2026-12-30T23:46:00-06:00",
+      "updatedAt": "2026-12-31T01:25:00-06:00",
       "why": "A banchi landing script made 21 extra full runs in 48 hours, all green."
     },
     "no-self-written-notification": {
@@ -42740,14 +42770,15 @@
       "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
       "blockedBy": [],
       "id": "trial-warn-two-refuse",
-      "note": "Waits on his card. If he ticks long names, build the added-names form only (lint/check_record_slugs.py added() and too_long()), never a plain removal of --report-only: degen holds one old long name. Hook paths need --report-only removed. Update docs/decisions/child-cites-not-copies.md; long names also close debt child-long-slugs.",
+      "lane": "session_01CTP6d4Fv7vSwGQu1GJRmf7",
+      "note": "Card 1493 ruled a+b (own-long-names-and-hook-paths-refuse, 01:29 CST Dec 31): refuse added long names and relative hook paths; also shorten old long names when touched and on a compliance check run, re-pointing their cites. Never a plain removal of --report-only: degen holds one old long name. Update docs/decisions/child-cites-not-copies.md; long names close debt child-long-slugs.",
       "owner": "triage",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "Mac session mail 464ef3a892ab, 01:18 CST Dec 31; refuter pass 01:20",
-      "status": "todo",
+      "status": "doing",
       "title": "Verdict on refusing long record names and relative hook paths",
-      "updatedAt": "2026-12-31T01:22:00-06:00",
+      "updatedAt": "2026-12-31T01:31:00-06:00",
       "why": "Two warning-only child checks have run their trial and nobody asked for a verdict."
     },
     "trust-card-guard": {
@@ -43003,14 +43034,14 @@
     "untaken-mail-sender-told": {
       "blockedBy": [],
       "id": "untaken-mail-sender-told",
-      "note": "Owner go, 23:07 CST Dec 30 on card 1484: \"yes that should be built right after by the sesison that builds the first part that's just as important (or in one fell swoop if better)\". Lane session_01CTP6d3Jd4i6zuqDeidPMJj builds it.",
+      "note": "Owner go, 23:07 CST Dec 30 on card 1484: \"yes that should be built right after by the sesison that builds the first part that's just as important (or in one fell swoop if better)\". Lane session_01CTP6d3Jd4i6zuqDeidPMJj builds it. Done check green on main: #6167.",
       "owner": "triage",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
       "source": "owner asked on card 1484, 23:02 CST Dec 30",
-      "status": "doing",
+      "status": "done",
       "title": "Tell the sender when their mail request stays untaken",
-      "updatedAt": "2026-12-30T23:08:00-06:00",
+      "updatedAt": "2026-12-31T01:25:00-06:00",
       "why": "The check of card 1484 sees only taken mail. A refuter counted 50 mails open and untaken (22 requests), some since Nov 12."
     },
     "until-past-date-means-recheck": {

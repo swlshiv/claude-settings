@@ -1408,64 +1408,10 @@
       "status": "open",
       "title": "Start tagging why recently closed pull requests closed?",
       "why": "You asked for this, and the first set shows the cost before more is spent."
-    },
-    "two-warn-checks-may-refuse": {
-      "added": "2026-12-31T01:22:00-06:00",
-      "alone": true,
-      "context": "Goal: checks block a merge only when they are right.\nProblem (rule): both only warn today, and you said you decide after seeing trial numbers.\nBased on (ruling): your Dec 27 words, \"New compliance checks start as warnings; bring me the trial numbers before one refuses a merge.\"\nBased on (measured): on Dec 31, degen holds one record name over 32 characters, and ios-adblock, home, degen and mailaudit have no relative hook path.\nDeparts from: main only warns in those repos \u2014 each one you tick refuses the merge.\nWaiting on: nothing stopped; the compliance session builds what you tick.\nA relative hook path: a hook that names its script from the current folder, so it fails when a session stands elsewhere.\nBanchi had 10 such hooks on Dec 22; they are fixed now.\nTo keep both as warnings, press None of these and type a word.",
-      "home": "step trial-warn-two-refuse",
-      "kind": "decision",
-      "multi": true,
-      "n": 1493,
-      "options": [
-        {
-          "gain": "A hook that would silently fail never lands.",
-          "how": "A new hook that names its script by a relative path blocks the merge.",
-          "id": "hookpath",
-          "key": "a",
-          "label": "Relative hook paths",
-          "lose": "A wrong call by the check would hold a merge until the check is fixed.",
-          "source": "unmeasured: checked today's four repos; no hit to rate"
-        },
-        {
-          "gain": "No new cut-off names, as this repo and banchi already do.",
-          "how": "A change that adds a record name over 32 characters is blocked; old names stay.",
-          "id": "longname",
-          "key": "b",
-          "label": "New long record names",
-          "lose": "A wrong call by the check would hold a merge until the check is fixed.",
-          "source": "unmeasured: checked this repo's script exists; its refusal count was not read"
-        }
-      ],
-      "rank": 9,
-      "rankAt": "2026-12-31T01:22:00-06:00",
-      "rankWhy": "Two overdue trial verdicts that only your word can close.",
-      "recommended": [
-        "a",
-        "b"
-      ],
-      "ref": "the compliance checks for long record names and relative hook paths",
-      "repo": "swlshiv/claude-settings",
-      "short": "two warnings block?",
-      "shown": [
-        {
-          "id": "hookpath",
-          "key": "a",
-          "label": "Relative hook paths"
-        },
-        {
-          "id": "longname",
-          "key": "b",
-          "label": "New long record names"
-        }
-      ],
-      "status": "open",
-      "title": "Which of these two checks may now block a merge in your other repos?",
-      "why": "Both are exact tests with a plain fix, and neither touches work already there."
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T05:51:01.504Z",
+    "lastSend": "2026-12-31T07:29:46Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {

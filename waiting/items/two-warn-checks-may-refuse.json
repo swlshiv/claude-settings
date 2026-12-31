@@ -1,9 +1,18 @@
 {
   "added": "2026-12-31T01:22:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T07:30:00Z",
   "context": "Goal: checks block a merge only when they are right.\nProblem (rule): both only warn today, and you said you decide after seeing trial numbers.\nBased on (ruling): your Dec 27 words, \"New compliance checks start as warnings; bring me the trial numbers before one refuses a merge.\"\nBased on (measured): on Dec 31, degen holds one record name over 32 characters, and ios-adblock, home, degen and mailaudit have no relative hook path.\nDeparts from: main only warns in those repos \u2014 each one you tick refuses the merge.\nWaiting on: nothing stopped; the compliance session builds what you tick.\nA relative hook path: a hook that names its script from the current folder, so it fails when a session stands elsewhere.\nBanchi had 10 such hooks on Dec 22; they are fixed now.\nTo keep both as warnings, press None of these and type a word.",
   "home": "step trial-warn-two-refuse",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-31T07:29:46Z",
+    "choice": [
+      "a",
+      "b"
+    ],
+    "note": "id prefer old ones are also corrected as they're touched upon and/or especially during. aocmpliance check run id imagine they'd get shrinked on the spot as part of full compliance?"
+  },
   "multi": true,
   "n": 1493,
   "options": [
@@ -48,7 +57,7 @@
       "label": "New long record names"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which of these two checks may now block a merge in your other repos?",
   "why": "Both are exact tests with a plain fix, and neither touches work already there."
 }
