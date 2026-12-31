@@ -1437,6 +1437,12 @@ class FirstPromptFill(unittest.TestCase):
         self.assertIn("lease take coordinator", text, "the cut lost the role line")
         self.assertIn("~/.claude/bin/brief %s --role lane" % inject_cases.STEP_SLUG, text,
                       "the cut text does not say which command prints the rest")
+        self.assertTrue(any("~/.claude/bin/brief " in line for line in inject_cases.outside_fences(text)),
+                        "the command line sits inside the quoted block, so it reads as quoted data")
+        # The named command prints none of these notes, so a cut must not drop them.
+        self.assertRegex(text, inject_cases.NO_PUSH, "the cut lost the push note")
+        self.assertIn("No fences line", text, "the cut lost the fences note")
+        self.assertIn("No check line", text, "the cut lost the check note")
 
     def test_a_started_lane_is_never_told_to_push_nothing(self):
         case, transcript = fill_session(FILL_TYPED)
