@@ -1,0 +1,13 @@
+{
+ "id": "fix-check-after-pass-refused-early",
+ "title": "Say \"new pull request\" at the failed fix check, not at the late log post",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "On swlshiv/home#923 a fix verifier failed after round 2 had passed (a6076c28), so a new pull request was owed (decision pr-review-record). The lane ran six more fix checks before the log post showed it.",
+ "source": "lane child-repo-pass, mail dd911815d2e0, 2026-12-30 22:45 CST",
+ "note": "Records were not yet posted, so nothing refused the spawn or the push.",
+ "updatedAt": "2026-12-30T22:46:00-06:00"
+}
