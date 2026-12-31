@@ -1,0 +1,13 @@
+{
+  "id": "home-rules-in-kit-2",
+  "title": "Move Home's reconnect and sheet rules into the Swift package",
+  "status": "todo",
+  "repo": "swlshiv/home",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "Second slice of the pure rules; home#928 was the first.",
+  "source": "Lane session_01CTP6d6HqXP3KEaBancuFnt, 06:43 CST Dec 31",
+  "note": "PR home#934, branch lane/home-rules-in-kit-2.",
+  "updatedAt": "2026-12-31T12:44:19+00:00"
+}
