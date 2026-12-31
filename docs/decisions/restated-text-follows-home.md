@@ -60,7 +60,7 @@ Not reached:
 
 No judge and no grade was added for prose. The two fixed pointers gloss the rule in fewer words and name its id. A test holds the id on the time line.
 
-The live sentence has one reader, `home_sentence` in `hooks/guard_pointer.py`. Cost: a writing line reads `CLAUDE.md` and starts no process (`hooks/test_agent_brief.py` pins the read of `CLAUDE.md`). An agent start adds that read to the read for its principle line. Each judge attempt adds it, so a key failover reads again. A prompt turn adds no file read.
+The live sentence has one reader, `home_sentence` in `hooks/guard_pointer.py`. Cost: a writing line reads `CLAUDE.md` and starts no process (`hooks/test_agent_brief.py` pins the read of `CLAUDE.md`). An agent start adds that read to the read for its principle line. Each judge attempt adds it, so a key failover reads again. A prompt turn adds no file read. Unchecked: no model call has shown that a judge receives the sentence through `--append-system-prompt` under `--safe-mode`. It has not run on Windows.
 
 ## The five habits and their anchors
 
