@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-30T20:23:27-06:00",
+  "id": "workflow-model-ask-runs-sonnet",
+  "title": "A Plan or refuter asked for on Opus says what really ran",
+  "why": "Skill and style text may name a model that the hook does not run.",
+  "source": "q_max session mail dae1ce4480dd, Dec 30",
+  "note": "Workflow agent() calls naming model opus for Plan and refuter ran claude-sonnet-5-5 (run wf_03d47da4-924, unchecked by triage). Read the spawn hook against decision agent-model-cap and make the text match what runs."
+}
