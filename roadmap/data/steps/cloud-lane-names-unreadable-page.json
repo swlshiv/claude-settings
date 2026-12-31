@@ -1,0 +1,13 @@
+{
+ "id": "cloud-lane-names-unreadable-page",
+ "title": "A cloud lane's start check names a waiting page this login cannot read",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "next",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "Three lanes told the page writer that MVCD3K3cQUZFi4g5VBAbYS is behind main; that page reads not found from this login, and the live one is 9MBcWz2KrcoWoiViWbumEP.",
+ "source": "Mail 8ca46cf0aa18, c8ac4ff96c15 and a lane message at 22:00 CST Dec 30",
+ "note": "The outlook2 link is first in the waiting-page links of .claude/layout-extras.json. Candidate fix: pick the link of the session's own account, or put the gmail link first.",
+ "updatedAt": "2026-12-30T22:02:00-06:00"
+}
