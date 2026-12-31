@@ -397,7 +397,7 @@ AH_HELD_CALLS = (
     ("Write", {"file_path": "/tmp/ah-held-write", "content": "x"}),
     ("SendMessage", {"to": "main", "message": "x"}),
     ("mcp__github__merge_pull_request", {"owner": "o", "repo": "r", "pullNumber": 1}),
-    ("Agent", CA_NOT_AUDIT),
+    ("Agent", dict(CA_NOT_AUDIT, subagent_type="builder")),   # read-only agents pass (owner's card 1468, 17:20 CST Dec 30, 2026)
     ("ArtifactData", dict(AH_PAGE_READ, action="set", data={"n": 1})),
     ("ArtifactData", dict(AH_PAGE_READ, out_dir="/tmp/ah-held-out")),
     ("ArtifactData", dict(AH_PAGE_READ, zz_unknown=1)),
@@ -1542,6 +1542,43 @@ def _ah_stop_early_agent_still_required():
     return True, "a rewrite that drops an agent launched before it was written is refused at Stop, naming the agent"
 
 
+# Read-only spawns pass the hold (decision precompact-handoff, item 21; owner's card 1468, "1468 a", 17:20 CST Dec 30, 2026).
+AX_EXPLORE = {"subagent_type": "Explore", "prompt": "Find the callers."}
+AX_BUILDER = {"subagent_type": "builder", "prompt": "Fix it."}
+AX_WF_EXPLORE = ("// agent('x', {agentType:'builder'})\nconst a = await parallel([() => agent('Find /* a', {agentType: 'Explore'}),\n"
+                 " () => agent(`don't // ${args}\nstop`, {agentType: \"Explore\", label: 'b'})])\n"
+                 "return agent({prompt: 'sum agent(', agentType: 'Explore'})")
+AX_WF_HELD = (
+    ("mixed", "agent('a', {agentType: 'Explore'}); agent('b', {agentType: 'builder'})"),
+    ("no type", "agent('a', {agentType: 'Explore'}); agent('b')"),
+    ("variable type", "agent('a', {agentType: args.kind})"),
+    ("spread", "agent('a', {agentType: 'Explore', ...args})"),
+    ("shared opts", "const o = {agentType: 'builder'}; agent('a', o || {agentType: 'Explore'})"),
+    ("alias", "const go = agent; agent('a', {agentType: 'Explore'}); go('b')"),
+    ("nested workflow", "agent('a', {agentType: 'Explore'}); workflow('ship')"),
+    ("template call", "agent(`${agent('b', {agentType: 'builder'})}`, {agentType: 'Explore'})"),
+    ("no agent call", "return args"),
+)
+
+
+def _ax_case(name, calls, want):
+    def check():
+        folder, cfg, where, flag, why = ah_setup(name, [ah_spawn("t1", AH_RUNNING), ah_launch("t1", AH_AGENT, AH_RUNNING)])
+        why = why or ah_spawn_held(folder, cfg, where, flag)
+        if why:
+            return False, why
+        write(os.path.join(where, "explore.js"), AX_WF_EXPLORE)
+        write(os.path.join(where, "mixed.js"), AX_WF_HELD[0][1])
+        bad = []
+        for label, tool, tool_input in calls:
+            got = ah_call(folder, cfg, where, tool, tool_input)
+            why = ov_want(got[0], got[1], want, AH_RULE)
+            if why:
+                bad.append("%s: %s" % (label, why[:90]))
+        return not bad, "; ".join(bad)
+    return ah_timed(check)
+
+
 AH_CHECKS = (
     ("compaction-audit hold: a running Audit: spawn holds the flag, and Bash is refused until its agent ends",
      _ah_held_refuses_bash),
@@ -1623,6 +1660,17 @@ AH_CHECKS = (
      _ah_stop_early_agent_still_required),
     ("compaction-audit hold: a background agent launched after a handoff written before the compaction is required at Stop, and named",
      _ah_stop_pre_compaction_handoff_agent_required),
+    ("compaction-audit hold: a held session may spawn an Explore agent", _ax_case("ax-explore",
+        [("Agent", "Agent", AX_EXPLORE), ("Task", "Task", AX_EXPLORE)], "allow")),
+    ("compaction-audit hold: a held session may run a Workflow of Explore agents only", _ax_case("ax-wf",
+        [("script", "Workflow", {"script": AX_WF_EXPLORE}), ("scriptPath", "Workflow", {"scriptPath": "explore.js"})], "allow")),
+    ("compaction-audit hold: a builder, general-purpose or untyped spawn stays held", _ax_case("ax-held",
+        [("builder", "Agent", AX_BUILDER), ("general", "Agent", dict(AX_BUILDER, subagent_type="general-purpose")),
+         ("untyped", "Agent", {"prompt": "x"})], "deny")),
+    ("compaction-audit hold: a mixed or unreadable Workflow stays held", _ax_case("ax-wf-held",
+        [(label, "Workflow", {"script": script}) for label, script in AX_WF_HELD]
+        + [("saved name", "Workflow", {"name": "ship"}), ("missing file", "Workflow", {"scriptPath": "no.js"}),
+           ("path wins", "Workflow", {"script": AX_WF_EXPLORE, "scriptPath": "mixed.js"})], "deny")),
 )
 # Joined like section 43700's log checks: LOG_CHECKS directly, each label's family set on LOG_FAMILY.
 LOG_CHECKS = LOG_CHECKS + AH_CHECKS

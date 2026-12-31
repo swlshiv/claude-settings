@@ -275,7 +275,7 @@ role_model_refuse("role-model: Plan on sonnet is denied (below its opus row)", "
 ROLE_BUILDER_OPUS_CFG = role_config("builderopus", role_table("builderopus", ROLE_TABLE_HEAD + "| builder | opus | high |\n"))
 role_model_refuse("role-model: a builder whose row is opus with no grant is spawned on sonnet, denied below its row, and names the role's model",
                   "builder", "sonnet", "Fix the failing case.", config=ROLE_BUILDER_OPUS_CFG,
-                  carries=("names a model below the one its role runs on (opus)", "Remedy: name the role's model"),
+                  carries=("names a model below the one its role runs on (opus)", "Remedy: name the role's model: set the model field to opus"),
                   lacks=ROLE_LACKS + ("the spawn hook fills it",))
 role_model_allow("role-model: general-purpose on sonnet is allowed", "general-purpose", "sonnet", "Find the file.")
 role_model_allow("role-model: claude on sonnet is allowed", "claude", "sonnet", "Find the file.")
@@ -389,7 +389,12 @@ workflow_refuse("role-model: Workflow Explore on opus with no marker is denied u
                 _step_flow("'Find where X is defined.'", "agentType: 'Explore', model: 'opus'"))
 workflow_refuse("role-model: Workflow Explore on sonnet with no marker is denied under agent-role-model",
                 _step_flow("'Find where X is defined.'", "agentType: 'Explore', model: 'sonnet'"),
-                rule=ROLE_MODEL_RULE, carries=(ROLE_REMEDY, "or name the role's model", EXPLORE_MARKER), lacks=ROLE_LACKS)
+                rule=ROLE_MODEL_RULE, carries=("set the model field to haiku", EXPLORE_MARKER), lacks=ROLE_LACKS)
+# A sonnet row is named the same way. Opus never reaches this rule (agent-model-cap refuses it), so the model here is one the
+# table does not rank.
+workflow_refuse("role-model: Workflow builder on a model the table does not rank is denied and told to set sonnet",
+                _step_flow("'Fix the failing case.'", "agentType: 'builder', model: 'gpt-5'"),
+                rule=ROLE_MODEL_RULE, carries="set the model field to sonnet", lacks=ROLE_LACKS)
 workflow_refuse("role-model: Workflow builder on opus as a prompt key is denied under agent-model-cap",
                 "await agent({prompt: 'Fix the failing case.', agentType: 'builder', model: 'opus'});")
 workflow_refuse("role-model: Workflow builder on opus with a lone quote in its brief is denied",
