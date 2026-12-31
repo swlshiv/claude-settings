@@ -20632,27 +20632,51 @@ test("contract: the page reads a step lease as live exactly when hooks/lease.py 
 
 test("hosted page: a live step tree that differs from the file's says the steps changed since the file's build, one that is the same says none changed, and a tree not to compare says it is not known", async (t) => {
   const other = "b".repeat(40), same = "a".repeat(40);
-  const unknown = /not known\b[^.]*\bcurrent\b/i, noFileTree = /status file does not (say|name|record) which step files it was built from/i;
-  const lineUnder = (page) => page.locator(".sv-head > :not(details)").allTextContents().then((all) => all.map((x) => x.replace(/\s+/g, " ").trim()));
-  // wants and bars: what the one line under the read time must and must not say.
+  const unknown = (why) => `Not known if Open items is current: ${why}.`;
+  const lineAt = (page) => page.locator(".sv-head > :not(details)");
+  const lineUnder = (page) => lineAt(page).allTextContents().then((all) => all.map((x) => x.replace(/\s+/g, " ").trim()));
+  // says: the one line under the read time, given the file's build time as the head shows it. warns: the line is in the warning colour.
   const rows = [
-    { name: "no tree in the status file", wants: [unknown, noFileTree] },
-    { name: "a live read with a stepsTree error", file: same, live: liveReply({ over: { stepsTree: null }, errors: [{ path: ["repository", "stepsTree"], message: "no" }] }), wants: [unknown, /live/i], bars: [noFileTree] },
-    { name: "a live read with no tree", file: same, live: liveReply({ over: { stepsTree: null } }), wants: [unknown, /live/i], bars: [noFileTree] },
-    { name: "a failed live read", file: same, live: 500, wants: [unknown, /live/i], bars: [noFileTree] },
-    { name: "the same tree", file: same, wants: [/No step file has changed since\./], bars: [unknown] },
-    { name: "another tree", file: other, wants: [/steps changed since [^.]*(Nov 1|2026-11-01)[^.]*: Open items is older than the step files\./i], bars: [unknown] },
+    { name: "no tree in the status file", says: () => unknown("the status file names no step files"), warns: true },
+    { name: "a live read with a stepsTree error", file: same, live: liveReply({ over: { stepsTree: null }, errors: [{ path: ["repository", "stepsTree"], message: "no" }] }), says: () => unknown("the live read gave no step files"), warns: true },
+    { name: "a live read with no tree", file: same, live: liveReply({ over: { stepsTree: null } }), says: () => unknown("the live read gave no step files"), warns: true },
+    { name: "a failed live read", file: same, live: 500, says: () => unknown("the live read failed"), warns: true },
+    { name: "the same tree", file: same, says: (built) => `No step file has changed since ${built}.` },
+    { name: "another tree", file: other, says: () => /^steps changed since [^.]*(Nov 1|2026-11-01)[^.]*: Open items is older than the step files\.$/i },
   ];
-  for (const { name, file, live = liveReply(), wants, bars = [] } of rows) {
+  for (const { name, file, live = liveReply(), says, warns = false } of rows) {
     await t.test(name, async (t) => {
       const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree: file } }, live }); if (!page) return;
       if (live !== 500) assert.ok(await hasText(page, "#sPanel", "Live merged teal"), `setup, ${name}: the live read is not drawn`);
       const lines = await lineUnder(page);
       assert.equal(lines.length, 1, `${name}: not one line under the read time: ${JSON.stringify(lines)}`);
-      for (const want of wants) assert.match(lines[0], want, `${name}: the line does not say ${want}`);
-      for (const bar of bars) assert.doesNotMatch(lines[0], bar, `${name}: the line says ${bar}`);
+      const read = (await textOf(page, ".sv-head details.readat summary")).trim(), lead = "Open items read ";
+      assert.ok(read.startsWith(lead) && read.includes("Nov 1"), `setup, ${name}: the head shows no build time: ${read}`);
+      const want = says(read.slice(lead.length));
+      if (want instanceof RegExp) assert.match(lines[0], want, `${name}: wrong words`);
+      else assert.equal(lines[0], want, `${name}: wrong words`);
       if (name !== "another tree") assert.doesNotMatch(await textOf(page, "#sPanel"), /steps changed since/i, `${name}: the page says the steps changed`);
     });
+    // Each place and colour claim is its own subtest, so wrong words do not hide it.
+    for (const width of [390, 1100]) {
+      await t.test(`${name}, ${width} px: under the read time${warns ? ", in the warning colour" : ""}`, async (t) => {
+        const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree: file } }, live }); if (!page) return;
+        await page.setViewportSize({ width, height: 900 });
+        await frameWait(page, 3);
+        const head = await page.locator(".sv-head details.readat").boundingBox(), line = await lineAt(page).boundingBox();
+        assert.ok(line.y >= head.y + head.height - 0.5, `the line is not under the read time: it starts at ${line.y}, the read time ends at ${head.y + head.height}`);
+        if (!warns) return;
+        const [ink, due] = await lineAt(page).evaluate((el) => {
+          const probe = document.createElement("i");
+          probe.style.color = "var(--due)";
+          el.parentElement.append(probe);
+          const got = [getComputedStyle(el).color, getComputedStyle(probe).color];
+          probe.remove();
+          return got;
+        });
+        assert.equal(ink, due, "the line is not in the warning colour");
+      });
+    }
   }
   await t.test("before the live read answers", async (t) => {
     let release;
