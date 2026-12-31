@@ -33,7 +33,7 @@ Owner, 2026-12-30 19:48 CST: he wants the whole process done before he sees a qu
 not to finding options. His words: "that whole process done ahead of time" (ruling `own-question-process-done-ahead`,
 waiting-page card 1478). The ruling covers every question to him, in the question box and on the page. It rules five points:
 
-- When a question rests on how things behave, count real cases first.
+- Count real cases before he sees a question.
 - Refute and work through every question before he sees it.
 - Offer only strong, well thought out options, each one able to be the pick. No options for the sake of options.
 - Make what he must decide very clear. Ask far more yes/no questions and combination (multi-tick) questions.
@@ -42,7 +42,7 @@ waiting-page card 1478). The ruling covers every question to him, in the questio
 Not ruled: the mechanics a session uses to meet the ruling. In this order:
 
 1. Count. When the question rests on how things behave, count real cases. A count from a command goes on the card as
-   `Based on (measured): <the count, the command it ran and its time>`. A count read from a file goes on the card as
+   `Based on (measured): <the count, the command it ran, its time and its commit>`. A count read from a file goes on the card as
    `Based on (read): <the count, and the file it came from>`.
 2. Keep only options that could be the pick.
 3. Shape the question. The form of each card is decision `question-form`.
