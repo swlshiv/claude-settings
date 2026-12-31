@@ -113,7 +113,8 @@ A file of an ask. Cite: core.mjs `fileRoute`; the `file:` cases of core.test.mjs
 
 ## Read rules
 
-- All three routes check the device key, then the address (repo rules above), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
+- A key on `READ_KEY_HASHES` opens `GET /state`, `/status`, `/live`, `/mail`, `/design`, `/repos` and `/file`, as a device key does, and no write route. An unset or empty list accepts no key. Cite: core.mjs `authorizeRead`; core.test.mjs "GET /state with the read key gets 200, as with a device key", "POST /send with the read key gets 401" and "file: DELETE with the read key is refused with no upstream call".
+- All three routes check a key that may read, then the address (repo rules above), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
 - `GET /status` passes on GitHub's body of the repo's `waiting/status.json` as a stream the Worker never reads: the roadmap data, and under `build` what the Status tab draws, with no thread list or session rows (`skills/roadmap/build.py` `status_build`). The page asks when the Status tab first opens, once, and again at the next opening after a failed read (`skills/waiting-page/page.html` `readStatus`). Its headers are `content-type: application/json`, `cache-control: no-store`, `x-content-type-options: nosniff`, and GitHub's `content-encoding` when GitHub sends one. It copies no other header of GitHub's. Reading the file in the Worker costs more than the CPU limit (decision `page-moves-off-claude-artifacts`). Do not set `encodeBody: "manual"` on this reply: in a local `workerd` run of 2026-12-17 it sent unpacked bytes labelled `gzip`. Measured 2026-12-30 CST on the live host: the 6,274,813-byte status file was passed on in 1.65 ms of CPU (Cloudflare `workersInvocationsAdaptive`); see docs/plans/switch-this-repo-page.md, "Live test". Cite: core.mjs `readRoute`; core.test.mjs "GET /status with a good key gets 200 with the status file's bytes verbatim", "GET /status keeps GitHub's content-encoding and its bytes, and sends no ETag" and "GET /status sends no header of GitHub's but content-encoding, and names its own JSON type".
 - `GET /state` replies
   `{"v":1,"view":<waiting/view.json bytes>,"mail":[{id,text,author}],"takesSends":<boolean>}`. The view is spliced in as it stands; it is parsed only to look for the page mark. Cite: core.mjs `readStoreText` (returns the text, no parse) and `readRoute`; core.test.mjs "GET /state splices a view of CRLF and tabs byte for byte". No test covers a view that is not JSON.
@@ -188,11 +189,24 @@ The chat view shows the git mailbox as threads by address, and sends a message t
 | `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's reads only; unset refuses every read |
 | `CHAT_SEND_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's sends only; unset refuses every send. A hash also in `CHAT_KEY_HASHES` defeats the split |
 | `DEVICE_KEY_HASHES` | secret | comma-joined `label:sha256hex`; the phone sends the key as `Authorization: Bearer <key>` |
+| `READ_KEY_HASHES` | secret | comma-joined `label:sha256hex` of keys that read and never write; unset or empty accepts none. A key also in `DEVICE_KEY_HASHES` writes |
 
 A PKCS#1 key (`BEGIN RSA PRIVATE KEY`), the form GitHub downloads, is refused with a 500. Convert each App's key before you put it, the read App's too:
 `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`, then `wrangler secret put READ_APP_PRIVATE_KEY < <pkcs8.pem>`. Cite: core.test.mjs "a PKCS#1 key gets 500 that names the openssl pkcs8 conversion".
 
-The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `CHAT_KEY_HASHES`, `CHAT_SEND_KEY_HASHES`, `APP_PRIVATE_KEY`, `READ_APP_ID`, `READ_INSTALLATION_ID` and `READ_APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml, the comment above `[vars]`).
+The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `READ_KEY_HASHES`, `CHAT_KEY_HASHES`, `CHAT_SEND_KEY_HASHES`, `APP_PRIVATE_KEY`, `READ_APP_ID`, `READ_INSTALLATION_ID` and `READ_APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml, the comment above `[vars]`).
+
+## Read key setup
+
+The owner runs this in his own terminal, never in a session: a key that a session shows stays in its transcript. It makes a random key, sets its hash as the whole `READ_KEY_HASHES` list, and prints the key once. Paste the key into the secret form, and nowhere else. The key reads once the deployed program reads this list; each deploy needs its own grant.
+
+```sh
+key=$(openssl rand -hex 32)
+printf 'cloud:%s' "$(printf '%s' "$key" | shasum -a 256 | cut -d' ' -f1)" \
+  | npx wrangler secret put READ_KEY_HASHES --name waiting-page \
+  && printf 'Key, shown once: %s\n' "$key"
+unset key
+```
 
 ## Test
 
