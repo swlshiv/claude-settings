@@ -130,7 +130,7 @@ Reason for items 8 and 9: after /clear or a fork a session started blind. After 
     - The brief and prompt step 3 rank it above the handoff and the compaction summary. A contradicted line goes under STALE with the true value. Its token is a run of the wrong words, never a bare id, because a STALE id is free to drop (rule 4).
     - A session with no handoff gets no facts file.
     - SessionEnd with reason `clear` removes it, and the reorient sweep removes one older than `STALE_AGE`.
-    - **Cost, once per audit brief printed.** One file written. `gh`: one open-PR list read per repo with more than one named PR, then one read for each PR not in the list, at most 24 per repo (`PROOF_MAX_IDS`); past that, a PR absent from a whole list reads `not open`. `git`: one fetch, one `grep` and one `log` when a page item is named; one `ls-remote` when a branch is named. No model call.
+    - **Cost, for each audit brief printed.** At most one file written. `gh`: at most one open-PR list read per repo with more than one named PR, then at most one read for each PR not in the list, up to `PROOF_MAX_IDS` per repo; past that, a PR absent from a whole list reads `not open`. `git`: when a page item is named, at most one fetch, one `grep` and one `log`; when a branch is named, at most one `ls-remote`. No model call.
 
 A handoff is a short-term note. It is never a ruling's only home (`memory-never-rulings-only-home`).
 

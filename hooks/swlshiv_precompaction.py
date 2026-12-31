@@ -1171,7 +1171,9 @@ def _write_facts(session_id, transcript, cwd):
     A session with no handoff has no line to check, and gets none."""
     path = facts_path(session_id)
     try:
-        import handoff_facts  # lazy: only an audit brief reads the live state
+        import importlib
+        # By name, not an import statement: only --audit-brief reads the live state, so the guard never runs handoff_facts.
+        handoff_facts = importlib.import_module("handoff_facts")
         text = _handoff_text(session_id)
         numbers = [int(t[1:]) for t in kept_tokens(text or "") if t.startswith("#")]
         if text and handoff_facts.write_facts(path, text, numbers, transcript, own_repo(cwd), cwd):
