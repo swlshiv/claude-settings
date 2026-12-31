@@ -95,6 +95,9 @@ if [ -n "$files" ]; then
     done <<< "$gset"
     # The old-path shim stays in the list for the installers. No sim-test module reads it, so its own arm below sets no $S.
     [ "$f" != hooks/precompact_handoff.py ] || gk=$f
+    # The alert's home: mods/git-mail holds a tested copy of its text, so its mod test runs too. The guard set names this file,
+    # so its arm below is the guard's.
+    [ "$f" != hooks/decision_watch.py ] || on="$on mods "
     case "$gk" in
       # Fail safe: green-head.sh (its line is GREEN_HEAD), queue-scope.sh (its answer turns heavy jobs off) and git settings that change every checkout.
       .github/scripts/green-head.sh|actions/queue-scope/queue-scope.sh|.gitattributes) on="$on $ALL " ;;

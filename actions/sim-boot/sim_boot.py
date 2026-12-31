@@ -14,7 +14,7 @@ import _nowindow  # noqa: E402
 import utf8_streams  # noqa: E402
 
 TYPES = {"duo": "iPhone Duo", "pro": "iPhone 18 Pro"}
-TOOLS = ("sim-test", "screen-check", "duo-fold", "compile-queue")
+TOOLS = ("sim-test", "screen-check", "duo-fold", "compile-queue", "native-check-post")
 
 
 def fail(why):

@@ -661,6 +661,48 @@ class MailCase(unittest.TestCase):
             args += ["--re", re_id]
         return run_cli(machine, *args)
 
+    def wait_as(self, machine, args, sleep=None):
+        """bin/mail's wait as this machine, in process, on a synthetic clock: time.time reads 0. `sleep` goes in as
+        mail.wait's own sleep parameter, so time.sleep stays real: a subprocess waits on it, and a patched one would
+        count those waits as polls. A call with no `sleep` ends at its first poll. Returns (exit code, printed text).
+        argparse's own exit is read as its code, and so is Ended."""
+        out, err = io.StringIO(), io.StringIO()
+        code = None
+        real_wait = cli_module().mail.wait
+
+        def ended_at_once(seconds):
+            raise Ended()
+
+        def wait_with_fake_sleep(env, addrs, **kwargs):
+            kwargs["sleep"] = sleep or ended_at_once
+            return real_wait(env, addrs, **kwargs)
+
+        with mock.patch.dict(os.environ, machine.env, clear=True), mock.patch("time.time", return_value=0.0), \
+                mock.patch.object(cli_module().mail, "wait", side_effect=wait_with_fake_sleep), \
+                in_folder(machine.checkout), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                code = cli_module().main(["wait"] + list(args))
+            except SystemExit as exit_:
+                code = exit_.code
+            except Ended:
+                code = "test-ended"
+        return code, out.getvalue() + err.getvalue()
+
+    def send_on_first_poll(self, sender, to, marker):
+        """The fake sleep. Its first call sends one request to `to`, so the waiter's next poll sees it, and that send must
+        exit 0. A waiter that never wakes ends after WAIT_POLL_CAP polls."""
+        polls = []
+
+        def sleep(seconds):
+            polls.append(seconds)
+            if len(polls) == 1:
+                sent = self.send(sender, to, "request", marker)
+                self.assertEqual(sent.returncode, 0, "the nested mail send to %s exited %d, expected 0: %s"
+                                 % (to, sent.returncode, combined(sent)))
+            if len(polls) > WAIT_POLL_CAP:
+                raise Ended()
+        return sleep
+
     def assert_send_is_honest(self, sent, store, to, before):
         """The send contract: exit 0 only when the pushed tip's tree holds mail/<to>/<id>.md, <id> from the
         'sent <id>' line, and no path in that tree holds a CR. Otherwise exit 1 with a 'not sent: ' line, and the
@@ -1194,48 +1236,6 @@ class WaitAlso(MailCase):
     """`bin/mail wait --also <addr>`, repeatable: each extra address joins the session's own addresses, after them. The
     wait lock stays keyed on the session's first own address, so a second wait from the session starts no waiter."""
 
-    def wait_as(self, machine, args, sleep=None):
-        """bin/mail's wait as this machine, in process, on a synthetic clock: time.time reads 0. `sleep` goes in as
-        mail.wait's own sleep parameter, so time.sleep stays real: a subprocess waits on it, and a patched one would
-        count those waits as polls. A call with no `sleep` ends at its first poll. Returns (exit code, printed text).
-        argparse's own exit is read as its code, and so is Ended."""
-        out, err = io.StringIO(), io.StringIO()
-        code = None
-        real_wait = cli_module().mail.wait
-
-        def ended_at_once(seconds):
-            raise Ended()
-
-        def wait_with_fake_sleep(env, addrs, **kwargs):
-            kwargs["sleep"] = sleep or ended_at_once
-            return real_wait(env, addrs, **kwargs)
-
-        with mock.patch.dict(os.environ, machine.env, clear=True), mock.patch("time.time", return_value=0.0), \
-                mock.patch.object(cli_module().mail, "wait", side_effect=wait_with_fake_sleep), \
-                in_folder(machine.checkout), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            try:
-                code = cli_module().main(["wait"] + list(args))
-            except SystemExit as exit_:
-                code = exit_.code
-            except Ended:
-                code = "test-ended"
-        return code, out.getvalue() + err.getvalue()
-
-    def send_on_first_poll(self, sender, to, marker):
-        """The fake sleep. Its first call sends one request to `to`, so the waiter's next poll sees it, and that send must
-        exit 0. A waiter that never wakes ends after WAIT_POLL_CAP polls."""
-        polls = []
-
-        def sleep(seconds):
-            polls.append(seconds)
-            if len(polls) == 1:
-                sent = self.send(sender, to, "request", marker)
-                self.assertEqual(sent.returncode, 0, "the nested mail send to %s exited %d, expected 0: %s"
-                                 % (to, sent.returncode, combined(sent)))
-            if len(polls) > WAIT_POLL_CAP:
-                raise Ended()
-        return sleep
-
     def hold_own_lock(self, machine):
         """A live waiter of this session: a wait lock on its own address, held by this process."""
         os.makedirs(machine.cache, exist_ok=True)
@@ -1312,6 +1312,7 @@ class RoleMail(MailCase):
     a role")."""
 
     ROLE = "repo/swlshiv-widgets/triage"
+    PAGE = "repo/swlshiv-widgets"  # the page address: the holder of lease/triage reads it
     BIN = os.path.join(REPO, "bin", "lease")
 
     def origin(self):
@@ -1362,18 +1363,21 @@ class RoleMail(MailCase):
     def test_holder_lists_it_and_a_later_holder_gets_mail_sent_before_its_take(self):
         store = self.store()
         other = self.session("other", store)
-        for name, mid in (("triage", "0a1b2c3d4e71"), ("step-alpha", "0a1b2c3d4ea1")):
-            with self.subTest(name=name):
-                old, new = self.session("old-" + name, store), self.session("new-" + name, store)
+        for name, addr, mid in (("triage", self.ROLE, "0a1b2c3d4e71"),
+                                ("step-alpha", "repo/swlshiv-widgets/step-alpha", "0a1b2c3d4ea1"),
+                                ("triage", self.PAGE, "0a1b2c3d4e75")):
+            with self.subTest(addr=addr):
+                old, new = self.session("old-" + mid, store), self.session("new-" + mid, store)
                 self.lease(old, "take", name)
-                store.seed("repo/swlshiv-widgets/" + name, mid, "request", "cloud/session_x", "Body marker: role\n")
-                self.assertEqual(len(self.listed(old, mid)), 1, "the holder of %s does not list its mail" % name)
-                self.assertEqual(self.listed(other, mid), [], "a session with no lease lists %s mail" % name)
+                store.seed(addr, mid, "request", "cloud/session_x", "Body marker: role\n")
+                self.assertEqual(len(self.listed(old, mid)), 1, "the holder of %s does not list %s mail" % (name, addr))
+                self.assertEqual(self.listed(other, mid), [], "a session with no lease lists %s mail" % addr)
                 self.lease(old, "give", name)
-                self.assertEqual(self.listed(old, mid), [], "a session that gave %s back still lists it" % name)
+                self.assertEqual(self.listed(old, mid), [], "a session that gave %s back still lists %s" % (name, addr))
                 self.lease(new, "take", name)
                 self.assertEqual(len(self.listed(new, mid)), 1,
-                                 "the new holder of %s does not list mail sent before its take" % name)
+                                 "the new holder of %s does not list %s mail sent before its take" % (name, addr))
+                self.lease(new, "give", name)
 
     def test_a_lifted_holder_with_a_stale_tracking_ref_lists_nothing(self):
         store = self.store()
@@ -1394,6 +1398,8 @@ class RoleMail(MailCase):
         for name, mid in zip(("step-a", "step-b", "step-c"), mids):
             self.lease(holder, "take", name)
             store.seed("repo/swlshiv-widgets/" + name, mid, "inform", "cloud/session_x", "Body marker: count\n")
+        # Page mail asks for lease/triage, whose ref this clone does not hold: that answer starts no git process.
+        store.seed(self.PAGE, "0a1b2c3d4eb4", "inform", "cloud/session_x", "Body marker: count\n")
         env = fixture_env(other.home)
         git(other.checkout, ["fetch", "-q", "origin"], env)
         refs = git(other.checkout, ["for-each-ref", "--format=%(refname)", "refs/remotes/origin/lease/"], env).split()
@@ -1410,23 +1416,68 @@ class RoleMail(MailCase):
 
     def test_holder_reads_and_takes_with_no_addr_and_taken_by_names_the_session(self):
         store = self.store()
-        for name, mid, named_mid in (("triage", "0a1b2c3d4e73", "0a1b2c3d4e74"),
-                                     ("step-alpha", "0a1b2c3d4ea3", "0a1b2c3d4ea4")):
-            role = "repo/swlshiv-widgets/" + name
-            holder = self.session("h-" + name, store)
-            self.lease(holder, "take", name)
-            for flag, this in (((), mid), (("--addr", role), named_mid)):
-                with self.subTest(name=name, flag=flag[:1]):
-                    store.seed(role, this, "request", "cloud/session_x", "Body marker: take-role\n")
-                    read = run_cli(holder, "read", *flag)
-                    self.assertIn(this, read.stdout, "mail read does not list %s mail: %r" % (name, combined(read)))
-                    taken = run_cli(holder, "take", *flag, this)
-                    self.assertEqual(taken.returncode, 0, "mail take of %s mail failed: %s" % (name, combined(taken)))
-                    self.assertIn("Taken-by: cloud/session_h-%s " % name, store.read("done/%s/%s.md" % (role, this)),
+        other = self.session("other", store)
+        step = "repo/swlshiv-widgets/step-alpha"
+        for name, role, mid, flag in (("triage", self.ROLE, "0a1b2c3d4e73", ()),
+                                      ("triage", self.ROLE, "0a1b2c3d4e74", ("--addr", self.ROLE)),
+                                      ("step-alpha", step, "0a1b2c3d4ea3", ()),
+                                      ("step-alpha", step, "0a1b2c3d4ea4", ("--addr", step)),
+                                      ("triage", self.PAGE, "0a1b2c3d4e76", ())):
+            with self.subTest(addr=role, flag=flag[:1]):
+                holder = self.session("h-" + mid, store)
+                self.lease(holder, "take", name)
+                store.seed(role, mid, "request", "cloud/session_x", "Body marker: take-role\n")
+                read = run_cli(holder, "read", *flag)
+                self.assertIn(mid, read.stdout, "mail read does not list %s mail: %r" % (role, combined(read)))
+                body = run_cli(holder, "read", *flag, mid)
+                self.assertIn("take-role", body.stdout,
+                              "an open %s message is not shown by its id: %r" % (role, combined(body)))
+                if role == self.PAGE:
+                    listing = run_cli(other, "read")
+                    self.assertEqual(listing.returncode, 0, "mail read failed: %s" % combined(listing))
+                    self.assertNotIn(mid, listing.stdout, "a session with no lease lists page mail")
+                    self.assertNotIn("take-role", run_cli(other, "read", mid).stdout,
+                                     "a session with no lease reads open page mail by id")
+                # A take with no --addr finds role mail only, so a page take names its address. Its Taken-by then
+                # names that address, not the session.
+                take_flag = ("--addr", role) if role == self.PAGE else flag
+                taken = run_cli(holder, "take", *take_flag, mid)
+                self.assertEqual(taken.returncode, 0, "mail take of %s mail failed: %s" % (role, combined(taken)))
+                if role != self.PAGE:
+                    self.assertIn("Taken-by: cloud/session_h-%s " % mid, store.read("done/%s/%s.md" % (role, mid)),
                                   "Taken-by does not name the taker's own session")
-                    again = run_cli(holder, "read", *flag, this)
-                    self.assertIn("take-role", again.stdout,
-                                  "a taken %s message is not shown by its id: %r" % (name, combined(again)))
+                again = run_cli(holder, "read", *flag, mid)
+                self.assertIn("take-role", again.stdout,
+                              "a taken %s message is not shown by its id: %r" % (role, combined(again)))
+                if role == self.PAGE:
+                    self.assertNotIn("take-role", run_cli(other, "read", mid).stdout,
+                                     "a session with no lease reads taken page mail by id")
+                self.lease(holder, "give", name)
+
+    def test_page_mail_wakes_the_triage_holder_and_a_waiter_told_to_read_the_page(self):
+        store = self.store()
+        store.seed(self.PAGE, "0a1b2c3d4e77", "request", "cloud/session_x", "Body marker: page-wake\n")
+        holder, other = self.session("holder", store), self.session("other", store)
+        self.lease(holder, "take", "triage")
+        code, text = self.wait_as(holder, [])
+        self.assertEqual(code, 0, "open page mail did not wake the triage holder: %r %r" % (code, text))
+        self.assertIn("0a1b2c3d4e77", text, "the wake line does not name the page message")
+        code, text = self.wait_as(other, [])
+        self.assertEqual(code, "test-ended", "a session with no lease woke for page mail: %r %r" % (code, text))
+        # A third session: a waiter that names the page takes what is open as a quiet baseline, so only new mail wakes it.
+        named = self.session("named", store)
+        polls = []
+
+        def seed_then_poll(seconds):
+            polls.append(seconds)
+            if len(polls) == 1:
+                store.seed(self.PAGE, "0a1b2c3d4e78", "request", "cloud/session_x", "Body marker: page-also\n")
+            if len(polls) > WAIT_POLL_CAP:
+                raise Ended()
+
+        code, text = self.wait_as(named, ["--also", self.PAGE], sleep=seed_then_poll)
+        self.assertEqual(code, 0, "mail wait --also <page> with no lease did not wake: %r %r" % (code, text))
+        self.assertIn("0a1b2c3d4e78", text, "the wake line does not name the new page message")
 
     def test_send_takes_a_role_address_and_refuses_an_unknown_role(self):
         store = self.store()

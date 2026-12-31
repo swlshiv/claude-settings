@@ -18877,7 +18877,8 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     views, repos, reposSeen: [], reposFail: "", reposHold: null,
     // GET /live, through the Worker's own route. .live: GitHub's GraphQL answer, or null for a Worker with no /live route yet.
     // .livePages: "<list>:<cursor>" -> the answer to that follow-up, or a status GitHub fails it with. .liveSeen lists each request.
-    live: null, livePages: {}, liveSeen: [] };
+    // .liveHold: a promise the reply to each unfollowed read waits for.
+    live: null, liveHold: null, livePages: {}, liveSeen: [] };
   // POST, GET and DELETE /file, through the Worker's own route. .files: commit id -> the file's bytes, as the mailbox repo holds them. .fileSeen lists
   // each request. files: { hold, fail, code } as stubDb's assets: with hold an upload waits for .releaseUploads(), and the first `fail` uploads are
   // refused, as GitHub down (code unavailable) or with the Worker's 413 (too_large). .fileHold: a promise each GET's reply waits for.
@@ -19112,6 +19113,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     const req = r.request(), headers = await req.allHeaders(), params = new URL(req.url()).searchParams;
     const seen = { method: req.method(), addr: params.get("addr"), list: params.get("list"), after: params.get("after"), key: headers.authorization, status: 404, done: false };
     store.liveSeen.push(seen);
+    if (!seen.list) await store.liveHold;
     const answer = seen.list ? store.livePages[seen.list + ":" + seen.after] ?? 500 : store.live;
     if (answer === null) await r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not found"}' });
     // The sessions store's Worker side is not settled, so this read does not go through route().
@@ -20351,12 +20353,23 @@ async function askLive(page, store, n) {
 const sessionsReply = (rows) => ({ data: { repository: { sessions: rows && { entries: rows.map((r, i) => ({ name: (r.id || "bad" + i) + ".json",
   object: { text: typeof r === "string" ? r : JSON.stringify(r), isTruncated: false } })) } } } });
 const SESSIONS_FAIL = { "sessions:null": 500 };
-async function openLive(t, { file = { ...HOSTED_STEPS, build: HOSTED_BUILD }, live = liveReply(), pages = {}, sessions = null } = {}) {
+// hold: the page returns with its first live read unanswered, and answer() sends the reply and waits for its drawing.
+async function openLive(t, { file = { ...HOSTED_STEPS, build: HOSTED_BUILD }, live = liveReply(), pages = {}, sessions = null, hold = false } = {}) {
   const store = hostStore({ view: viewOf({ items: [DECISION] }) });
   Object.assign(store, { status: file, live, livePages: { "sessions:null": typeof sessions === "number" ? sessions : sessionsReply(sessions), ...pages } });
+  let release;
+  if (hold) store.liveHold = new Promise((r) => { release = r; });
   const page = await openHost(t, store, { timers: true, clock: LIVE_NOW }); if (!page) return {};
-  await askLive(page, store, 1);
-  return { page, store };
+  if (!hold) { await askLive(page, store, 1); return { page, store }; }
+  assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+  assert.ok(await store.until(() => store.liveSeen.some((x) => !x.list)), "setup: the Status tab sent no GET /live");
+  const answer = async () => {
+    release();
+    assert.ok(await store.until(() => store.liveSeen.some((x) => !x.list && x.done)), "setup: the held live read never ended");
+    await page.evaluate(() => fetch("/turn").catch(() => {}));
+    await frameWait(page, 3);
+  };
+  return { page, store, answer };
 }
 const textOf = (page, sel) => page.locator(sel).textContent().then((s) => s.replace(/\s+/g, " "));
 const hasText = (page, sel, text) => holds(page, ([s, w]) => !!document.querySelector(s)?.textContent.includes(w), [sel, text]);
@@ -20628,14 +20641,64 @@ test("contract: the page reads a step lease as live exactly when hooks/lease.py 
   assert.deepEqual(got, want, "the page's lease reader differs from lease.py, by record");
 });
 
-test("hosted page: a live step tree that differs from the file's says the steps changed since the file's build, and one that is the same or unrecorded does not", async (t) => {
-  for (const [name, stepsTree, changed] of [["another tree", "b".repeat(40), true], ["the same tree", "a".repeat(40), false], ["no tree recorded", undefined, false]]) {
-    const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree } } }); if (!page) return;
-    assert.ok(await hasText(page, "#sPanel", "Live merged teal"), `setup, ${name}: the live read is not drawn`);
-    const said = await textOf(page, "#sPanel");
-    if (changed) assert.match(said, /steps changed since [^.]*(Nov 1|2026-11-01)/i, `${name}: the page does not say the steps changed`);
-    else assert.doesNotMatch(said, /steps changed since/i, `${name}: the page says the steps changed`);
-    await page.close();
+test("hosted page: a live step tree that differs from the file's says the steps changed since the file's build, one that is the same says none changed, and a tree not to compare says it is not known", async (t) => {
+  const other = "b".repeat(40), same = "a".repeat(40);
+  const unknown = (why) => `Not known if Open items is current: ${why}.`;
+  const lineAt = (page) => page.locator(".sv-head > :not(details)");
+  const lineUnder = (page) => lineAt(page).allTextContents().then((all) => all.map((x) => x.replace(/\s+/g, " ").trim()));
+  // says: the one line under the read time. warns: the line is in the warning colour.
+  const rows = [
+    { name: "no tree in the status file", says: () => unknown("the status file names no step files"), warns: true },
+    { name: "a live read with a stepsTree error", file: same, live: liveReply({ over: { stepsTree: null }, errors: [{ path: ["repository", "stepsTree"], message: "no" }] }), says: () => unknown("the live read gave no step files"), warns: true },
+    { name: "a live read with no tree", file: same, live: liveReply({ over: { stepsTree: null } }), says: () => unknown("the live read gave no step files"), warns: true },
+    { name: "a failed live read", file: same, live: 500, says: () => unknown("the live read failed"), warns: true },
+    { name: "the same tree", file: same, says: () => "No step file has changed since then." },
+    { name: "another tree", file: other, says: () => /^steps changed since [^.]*(Nov 1|2026-11-01)[^.]*: Open items is older than the step files\.$/i },
+  ];
+  for (const { name, file, live = liveReply(), says, warns = false } of rows) {
+    await t.test(name, async (t) => {
+      const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree: file } }, live }); if (!page) return;
+      if (live !== 500) assert.ok(await hasText(page, "#sPanel", "Live merged teal"), `setup, ${name}: the live read is not drawn`);
+      const lines = await lineUnder(page);
+      assert.equal(lines.length, 1, `${name}: not one line under the read time: ${JSON.stringify(lines)}`);
+      const read = (await textOf(page, ".sv-head details.readat summary")).trim();
+      assert.ok(read.startsWith("Open items read ") && read.includes("Nov 1"), `setup, ${name}: the head shows no build time: ${read}`);
+      const want = says();
+      if (want instanceof RegExp) assert.match(lines[0], want, `${name}: wrong words`);
+      else assert.equal(lines[0], want, `${name}: wrong words`);
+      if (name !== "another tree") assert.doesNotMatch(await textOf(page, "#sPanel"), /steps changed since/i, `${name}: the page says the steps changed`);
+    });
+    // Place, colour and stillness have their own subtest at each width, so wrong words do not hide them.
+    for (const width of [390, 1100]) {
+      await t.test(`${name}, ${width} px: under the read time${warns ? ", in the warning colour" : ""}, and no box moves when the live read answers`, async (t) => {
+        const { page, answer } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree: file } }, live, hold: true }); if (!page) return;
+        await page.setViewportSize({ width, height: 900 });
+        await frameWait(page, 3);
+        // The top of the highest box under the head, from the top of the document.
+        const boxTop = () => page.locator(".sv .lists > .box").evaluateAll((all) => Math.min(...all.map((el) => el.getBoundingClientRect().top + window.scrollY)));
+        assert.equal(await page.locator(".sv-head details.readat").count(), 1, "setup: the read time is not drawn");
+        const said = (await lineAt(page).allInnerTexts()).filter((x) => x.trim());
+        assert.deepEqual(said, [], "a line stands under the read time before the live read has answered");
+        const before = await boxTop();
+        assert.ok(Number.isFinite(before), "setup: no box is drawn under the head");
+        await answer();
+        const after = await boxTop();
+        const head = await page.locator(".sv-head details.readat").boundingBox(), line = await lineAt(page).boundingBox();
+        assert.ok(line.y >= head.y + head.height - 0.5, `the line is not under the read time: it starts at ${line.y}, the read time ends at ${head.y + head.height}`);
+        if (warns) {
+          const [ink, due] = await lineAt(page).evaluate((el) => {
+            const probe = document.createElement("i");
+            probe.style.color = "var(--due)";
+            el.parentElement.append(probe);
+            const got = [getComputedStyle(el).color, getComputedStyle(probe).color];
+            probe.remove();
+            return got;
+          });
+          assert.equal(ink, due, "the line is not in the warning colour");
+        }
+        assert.ok(Math.abs(after - before) <= 0.5, `the first box under the head moved ${after - before} px when the live read answered`);
+      });
+    }
   }
 });
 

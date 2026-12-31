@@ -15,7 +15,7 @@ Dec 22, 2026, ruling `own-delete-decision-watch`: "Delete it"). A direct run of 
 
 - **The trigger is an ACTUAL on-disk change to a protected path.** `git status` against HEAD, scoped to this
   turn by mtime, gives the files this turn touched. A broad keyword net
-  over each path decides whether a file looks protected, plus `guard.is_settings_file`. When nothing
+  over each path, plus `guard.is_settings_file`, decides whether a file looks protected. When nothing
   looks protected, the hook prints nothing and never spawns a model. Otherwise the judge gets the diff, or
   the new file's text, and the chat text. An outbound `SendMessage` or `Task` can enrich the evidence once
   a real change triggered the call. It cannot trigger the call by itself, because being told to do

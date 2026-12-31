@@ -6,8 +6,18 @@ breaks, `lane_start_text` words the refusal and `refuse_lane_start` files it, wi
 bin/lane-start and hooks/start_check.py read them through `guard`. Each rule it calls stays in its own module.
 This module's own `Rule index:` section lists each rule added
 here; guard.py's header lists the earlier ones.
+
+Rule index:
+  lane-start-no-brief-line  deny. A `create_session` whose first non-blank line after any Grant lines is no `Lane brief:`
+                       line, no standing role's template line and no `Not a lane:` line with a `Push to: none` line, and
+                       that holds no `Lane brief:` line lower down (that one is lane-one-topic's). (lane-brief-from-step)
+  lane-start-merge-away  deny. A `create_session` that is no standing role's start and no start that is no lane, whose
+                       prompt, outside fences, quotes and blockquotes, holds a sentence that gives the lane's merge to
+                       another session. (lane-brief-from-step)
 """
 # INSTALL_ID = "uninstalled"
+
+import re
 
 from guard_agent_spawn import hold_covers_role
 from guard_core import refuse
@@ -19,7 +29,115 @@ from guard_rule9 import (
     below_the_floor, floor_hit, held_model, lane_effort_hit,
     lane_start_settings_hit,
 )
-from shared_names import is_lane_create_session
+from shared_names import (
+    CREATE_SESSION_TOOL, NOT_A_LANE_MARKER, NOT_A_LANE_PUSH_LINE, QUOTED_SPAN, STANDING_ROLE_BRIEF_LINES, fence_pairs,
+    is_lane_create_session, line_after_grants,
+)
+
+LANE_NO_BRIEF_REASON = (
+    "this start has no `Lane brief:` line. A lane start opens with its Grant line, then `Lane brief: <step>. Topic: "
+    "<topic>.`; `~/.claude/bin/lane-start <step> <topic> '<grant line>' <brief file>` prints the fields of one. A standing "
+    "role's start opens with its template's role line. A start that is no lane opens `Not a lane:` and holds the line "
+    "`Push to: none`. (decision lane-brief-from-step, lane starts)"
+)
+LANE_MERGE_AWAY_REASON = (
+    "this prompt hands the lane's merge to another session. A lane merges its own pull request: take the sentence out, or "
+    "quote it when it is only an example. (decision lane-brief-from-step, lane starts)"
+)
+
+# A sentence that gives the lane's merge to another session, by its shape. It must name a session role.
+_ROLE = r"(?:triage|coordinator|consultant|arbiter|parent|session)"
+_HAS_ROLE = re.compile(r"(?i)\b%s\b" % _ROLE)
+_TO_MERGE = r"(?<!whether )(?<!how )\bto\s+merge\b(?!\s+(?:origin/)?main\b)"  # merging main into a branch hands nothing off
+# Words that may stand between a role and its verb: "triage should then merge".
+_AUX = r"(?:will|shall|should|can|could|may|might|must|would|then|also)"
+_WHO = r"\b%s(?:\s+session)?(?:,\s*who)?" % _ROLE  # the role that does the next thing
+_A = r"(?:(?:the|your|a)\s+)?"
+_NOT_MAIN = r"(?!\s+(?:(?:origin/)?main|its\s+own)\b)"  # merging main, or a role's own pull request, hands nothing off
+_MERGE_AWAY = (
+    # "Send questions and merge requests by mail to ..."
+    re.compile(r"(?i)\b(?:send|mail|message|file|report|pass|post|hand|give|forward|route|direct|submit)\b"
+               r".*?\bmerge[- ]requests?\b"),
+    # "merge requests go to triage"
+    re.compile(r"(?i)\bmerge[- ]requests?\s+(?:%s\s+)*(?:go|goes)\s+to\b" % _AUX),
+    # "ask triage to merge it", "mail triage when it is ready to merge", "the session you ask to merge is ..."
+    re.compile(r"(?i)\b(?:ask|tell|request|get|have|mail|message|send|report|ping|notify)\b(?!\s+you\b)[^,:]*?" + _TO_MERGE),
+    # "wait for triage to merge it"
+    re.compile(r"(?i)\bfor\s+%s%s\s+to\s+merge\b%s" % (_A, _ROLE, _NOT_MAIN)),
+    # "ask triage for the merge"
+    re.compile(r"(?i)\b(?:ask|tell|request|ping)\s+%s%s\b[^,:]*?\bfor\s+%smerge\b" % (_A, _ROLE, _A)),
+    # "triage merges the open PR", "triage should merge it", "triage will merge": whatever it merges
+    re.compile(r"(?i)%s(?:(?:\s+%s)+\s+merges?|\s+merges|\s+merge(?=\s+(?:it|them|your|the|this)\b))\b%s"
+               % (_WHO, _AUX, _NOT_MAIN)),
+    # "triage will handle the merge"
+    re.compile(r"(?i)%s(?:\s+%s)*\s+handles?\s+(?:(?:the|your|all)\s+)?merg(?:es?|ing)\b" % (_WHO, _AUX)),
+    # "your PR is merged by triage"
+    re.compile(r"(?i)\bmerged\s+by\s+%s%s\b" % (_A, _ROLE)),
+    # "leave the merge to the coordinator"
+    re.compile(r"(?i)\b(?:leave|hand|give|pass)\b[^,:]*?\bmerg(?:e|ing)\b[^,:]*?\bto\s+%s%s\b" % (_A, _ROLE)),
+    # "hand the pull request to triage for merging"
+    re.compile(r"(?i)\bto\s+%s%s\s+for\s+%smerg(?:e|ing)\b" % (_A, _ROLE, _A)),
+)
+_NEGATION = re.compile(r"(?i)\b(?:not|never|no)\b|n't\b")
+_CLAUSE_END = re.compile(r"(?i)[,:()]|\s-+\s|[\u2013\u2014]|\bbut\b")  # a negation before one of these says nothing after it
+_SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
+_OWN_BLOCK = re.compile(r"\s*(?:[-*+#|]|\d+[.)])")  # a list item, a heading or a table row never continues the line above
+
+
+def _paragraphs(prompt: str) -> list:
+    """The prompt's own words as paragraphs, a wrapped line joined to the one above it, so a sentence reads whole. A
+    fenced block, a blockquote row and a quoted or backticked span are another text's words: each is left out, and the
+    first two end a paragraph, as a blank line does."""
+    lines = prompt.splitlines()
+    fenced = {at for first, last in fence_pairs(lines) or () for at in range(first, last + 1)}
+    paragraphs, open_one = [], False
+    for at, line in enumerate(lines):
+        if at in fenced or not line.strip() or line.lstrip().startswith(">"):
+            open_one = False
+            continue
+        text = QUOTED_SPAN.sub(" q ", line).strip()  # line by line, so a lone quote never spans two
+        if open_one and not _OWN_BLOCK.match(line):
+            paragraphs[-1] += " " + text
+        else:
+            paragraphs.append(text)
+        open_one = True
+    return paragraphs
+
+
+def _merge_away_sentence(prompt: str) -> str:
+    """The first sentence of `prompt`'s own words (_paragraphs) that gives the lane's merge away, or "". A sentence that
+    says the merge tool refuses its confirm is the lane template's own line on who merges then."""
+    for paragraph in _paragraphs(prompt):
+        for sentence in _SENTENCE_END.split(paragraph):
+            if not _HAS_ROLE.search(sentence) or "refuses its confirm" in sentence:
+                continue
+            for shape in _MERGE_AWAY:
+                found = shape.search(sentence)
+                # A negation in the match, or just before it in its own clause, turns the order around.
+                if found and not _NEGATION.search(_CLAUSE_END.split(sentence[:found.start()])[-1][-30:] + found.group(0)):
+                    return sentence.strip()
+    return ""
+
+
+def _prompt_hits(tool: str, tool_input) -> list:
+    """The hits of the two rules that judge a create_session by its prompt, lane start or not. A standing role's start and
+    a start that is no lane are no lane, so neither rule reads them further."""
+    if tool != CREATE_SESSION_TOOL or not isinstance(tool_input, dict):
+        return []
+    prompt = tool_input.get("prompt")
+    prompt = prompt if isinstance(prompt, str) else ""
+    hits = []
+    if not is_lane_create_session(tool, tool_input):
+        first = line_after_grants(prompt)
+        if first.startswith(STANDING_ROLE_BRIEF_LINES):
+            return []
+        if first.startswith(NOT_A_LANE_MARKER) and any(line.strip() == NOT_A_LANE_PUSH_LINE for line in prompt.splitlines()):
+            return []
+        hits.append(("lane-start-no-brief-line", LANE_NO_BRIEF_REASON, first[:80] or "a start with no prompt"))
+    away = _merge_away_sentence(prompt)
+    if away:
+        hits.append(("lane-start-merge-away", LANE_MERGE_AWAY_REASON, away[:120]))
+    return hits
 
 
 def owner_names_family(payload, family, role=None, turn=None) -> bool:
@@ -63,14 +181,15 @@ LANE_START_COUNT = "%d lane-start rules broken:"
 
 def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge_step: bool = True,
                     session_id: str = "") -> list:
-    """[(rule, reason, matched)] for each lane-start rule a create_session call that is a lane start breaks, in judge order,
-    or [] for a call that is no lane start or breaks none. The five rules come first; lane-step-dup (part one, the live
+    """[(rule, reason, matched)] for each lane-start rule a create_session call breaks, in judge order, or [] for a call
+    that breaks none. A call that is no lane start is judged by the two prompt rules alone (_prompt_hits), which
+    come last for a lane start. Of the rest, the five rules come first; lane-step-dup (part one, the live
     carrier read from `transcript`) follows them. The one collection, read by judge() and by bin/lane-start, so the
     helper checks its own start with the rules the guard applies. Each rule is judged by its own function, so a read that
     fails open there fails open here. `judge_step` False leaves lane-step-dup out, for a caller with no transcript to
     read: with none, step_dup_hit can only answer "unknown", which is a refusal."""
     if not is_lane_create_session(tool, tool_input):
-        return []
+        return _prompt_hits(tool, tool_input)
     hits = []
     briefed = brief_hit(tool, tool_input, transcript, cwd=cwd)
     if briefed:
@@ -96,7 +215,7 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
     doubled = step_dup_hit(tool, tool_input, transcript, cwd=cwd) if judge_step else None
     if doubled:
         hits.append(("lane-step-dup", doubled[1], doubled[0]))
-    return hits
+    return hits + _prompt_hits(tool, tool_input)
 
 
 def lane_start_text(hits: list) -> str:
@@ -123,6 +242,8 @@ def refuse_lane_start(tool: str, hits: list) -> None:
             "agent-model-floor": ("agent-model-floor", LANE_MODEL_FLOOR_REASON),
             "lane-effort-pin": ("lane-effort-pin", LANE_EFFORT_REASON),
             "lane-start-settings": ("lane-start-settings", LANE_START_SETTINGS_REASON),
+            "lane-start-no-brief-line": ("lane-start-no-brief-line", LANE_NO_BRIEF_REASON),
+            "lane-start-merge-away": ("lane-start-merge-away", LANE_MERGE_AWAY_REASON),
         }.get(rule, ("lane-one-topic", BRIEF_TOPIC_REASON))
         last = len(rest) == 1
         refuse(tool, "deny", code, lane_start_text(rest), matched if last else "; ".join(m for _, _, m in rest),

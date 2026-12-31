@@ -41,6 +41,8 @@ on a picture taken with the app not running, on a picture byte-identical to the 
 two screens whose pictures are byte-identical in one pose and theme, when the Duo's outer screen shows the app neither
 after its first close nor after a second one, and when a simulator cannot be put back. It judges nothing else: the session opens the pictures
 and gives a verdict per screen. The `timed:` line prints the median of whole pictures, to their last take.
+As it goes, it says one line when each picture's takes end (name, takes, seconds) and one naming each command, the build
+included, that ran over SLOW seconds, once that command ends.
 INT, TERM and HUP go to the running child, and screen-check waits for that child's clean-up.
 
 Before it moves the Duo, a run reads its angle with `"$HINGE" -d <udid> get` (HINGE unset: the hinge duo-fold pins),
@@ -83,6 +85,7 @@ ANGLES = {"folded": 0, "half": 90, "open": 180}
 PAUSE = "1"  # seconds between two takes of one picture
 STILL = 3  # takes in a row that are one file, for a picture that holds still
 RETAKES = 10  # of one picture beyond STILL, at most
+SLOW = 30  # seconds; a command that ran longer is named. It stops nothing.
 TEXT_SIZE = "large"  # the text size of every picture; bin/sim-test holds the same name (its TEXT_SIZE)
 TEXT_READS = 5  # reads of the text size back, at most, PAUSE apart
 STATUS_BAR = ("--time", "9:41", "--batteryState", "charged", "--batteryLevel", "100", "--wifiBars", "3",
@@ -100,6 +103,12 @@ class Stop(Exception):
 
 def say(text):
     print("screen-check: %s" % text, file=sys.stderr, flush=True)
+
+
+def say_slow(args, began):
+    seconds = time.monotonic() - began
+    if seconds > SLOW:
+        say("%s ran %.1f s" % (" ".join(args), seconds))
 
 
 def tool(name):
@@ -167,11 +176,14 @@ def file_name(shot):
 
 def command(args, quiet=False):
     """(exit 0?, stdout) of one command, stopped only on a hang."""
+    began = time.monotonic()
     try:
         r = _nowindow.run(args, capture_output=True, text=True, hang=_nowindow.hang_seconds_default())
     except (OSError, _nowindow.subprocess.SubprocessError) as e:
         say("%s: %s" % (args[0], e))
         return False, ""
+    finally:
+        say_slow(args, began)
     if r.returncode != 0 and not quiet:
         say("%s failed (exit %d): %s" % (" ".join(args), r.returncode, (r.stderr or "").strip()[-400:]))
     return r.returncode == 0, r.stdout or ""
@@ -415,6 +427,8 @@ class Device:
             if self.launch(shot["screen"]):
                 takes, running, _ = self.still(file_name(shot), path, display,
                                                lambda empty, now: empty or now == home, of_app=True)
+                seconds, tried = self.timed[-1].split("/")  # `takes` is 0 after a failed screenshot
+                say("%s: %s takes in %s s" % (file_name(shot), tried, seconds))
             if not takes:
                 if os.path.exists(path):
                     os.remove(path)
@@ -560,9 +574,11 @@ def child(args, **kwargs):
     """The exit code of a child that cleans up after itself. A signal goes on to it, and this waits for it to end:
     subprocess.run would kill it a quarter of a second after a Ctrl-C."""
     received = []
+    began = time.monotonic()
     proc = _nowindow.Popen(args, **kwargs)
     with _nowindow.forward_signals(proc, SIGNALS, grace=None, received=received):  # sim-test bounds its own clean-up
         code = proc.wait()
+    say_slow(args, began)
     if received:
         raise SystemExit(128 + received[0])  # nothing after a signalled child starts
     return code

@@ -18,6 +18,8 @@ owner, 2026-12-20 12:47 CST: chose to add the shared alert to the three prompt-t
 
 owner, 2026-12-21 23:18 CST: chose that the alert also tells Claude to name a failed judge call in its reply to the owner.
 
+owner, 2026-12-31 01:32 CST, relayed by lane inform-tell-back: "why not? don'tw e haev a loud thing that fials when for example claude -p commands start failing?" A failed mail doorbell gets the same alert (step failed-mail-doorbell-warns).
+
 On a failure turn, `hooks/local_time.py` prints one JSON object, not plain text. Its `systemMessage` holds the shared alert. Its `additionalContext` holds the judge line, then the text it would print. On any other turn its output is plain text, unchanged. On-screen display of `systemMessage` for `UserPromptSubmit` is unmeasured. The alert names the row `local_time`, not which ask failed. An answer the caller cannot use (a model not in the list, a model the owner's words do not name, an odd list of roles) counts as an `error`, the same as a shape mismatch. The hook now prints its output when the run ends, so an app kill before then may drop the time line: unmeasured.
 
 ## What it means
@@ -41,6 +43,14 @@ On a failure turn, `hooks/local_time.py` prints one JSON object, not plain text.
 | `Stop` | Yes, in the object | `reply_judge.py` is `asyncRewake`, which drops exit 0 output, so it also saves the alert with its notes for the next prompt. A synchronous Stop reached the reply in a measured run (see Measured). `feedback_guard.py` withholds the line, and keeps `systemMessage`, when its turn-state write fails |
 | `Stop`, report guard repeat with no block reason | No: alert on screen only | `lint/report_guard.py` `_stop_hook`: a `stop_hook_active` Stop that blocks nothing drops the event, then emits |
 | `decision_watch.py` `main()` | No | No `Stop` wiring. Its test row is exempt, with the reason on the row |
+
+## The mail doorbell
+
+`hooks/decision_watch.py` `doorbell_alert` is the one text: `Mail doorbell failed: <why>. No new mail wakes this session.`, then `JUDGE_ALERT_ASK`.
+
+- `mail wait` prints it after its `not started` line: `MAILBOX_REPO` unset, no address, a lock that cannot be taken, or an unreadable mailbox. A live waiter that holds the lock is no failure and prints none. A bad option is the caller's to fix and prints none.
+- The git-mail mod shows it when its checks fail for 5 minutes: one transcript line, and one prompt so the reply names it. Once per run of failures. Exit 3 is no failure. The mod holds a copy of the text, because it must show when Python is what failed (rule `verification-recovery-independent-of-state`); `mods/git-mail/git-mail.test.mjs` keeps it equal.
+- Cost: none on a good check. A failed `mail wait` loads `decision_watch` in its own process. The mod adds no process, timer or file. Its prompt costs a model turn when the alert fires.
 
 ## Left out
 

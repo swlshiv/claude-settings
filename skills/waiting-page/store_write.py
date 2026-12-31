@@ -60,7 +60,8 @@ record branch until the repo moved to the hosted page: it is written only when i
 (waiting/meta/page.json), fetched from origin, holds the key `hosted`, true or false (false is the way back). No flag
 lifts either refusal. The question checks add: message-time-matches-clock (an item's
 `added` ahead of the clock), mockup-home, option-labels-match-chat, design-commit, page-item-design, and the review's
-rule name (question-judge, the past-ruling rule of hooks/question_form.py, or page-reply-in-proportion).
+rule name (question-judge, the past-ruling rule of hooks/question_form.py, consult-before-ask, or
+page-reply-in-proportion).
 
 After the push it prints `store_write: <op> <collection>/<doc id>` per write, with ` n=<n>` for a stored item: the Stop
 hooks read these lines as the page writes (lint/_transcript.py store_writes).
@@ -336,15 +337,15 @@ def new_status(top, tip, status):
     return None if code == 0 and unbuilt(held) == unbuilt(status) else status
 
 
-def built_status(top, branch, tip):
+def built_status(top, branch, tip, docs):
     """The status data built from `tip` of the store branch `branch`, when its step files changed since the status file's
-    own build; else None."""
+    own build; else None. `docs` is the store after the write's own changes."""
     code, held, _ = run_git(top, ["cat-file", "blob", "%s:%s" % (tip, STATUS_PATH)])
     if code != 0:
         held = None
     if not export_page.status_stale(top, tip, held):
         return None
-    return export_page.build_status(top, branch, tip, held)
+    return export_page.build_status(top, branch, tip, held, list(docs[question_form.WAITING_ITEMS].values()))
 
 
 def doc_path(write):
@@ -576,6 +577,13 @@ def pass_on(top, commit, docs, writes):
         for line in answered + notify + undelivered + unknown:
             if line.startswith(PASSED_ON):
                 print(line)
+        # the line counts every unread noted answer of the store, and prints only when these writes saved one of them:
+        # a later write to its item does not repeat it
+        saved = {write["doc_id"] for write in writes if write["collection"] == "answers"}
+        noted = stale_pages.noted_answers(*([{"id": key, "data": docs[name][key]} for key in sorted(docs[name])]
+                                            for name in JUDGED_DOCS))
+        if saved.intersection(key for key, _ in noted):
+            print(stale_pages.fan_out_line(noted))
         if unchecked:
             print("note: the store commit holds no step file, so no step lane was checked")
     except Exception as err:  # a Refused from a git read, or a defect in the judge
@@ -1100,7 +1108,7 @@ def main(argv):
             builds it: the check before the review must not spend the review's time on a build. --setup builds none, and
             a branch origin does not have holds no step file."""
             new = build(tip)
-            fresh = None if status is not None or args.setup or tip is None else built_status(top, args.branch, tip)
+            fresh = None if status is not None or args.setup or tip is None else built_status(top, args.branch, tip, docs_of[new])
             if fresh is None:
                 return new
             return batch_commit(top, args.branch, args.tip, writes, tip, lines, docs_of, fresh, identity)

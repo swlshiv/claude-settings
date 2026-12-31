@@ -132,13 +132,14 @@ A file of an ask. Cite: core.mjs `fileRoute`; the `file:` cases of core.test.mjs
 
 ## Live rules
 
-`GET /live?addr=<addr>[&list=pulls|landed|leases&after=<cursor>]` reads what the Status tab lays over the status file.
+`GET /live?addr=<addr>[&list=pulls|landed|leases|sessions&after=<cursor>]` reads what the Status tab lays over the status file.
 
 - A device key or a page read key, then the address, is checked before any read, as on the other read routes. `after` with no `list`, another `list`, or a cursor that is no base64 text gets 400 with no GitHub call. Cite: core.mjs `readRoute` and `liveRoute`; core.test.mjs "GET /live with an unknown list gets 400 and makes no GitHub call".
-- One GraphQL query with the read App's token, for the address's store repo: `pulls` (open), `landed` (the 100 merged pulls updated last, with `defaultBranchRef`), `leases` (refs under `refs/heads/lease/` with their commit message) and `stepsTree` (the tree of `roadmap/data/steps` on `roadmap`). `list` and `after` move that one list's cursor. Cite: core.mjs `LIVE_QUERY`.
+- With no `list`, or `list=pulls`, `landed` or `leases`, one GraphQL query with the read App's token, for the address's store repo: `pulls` (open), `landed` (the 100 merged pulls updated last, with `defaultBranchRef`), `leases` (refs under `refs/heads/lease/` with their commit message) and `stepsTree` (the tree of `roadmap/data/steps` on `roadmap`). `list` and `after` move that one list's cursor. Cite: core.mjs `LIVE_QUERY`.
 - GitHub's body goes on unread, as `GET /status` sends it. The page reads its `errors` itself. Any answer but 200 gets 502. Cite: core.mjs `passOn`; core.test.mjs "GET /live answers 502 with no token in the text when GitHub's answer is not 200".
 - The page asks at each opening of the Status tab, and follows `pulls` and `leases` past one page (`skills/waiting-page/page.html` `readLive`).
-- The page also asks `/live?list=sessions`, and gets 400 until the Worker reads sessions (`page.html` `liveSessions`). The tab says "Sessions not read." meanwhile.
+- `list=sessions` sends one other query with the read App's token, for `MAILBOX_REPO`: `sessions`, the first 100 refs under `refs/heads/state/` with each tip's commit message. `after` moves its cursor (decision `session-state-ref`). The read App needs read access to the mailbox repo. Cite: core.mjs `SESSIONS_QUERY`; core.test.mjs "GET /live?list=sessions reads the mailbox's state refs with the read App's token, and passes GitHub's answer on unread".
+- The page asks `list=sessions` (`page.html` `liveSessions`). It does not read this shape yet (docs/plans/status-tab-live.md, part 3 step 6).
 - The read App needs read access to pull requests on each repo.
 - Cost of one opening: one Worker request and one GraphQL call for each page read, plus a token request while the token is cold.
 
@@ -184,7 +185,7 @@ The chat view shows the git mailbox as threads by address, and sends a message t
 | `STORE_REPOS` | var (wrangler.toml) | comma-joined `addr=owner/repo@branch`: the store repo and branch of an address outside the org, or one that reads another repo's store. Once the read App is set, a private repo outside the account cannot be read |
 | `APP_ID`, `INSTALLATION_ID` | var (wrangler.toml) | the GitHub App that reads and writes mail, and its install on the mailbox repo |
 | `APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
-| `READ_APP_ID`, `READ_INSTALLATION_ID` | secret | the read-only App for the view, status, live, design, page mark and repo list reads, and its install on the org |
+| `READ_APP_ID`, `READ_INSTALLATION_ID` | secret | the read-only App for the view, status, live, session state, design, page mark and repo list reads, and its install on the org |
 | `READ_APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key. With none of the three `READ_` names set, those reads use the mail App, and `GET /repos` gets 500; set in part, they get 500 |
 | `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's reads only; unset refuses every read |
 | `CHAT_SEND_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's sends only; unset refuses every send. A hash also in `CHAT_KEY_HASHES` defeats the split |

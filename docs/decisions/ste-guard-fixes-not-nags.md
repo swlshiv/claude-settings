@@ -10,7 +10,7 @@ sends the writer back for another write, and it starts a process on every Write,
   on changed lines (`plain-prose-lint`).
 - The autofix stays a hand tool: `lint/ste_lint.py --fix` rewrites fixed STE011 bloat phrases in
   Markdown. No hook calls it.
-- STE020 (label length) is dropped. STE021 (bad UI escape) folds away with it. The icon-and-label rule
+- STE020 (label length) is dropped. STE021 (bad UI escape) is dropped with it. The icon-and-label rule
   and design review carry label length.
 - The real safety guards stay fail-closed: `guard.py` and `rm_prompt_answer.py`
   (`guard-hooks-fail-closed`).

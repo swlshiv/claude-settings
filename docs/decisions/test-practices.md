@@ -2,9 +2,9 @@
 
 ## The ruling
 
-A test must catch a real defect before the person meets it; a test that misses it, or fails with no defect, costs time and trust and catches nothing.
+A test must catch a real defect before the person meets it. A test that misses the defect, or fails with no defect, costs time and trust and catches nothing.
 
-P1. Assert the outcome the person meets, not a proxy (a log string, source text, a script line); after a pull, assert the stored version advances, not payload equality.
+P1. Assert the outcome the person meets, not a proxy (a log string, source text, a script line). After a pull, assert the stored version advances, not payload equality.
 - joyous 7f2f398 — a source-text assert replaced by a check of the built behaviour.
 - mailaudit decision testing-pull-payload-eq-void — payload equality after a pull proves nothing; assert the stored version advances.
 - degen 50149a79 — a source-text check passed while the simulator showed the cap never acted; the check was dropped.
@@ -16,7 +16,7 @@ P2. Prove red first on a named old commit, with a green control beside it. The r
 - Counter: claude-settings d8c5ac166 — a check waited for a string the install never prints, so it could never go red.
 Applies to: every test that adds or changes a case.
 
-P3. A red counts only when an assert fails for the named cause; a crash, import error, timeout or "not built yet" is not a red. For a new feature, a crash on a missing name is not a red. A refusal case names its rule and passes only when the refusal prints that rule. A case that another rule refuses passes for the wrong cause, so a broken or deleted rule goes unseen. After the build, the test-author makes a mutant of the built code with `bin/red-run`. The copy holds no `.git`, sits outside every repository, and is removed when the run ends; no repo file changes. It records the named case going red and sends the result back to the orchestrator in its report.
+P3. A red counts only when an assert fails for the named cause; a crash, import error, timeout or "not built yet" is not a red. For a new feature, a crash on a missing name is not a red. A refusal case names its rule and passes only when the refusal prints that rule. A case that another rule refuses passes for the wrong cause, so a broken or deleted rule goes unseen. After the build, the test-author makes a mutant of the built code with `bin/red-run`. The copy holds no `.git`, sits outside every repository, and is removed when the run ends; no repo file changes. The test-author records the named case going red and sends the result back to the orchestrator in its report.
 - claude-settings decision mutation-report-scores-suites — "A crash is not a kill."
 - mailaudit decision testing-mutant-dies-check-cause — a mutant "kill" came from an unrelated guard.
 - claude-settings 06fe84c0b — the recorded red run was 14 AttributeErrors on missing symbols: it shows the test runs, not that it tells good code from bad.
@@ -56,7 +56,7 @@ P8. Build fixtures that reach the states real use reaches, the empty and full-si
 - degen 54fc11b0 — fixture sizes taken from a copy of real use.
 Applies to: fixtures; every test that builds a store or a dataset.
 
-P9. Delete or loosen a test only with proof that coverage holds: one mutant per removed case, red on what stays, and delete a test never shown to fail.
+P9. Delete or loosen a test only with proof that coverage holds: one mutant per removed case, red on what stays. Delete a test never shown to fail.
 - q_max dafd0f11c — cases deleted, each with a mutant that turns the remaining check red.
 - mailaudit ccc1454 — a case never shown to fail was deleted as unproven.
 - Counter: joyous 29eb4e0 then da58dcf — an agent dropped a working test to fit a test count in its brief.
@@ -77,7 +77,7 @@ P12. Remold before add. Before a test-author writes a case, it searches the suit
 - Owner, 2026-12-12 14:34 CST, on judging repeats before review: "I 100000% agree." The count is in the note `guard-cases-near-duplicates`.
 The rest is our reading, not the owner's words. A ruling needs a red case only when it changes behaviour a test can reach. The red case remolds an existing case where one covers the behaviour. A process ruling names its home instead (decision `rulings-declare-kind`).
 Applies to: every test-author case that adds or remolds a test.
-`lint/check_red_run.py` holds part of P12: a commit's `Case:` trailer names the case it remolds, which must exist in the commit's parent tree, or says `new: none covers <behaviour>`, which needs a real red run (decision `red-run-trailer-on-test-commits`, item 10). Guard `case-new-searched` holds the other part, the one search before a new case (decision `case-new-searched`).
+`lint/check_red_run.py` holds part of P12: a commit's `Case:` trailer names the case it remolds, which must exist in the commit's parent tree. Or the trailer says `new: none covers <behaviour>`, which needs a real red run (decision `red-run-trailer-on-test-commits`, item 10). Guard `case-new-searched` holds the other part, the one search before a new case (decision `case-new-searched`).
 
 P2 (red on a named old commit) is held by lint/check_red_run.py (decision red-run-trailer-on-test-commits).
 

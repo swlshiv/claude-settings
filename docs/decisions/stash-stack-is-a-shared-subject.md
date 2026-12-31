@@ -11,7 +11,7 @@ The predicate is the act's direction:
 - `list` and `show` read the stack. `create` reads the working tree and index. All three pass.
   `create` writes an unreachable commit and prints its hash. It adds no entry and changes no ref,
   index or working tree, so it takes nothing from any session.
-- `push`, `save` and a bare `git stash` put work on. The subject is the working tree, read with
+- `push`, `save` and a bare `git stash` put work on the stack. The subject is the working tree, read with
   `git status --porcelain`.
 - Every other action touches the stack. It takes an entry off (`pop`, `apply`, `drop`, `clear`,
   `branch`) or changes its entries or refs (`store`, `export`, `import`). The subject is the stack,
@@ -25,7 +25,7 @@ of the agent's own. It names no forbidden action. Reason: the harness's worktree
 `apply` and `drop`, which this rule forbids in a shared checkout. That reminder is not in this
 repository and is not changed here.
 
-`git stash -h` and `git stash --help` pass over a dirty shared tree: they print usage and read no
+`git stash -h` and `git stash --help` pass even when the shared tree is dirty: they print usage and read no
 stack and no tree. The allow holds only when the help flag is the sole argument after `stash`.
 `git stash -h list`, `stash push -h`, `stash -u -h` and every other form keep their verdict.
 
