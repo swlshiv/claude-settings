@@ -912,56 +912,6 @@
     }
   },
   "items": {
-    "delegation-after-fixes": {
-      "added": "2026-12-30T23:18:30-06:00",
-      "alone": true,
-      "context": "Goal: a session hands reading work to subagents in parallel instead of doing it itself.\nProblem (goal): no general check fits your cost limits, so what else is added is your call.\nBased on (notes): the delegation lane ran a planner and a refuter and built nothing.\nBased on (notes): the two blockers from the incident are fixed on main (c8c3640d50, dd1b280463).\nDeparts from: the waiting-page skill says nothing about this \u2014 adds one sentence to its answer-reading steps.\nWaiting on: your pick; the delegation lane writes it.\nA reminder on each page save was also weighed and left out: one recorded case, and it stops working when the page moves.",
-      "home": "step delegation-after-fixes",
-      "kind": "decision",
-      "n": 1487,
-      "options": [
-        {
-          "gain": "It covers the case you named and needs no code.",
-          "how": "The waiting-page skill says each question that needs facts gets its own reading agent, all started in one turn.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "A session can skip advice.",
-          "source": "unmeasured: checked the delegation lane's report; no run with the sentence exists"
-        },
-        {
-          "gain": "No new text to load.",
-          "how": "Nothing is added and the debt stays open.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "The only push stays one line printed when triage starts.",
-          "source": "hooks/lease.py:96"
-        }
-      ],
-      "rank": 9,
-      "rankAt": "2026-12-30T23:18:30-06:00",
-      "rankWhy": "A lane waits on it, and nothing is broken meanwhile.",
-      "recommended": "a",
-      "ref": "debt delegation-prose-only (PR 6162, nothing refuses a session doing the work itself)",
-      "repo": "swlshiv/claude-settings",
-      "short": "one agent per question",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Add one sentence: each question that needs facts gets its own subagent, all at once?",
-      "why": "It is the cheapest thing that touches the case you saw."
-    },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
       "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): The merge tool does not name a red daily run in this repo (merge/merge_host.py:1106).\nDeparts from: main reads no daily run when the page writer wakes \u2014 it reads the newest one, in place of the note you picked.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
