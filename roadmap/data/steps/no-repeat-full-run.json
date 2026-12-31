@@ -1,13 +1,13 @@
 {
  "id": "no-repeat-full-run",
  "title": "No full CI run is started again on work that has a green one",
- "status": "doing",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "now",
  "owner": "triage",
  "blockedBy": [],
  "why": "A banchi landing script made 21 extra full runs in 48 hours, all green.",
  "source": "owner via the banchi lead, 2026-12-30 23:30 and 23:34 CST; mail 28c24c0727d1",
- "note": "Lane no-repeat-full-run builds it.",
- "updatedAt": "2026-12-30T23:46:00-06:00"
+ "note": "Lane no-repeat-full-run builds it. Done check green on main: #6175.",
+ "updatedAt": "2026-12-31T01:25:00-06:00"
 }
