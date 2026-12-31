@@ -3,7 +3,7 @@
 A Cloudflare Worker that takes an answer from the owner's phone and writes it as one mail file on the `mail` branch of
 the mailbox repo. Design: decision `page-moves-off-claude-artifacts` (slice 1).
 
-The live program is Worker version f9dedf1e-2100-4b07-8de2-22c2cceb580e, deployed 15:04 CST Dec 30, 2026, with the files of commit 144fc8dd3b. Earlier deploys: commit 5c46078c (16:12 CST Dec 27, 2026) and commit cfa6f660 (11:23 CST Dec 25, 2026, the test page; decision `page-moves-off-claude-artifacts`, "The live test"). The three `READ_` secrets are set. Main may hold newer code. Each later deploy needs the owner's grant.
+The live program is Worker version f7305fbc-480e-4a71-9789-ad1237690e9d, deployed by the owner 00:29 CST Dec 31, 2026, with the files of commit 65b4569739cfdd26d817197bc35e6fe356c178cd. It holds the live Status tab and attached files. The three `READ_` secrets are set. Main may hold newer code. Each later deploy needs the owner's grant.
 
 ## Files
 
