@@ -1574,12 +1574,12 @@ def fill_says_unknown_for_an_unreadable_ruling():
             + expect("unknown" in added.lower(), "the fill does not say the rulings are unknown")
 
 
-def pr_run(c, mode, typed, sleep=0, other_repo="", outside="", no_branch=False):
+def pr_run(c, mode, typed, sleep=0, other_repo="", outside="", no_branch=False, why=STEP_WHY):
     """A builder spawn of `typed` with a stub gh first on PATH and no gh shim under HOME. With `other_repo`, a
     create_session on that repo from this checkout instead. With `outside` ("Agent" or "create_session"), that call
     comes from a folder in no checkout and names no repo, while the guard's own process still stands in this one.
     `no_branch` removes the record branch, so no step or ruling can be read."""
-    fill_case(c)
+    fill_case(c, why=why)
     if no_branch:
         c.git("update-ref", "-d", fixture.STORE_REF)
     c.git("remote", "add", "origin", "https://github.com/%s.git" % LANE_REPO)
@@ -1624,7 +1624,8 @@ def fill_pr_adds_the_changed_files_and_the_branch_step():
             + expect(STEP_TITLE in added, "the step named by the head branch was not added") \
             + other_repo_pr_problems() \
             + no_checkout_pr_problems() \
-            + pr_rulings_unknown_problems()
+            + pr_rulings_unknown_problems() \
+            + pr_with_unreadable_step_problems()
 
 
 def other_repo_pr_problems():
@@ -1677,6 +1678,19 @@ def pr_rulings_unknown_problems():
                                "%s: no line says the rulings are unknown and why: %r" % (where, added[:400]))
             problems += expect("none found" not in added.lower(), "%s: an unread step reads as none found" % where)
     return problems
+
+
+def pr_with_unreadable_step_problems():
+    """A brief with a Step line that cannot be read and a PR line still gets the pull request's parts, and is told the
+    step is unknown."""
+    typed = "Step: no-such-step\n" + PR_TYPED
+    with Case() as c:
+        hook, err, sent = pr_run(c, "ok", typed)
+        added = added_to(sent, typed)
+        return kept_first(hook, sent, typed, "unread step and PR") \
+            + expect("skills/project-ops/scripts/brief_from_step.py" in added,
+                     "the pull request's parts were lost with the step: %r %r" % (added[:200], err[-200:])) \
+            + expect(unknown_rulings(added, "no-such-step"), "no line says the step is unknown: %r" % added[:400])
 
 
 @case
@@ -1760,16 +1774,44 @@ def fill_that_fails_keeps_the_typed_brief_and_prints_one_line():
 
 def fill_that_would_trip_a_check_problems():
     """A step whose why claims what main does, with no probe, would trip brief-claim-has-probe. The call is not
-    refused, the step's parts stay out, and the brief tells the agent so, with the command that prints them."""
+    refused, the step's parts stay out, and the brief tells the agent what was not added: the step's parts, the role
+    lines, the push note and any pull request details. The command it names runs and prints the step's rulings."""
+    claim = "On main, `bin/brief` passes `--round 9`."
+    problems = []
+    for role in ("builder", "test-author"):
+        with Case() as c:
+            fill_case(c, why=claim)
+            hook, _, sent = fill_run(c, TYPED, role=role)
+            added = added_to(sent, TYPED)
+            problems += kept_first(hook, sent, TYPED, role) + withheld_problems(added, role)
+            named = re.search(r"`~/\.claude/bin/brief ([^`]+)`", added)
+            if not named:
+                problems.append("%s: the brief names no command that prints the step: %r" % (role, added))
+                continue
+            done = subprocess.run([sys.executable, os.path.join(HERE, "..", "bin", "brief"), *named.group(1).split()],
+                                  capture_output=True, text=True, env=c.child_env(), cwd=c.repo, timeout=120)
+            problems += expect(done.returncode == 0, "%s: `brief %s` exits %d: %r"
+                               % (role, named.group(1), done.returncode, done.stderr[-300:]))
+            problems += expect(QUOTE_SLUG in done.stdout and QUOTE_NOTE in done.stdout,
+                               "%s: `brief %s` does not print the step's rulings" % (role, named.group(1)))
+    typed = TYPED + "\nPR: 7"
     with Case() as c:
-        fill_case(c, why="On main, `bin/brief` passes `--round 9`.")
-        hook, _, sent = fill_run(c, TYPED)
-        added = added_to(sent, TYPED)
-        command = "~/.claude/bin/brief %s --role builder" % STEP_SLUG
-        return kept_first(hook, sent, TYPED, "tripped check") \
-            + expect(STEP_TITLE not in sent, "the step's parts were added though they trip a check") \
-            + expect("not added" in added.lower(), "the brief does not say the step's parts were not added: %r" % added) \
-            + expect(command in added, "the brief does not give the command %r" % command)
+        hook, _, sent = pr_run(c, "ok", typed, why=claim)
+        added = added_to(sent, typed)
+        problems += kept_first(hook, sent, typed, "step and PR") + withheld_problems(added, "step and PR")
+        problems += expect(re.search(r"(?i)\bpull request\b|\bPR\b", added) is not None,
+                           "step and PR: the brief does not say the pull request details were not added: %r" % added)
+    return problems
+
+
+def withheld_problems(added, where):
+    """Problems with the note that stands in for a fill a brief check would refuse."""
+    problems = expect(STEP_TITLE not in added, "%s: the step's parts were added though they trip a check" % where)
+    for part, pattern in (("that parts were not added", r"not added"), ("the role lines", r"role lines?"),
+                          ("the push note", r"push (note|line)")):
+        problems += expect(re.search("(?i)" + pattern, added) is not None,
+                           "%s: the note does not name %s: %r" % (where, part, added))
+    return problems
 
 
 @case
