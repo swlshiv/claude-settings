@@ -2,7 +2,7 @@
   "added": "2026-12-30T23:35:00-06:00",
   "alone": true,
   "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
-  "context": "Goal: your other repos pass the shared compliance check before their CI is switched on.\nProblem (rule): the bot's workflow merges outside the merge tool, and its record holds no quote of yours allowing that.\nBased on (notes): a refuter read ios-adblock's main: the workflow ends with its own merge command.\nBased on (notes): the workflow is switched off by hand on GitHub, its last run failed on Nov 16, and its merge step breaks under a merge queue.\nBased on (notes): the record says bot merges stay (owner, Oct 21), in a session's words and not yours.\nDeparts from: the workflow on main merges its own bump \u2014 a yes removes that step, and a session merges the bump.\nWaiting on: your pick; the compliance session makes the change.\nSeparately, the two version pins it bumps have not moved since Nov 15.",
+  "context": "Goal: your other repos pass the shared compliance check before their CI is switched on.\nProblem (rule): the bot's workflow merges outside the merge tool, and only a session's wording says you allowed that.\nBased on (notes): you asked for this bot on Oct 10; it moves your ad blocker to newer uBlock and Brave filter lists.\nBased on (notes): the home add-on still builds nightly from those list versions, and no other updater was found.\nBased on (notes): the bot was switched off when CI became manual, and its versions have not moved since Nov 15.\nDeparts from: the workflow on main merges its own bump \u2014 a yes removes that step, and a session merges the bump.\nWaiting on: your pick; the compliance session makes the change.\nWhy the answer might not be yes: the record says you ruled on Oct 21 that bot merges stay, in a session's words.\nThe other reason: a bump nobody merges never reaches your blocker, and nothing raises an alert.\nThat second reason is weak today, because a person has to start the bot by hand anyway.\nNothing else was found that needs the bot to merge by itself.",
   "home": "step rollout-compliance",
   "kind": "decision",
   "n": 1489,
@@ -13,8 +13,8 @@
       "id": "yes",
       "key": "a",
       "label": "Yes",
-      "lose": "A version bump waits until a session merges it.",
-      "source": ".github/workflows/pin-bump.yml:54"
+      "lose": "A bump nobody merges leaves the filter lists old without any alert.",
+      "source": "tools/export-lists:64"
     },
     {
       "gain": "Once switched on again, bumps can land with no session around.",
@@ -31,6 +31,8 @@
   "rankWhy": "Nothing waits on it today.",
   "recommended": "a",
   "ref": "ios-adblock record pin-bump-auto-merges; ios-adblock workflow pin-bump.yml",
+  "replied": "2026-12-31T05:49:00Z",
+  "reply": "Yes, you are meant to have it: you asked for it on Oct 10, and your blocker still builds from the versions it updates. I found no technical reason against Yes. The one thing in the way is a line saying you ruled bot merges stay, in a session's words. Press Yes to overturn it.",
   "repo": "swlshiv/ios-adblock",
   "short": "bump bot merges",
   "shown": [
@@ -47,5 +49,5 @@
   ],
   "status": "open",
   "title": "Should the ios-adblock version-bump bot stop merging its own pull requests?",
-  "why": "The bot has merged nothing since November, so little is lost."
+  "why": "Nothing technical needs the self-merge, so the merge tool should do it."
 }
