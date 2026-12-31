@@ -1476,6 +1476,8 @@ class Ios(unittest.TestCase):
                 ("on a schedule", UI_CRON, (ui_job(),), ""),
                 ("behind a named label", UI_LABELED, (ui_job(condition=UI_LABEL),), ""),
                 ("behind a named label, beside push", UI_LABELED + UI_PUSH, (ui_job(condition=UI_LABEL),), ""),
+                ("behind the label just added, or by hand", UI_LABELED + UI_HAND, (ui_job(
+                    condition="github.event_name == 'workflow_dispatch' || github.event.label.name == 'ui-tests'"),), ""),
                 ("a UI job by hand beside a plain job on push", UI_PUSH + UI_HAND,
                  (ui_job(condition="github.event_name == 'workflow_dispatch'"), ui_job("lint", run="make lint")), ""),
                 ("a workflow env command, by hand", UI_HAND, (ui_job(run="echo $UI_RUN"),), self.ENV_UI),
@@ -1502,6 +1504,7 @@ class Ios(unittest.TestCase):
                  (ui_job(condition="github.event.pull_request.draft || " + UI_LABEL),), ""),
                 ("an if on one listed type", UI_LABELED,
                  (ui_job(condition="github.event.action == 'ready_for_review' || " + UI_LABEL),), ""),
+                ("each label but one", UI_LABELED, (ui_job(condition="github.event.label.name != 'ui-tests'"),), ""),
                 ("another event", "  issue_comment:\n", (ui_job(),), ""),
                 ("a gated job beside a plain one", UI_PUSH + UI_HAND,
                  (ui_job("by-hand", "github.event_name == 'workflow_dispatch'"), ui_job("each-push")), ""),
