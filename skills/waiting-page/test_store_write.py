@@ -24,7 +24,7 @@ The contract the cases hold.
     it once. A judge that fails refuses a question as the hook does, with the judge alert; an `Unvetted:` line lets it
     through.
 
-Setup (docs/plans/one-step-page-setup.md): in a repo of the swlshiv account with no waiting page, the first write starts a
+Setup (plan one-step-page-setup): in a repo of the swlshiv account with no waiting page, the first write starts a
 missing record branch from an empty tip and sets the page mark and identity. A caller that read no record branch gives
 --tip 0000000000000000000000000000000000000000. `--branch roadmap --setup`, with no --tip, --writes or --status, makes the
 branch and the mark alone, and on a set up repo says so and commits nothing. A repo with a live artifact page is always
@@ -673,7 +673,7 @@ ARTIFACT = "https://claude.ai/artifact/MVCD3K3cQUZFi4g5VBAbYS"
 
 
 class SetupCase(StoreCase):
-    """A repo of the swlshiv account: its first store write makes its hosted page (docs/plans/one-step-page-setup.md,
+    """A repo of the swlshiv account: its first store write makes its hosted page (plan one-step-page-setup,
     "Setup")."""
 
     owner = "swlshiv"
