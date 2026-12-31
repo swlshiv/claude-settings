@@ -45,7 +45,7 @@ The live program is Worker version f7305fbc-480e-4a71-9789-ad1237690e9d, deploye
 - One Worker serves every repo of the org `swlshiv`. `repo/swlshiv-<name>` is `swlshiv/<name>` at branch `roadmap`, with no list entry. A `STORE_REPOS` entry wins over that rule, and is the only way in for a repo outside the org. `ALLOWED_ADDRS` allows more addresses, and its first is the one the page opens with. Cite: core.mjs `ORG_ADDR`, `addrAllowed` and `storeTarget`.
 - `ALLOWED_ADDRS` stays: `GET /` and `GET /form` with no `?addr=` take its first entry. Cite: core.mjs `firstAddr`.
 - A repo has a page when `waiting/meta/page.json` on its record branch holds `hosted: true`. The mark means "this repo has switched to the hosted page".
-- `GET /repos` takes the device key and replies `{"v":1,"repos":[{addr,name,colour}]}`: each repo of the org with a page, `name` and `colour` from the mark's `identity.name` and `identity.brand`. A mark that is not JSON is not a page. A partial or failed read, or a mark file GitHub cuts short, gets 502, never a short list. A repo outside the org is not listed. It needs the read App, since the mail App would give a short list: with no `READ_` name set it gets 500 naming them. Cite: core.mjs `listRepos` and `repoEntry`; core.test.mjs "GET /repos with no read App gets 500 that names the READ_ settings, never a short list".
+- `GET /repos` takes a device key or a page read key and replies `{"v":1,"repos":[{addr,name,colour}]}`: each repo of the org with a page, `name` and `colour` from the mark's `identity.name` and `identity.brand`. A mark that is not JSON is not a page. A partial or failed read, or a mark file GitHub cuts short, gets 502, never a short list. A repo outside the org is not listed. It needs the read App, since the mail App would give a short list: with no `READ_` name set it gets 500 naming them. Cite: core.mjs `listRepos` and `repoEntry`; core.test.mjs "GET /repos with no read App gets 500 that names the READ_ settings, never a short list".
 - Cost of one `GET /repos`: one GraphQL call for each 100 repos of the org, plus a token request while the token is cold.
 
 ## Send rules
@@ -105,7 +105,7 @@ The live program is Worker version f7305fbc-480e-4a71-9789-ad1237690e9d, deploye
 
 A file of an ask. Cite: core.mjs `fileRoute`; the `file:` cases of core.test.mjs.
 
-- The device key, then the address, then the id, are checked before any call to GitHub. An id is 40 lowercase hex.
+- `POST` and `DELETE /file` take the device key. `GET /file` takes a device key or a page read key. Then the address, then the id, are checked before any call to GitHub. An id is 40 lowercase hex.
 - `POST /file?addr=` takes the body of GitHub's blob create, `{"content":<base64>,"encoding":"base64"}`, and passes it on unread. It needs a length (411), at most the base64 of `FILE_MAX` and a little (413), and an address that takes sends (403). It writes a blob, a tree with the one path `file`, a commit with no parent and the ref `refs/page-files/<commit>`, and replies `{"id":<commit>}`. A failed step gets 502 and no id.
 - `GET /file?addr=&id=` streams `file` at that commit as `application/octet-stream` with `nosniff`. A mail commit has no such path.
 - `DELETE /file?addr=&id=` removes that ref. It needs an address that takes sends, as an undo does. A ref already gone is a success.
@@ -113,7 +113,8 @@ A file of an ask. Cite: core.mjs `fileRoute`; the `file:` cases of core.test.mjs
 
 ## Read rules
 
-- All three routes check the device key, then the address (repo rules above), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
+- A page read key (a key on `READ_KEY_HASHES`) opens `GET /state`, `/status`, `/live`, `/mail`, `/design`, `/repos` and `/file`, as a device key does, and no write route. An unset or empty list accepts no key. Cite: core.mjs `authorizeRead`; core.test.mjs "GET /state with the read key gets 200, as with a device key", "POST /send with the read key gets 401" and "file: DELETE with the read key is refused with no upstream call".
+- All three routes check a device key or a page read key, then the address (repo rules above), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
 - `GET /status` passes on GitHub's body of the repo's `waiting/status.json` as a stream the Worker never reads: the roadmap data, and under `build` what the Status tab draws, with no thread list or session rows (`skills/roadmap/build.py` `status_build`). The page asks when the Status tab first opens, once, and again at the next opening after a failed read (`skills/waiting-page/page.html` `readStatus`). Its headers are `content-type: application/json`, `cache-control: no-store`, `x-content-type-options: nosniff`, and GitHub's `content-encoding` when GitHub sends one. It copies no other header of GitHub's. Reading the file in the Worker costs more than the CPU limit (decision `page-moves-off-claude-artifacts`). Do not set `encodeBody: "manual"` on this reply: in a local `workerd` run of 2026-12-17 it sent unpacked bytes labelled `gzip`. Measured 2026-12-30 CST on the live host: the 6,274,813-byte status file was passed on in 1.65 ms of CPU (Cloudflare `workersInvocationsAdaptive`); see docs/plans/switch-this-repo-page.md, "Live test". Cite: core.mjs `readRoute`; core.test.mjs "GET /status with a good key gets 200 with the status file's bytes verbatim", "GET /status keeps GitHub's content-encoding and its bytes, and sends no ETag" and "GET /status sends no header of GitHub's but content-encoding, and names its own JSON type".
 - `GET /state` replies
   `{"v":1,"view":<waiting/view.json bytes>,"mail":[{id,text,author}],"takesSends":<boolean>}`. The view is spliced in as it stands; it is parsed only to look for the page mark. Cite: core.mjs `readStoreText` (returns the text, no parse) and `readRoute`; core.test.mjs "GET /state splices a view of CRLF and tabs byte for byte". No test covers a view that is not JSON.
@@ -133,7 +134,7 @@ A file of an ask. Cite: core.mjs `fileRoute`; the `file:` cases of core.test.mjs
 
 `GET /live?addr=<addr>[&list=pulls|landed|leases&after=<cursor>]` reads what the Status tab lays over the status file.
 
-- The device key, then the address, are checked before any read, as on the other read routes. `after` with no `list`, another `list`, or a cursor that is no base64 text gets 400 with no GitHub call. Cite: core.mjs `readRoute` and `liveRoute`; core.test.mjs "GET /live with an unknown list gets 400 and makes no GitHub call".
+- A device key or a page read key, then the address, is checked before any read, as on the other read routes. `after` with no `list`, another `list`, or a cursor that is no base64 text gets 400 with no GitHub call. Cite: core.mjs `readRoute` and `liveRoute`; core.test.mjs "GET /live with an unknown list gets 400 and makes no GitHub call".
 - One GraphQL query with the read App's token, for the address's store repo: `pulls` (open), `landed` (the 100 merged pulls updated last, with `defaultBranchRef`), `leases` (refs under `refs/heads/lease/` with their commit message) and `stepsTree` (the tree of `roadmap/data/steps` on `roadmap`). `list` and `after` move that one list's cursor. Cite: core.mjs `LIVE_QUERY`.
 - GitHub's body goes on unread, as `GET /status` sends it. The page reads its `errors` itself. Any answer but 200 gets 502. Cite: core.mjs `passOn`; core.test.mjs "GET /live answers 502 with no token in the text when GitHub's answer is not 200".
 - The page asks at each opening of the Status tab, and follows `pulls` and `leases` past one page (`skills/waiting-page/page.html` `readLive`).
@@ -145,7 +146,7 @@ A file of an ask. Cite: core.mjs `fileRoute`; the `file:` cases of core.test.mjs
 
 `GET /design?addr=<addr>&item=<item id>&design=<design id>&commit=<40 hex>` replies one mockup of one item. Design: decision `page-moves-off-claude-artifacts`, "Designs".
 
-- The device key, then the address, are checked before any read, as on the other read routes. Cite: core.mjs `readRoute`; core.test.mjs "GET /design with no key makes no upstream call or read".
+- A device key or a page read key, then the address, is checked before any read, as on the other read routes. Cite: core.mjs `readRoute`; core.test.mjs "GET /design with no key makes no upstream call or read".
 - Both ids match `DOC_ID`. The design is the entry of the `designs` list of the view's `items[<item id>]` whose `slug` is the design id. The request holds no path. Cite: core.mjs `findDesign`.
 - The entry's `file` is a relative path that ends in `.html`, each segment of `[A-Za-z0-9._-]` and not `.` or `..`. Its `commit` is 40 lowercase hex. Anything else gets 404 with a reason, and no file is read. Cite: core.mjs `isMockupPath`; core.test.mjs "GET /design on <entry> gets 404 and reads no file".
 - The file is read at `commit`, from the address's store repo (repo rules above), through the Contents API with the raw media type. At most 3 subrequests: the token, the view and the file. A file that answers 404 makes a fourth, the repo read of `readRaw`. Cite: core.mjs `designRoute` and `readRaw`; core.test.mjs "GET /design makes three subrequests: the token, the view and the file".
@@ -188,11 +189,24 @@ The chat view shows the git mailbox as threads by address, and sends a message t
 | `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's reads only; unset refuses every read |
 | `CHAT_SEND_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's sends only; unset refuses every send. A hash also in `CHAT_KEY_HASHES` defeats the split |
 | `DEVICE_KEY_HASHES` | secret | comma-joined `label:sha256hex`; the phone sends the key as `Authorization: Bearer <key>` |
+| `READ_KEY_HASHES` | secret | comma-joined `label:sha256hex` of page read keys, which read and never write; unset or empty accepts none. A key also in `DEVICE_KEY_HASHES` writes |
 
 A PKCS#1 key (`BEGIN RSA PRIVATE KEY`), the form GitHub downloads, is refused with a 500. Convert each App's key before you put it, the read App's too:
 `openssl pkcs8 -topk8 -nocrypt -in <downloaded.pem> -out <pkcs8.pem>`, then `wrangler secret put READ_APP_PRIVATE_KEY < <pkcs8.pem>`. Cite: core.test.mjs "a PKCS#1 key gets 500 that names the openssl pkcs8 conversion".
 
-The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `CHAT_KEY_HASHES`, `CHAT_SEND_KEY_HASHES`, `APP_PRIVATE_KEY`, `READ_APP_ID`, `READ_INSTALLATION_ID` and `READ_APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml, the comment above `[vars]`).
+The names in the table are the ones core.mjs reads (`env.<NAME>`). `DEVICE_KEY_HASHES`, `READ_KEY_HASHES`, `CHAT_KEY_HASHES`, `CHAT_SEND_KEY_HASHES`, `APP_PRIVATE_KEY`, `READ_APP_ID`, `READ_INSTALLATION_ID` and `READ_APP_PRIVATE_KEY` are set with `wrangler secret put` (wrangler.toml, the comment above `[vars]`).
+
+## Page read key setup
+
+The owner runs this in his own terminal, never in a session: a key that a session shows stays in its transcript. It makes a random key, sets its hash as the whole `READ_KEY_HASHES` list, and prints the key once. Paste the key into the secret form, and nowhere else. The key reads once the deployed program reads this list; each deploy needs its own grant.
+
+```sh
+key=$(openssl rand -hex 32)
+printf 'cloud:%s' "$(printf '%s' "$key" | shasum -a 256 | cut -d' ' -f1)" \
+  | npx wrangler secret put READ_KEY_HASHES --name waiting-page \
+  && printf 'Key, shown once: %s\n' "$key"
+unset key
+```
 
 ## Test
 
