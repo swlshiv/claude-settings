@@ -2352,9 +2352,10 @@ def judge(payload) -> None:
     # sent, which rule agent-mcp-kind judges.
     if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
         own = tool_input.get("cwd")
+        tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
         if isinstance(own, str) and own:
             cwd = os.path.join(cwd, os.path.expanduser(own))
-        tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
+            tool_input["cwd"] = own  # rule agent-mcp-kind asks whether the call named a folder
         payload = dict(payload, tool_name=tool, sent_tool=sent_tool, tool_input=tool_input, cwd=cwd)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
