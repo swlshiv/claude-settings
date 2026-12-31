@@ -10,7 +10,7 @@ A step also stayed `doing` after its pull request merged, and a merge alone does
 
 ### Each pull request says done or what is left
 
-Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once." Accepted loss: "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open." The design under it is `plans/step-closing-2026-12-30.md` on the record branch. Nothing in this section is built.
+Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once." Accepted loss: "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open." The build plan is `docs/plans/steps-say-what-is-left.md`. Nothing in this section is built.
 
 **The line.** A pull request body holds one or more of these lines. The lane brief prints the exact `Step: <id>` to use.
 
@@ -18,10 +18,11 @@ Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carrie
 |---|---|
 | `Step: <id> done: <check that proves it>` | `done` |
 | `Step: <id> done: <check> covers #N` | `done`, the wait that pull request N left included |
-| `Step: <id> left: <what remains, who holds it>` | `blocked`, with that text |
+| `Step: <id> left session: <what remains>` | `todo`, with that text |
+| `Step: <id> left owner: <what remains>` or `left trial: <what to run>` | `blocked`, with that text |
 | `Step: none: <why>` | no step changes |
 
-A wait for a device trial or for the owner is a `left` line. These body lines replace the `Step:` commit trailer when the close is built.
+The newest `left` line is the whole remainder. These body lines replace the `Step:` commit trailer when the close is built.
 
 **The refusal.** `merge N --ready` refuses:
 
@@ -33,11 +34,11 @@ A wait for a device trial or for the owner is a `left` line. These body lines re
 
 A roadmap that cannot be read prints unknown and refuses nothing. A repo with no roadmap has no check. A pull request that combines lanes carries their lines. The reviewer compares each line with the step's text and its done check. A false `done` is a finding.
 
-**The close.** The page writer's next commit files each merged line on its step. No CI job writes a step: the roadmap has one writer (decision `session-tiers`). A `done` line sets `done`. A `left` line sets `blocked`. A `blocked` step closes when the page item homed on it closes on the option that finishes it, or when the page writer files the trial result. A step with `parts` closes when every part is done and it holds no wait. A merged pull request with no valid line closes nothing and is listed. A failed GitHub read changes nothing, and the next run reads the same pull requests again. A step of another repo closes by hand.
+**The close.** The page writer's next export commit files each merged line on its step. No CI job writes a step: the roadmap has one writer (decision `session-tiers`). A `done` line sets `done` and writes `Done check green on main: #N` on the step. A `left` line sets the status above. The page writer closes a `blocked` step when the owner's answer or the trial result finishes it. A step with `parts` closes when every part is done and it holds no wait. A merged pull request with no valid line closes nothing and is listed. A failed GitHub read changes nothing, and the next run reads the same pull requests again. A step of another repo closes by hand.
 
-**Doing.** A step reads `doing` while an open pull request names it. The status is not stored. A lease or a session tag alone does not make a step read `doing`.
+**Doing.** A step reads `doing` while an open pull request has a `Step:` line for it. No step file stores it, and a stored `doing` with no such pull request reads `todo`. A lease or a session tag alone does not make a step read `doing`.
 
-**The backlog.** Agents judge each `doing` step once into done or what is left, after the close is built. A second agent tries to refute each `done`. After that, the record branch refuses a typed `doing`.
+**The backlog.** Agents judge each `doing` step once into done or what is left, after the close is built. A second agent tries to refute each `done`.
 
 ### Stalled steps and items
 
