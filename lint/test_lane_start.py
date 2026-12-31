@@ -394,16 +394,17 @@ class LaneStartHelper(unittest.TestCase):
                          "Triage merges PRs.",
                          "Triage will merge.",
                          "Your coordinator merges.",
-                         "Hand the pull request to triage for merging.") + guard_case_tuple("LPG_HANDOFF_SENTENCES"):
+                         "Hand the pull request to triage for merging.",
+                         # Neither gives a merge away. The false refusal is accepted, at one retype, so no hand-off passes.
+                         "Add a rule so triage merges the roadmap record.",
+                         "Fix the bug where the watcher forgets to report merge requests to the session.") + guard_case_tuple("LPG_HANDOFF_SENTENCES"):
             with self.subTest(sentence):
                 run = self.run_helper(SLUG, TOPIC, GRANT, self.brief(sentence + "\n"), "--repo", OWNER_REPO)
                 self.assert_refused(run, "lane-start-merge-away")
 
     def test_a_brief_that_only_speaks_of_a_merge_is_printed(self):
         for sentence in ("Mail triage once it merges.",
-                         "Tell the session to merge main first.",
-                         "Add a rule so triage merges the roadmap record.",
-                         "Fix the bug where the watcher forgets to report merge requests to the session."):
+                         "Tell the session to merge main first."):
             with self.subTest(sentence):
                 self.assertIn(sentence, self.start("--repo", OWNER_REPO, brief_text=sentence + "\n")["prompt"])
 
