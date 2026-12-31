@@ -1499,6 +1499,12 @@ def case_question_box_consult_before_ask():
          pw_transcript("cb-refuted", pw, before=cb_refuter_run("cb-r-no", CB_RUN, CB_REFUTED, CB_CARD)), PAGE_REPO),
         ("a run that read the card and answered revise", "refused", good_box(based=cb_based(CB_RUN)),
          pw_transcript("cb-revise", pw, before=cb_refuter_run("cb-r-rev", CB_RUN, CB_REVISE, CB_CARD)), PAGE_REPO),
+        ("a run that read the card and whose report opens with no verdict word", "refused", good_box(),
+         pw_transcript("cb-silent", pw, before=cb_refuter_run("cb-r-silent", CB_RUN, "Extra parts: the lean.\n\nrefuted: weak.",
+                                                              CB_CARD)), PAGE_REPO),
+        ("an older run that answered holds, then a newer one on the same card that answered refuted", "refused", good_box(),
+         pw_transcript("cb-outvote", pw, before=cb_refuter_run("cb-r-first", CB_RUN, CB_REPORT, CB_CARD)
+                       + cb_refuter_run("cb-r-second", CB_RUN_OTHER, CB_REFUTED, CB_CARD)), PAGE_REPO),
         ("a run that answered refuted, and a card that states the objection: no line lifts a weak option", "refused",
          good_box(based=("Based on (assumed): the refuter run (Refuter: %s) has a say (Refuter objects: I disagree)" % CB_RUN,)),
          pw_transcript("cb-weak", pw, before=cb_refuter_run("cb-r-weak", CB_RUN, CB_REFUTED, CB_CARD)), PAGE_REPO),
@@ -1578,6 +1584,28 @@ def case_page_write_consult_before_ask():
         ("a re-ask that changes options and sends no context", "refused",
          cb_page_write(reask_item(PAGE_MARK), "update", transcript=read)),
         ("a restore of an item added before the rule", "allowed", cb_page_write(good_page_item(added=earlier), transcript=none)),
+    )
+    # A write that leaves the card as origin's record branch holds it needs no new read: a restore, or options sent again.
+    held = make_repo("card-held")
+    os.makedirs(os.path.join(held, "waiting", "items"))
+    with open(os.path.join(held, "waiting", "items", "p1.json"), "w", encoding="utf-8") as handle:
+        json.dump(card, handle)
+    git(held, "add", "waiting")
+    sha = git(held, "commit-tree", git(held, "write-tree").stdout.strip(), "-m", "the card as stored").stdout.strip()
+    git(held, "update-ref", "refs/remotes/origin/roadmap", sha)
+
+    def held_write(data, action="set"):
+        payload = json.loads(page_input(action, data, cwd=held))
+        payload["transcript_path"] = none
+        return json.dumps(payload)
+
+    rows += (
+        ("a restore of a card the record branch already holds", "allowed", held_write(card)),
+        ("options sent again, unchanged, with no context", "allowed",
+         held_write({"options": card["options"], "shown": card["shown"], "recommended": "a"}, "update")),
+        ("a stored card given new option labels", "refused",
+         held_write(good_page_item(added=later, home="decision plan-refuter", rank=1, rankWhy="The change waits.",
+                                   options=[dict(card["options"][0], label="Delete it"), card["options"][1]]))),
     )
     for label, want, stdin in rows:
         r = run_hook(stdin, answer=ALLOW)

@@ -904,7 +904,7 @@ def review_page_writes(payload, judged, replies, ruled, started):
         units = question_form.page_units(judged)
         reask = any(is_reask(w) for w in judged)
         widening = any(sets_options(w) for w in judged)
-        asked = question_form.page_consult_units(judged)
+        asked = question_form.page_consult_units(judged, payload.get("cwd") or "")
         if asked:  # a refuter of this session read the card before he does (decision plan-refuter)
             import guard_search_claim
             why = guard_search_claim.consult_refusal(asked, payload.get("transcript_path"), payload.get("cwd") or "")

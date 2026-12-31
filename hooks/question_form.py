@@ -4096,24 +4096,61 @@ _PROBLEM_TEXT = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?(?:\*\*)?Problem[ \t]*\([^)
 CONSULT_FROM = "2026-12-31T00:00:00-06:00"  # a set of an item added before this needs no refuter, so a restore of old items passes
 
 
-def read_by(brief, text) -> bool:
-    """True when `brief`, a refuter run's, holds the Problem sentence of the question `text`, white space and case apart: the run
-    read this card, not another one with the same option words. The `Refuter:` cite is added after the read, so it is cut first.
-    A question with no Problem line has no sentence to look for and is True: the form check refuses that one."""
+def problem_sentence(text) -> str:
+    """The sentence of the question's Problem line, folded, without the `Refuter:` cite that is added after the read; ''
+    for a text with no Problem line."""
     found = _PROBLEM_TEXT.search(str(text))
     if not found:
-        return True
+        return ""
     sentence = re.split(r"\(?\s*\bRefuter(?: objects)?:", found.group(1), flags=re.I)[0]
-    return " ".join(sentence.split()).strip(" .;,").casefold() in " ".join(str(brief).split()).casefold()
+    return " ".join(sentence.split()).strip(" .;,").casefold()
+
+
+def read_by(brief, text) -> bool:
+    """True when `brief`, a refuter run's, holds the Problem sentence of the question `text`, white space and case apart: the run
+    read this card, not another one with the same option words. A question with no Problem line has no sentence to look for
+    and is True: the form check refuses that one."""
+    return problem_sentence(text) in " ".join(str(brief).split()).casefold()
+
+
+def _option_labels(options) -> list:
+    return [_option_text(o, "label").strip() for o in options if isinstance(o, dict)] if isinstance(options, list) else []
+
+
+def _stored_card(root, doc_id):
+    """The item `doc_id` as origin's record branch holds it (waiting/items/<id>.json), else None: no repo, no ref, no such
+    item, or a read that failed. One git start, never a fetch."""
+    if root is None or not re.fullmatch(r"[\w.-]+", str(doc_id)):
+        return None
+    lint = os.path.join(HERE, "..", "lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    try:
+        import ruled_store
+        refs, _ = ruled_store.record_refs(root)
+        code, out = ruled_store._git(root, ["show", "%s:waiting/items/%s.json" % (refs[0], doc_id)]) if refs else (None, b"")
+        found = json.loads(out.decode("utf-8")) if code == 0 else None
+    except Exception:
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def _same_card(stored, context, labels) -> bool:
+    """True when a write leaves the card he reads as `stored` has it: the same option labels, and the same Problem sentence
+    or no `context` at all."""
+    return (_option_labels(stored.get("options")) == labels
+            and (not context or problem_sentence(context) == problem_sentence(stored.get("context") or "")))
 
 
 NO_CONTEXT = "item %s changes options and sends no `context`: send the context with them"
 
 
-def page_consult_units(judged) -> list:
-    """(context, option labels) for each write of `judged_item_writes` that asks him a pick of two or more options. A task is
-    steps, not a pick. A `set` of an item added before CONSULT_FROM is a restore and needs no new read."""
-    units = []
+def page_consult_units(judged, cwd="") -> list:
+    """(context, option labels) for each write of `judged_item_writes` that shows him a new pick of two or more options. A task
+    is steps, not a pick. A write that leaves the card as origin's record branch holds it (_same_card: a restore, or options
+    sent again with a design or a recommendation) shows nothing new. A `set` of an item added before CONSULT_FROM is a
+    restore too."""
+    units, root = [], None
     for write in judged:
         data = write.get("data")
         if not isinstance(data, dict) or data.get("kind") == "task" or data.get("steps"):
@@ -4121,12 +4158,16 @@ def page_consult_units(judged) -> list:
         if write.get("op") == "set" and data.get("added") not in (None, "") \
                 and not _added_after_cutoff(data["added"], CONSULT_FROM, unreadable=True):
             continue
-        options = data.get("options")
-        labels = [_option_text(o, "label").strip() for o in options if isinstance(o, dict)] if isinstance(options, list) else []
-        if len(labels) >= 2:
-            context = str(data.get("context") or "")
-            # options with no context show no card a run could have read: no label backs it, so it is refused
-            units.append((context, [label for label in labels if label]) if context else (NO_CONTEXT % write.get("doc_id"), []))
+        labels = _option_labels(data.get("options"))
+        if len(labels) < 2:
+            continue
+        context = str(data.get("context") or "")
+        root = root or (_git_root_of(cwd) if cwd else None)
+        stored = _stored_card(root, write.get("doc_id"))
+        if stored is not None and _same_card(stored, context, labels):
+            continue
+        # options with no context show no card a run could have read: no label backs it, so it is refused
+        units.append((context, [label for label in labels if label]) if context else (NO_CONTEXT % write.get("doc_id"), []))
     return units
 
 

@@ -71,8 +71,9 @@ Cause: pull request 4394 (closed, archived as `archive/review-record-foreground-
 
 The guard. A question with two or more options, asked through the question box, as an Input Needed pick, or written to
 the waiting page, reaches the owner only when the session holds one of these. A refuter run counts only when it read this
-card: its brief holds the card's Problem sentence (read hooks/question_form.py read_by). A run whose last finish says
-`refuted` backs no card; one that says `revise` backs it only when the card holds a `Refuter objects:` line (read hooks/guard_search_claim.py consult_gap).
+card: its brief holds the card's Problem sentence (read hooks/question_form.py read_by). The newest run that read the card decides: it backs the card
+when its report opens with `holds`, or with `revise` when the card holds a `Refuter objects:` line; never with `refuted` or no
+verdict word (read hooks/guard_search_claim.py consult_gap).
 
 - A finished refuter run of the session whose whole brief holds every option label as a phrase, compared folded; a background
   run counts once it has finished. A `Refuter: <agent id>` line names it on the card; in the chat question box the cite sits on
@@ -85,8 +86,9 @@ Exempt: a question with the line `Owner-only: meaning` (what he means) or `Owner
 run). The reason comes from that list, in `question_form.CONSULT_EXEMPT_REASONS`; a grant is no reason, and free text does
 not pass. A write of a waiting-page pick is judged on the writing session's own runs: the page writer's card is the one he reads, so a
 lane that relays needs no run of its own (read hooks/call_judge.py review_page_writes, hooks/question_form.py
-page_consult_units). A task, a closed item, and a `set` of an item added before `CONSULT_FROM` are not judged. An update
-that changes options sends `context` with them. The reply is an ask: a Stop check judges every Input Needed pick (read lint/report_guard.py consult_problem, reply_offers_a_pick), with a box call in its
+page_consult_units). A task, a closed item, a `set` of an item added before `CONSULT_FROM`, and a write that leaves the
+card's option labels and Problem sentence as origin's record branch holds them are not judged, so a restore or a design
+added needs no new run. An update that changes options sends `context` with them. The reply is an ask: a Stop check judges every Input Needed pick (read lint/report_guard.py consult_problem, reply_offers_a_pick), with a box call in its
 turn or none, in a repo with a waiting page or with none. It skips a pick its turn relays: a send to the page writer or the parent (read lint/report_guard.py consult_problem)
 or a write of the waiting page's items (a repo with no waiting page has no relay by items write). The recipient's ack of that send starts no new turn (read lint/report_guard.py _turn_acks).
 
@@ -99,7 +101,7 @@ The Stop check is `report_guard.consult_problem`, beside the Based-on check (rea
 reader of the evidence. The question's own lines (cite, exempt line, option labels) are read in `hooks/question_form.py` (read hooks/question_form.py owner_only_reason, refuter_cites, consult_units).
 The box check allows when the transcript is missing or unreadable, with one stderr line: unknown is not clear (read hooks/guard_search_claim.py consult_refusal).
 
-Cost. No long-lived process, file, log or timer. Transcript reads: at most one per AskUserQuestion call (read hooks/guard_search_claim.py consult_refusal). A Stop makes at most one shared read for all its checks (read lint/report_guard.py _stop_hook).
+Cost. No long-lived process, file, log or timer. A judged page write of a pick starts one `git show` of its stored copy. Transcript reads: at most one per AskUserQuestion call (read hooks/guard_search_claim.py consult_refusal). A Stop makes at most one shared read for all its checks (read lint/report_guard.py _stop_hook).
 Own-record reads: `_turn_acks` reads it in a turn with a peer message and a send to a parent, whatever the refuter check says (read lint/report_guard.py _turn_acks). Lease reads, only when no refuter run backs the question: at most one git read of the consultant lease (read hooks/guard_search_claim.py consult_gap).
 In a turn with a send and an unbacked pick, also at most one own-record read for the parent id (read hooks/own_session.py own_parent), one triage lease read (read lint/report_guard.py _triage_send_id), and one read of the extras file for the page writer key (read lint/layout.py page_writer_key). Each git read starts at most one short process (read hooks/own_session.py _lease_rows).
 

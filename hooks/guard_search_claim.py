@@ -663,16 +663,16 @@ CONSULT_FACT = ("holds no finished refuter run that read it and passed it, cited
                 "send to the consultant")
 CONSULT_REMEDY = ("Spawn a refuter, or send to the consultant, with the question, its options and your lean, word for word. "
                   "Read the report, cite the refuter's agent id on a `Refuter: <agent id>` line inside the Based on or Problem "
-                  "line, then ask again. The run is one this session spawned. On `revise` or `refuted`, fix the question and "
+                  "line, then ask again. The run is one this session spawned, and its report opens with its verdict word. On `revise` or `refuted`, fix the question and "
                   "spawn a new refuter on the fixed one. On `refuted`, run another round or cut the option. Only a `revise` may "
                   "be disputed, as `Refuter objects: <objection>` inside a labelled line. A question that only the owner can "
                   "answer says so with `Owner-only: meaning` or `Owner-only: test` (a test only he can run); a grant is no "
                   "reason.")
 # The Stop refusal's facts. CONSULT_REMEDY holds orders, so only the question box refusal (consult_refusal) carries it
 # (decision guard-remedy-not-to-owner: a Stop refusal states facts only).
-CONSULT_STOP_FACTS = ("A run counts when its brief holds the question's Problem sentence and every option label. A run that "
-                      "answered `refuted` does not count, and one that answered `revise` counts only when the question holds a "
-                      "`Refuter objects:` line. A question that declares `Owner-only: meaning` or `Owner-only: test` is exempt; "
+CONSULT_STOP_FACTS = ("A run counts when its brief holds the question's Problem sentence and every option label. The newest "
+                      "such run decides: it backs the question when its report opens with `holds`, or with `revise` when the "
+                      "question holds a `Refuter objects:` line, and never with `refuted` or no verdict word. A question that declares `Owner-only: meaning` or `Owner-only: test` is exempt; "
                       "a grant is no reason.")
 
 
@@ -703,7 +703,8 @@ def consult_gap(records, questions, where=""):
     option labels). Any one of these backs it: a line `Owner-only: <reason>` with a listed reason
     (question_form.CONSULT_EXEMPT_REASONS); a finished refuter run of the session (finished_refuter_runs: a background run
     counts once it finished) whose whole brief holds every option label, compared folded; for a question with no label, a
-    `Refuter: <agent id>` that names the run. A run counts only when its brief holds the question's Problem sentence (question_form.read_by), its last finish gives no `refuted` (a weak or missing
+    `Refuter: <agent id>` that names the run. The newest such run decides, and only a `holds` (or a disputed `revise`)
+    backs: a report that opens with no verdict word backs nothing. A run counts only when its brief holds the question's Problem sentence (question_form.read_by), its last finish gives no `refuted` (a weak or missing
     option, which no line lifts), and no `revise` unless the question states the objection on a `Refuter objects:` line. A
     delivered send or a taken mail to the
     consultant, which backs every question. Cost: `records` are held; the one local git read of the consultant lease starts only when
@@ -718,17 +719,20 @@ def consult_gap(records, questions, where=""):
     for _, verdict, agent, _, brief in runs:
         latest.setdefault(agent, (verdict, brief))
 
-    def backs(text, labels, agent, verdict, brief):
-        if not question_form.read_by(brief, text):
-            return False
-        if verdict == "refuted" or (verdict == "revise" and not question_form.OBJECTION_LINE.search(text)):
-            return False
-        if labels:  # a cite does not excuse an option the run never read
-            return all(question_form.folded_in(brief, label) for label in labels)
-        return agent in question_form.refuter_cites(text)
+    def backs(text, labels):
+        """The newest run that read this card decides it, so an older `holds` cannot outvote a later `refuted`."""
+        for agent, (verdict, brief) in latest.items():  # newest first
+            if not question_form.read_by(brief, text):
+                continue
+            if labels:  # a cite does not excuse an option the run never read
+                if not all(question_form.folded_in(brief, label) for label in labels):
+                    continue
+            elif agent not in question_form.refuter_cites(text):
+                continue
+            return verdict == "holds" or (verdict == "revise" and bool(question_form.OBJECTION_LINE.search(text)))
+        return False
 
-    unbacked = [(text, labels) for text, labels in unbacked
-                if not any(backs(text, labels, agent, *row) for agent, row in latest.items())]
+    unbacked = [(text, labels) for text, labels in unbacked if not backs(text, labels)]
     if unbacked and where and consultant_sent(records, where):
         return []
     return [" ".join(text.split())[:100] for text, _ in unbacked]
