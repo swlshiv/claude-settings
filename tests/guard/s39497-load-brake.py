@@ -1266,7 +1266,7 @@ lb_add("the decision's 'Who reads the CPU today.' line names the ready-rows call
 # comment, a docstring, a multi-line string or beside a lone quote is no caller. A caller passed as a variable is no literal.
 # The three rows session-start, agent and sim-lease are exempt from the two checks that need a literal caller in the code and
 # a line in the decision; every other row must have both.
-LB_CALLER_ARGS = {"judge_cpu": 1, "judge_reading": 1, "load_verdict": 0, "wait_for_cpu": 0}  # the index of the caller argument
+LB_CALLER_ARGS = {"busy_reading": 0, "judge_cpu": 1, "judge_reading": 1, "load_verdict": 0, "wait_for_cpu": 0}  # the index of the caller argument
 LB_CALLER_EXEMPT = ("session-start", "agent", "sim-lease")
 CPU_NO_ACTION_WORD = "none"   # the word a caller gets when the CPU is not over; session-start's word, always (CPU_ACTIONS)
 LB_WHO_READS = "Who reads the CPU today."  # the lead of the decision's line that names each reader
