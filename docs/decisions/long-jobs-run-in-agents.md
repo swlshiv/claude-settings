@@ -31,4 +31,4 @@ Ruling `own-record-writes-and-long-jobs-leave-triage`, owner, 2026-12-31 02:13 C
 
 ## Cost
 
-The rule runs inside the guard hook of the shell call, so it adds no process of its own (unmeasured). A session that the tracking ref does not name as holder reads no network, pinned by the case `tbj_cost_case` of `hooks/test_guard.py`. The git reads of the holder are unmeasured. The rule writes nothing to disk (unmeasured).
+The rule runs inside the guard hook of the shell call, so it adds no process of its own (unmeasured). A checkout with no tracking ref of the lease starts no git, and a session that the ref does not name as holder reads no network, pinned by the case `tbj_cost_case` of `hooks/test_guard.py`. The git reads of the holder are unmeasured. The rule writes nothing to disk (unmeasured).

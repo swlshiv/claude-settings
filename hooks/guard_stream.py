@@ -2402,14 +2402,18 @@ def triage_bg_hit(tool_input: dict, cwd: str, session_id: str) -> str:
     if tool_input.get("run_in_background") is not True or LONE_MAIL_WAIT.fullmatch(command):
         return ""
     try:
+        import git_reads
         import guard_merge
         import lease
         import own_session
-        root = guard_merge._checkout_top(cwd)
         holder = lease.holder_id(os.environ, session_id)
         role = guard_merge.RECORD_WRITER_TIER  # glossary-ok: RECORD_WRITER_TIER is the existing name
-        if not root or not holder or not own_session.lease_held_by(root, role, (holder,)):
+        # The ref is read from its file, so a checkout that never fetched the lease starts no git.
+        if not holder or not git_reads.ref_from_files(cwd, own_session.LEASE_TRACKING + role):
             return ""
+        if not own_session.lease_held_by(cwd, role, (holder,)):
+            return ""
+        root = guard_merge._checkout_top(cwd)
         return command if guard_merge._own_role_proved("", role, session_id, root) else ""
     except Exception:
         return ""

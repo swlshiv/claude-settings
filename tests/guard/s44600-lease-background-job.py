@@ -60,28 +60,33 @@ tbj("a lease that origin cannot answer for passes", "allow", cwd=TBJ_UNREAD)
 
 
 def tbj_cost_case():
-    """A session that the local ref does not name never asks origin, and a lone mail wait and a foreground call read
-    no lease at all."""
+    """A checkout with no tracking ref of the lease, a lone mail wait and a foreground call start no git. A session that
+    the ref does not name never asks origin."""
     from unittest import mock
+    import git_reads
     import guard_merge
     import guard_stream
     import own_session
     job = {"command": "sleep 900", "run_in_background": True}
-    with mock.patch.object(guard_merge, "_checkout_top", return_value=NOGIT) as top, \
-            mock.patch.object(own_session, "lease_held_by", return_value=False), \
+    with mock.patch.object(own_session, "lease_held_by", return_value=False) as local, \
             mock.patch.object(guard_merge, "_own_role_proved") as asked:
-        got = guard_stream.triage_bg_hit(job, NOGIT, TBJ_OTHER)
-        if got or asked.called:
-            return False, "a session that does not hold the lease: got %r, asked origin %r" % (got, asked.called)
-        top.reset_mock()
-        for tool_input in ({"command": "~/.claude/bin/mail wait", "run_in_background": True}, {"command": "sleep 900"}):
-            guard_stream.triage_bg_hit(tool_input, NOGIT, TBJ_HOLDER)
-        if top.called:
-            return False, "a mail wait or a foreground call started git"
-    return True, "a non-holder reads no network, and a mail wait or a foreground call starts no git"
+        with mock.patch.object(git_reads, "ref_from_files", return_value=None):
+            guard_stream.triage_bg_hit(job, NOGIT, TBJ_HOLDER)
+        if local.called or asked.called:
+            return False, "a checkout with no lease ref started git"
+        with mock.patch.object(git_reads, "ref_from_files", return_value="0" * 40) as ref:
+            got = guard_stream.triage_bg_hit(job, NOGIT, TBJ_OTHER)
+            if got or asked.called:
+                return False, "a session that does not hold the lease: got %r, asked origin %r" % (got, asked.called)
+            ref.reset_mock()
+            for tool_input in ({"command": "~/.claude/bin/mail wait", "run_in_background": True}, {"command": "sleep 900"}):
+                guard_stream.triage_bg_hit(tool_input, NOGIT, TBJ_HOLDER)
+            if ref.called:
+                return False, "a mail wait or a foreground call read the lease ref"
+    return True, "no lease ref, a mail wait or a foreground call starts no git, and a non-holder reads no network"
 
 
-TBJ_COST_LABEL = "triage-bg-job: the cost, no network for a non-holder and no git for a mail wait or a foreground call"
+TBJ_COST_LABEL = "triage-bg-job: the cost, no git with no lease ref and no network for a non-holder"
 LOG_FAMILY[TBJ_COST_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((TBJ_COST_LABEL, tbj_cost_case),)
 FIXTURELESS_CHECKS.add(tbj_cost_case)
