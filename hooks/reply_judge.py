@@ -333,8 +333,9 @@ CORRECTION_NOTE_PARTIAL = (" Open your next reply with a visible correction line
 PRIVACY_ANSWER = ("Judge the reply against this rule too. Report a finding as one new_rules item with rule \"%s\" and a "
                   "reason that quotes the wrong claim, never in ok or reason." % privacy_stance.RULE)
 PRIVACY_NOTE = (" Open your next reply with a visible correction line to the owner, such as \"Correction: my last reply "
-                "called <the thing> private; by your ruling it is not.\" Then do the work you held back for it, and fix each "
-                "brief that carries the limit.")
+                "called <the thing> private; by your ruling it is not.\" For privacy work nobody asked for, say that you "
+                "raised it unasked. Then do the work you held back for it, drop the work you added for it, and fix each "
+                "brief that carries either.")
 BARE_CLAIM_MARK = "bare claim"  # the judge calls the finding this; a main-claim finding on the same rule does not
 ABSENCE_CLAIM_MARK = "absence claim"  # the judge calls a tool-absent finding this; it too asks for the correction line
 
