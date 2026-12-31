@@ -645,7 +645,7 @@ def run(root, config, shots):
                           sys.executable, SELF, "--worker", plan_path, "--device", role])
             if code != 0:
                 failed.append("the %s run failed (exit %d)" % (role, code))
-            if code == HUNG_EXIT:
+            if code in (HUNG_EXIT, _nowindow.HANG_EXIT):  # the worker's stop, or the hold's on the whole worker
                 break
     failed += judge(out, shots)
     for line in failed:
