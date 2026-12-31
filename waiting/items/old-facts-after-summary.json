@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T17:44:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T01:14:00Z",
   "context": "Goal: a session does not act on something that was true once and is not now.\nProblem (goal): after a summary a session treats old values as true now, so which fix should be built?\nBased on (notes): a second refuter counted 31 old lines in the four checks of this session.\nBased on (notes): it found that the check can list an old line and nothing makes the session fix it.\nDeparts from: main gathers no fresh facts after a summary \u2014 it would gather them, or the notes would copy less.\nWaiting on: nothing stopped; you pick, then a session builds it.",
   "home": "step handoff-stale-guard",
   "kind": "decision",
@@ -20,6 +21,10 @@
       {
         "at": "2026-12-31T00:15:50.740Z",
         "text": "ok lmk"
+      },
+      {
+        "at": "2026-12-31T01:10:54.845Z",
+        "text": "yes"
       }
     ],
     "note": "C could be more mechanized cant it "
@@ -125,7 +130,7 @@
       "label": "Small blend: text and warning"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "After a summary, how should a session be stopped from acting on old facts?",
   "why": "Each part covers what the others miss."
 }

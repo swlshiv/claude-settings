@@ -1,12 +1,13 @@
 {
   "added": "2026-12-30T17:44:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T01:14:00Z",
   "context": "Goal: the session hands each item that needs facts to its own agent instead of working them one by one.\nProblem (goal): the app's agent tool says to do small checks yourself and not to spawn when unsure, so should a mod cut those lines?\nBased on (notes): an investigation found the session hands off big batches but works single comments, answers and mails itself.\nBased on (notes): the harness text also asks for parallel work, so the cut's effect is unproven.\nDeparts from: main leaves the app's text as it is \u2014 a mod would cut that paragraph.\nWaiting on: nothing stopped; you pick, then a session builds it.\nThe two fixes from your card 1468 answer are built and getting tests, whatever you pick here.",
   "home": "step items-get-own-agent",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-30T23:48:48.794Z",
-    "choice": "none",
+    "at": "2026-12-31T01:10:53.534Z",
+    "choice": "a",
     "commentOnly": true,
     "note": "saying \" and not to spawn when unsure\" is wrong i feel like i never ruled on this, but yea in general i think.... we should delete this? and/or especially for a session like triage ik for sure it shouldn't see that \n\nalso, i actually always thought that triage's AGENTS can also write onto the page just like triage the session can, i kinda thought they're all one, is that a grave misunderstanding i've had this whole tiem about the issue here?"
   },
@@ -66,7 +67,7 @@
       "label": "Cut them and hand page reads out"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should we cut the app's own line that tells a session to do checks itself?",
   "why": "It is the smallest change aimed at the habit itself."
 }

@@ -1,9 +1,9 @@
 {
-  "at": "2026-12-31T00:15:49.853Z",
+  "at": "2026-12-31T01:10:53.534Z",
   "choice": "none",
   "commentOnly": true,
   "item": "draft-runs-reached-tests",
   "label": "comment",
   "n": 1456,
-  "note": "I still lean E but my question is separate, if we add more things that run at one part of CI stages (ie draft runs vs ready runs vs merge queue etc) we generally also need to decide if it should be tkaen out somewhere else os it doesnt repeat rihgt? so if we did E, do runs come out from somewhere else or no?"
+  "note": "no this doesn't sound right send some rfefuters "
 }

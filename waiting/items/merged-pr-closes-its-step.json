@@ -12,15 +12,26 @@
       },
       "replied": "2026-12-30T18:08:00-06:00",
       "reply": "Two planners are on it from opposite ends, then refuters. The new design comes back on this card."
+    },
+    {
+      "answer": {
+        "at": "2026-12-31T00:15:49.853Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "ok lmk "
+      },
+      "replied": "2026-12-30T18:18:00-06:00",
+      "reply": "The new design is option e, and I now recommend it over d. Two planners built it from opposite ends and two refuters broke parts of it. They fixed these: a work branch may not say it has no step, a half-done step reads blocked with what is left, and being worked means an open pull request names it."
     }
   ],
   "home": "step step-state-reads-live",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-31T00:15:49.853Z",
-    "choice": "none",
+    "at": "2026-12-31T01:10:53.534Z",
+    "choice": "e",
     "commentOnly": true,
-    "note": "ok lmk "
+    "followup": true,
+    "note": "Can you absorb what refuter/planner cycles u used to get to this result, and spawn a new question asking if i want to improve my overall planning/question/refuter process to incorporate some of those improvements/findings, i like the result this brought me ,. "
   },
   "n": 1467,
   "options": [
@@ -75,8 +86,8 @@
   "rankWhy": "You asked why this is not solved by itself.",
   "recommended": "e",
   "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
-  "replied": "2026-12-30T18:18:00-06:00",
-  "reply": "The new design is option e, and I now recommend it over d. Two planners built it from opposite ends and two refuters broke parts of it. They fixed these: a work branch may not say it has no step, a half-done step reads blocked with what is left, and being worked means an open pull request names it.",
+  "replied": "2026-12-30T19:14:00-06:00",
+  "reply": "Recorded e, and a session is building it. An agent is now reading back the planner and refuter rounds; your process question comes as its own card.",
   "repo": "swlshiv/claude-settings",
   "short": "steps close on merge",
   "shown": [

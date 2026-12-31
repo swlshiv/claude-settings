@@ -1,0 +1,83 @@
+{
+  "added": "2026-12-30T19:16:00-06:00",
+  "alone": true,
+  "context": "Goal: your questions arrive already tested, like the last one on closing steps.\nProblem (rule): you liked that result and asked whether the rounds behind it should become the normal way, so which parts?\nBased on (notes): an agent read back the rounds: counting real cases first and a new round after your no helped most.\nBased on (measured): the rounds for that one question wrote about 924,000 tokens and read about 12 million, on 2026-12-30.\nDeparts from: main requires one refuter after a plan and nothing more \u2014 adds the parts you tick.\nWaiting on: nothing stopped; you pick, then a session builds it.\nThis is one case, so how much each part helps in general is unmeasured.\nThe extra refuters with named viewpoints mostly said the same thing, so they are not offered.",
+  "home": "step better-question-process",
+  "kind": "decision",
+  "multi": true,
+  "n": 1478,
+  "options": [
+    {
+      "gain": "A wrong idea dies before you see it, as closing on every merge did.",
+      "how": "When a question rests on how things behave, or you call it too simple, an agent sorts a sample of real cases and the count goes on the card.",
+      "id": "count-real-cases",
+      "key": "a",
+      "label": "Count real cases first",
+      "lose": "About nine minutes and a few million read tokens each time.",
+      "source": "(measured 2026-12-30, the 39 step sample on card 1467)"
+    },
+    {
+      "gain": "Faults that the blend adds or drops are caught.",
+      "how": "One refuter reads the finished question, options and pick before the card is written.",
+      "id": "refute-the-final",
+      "key": "b",
+      "label": "Refute the final blend",
+      "lose": "About two more minutes and one more agent per card.",
+      "source": "unmeasured: checked the refuter runs; none has read a finished blend"
+    },
+    {
+      "gain": "You get a different answer, not the same one reworded.",
+      "how": "After you say not good enough, the next brief states what success is for you and why the last design failed.",
+      "id": "sharper-second-round",
+      "key": "c",
+      "label": "Sharper brief after your no",
+      "lose": "A second round costs about as much as the first.",
+      "source": "(measured 2026-12-30, the second round on card 1467)"
+    },
+    {
+      "gain": "No added time or tokens.",
+      "how": "The process stays as it is.",
+      "id": "no-change",
+      "key": "d",
+      "label": "Change nothing",
+      "lose": "The next hard question may again start too simple.",
+      "source": "unmeasured: checked the read-back of one case; it gives no rate"
+    }
+  ],
+  "rank": 29,
+  "rankAt": "2026-12-30T19:16:00-06:00",
+  "rankWhy": "You asked for it on card 1467.",
+  "recommended": [
+    "a",
+    "b",
+    "c"
+  ],
+  "ref": "your note on card 1467 (how steps close); decision plan-refuter",
+  "repo": "swlshiv/claude-settings",
+  "short": "Improve how I ask?",
+  "shown": [
+    {
+      "id": "count-real-cases",
+      "key": "a",
+      "label": "Count real cases first"
+    },
+    {
+      "id": "refute-the-final",
+      "key": "b",
+      "label": "Refute the final blend"
+    },
+    {
+      "id": "sharper-second-round",
+      "key": "c",
+      "label": "Sharper brief after your no"
+    },
+    {
+      "id": "no-change",
+      "key": "d",
+      "label": "Change nothing"
+    }
+  ],
+  "status": "open",
+  "title": "Which parts of the rounds you liked should every question get?",
+  "why": "Each caught something the others missed, and none needs a standing agent."
+}
