@@ -43,7 +43,9 @@ The lines below are the build design's reading of it, not his words:
 - A start is never refused because a brief was typed by hand, is short, or names no step. A missing part is noted inside the brief.
 - Where a start cannot be changed, such as an agent inside a workflow, the new agent is told to fetch the parts.
 - The refusals that are live on a brief stay, such as the one on destructive git.
-- Design: `plans/brief-fill-2026-12-30.md` on the record branch. Not built yet.
+- Built for Agent, Task, create_session and lane starts: `fill_brief` in `hooks/guard_inject.py`, cases `fill_*` in `hooks/test_guard_inject.py`. A typed brief with a `Step:` or `PR:` line gets the parts it lacks. The fill runs after the rules judge the call, and is dropped if it would change a verdict, so a call that an override lets through gets no fill. A cloud session gets no role lines. `Grant:` lines are left out. A `PR:` line names no tests.
+- Cost: it runs only on a start, and starts no new process without a `Step:` or `PR:` line (`hooks/test_guard_inject.py::fill_starts_no_process_for_a_brief_with_no_step_or_pr`). Builder's measure, Dec 30, 2026, one run each on a loaded Mac: a `Step:` line took 4 git processes and 1.6 to 4.6 s; a `PR:` line took 6 processes and 0.87 s, with a fake `gh`.
+- Not built: the fill of a desktop session's first message, and the refusal of a step or ruling that does not exist. Design: `plans/brief-fill-2026-12-30.md` on the record branch.
 
 Part 2, the brief check `brief_rulings`, is not on main. PR 3262 built it and was closed unmerged.
 
