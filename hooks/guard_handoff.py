@@ -34,6 +34,16 @@ Rule index, in check order (handoff-plan-unread runs right after compaction-audi
                        reads on a call with no flag; one transcript read per call while the flag reads `sent`, a passed read too;
                        one small file written at compaction (reread_check --post-compact); no log line, hook,
                        timer or process start on an allowed call. (precompact-handoff, items 16 and 21)
+                       The owed `Audit:` spawn that passes goes out with the printed audit brief as its prompt, on new
+                       window files (audit_brief_fill); a brief that cannot be made leaves the typed one, with one stderr
+                       line. That writes the window files once more, at that spawn alone.
+  audit-reads-pages    deny. A shell call of an agent whose brief's first line starts `Audit:` and that has a `Window files:`
+                       line, when python, node, perl, ruby or jq takes the session transcript (`<session id>.jsonl`)
+                       as input: an open in inline code or a heredoc, a file argument, an assignment before the command,
+                       or `<`. A pipe from another reader, and every other command, pass, as do other agents and the main
+                       session. A brief or state that cannot be read allows. An override lifts it. Cost: a substring test
+                       on an agent's shell call; one read of its brief only when the command names the transcript.
+                       (precompact-handoff, item 16)
   agent-handoff-brief  deny. An agent's write of its parent session's handoff (the payload carries `agent_id` and the parent's
                        session_id; the target is `handoffs/<that id>.md`) unless the agent's own brief names that file as
                        `<session id>.md`, in any spelling of the folder. The brief is the first user record of the agent's
@@ -137,12 +147,16 @@ state/handoff/<handoff file name>.cuts, is appended only by a write that removes
 timer or gh call.
 (precompact-handoff, item 22)
 """
+import ast
+import contextlib
 import fnmatch
 import glob
 import importlib
+import io
 import json
 import os
 import re
+import shlex
 import sys
 import time
 
@@ -157,7 +171,9 @@ from guard_core import (
     split_segments, strip_redirections, _split_heredocs,
 )
 from guard_checkout import AGENT_ID
-from guard_frozen import _resolve_vars, interpreter_scripts, interpreter_write_hit, shell_write_hit
+from guard_frozen import (
+    _resolve_vars, _strip_heredoc_bodies_unconditionally, interpreter_scripts, interpreter_write_hit, shell_write_hit,
+)
 from guard_push_delete import SUBST_OPEN, _in_group
 from guard_readonly import _redirect_writes, _verb_written_paths
 from guard_rm_var import unrolled_loops
@@ -1238,6 +1254,29 @@ def scratchpad_command_words(tokens):
 AUDIT_SPAWN_PASSED: list = []
 
 
+def audit_brief_fill(payload) -> None:
+    """Put the printed audit brief, on window files written now, in place of the passed spawn's prompt in
+    guard_core.CALL_REWRITE, so a brief typed from memory never reaches the audit agent. When the brief or a window
+    file cannot be made, the typed brief stays, with one stderr line."""
+    said = io.StringIO()   # the writer's own line joins the one line below
+    brief = ""
+    try:
+        with contextlib.redirect_stderr(said):
+            ph, sid = reread_check.ph, payload["session_id"]
+            transcript = payload.get("transcript_path") or ph.find_transcript(sid)
+            pages = ph._write_window(sid, transcript)
+            if pages:
+                brief = ph.audit_brief(sid, transcript, pages)
+    except Exception as error:
+        said.write("%s: %s" % (type(error).__name__, error))
+    if not brief:
+        print("audit brief not filled, the typed brief goes out: %s"
+              % (" ".join(said.getvalue().split())[:200] or "no window file was made"), file=sys.stderr)
+        return
+    filled = next(iter(guard_core.CALL_REWRITE), payload["tool_input"])
+    guard_core.CALL_REWRITE[:] = [dict(filled, prompt=brief)]
+
+
 def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
     an ask or an override lift that skips the later rules all end judge() in sys.exit; a lifted load brake does not, so
@@ -1246,8 +1285,9 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
     print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
     (guard_core.CALL_CONTEXT) and a spawn's rewritten input (guard_core.CALL_REWRITE) in the same JSON object.
-    When judge() let the call through (`allowed`), it first runs guard_inject.inject, which may put a block on the
-    prompt in CALL_REWRITE; an error there is one stderr line and leaves CALL_REWRITE as it was.
+    When judge() let the call through (`allowed`), it first fills the CALL_REWRITE prompt: the owed `Audit:` spawn
+    gets the printed audit brief (audit_brief_fill), and any other call goes to guard_inject.inject, which may add a
+    block. An error in the latter is one stderr line and leaves CALL_REWRITE as it was.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
@@ -1255,7 +1295,9 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
         reread_check.note_plan_show(payload)
     except Exception:
         pass
-    if allowed:
+    if allowed and AUDIT_SPAWN_PASSED:
+        audit_brief_fill(payload)
+    elif allowed:
         try:
             guard_inject.inject(payload)
         except Exception as error:
@@ -1327,6 +1369,137 @@ def audit_hold_judge(payload, tool, tool_input, cleanup_hit) -> str:
     refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_HELD_REASON % (("agent " + agent) if agent else "the agent"),
            path)
     return ""
+
+
+# The programs that can take a whole transcript in: rule audit-reads-pages.
+AUDIT_PROGRAM = re.compile(r"(python|node|perl|ruby|jq)(?:js)?[\d.]*(?:\.exe)?")
+# The flag that makes the next word the program's code.
+AUDIT_CODE_FLAG = {
+    "python": re.compile(r"-[A-Za-z]*c"), "node": re.compile(r"-[A-Za-z]*[ep]|--eval|--print"),
+    "perl": re.compile(r"-[A-Za-z0-9]*[eE]"), "ruby": re.compile(r"-[A-Za-z0-9]*e"),
+}
+AUDIT_OTHER_OPEN = re.compile(r"\b(?:open\w*|read\w*|createReadStream|foreach|File|IO)\b")
+AUDIT_READS_PAGES_REASON = (
+    "Rule (audit-reads-pages): your brief gives you the transcript as window files, and this command hands the "
+    "transcript itself to a program. "
+    "Remedy: Read the window files (%s). Open one entry with `sed -n '<line>p' %s | python3 -c ...`. "
+    "(decision precompact-handoff, item 16)"
+)
+
+
+def _py_opens(code, name):
+    """True when the python `code` holds `name` in a string and opens something that may be it. A literal other path,
+    a descriptor number and /dev/stdin are not it. Code that does not parse is judged by its words."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return bool(AUDIT_OTHER_OPEN.search(code))
+    nodes = list(ast.walk(tree))
+    if not any(isinstance(n, ast.Constant) and isinstance(n.value, str) and name in n.value.lower() for n in nodes):
+        return False
+    for node in nodes:
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        method = isinstance(func, ast.Attribute)
+        called = func.attr if method else getattr(func, "id", "")
+        module = method and getattr(func.value, "id", "") in ("io", "codecs", "gzip", "os", "fileinput", "linecache", "pd")
+        if method and called in ("read_text", "read_bytes", "open") and not module:
+            target = func.value   # Path(x).open()
+        elif called in ("open", "getline", "getlines", "read_json") or (module and called == "input"):
+            target = node.args[0] if node.args else None
+        else:
+            continue
+        value = target.value if isinstance(target, ast.Constant) else None
+        if isinstance(value, int) or (isinstance(value, str) and name not in value.lower()):
+            continue
+        return True
+    return False
+
+
+def _code_opens(kind, code, name):
+    if name not in code.lower():
+        return False
+    return _py_opens(code, name) if kind == "python" else bool(AUDIT_OTHER_OPEN.search(code))
+
+
+def _program_takes(kind, args, name):
+    """True when the program's words hand it the file `name`: a file argument, `<`, or code that opens it."""
+    def is_it(word):
+        return basename(word.rstrip(")")) == name
+
+    words = iter(args)
+    program_read = kind != "jq"   # jq's first plain word is its program
+    for word in words:
+        redirect = SCRATCHPAD_REDIRECT_WORD.match(word)
+        if redirect:
+            target = word[redirect.end():] or next(words, "")
+            if redirect.group() in ("<", "0<") and is_it(target):
+                return True
+        elif kind != "jq" and AUDIT_CODE_FLAG[kind].fullmatch(word):
+            if _code_opens(kind, next(words, ""), name):
+                return True
+        elif kind == "python" and word.startswith("-c"):
+            if _code_opens(kind, word[2:], name):
+                return True
+        elif kind == "jq" and word in ("--arg", "--argjson"):
+            next(words, "")
+            next(words, "")
+        elif kind == "jq" and word in ("-f", "--from-file"):
+            program_read = True
+            next(words, "")
+        elif kind == "jq" and not program_read and (not word.startswith("-") or word == "-"):
+            program_read = True
+        elif is_it(word.partition("=")[2] if word.startswith("-") else word):
+            return True
+    return False
+
+
+def transcript_program_read(raw, name):
+    """True when the shell text `raw` hands the transcript file `name` (lower case) to python, node, perl, ruby or jq.
+    Variables are read first, so `T=<path>` counts. A segment that shlex cannot read is not judged."""
+    text = _resolve_vars(raw)
+    for segment in split_segments(_strip_heredoc_bodies_unconditionally(text)):
+        tokens = segment_tokens(segment)
+        for word, args in scratchpad_command_words(tokens or ()):
+            program = AUDIT_PROGRAM.fullmatch(basename(word))
+            if not program:
+                continue
+            before = tokens[:len(tokens) - len(args) - 1]   # `T=<path> python3 ...` hands it over too
+            if any("=" in t and basename(t.partition("=")[2]) == name for t in before):
+                return True
+            if _program_takes(program.group(1), args, name):
+                return True
+    for _quote, body, header in (_split_heredocs(text)[1] if "<<" in text else ()):
+        for segment in split_segments(header):
+            for word, _args in scratchpad_command_words(segment_tokens(segment) or ()):
+                program = AUDIT_PROGRAM.fullmatch(basename(word))
+                if program and _code_opens(program.group(1), body, name):
+                    return True
+    return False
+
+
+def shell_hit(call) -> None:
+    """Rule audit-reads-pages: an audit agent reads its window files, never the whole transcript by a program."""
+    session = call.session_id
+    if not call.payload.get("agent_id") or not isinstance(session, str) or not session:
+        return
+    name = session.lower() + ".jsonl"
+    if name not in call.raw.lower():
+        return
+    brief = agent_brief_text(call.payload)
+    if brief is None:
+        record(call.tool, "noted", "audit-reads-pages", "unknown: no brief read")
+        return
+    lines = brief.split("\n")
+    first = next((line for line in lines if line.strip()), "")
+    windows = next((line.partition(":")[2].strip() for line in lines if line.startswith("Window files:")), "")
+    row = reread_check.AUDIT_ROW
+    if not windows or row is None or not row.search(first) or not transcript_program_read(call.raw, name):
+        return
+    path = call.payload.get("transcript_path")
+    path = shlex.quote(path) if isinstance(path, str) and path else "<transcript>"
+    refuse(call.tool, "deny", "audit-reads-pages", AUDIT_READS_PAGES_REASON % (windows, path), name)
 
 
 # INSTALL_ID = "uninstalled"
