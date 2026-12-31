@@ -1,5 +1,5 @@
 # section 43874
-# The flag handoff-state-copied (decision precompact-handoff, item 6; owner, 19:10 CST Dec 30, 2026, yes to card 1471's C
+# The flag handoff-state-copied (decision precompact-handoff, rule 6; owner, 19:10 CST Dec 30, 2026, yes to card 1471's C
 # as a flag, not a refusal). A write to a session handoff that leaves a line copying a changing state (draft, open,
 # queued ...) beside a PR or card number goes through, with one context line that names each such line by its number.
 # An Edit or MultiEdit is flagged only for a line it adds. Final states, the owner's quotes, code, a dated premise and
