@@ -9,6 +9,7 @@ const TIMEOUT_MS = 30_000
 const TIP_KEY = 'mailtip' // { tip, at }: the mailbox's tip as last read by any session
 const ALERT_AFTER_MS = 5 * 60_000 // one lost network call is no failed doorbell; `mail wait` retries its start this long
 const RUN_GAP_MS = 3 * BEAT_MS // failed checks further apart than this (a working turn, a sleep) are not one run
+const SLEPT_MS = 5 * TIMEOUT_MS // longer than a check can run awake (two tries of peek, two of mark): the machine slept in it
 // The alert of decision judge-fail-alert. A copy of hooks/decision_watch.py doorbell_alert: a mod cannot import Python, and
 // the alert must show when Python or bin/mail is what failed. git-mail.test.mjs keeps the two equal.
 const ALERT = why => 'Mail doorbell failed: ' + why.replace(/\s+/g, ' ').trim().replace(/\.+$/, '') + '. No new mail wakes this session. ' +
@@ -128,8 +129,9 @@ async function judge($) {
   }
   const now = await $.clock.now()
   const start = began || now
-  // The gap is the quiet time between two checks: a slow check's own run is not part of it.
-  if (failingSince === null || start - failedLast > RUN_GAP_MS) failingSince = start
+  // A run of failures is timed between the ends of its checks. The gap before a check is its quiet time alone, so a slow
+  // check does not break the run.
+  if (failingSince === null || start - failedLast > RUN_GAP_MS || now - start > SLEPT_MS) failingSince = now
   failedLast = now
   if (alerted || ended || now - failingSince < ALERT_AFTER_MS) return
   alerted = true

@@ -147,6 +147,18 @@ await test('mail: two lone faults with a long gap between them, a working turn o
   same([h.screen.length, h.submits.length], [0, 0], 'quiet')
 })
 
+await test('mail: a check in flight across a sleep, alone or after one lone fault, is no failed doorbell', async () => {
+  for (const before of [0, 1]) {
+    let asleep = false
+    const h = await mailHost({ python: (argv, host) => { if (asleep) host.now += 60 * 60_000; return BROKEN() } })
+    if (before) await tickBeat(h)
+    asleep = true
+    h.now = NOW + before * BEAT_MS
+    await tickBeat(h)
+    same([h.screen.length, h.submits.length], [0, 0], `after ${before} lone faults`)
+  }
+})
+
 await test('mail: checks that each run long, as against a hung mailbox, are one run of failures', async () => {
   const h = await mailHost({ python: (argv, host) => { host.now += 31_000; return BROKEN() } })
   for (let beat = 0; beat < 6; beat++) {
