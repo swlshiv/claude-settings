@@ -8,7 +8,8 @@ when it reports a stalled step; `landed` writes the file with one `build.landed`
 
 With STUB_BUILD_PULLS set, an in-process `import build` gets the real build.py instead, with this `main` and with GitHub
 faked: `rest_get` answers from that JSON file, a list of closed-pulls rows, or raises HTTP 500 when the file holds null.
-Each read's URL goes to STUB_BUILD_PULLS + ".reads".
+Each read's URL goes to STUB_BUILD_PULLS + ".reads". STUB_BUILD_EDITS names a JSON file {path: text}; each read writes
+those files first, as another writer that edits them while GitHub is read.
 """
 import json
 import os
@@ -83,6 +84,12 @@ def _real_build(pulls):
     def rest_get(url, token):
         with open(pulls + ".reads", "a", encoding="utf-8") as handle:
             handle.write(url + "\n")
+        if os.environ.get("STUB_BUILD_EDITS"):
+            with open(os.environ["STUB_BUILD_EDITS"], encoding="utf-8") as handle:
+                edits = json.load(handle)
+            for path, text in edits.items():
+                with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(text)
         with open(pulls, encoding="utf-8") as handle:
             rows = json.load(handle)
         if rows is None:
