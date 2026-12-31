@@ -91,6 +91,23 @@ lpg_case("the second lane's merge-request sentence is refused", "deny", lpg_brie
          LPG_MERGE_AWAY, lacks=LPG_NOT_PRINTED)
 lpg_case("an order to ask triage to merge is refused", "deny",
          lpg_brief("When your pull request is green, ask triage to merge it."), LPG_MERGE_AWAY, lacks=LPG_NOT_PRINTED)
+# More sentences that give the merge away. lint/test_lane_start.py reads this tuple too, since the CI of a draft skips the
+# guard suite.
+LPG_HANDOFF_SENTENCES = (
+    "Make sure to send merge requests to triage.",
+    "Be sure to send merge requests to triage.",
+    "Always send merge requests to triage.",
+    "After CI is green send merge requests to triage.",
+    "Your job is to send merge requests to triage.",
+    "1) Send merge requests to triage.",
+    "Triage merges the pull requests.",
+    "Triage merges the open PR.",
+    "The coordinator will merge the lane's PR.",
+    "Triage merges the draft.",
+    "Triage merges the change.",
+)
+for _sentence in LPG_HANDOFF_SENTENCES:
+    lpg_case("%r is refused" % _sentence, "deny", lpg_brief(_sentence), LPG_MERGE_AWAY, lacks=LPG_NOT_PRINTED)
 _LPG_TEMPLATE_MERGE = [line for line in lpg_template_lines("brief.md")
                        if line.startswith("A coordinator-started lane merges its own PR")]
 # The same fallback as the operating model writes it, wrapped over two lines, pasted as it stands.

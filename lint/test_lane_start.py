@@ -161,6 +161,15 @@ def str_value(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
 
 
+def guard_case_tuple(name):
+    """The tuple of strings that the guard's lane prompt cases hold under `name`, read with ast: the one home of those
+    sentences."""
+    path = os.path.join(REPO, "tests", "guard", "s44500-lane-prompt-gaps.py")
+    found = [value for target, value in module_assigns(path) if target == name]
+    assert len(found) == 1, "%s holds %d assignments of %s" % (path, len(found), name)
+    return ast.literal_eval(found[0])
+
+
 def parsed_tree(path):
     """The ast of a source file."""
     with open(path, encoding="utf-8") as handle:
@@ -385,7 +394,7 @@ class LaneStartHelper(unittest.TestCase):
                          "Triage merges PRs.",
                          "Triage will merge.",
                          "Your coordinator merges.",
-                         "Hand the pull request to triage for merging."):
+                         "Hand the pull request to triage for merging.") + guard_case_tuple("LPG_HANDOFF_SENTENCES"):
             with self.subTest(sentence):
                 run = self.run_helper(SLUG, TOPIC, GRANT, self.brief(sentence + "\n"), "--repo", OWNER_REPO)
                 self.assert_refused(run, "lane-start-merge-away")
