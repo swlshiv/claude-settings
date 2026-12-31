@@ -6,6 +6,6 @@ A mod. It watches the git mailbox of an idle session, local or cloud, and sends 
 - It stays quiet in a working turn, while a live `mail wait` of the session runs, and while the session's do-not-wake mark stands. The session-board mod writes that mark at a usage limit or a safe stop.
 - It does not read the session-board mod's store or code.
 
-Decision `session-messages`, "Local: the mod", holds the addresses and the cost. The wake in a cloud session is unmeasured.
+Decision `session-messages`, "Local: the mod", holds the addresses and the cost. It woke a cloud session after a short idle and not after about an hour (same record, paragraph "Cloud wake").
 
 Install: `/plugin install git-mail --marketplace swlshiv/claude-settings`, then restart the session.

@@ -1,0 +1,1 @@
+- row-no-test-ask-from-ask: No test covers an ask about a card that came from another ask. Searched skills/waiting-page/tests for the matching cases: none found. Source: a fix lane's review nit. Seen: 2026-12-30 x1

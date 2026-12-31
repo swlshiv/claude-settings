@@ -879,12 +879,12 @@ await test('targets: a tool outside the file-tool allow-list stores no target', 
 
 // Names follow plain-diff's isSecretPath, with the exceptions below.
 await test('targets: names that look secret are stored as (secret file)', () => {
-  const names = ['.env', '.env.production', 'server.pem', 'api.key', 'id_rsa', 'id_ed25519', 'credentials.json', '.npmrc', '.netrc', 'secrets.yaml', 'cert.p12', 'cert.pfx', '.git-credentials', 'prod.tfvars']
+  const names = ['.env', '.env.production', 'server.pem', 'api.key', 'id_rsa', 'id_ed25519', 'credentials.json', '.npmrc', '.netrc', 'secrets.yaml', 'cert.p12', 'cert.pfx', '.git-credentials', 'prod.tfvars', 'terraform.tfstate', 'Prod.TFSTATE', 'terraform.tfstate.backup', 'x.tfstate.1700000000.backup', 'kubeconfig', 'wp-config.php', 'AuthKey_ABC123DEFG.p8', 'signing.p8']
   for (const n of names) same(runTarget('Read', { file_path: '/repo/' + n }).rec.f, '(secret file)', `name ${n}`)
 })
 
 await test('targets: plain-diff exceptions keep their names (.env.example, .env.sample, .env.template, credentials.ts)', () => {
-  for (const n of ['.env.example', '.env.sample', '.env.template', 'credentials.ts']) same(runTarget('Read', { file_path: '/repo/' + n }).rec.f, n, `name ${n}`)
+  for (const n of ['.env.example', '.env.sample', '.env.template', 'credentials.ts', 'config', 'wp-config-sample.php', 'terraform.md']) same(runTarget('Read', { file_path: '/repo/' + n }).rec.f, n, `name ${n}`)
 })
 
 await test('safe-stop: a run from a plugin or another non-user origin does nothing', async () => {

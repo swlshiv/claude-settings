@@ -19,7 +19,7 @@ Two safe writes pass (owner, 13:53 CST Dec 26, 2026, "approved"):
 - The quoted text of a printer, a commit message or the guard's probe in the last segment is data, also when the command does more than print. A command with a background job, `trap` or `coproc` is read as before. This holds for every rule that uses the shell-write scan.
 - A script file behind a wrapper (`timeout 5 python3 f`) reads as it does with no wrapper (decision `env-file-stays-unread`, the heredoc bullet).
 
-Rule 7 is a fence, not a wall. `settings.json` deny rules still refuse a direct Write or Edit. Owner, 2026-10-07: a value built from another env var, as `D="$CLAUDE_CONFIG_DIR/state/x"`, stays open. A `cp` with a frozen source is refused (`MUTATING_COMMAND` over-refuses `cp` and `mv` on purpose).
+Rule 7 is a fence, not a wall. The `settings.json` deny list names only `.env` files. A direct Write or Edit into a frozen path is refused by hooks/guard.py (rule 7). Owner, 2026-10-07: a value built from another env var, as `D="$CLAUDE_CONFIG_DIR/state/x"`, stays open. A `cp` with a frozen source is refused (`MUTATING_COMMAND` over-refuses `cp` and `mv` on purpose).
 
 Kind: process
 Home: hooks/guard_frozen.py

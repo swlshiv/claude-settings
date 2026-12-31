@@ -1,0 +1,1 @@
+- reply-judge-unused-older-rules: hooks/test_reply_judge.py defines `older_rules()` (line 282), and no code on main calls it. The lane also says some labels near it still read "older rules". Not checked here. Seen: 2026-12-30 x1

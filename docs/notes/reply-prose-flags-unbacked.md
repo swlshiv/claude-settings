@@ -1,0 +1,1 @@
+- reply-prose-flags-unbacked: The merge tool's prose check marked three lines unbacked: docs/debts/reply-judge-mixed-miskeyed.md line 3, docs/decisions/act-in-place.md line 38 and docs/decisions/cant-claim-needs-probe.md line 40. Whether each claim still holds is unchecked. The same check left 32 lines unjudged past its call cap. Seen: 2026-12-30 x1
