@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T19:16:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T01:20:00Z",
   "context": "Goal: a Status tab you can read at a glance on your phone.\nProblem (goal): each step row can print a session title under the step title that says the same words again, and changing that needs your word.\nBased on (notes): a design review's pictures of the tab show the line repeating the step title and wrapping.\nDeparts from: main shows the session's title on the line under the step \u2014 it would be dropped when it repeats the step title.\nWaiting on: nothing stopped; you pick, then the session building the tab does it.",
   "home": "step status-tab-repeat-title",
   "kind": "decision",
@@ -30,6 +31,8 @@
   "rankWhy": "Nothing waits on it.",
   "recommended": "a",
   "ref": "pull request 6134, the Status tab redesign (design review findings A8 and B9)",
+  "replied": "2026-12-30T19:20:00-06:00",
+  "reply": "Closed without a pick: your Dec 11 wording ruling, a row subtitle only when the title is unclear, already answers it. The repeated title gets dropped.",
   "repo": "swlshiv/claude-settings",
   "short": "Repeated session title?",
   "shown": [
@@ -44,7 +47,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the Status tab leave out a session's title when it only repeats the step title?",
   "why": "A line that says nothing new only costs space on a phone."
 }
