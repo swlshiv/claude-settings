@@ -1430,19 +1430,26 @@ class FirstPromptFill(unittest.TestCase):
                                                      quote="Owner: rule %02d %s" % (n, "keep the rows. " * 40))
                    for n in range(30)}
         self.assertGreater(sum(len(r["quote"]) for r in rulings.values()), cap, "scope: the rulings fit under the cap")
-        prompt = ROLE_PROMPT + "\n" + FILL_TYPED
-        case, transcript = fill_session(prompt, rulings=rulings)
-        text = self.filled(fill_prompt_run(case, transcript, prompt), "a step whose rulings pass the cap")
-        self.assertLessEqual(len(text), cap, "the added text is over the hook cap")
-        self.assertIn("lease take coordinator", text, "the cut lost the role line")
-        self.assertIn("~/.claude/bin/brief %s --role lane" % inject_cases.STEP_SLUG, text,
-                      "the cut text does not say which command prints the rest")
-        self.assertTrue(any("~/.claude/bin/brief " in line for line in inject_cases.outside_fences(text)),
-                        "the command line sits inside the quoted block, so it reads as quoted data")
-        # The named command prints none of these notes, so a cut must not drop them.
-        self.assertRegex(text, inject_cases.NO_PUSH, "the cut lost the push note")
-        self.assertIn("No fences line", text, "the cut lost the fences note")
-        self.assertIn("No check line", text, "the cut lost the check note")
+        for where, extra, mode in (("a step whose rulings pass the cap", "", None),
+                                   ("the same step with a PR line", "\nPR: 7", "ok")):
+            with self.subTest(where):
+                prompt = ROLE_PROMPT + "\n" + FILL_TYPED + extra
+                case, transcript = fill_session(prompt, rulings=rulings)
+                env = gh_env(case, mode) if mode else None
+                text = self.filled(fill_prompt_run(case, transcript, prompt, extra_env=env), where)
+                self.assertLessEqual(len(text), cap, "the added text is over the hook cap")
+                self.assertIn("lease take coordinator", text, "the cut lost the role line")
+                self.assertIn("~/.claude/bin/brief %s --role lane" % inject_cases.STEP_SLUG, text,
+                              "the cut text does not say which command prints the rest")
+                self.assertTrue(any("~/.claude/bin/brief " in line for line in inject_cases.outside_fences(text)),
+                                "the command line sits inside the quoted block, so it reads as quoted data")
+                # The named command prints none of these notes, so a cut must not drop them.
+                self.assertRegex(text, inject_cases.NO_PUSH, "the cut lost the push note")
+                self.assertIn("No fences line", text, "the cut lost the fences note")
+                self.assertIn("No check line", text, "the cut lost the check note")
+                if mode:
+                    # The named command prints no pull request file, so a cut must not drop it.
+                    self.assertIn(CHANGED_FILE, text, "the cut lost the pull request's changed file")
 
     def test_a_started_lane_is_never_told_to_push_nothing(self):
         case, transcript = fill_session(FILL_TYPED)
