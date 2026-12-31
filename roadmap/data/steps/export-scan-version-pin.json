@@ -1,14 +1,14 @@
 {
- "id": "export-scan-version-pin",
- "title": "The page export does not read a package version as an email address",
- "status": "doing",
- "repo": "swlshiv/claude-settings",
- "phase": "now",
- "owner": "triage",
- "blockedBy": [],
- "why": "The export refused a task card whose command named a package with its version.",
- "source": "card 1494 export, 02:30 CST Dec 31; note in PR 6212",
- "note": "Placed ahead of nothing. Go: his 16:52 CST Dec 30 ruling (card 1458, plumbing gaps need no ask). Done check: red then green case in skills/waiting-page/test_export_page.py.",
- "ask": "Blank version pins in the JSON pass of the export scan, as the page pass does.",
- "updatedAt": "2026-12-31T02:48:00-06:00"
+  "id": "export-scan-version-pin",
+  "title": "The page export does not read a package version as an email address",
+  "status": "done",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "The export refused a task card whose command named a package with its version.",
+  "source": "card 1494 export, 02:30 CST Dec 31; note in PR 6212",
+  "note": "Placed ahead of nothing. Go: his 16:52 CST Dec 30 ruling (card 1458, plumbing gaps need no ask). Done check: red then green case in skills/waiting-page/test_export_page.py. Done: PR #6218",
+  "ask": "Blank version pins in the JSON pass of the export scan, as the page pass does.",
+  "updatedAt": "2026-12-31T11:24:48+00:00"
 }
