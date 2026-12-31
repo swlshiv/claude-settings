@@ -24,6 +24,7 @@ Prior work: <#N (state)|branch|none found for words>
 Fences: <coordinator names what not to change, by intent, with each exception>
 For test or merge changes, read decisions `test-practices` and `merge-practices`.
 For test or merge changes, locally an agent runs only the cases it adds or changes, a whole test file only when it is short, and `bin/cheap-lints --diff <base>`. Then it pushes; the draft PR's run covers the rest (decision `lanes-run-no-full-ci-job`).
+When the Mac is busy or lags, an agent runs none of these locally: it pushes, opens or updates the draft PR and reads that run (owner, 2026-12-23 01:52 CST: when the Mac is busy, send lints to CI; ruling `own-offload-lint-to-ci-when-mac-busy`; the load-brake decision `machine-load-brake` backs it).
 Do not run `git checkout <commit> -- <files>` (owner, 2026-12-13 14:09 CST, relayed).
 [lane] A look question (how something looks) goes to the parent with a `designs` entry for each option (slug, label, file under `docs/design/page-item-<n>/`, and the pushed `commit` that holds it; `state`, `focus` and `drawn`, the drawn width, are optional), or one line on why an option has none. Triage sets `look: true` and asks for any missing file.
 [plan] Write each premise as one line: `- P<n> [<kind>] <statement>. Source: <where>. Checked <date or never>.` (decision `premise-format`).
