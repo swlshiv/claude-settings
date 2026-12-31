@@ -20499,6 +20499,7 @@ test("hosted page: unread open pulls claim nothing about no open pull request an
     .filter((e) => !e.querySelector("p, summary, h4, li")).map((e) => e.textContent.replace(/\s+/g, " "))
     .filter((x) => /no open pull request/i.test(x) && !/as read/i.test(x)));
   assert.deepEqual(claims, [], "with the open pulls unread the page still claims there is no open pull request");
+  for (const id of ["heron", "quiet"]) assert.match(await stepLabel(page, id), /not read|not known|unknown/i, `step ${id} reads as a fact with the open pulls unread`);
 });
 
 test("hosted page: unread open pulls with read sessions draw one failed line, which names Open pull requests, above the Sessions list", async (t) => {
@@ -20564,23 +20565,26 @@ for (const [name, live] of [["a Worker with no /live route", null], ["a 502", 50
   });
 }
 
-test("hosted page: a step is in progress by a live lease, or as a doing step with an open pull on its branch, its pr field or its lane's session", async (t) => {
-  const sid = "session_01CCCCCCCCCCCCCCCCCCCC";
+const stepLabel = (page, id) => page.locator(`#s-${id} .rg`).getAttribute("aria-label");
+
+test("hosted page: a step is in progress by a live lease or an open pull's Step line, and a stored doing with no line reads To do", async (t) => {
+  const todo = (title, order) => ({ title, status: "todo", order, updatedAt: "2026-10-27T00:00:00Z" });
   const steps = {
-    held: { title: "Step held by lease", status: "todo", order: 1, updatedAt: "2026-10-27T00:00:00Z" },
-    byid: doing("Step by branch id"), bylane: doing("Step by lane branch"), bypr: doing("Step by pr number", { pr: 63 }),
-    byhash: doing("Step by pr text", { pr: "#64" }), bysid: doing("Step by session", { lane: sid }),
+    held: todo("Step held by lease", 1), bydone: todo("Step by done line", 2), byleft: todo("Step by left line", 3),
+    nolines: doing("Step stored doing", { order: 4, pr: 63 }), infence: todo("Step in a fence", 5), incomment: todo("Step in a comment", 6),
   };
-  const pulls = [livePull(61, { headRefName: "byid" }), livePull(62, { headRefName: "lane/bylane" }), livePull(63), livePull(64),
-    livePull(65, { body: "Claude-Session: https://claude.ai/code/" + sid })];
+  const body = "```\nStep: infence done: x\n```\n\n<!--\nStep: incomment done: x\n-->\n\nDon't stop.\n\nStep: bydone done: the check\n";
+  const pulls = [livePull(61, { body }), livePull(62, { body: "Step: byleft left owner: a pick\n", isDraft: true }), livePull(63, { headRefName: "lane/nolines" })];
   // The build's stalled read is unknown, as the owner's was: the live read tells the steps apart without it.
   const build = { ...HOSTED_BUILD, stalled: { why: "unknown (no live file)", steps: null } };
   const { page } = await openLive(t, { file: stepFile(steps, build), live: liveReply({ pulls, leases: [lease("held", standing("held"))] }) }); if (!page) return;
   assert.ok(await hasText(page, "#svWip", "Step held by lease"), "a step with a live lease is not listed: " + (await textOf(page, "#svWip")));
-  for (const id of Object.keys(steps)) assert.equal(await stepRowLive(page, id).count(), 1, `step ${id} is not listed in progress`);
+  const listed = {};
+  for (const id of Object.keys(steps)) listed[id] = await stepRowLive(page, id).count();
+  assert.deepEqual(listed, { held: 1, bydone: 1, byleft: 1, nolines: 0, infence: 0, incomment: 0 }, "the wrong steps are listed in progress");
+  assert.equal(await stepLabel(page, "bydone"), "In progress", "a todo step with an open pull's Step line does not read In progress");
+  assert.equal(await stepLabel(page, "nolines"), "To do", "a stored doing with no Step line on an open pull does not read To do");
   assert.match(await stepRowLive(page, "held").textContent(), /lease held since .{0,12}Oct 31/i, "the lease row does not say since when");
-  assert.doesNotMatch(await stepRowLive(page, "byid").textContent(), /lease held/i, "a step with no lease says one is held");
-  assert.doesNotMatch(await textOf(page, "#svWip"), /Steps not read|marked in progress/i, "Work in progress says steps are not read, or folds a matched step");
 });
 
 test("hosted page: with sessions unread, doing steps with no live lease and no open pull fold into one line, a valid pause shows Paused, and none reads stalled", async (t) => {

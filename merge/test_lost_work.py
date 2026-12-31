@@ -243,14 +243,16 @@ class LostWorkFixture(unittest.TestCase):
         pull["head"] = {**pull["head"], "sha": sha}
         self.checks[sha] = self.checks[old]
 
-    def pr(self, n, parent=None, head_ref=None, session="session_a", log=None, at=60, files=None, lint=True):
+    def pr(self, n, parent=None, head_ref=None, session="session_a", log=None, at=60, files=None, lint=True, step=None):
         """Open pull request n on main. `log` is "done", "open" or "bad", a review log posted `at` minutes before now (a done log comes with a
         lane-lint PASS at its head unless `lint` is False, and a bad one does not parse), or None for no review log. `session` is the lane session
-        in the body's footer (None: no footer). `files` (path -> text) are the files its commit adds."""
+        in the body's footer (None: no footer). `files` (path -> text) are the files its commit adds. `step` adds a `Step:` line for that step to the body."""
         sha = self.commit_on(parent or self.main, files, "pr %d" % n)
         roadmap.git(self.repo, "push", "-q", "origin", "%s:refs/pull/%d/head" % (sha, n))
         self.heads[n] = sha
         body = "Lane work.\n\nhttps://claude.ai/code/%s" % session if session else ""
+        if step:
+            body = "Step: %s done: the check\n\n%s" % (step, body)
         self.pulls.append({**tm.batch_pull(n, sha, head_ref=head_ref, created_at="2026-11-01T00:00:00Z"), "body": body})
         self.checks[sha] = [tm.batch_run("checks", "completed", "success")]
         if log == "bad":
@@ -530,15 +532,22 @@ class LostWorkRows(LostWorkFixture):
 
     # State e: the step is doing and its lane is gone.
 
-    def test_e_doing_step_whose_lane_is_gone_lists_a_row(self):
-        self.pr(7, head_ref="c3", log="done", at=60, session="session_gone")
-        self.publish()  # no session row for session_gone: the lane is gone
+    def test_e_step_is_doing_by_the_pulls_step_line_and_not_by_the_step_file(self):
+        (self.repo / "roadmap" / "data" / "steps" / "c5.json").write_text(
+            json.dumps(dict(roadmap.STEP, order=5, status="todo", lane="session_gone5")), encoding="utf-8")
+        roadmap.git(self.repo, "add", "-A")
+        roadmap.git(self.repo, "commit", "-q", "-m", "step c5")
+        self.pr(7, head_ref="c3", log="done", at=60, session="session_gone", step="c3")  # control: stored doing, with its line
+        self.pr(8, head_ref="c4", log="done", at=60, session="session_gone4")  # stored doing, no line
+        self.pr(9, head_ref="c5", log="done", at=60, session="session_gone5", step="c5")  # stored todo, with its line
+        self.publish()  # no session row: each lane is gone
         lines = self.block(self.host())
-        self.assertEqual(rows_for(lines, 7), [("e", owner_of("e"))], "no state-e row for #7, on doing step c3 whose lane is gone: %r" % lines)
+        self.assertEqual([rows_for(lines, n) for n in (7, 8, 9)], [[("e", owner_of("e"))], [], [("e", owner_of("e"))]],
+                         "state e does not read doing from the pull's Step line: %r" % lines)
 
     def test_e_doing_step_whose_lane_is_live_lists_no_row(self):
-        self.pr(7, head_ref="c3", log="done", at=60, session="session_gone")
-        self.pr(8, head_ref="c4", log="done", at=60, session="session_gone4")  # control: doing step c4, whose lane is gone, lists its row
+        self.pr(7, head_ref="c3", log="done", at=60, session="session_gone", step="c3")
+        self.pr(8, head_ref="c4", log="done", at=60, session="session_gone4", step="c4")  # control: doing step c4, whose lane is gone, lists its row
         self.lane("session_gone", step="c3")
         self.publish()
         lines = self.block(self.host())

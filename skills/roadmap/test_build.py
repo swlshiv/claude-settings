@@ -2029,13 +2029,13 @@ class StalledStep(UpkeepFixture):
     def stalled_ids(self, out):
         return [re.match(r"stalled step: (\S+) \(", line).group(1) for line in self.stalled_lines(out)]
 
-    def test_doing_step_with_no_lane_exits_1_and_prints_one_stalled_line(self):
+    def test_a_stored_doing_with_no_open_pull_reads_todo_and_is_not_stalled(self):
         self.commit_step("c2", status="doing", order=2)
         self.publish(sessions=[], items=[])
         page, out = self.build_from_main("--live", str(self.live), expect=(0, 1))
         self.stalled_block(page)
-        self.assertEqual(self.stalled_lines(out), [self.RESUME], "c2 has no lane, so it is the one stalled line")
-        self.assertEqual(self.code, 1, "a stalled step must exit 1")
+        self.assertEqual(self.stalled_lines(out), [], "c2 reads todo, since no open pull has a Step line for it")
+        self.assertEqual(self.code, 0, "a step that reads todo stalls nothing")
 
     def test_a_live_step_is_not_printed_beside_a_stalled_one(self):
         self.commit_step("c1", status="doing")  # control: its live session keeps it off the lines
@@ -2832,6 +2832,60 @@ READY_LINE_FORMATS = {
     "count unknown": "ready not started count: {why}",
 }
 NEXT_ACT_KEYS = ("id", "act", "owner", "age")  # the keys a doing entry and a ready entry share
+
+
+class DoingIsRead(ReadyFixture):
+    """A step reads doing while an open pull has a `Step:` line for it (decision stalled-steps, Doing). No step file
+    stores it. A stored doing with no such pull reads todo. A failed pulls read is unknown, never todo or doing."""
+
+    def pull_with_body(self, number, branch, body, draft=False):
+        return dict(self.rest_draft(number, branch, 60, draft=draft), body=body)
+
+    def status_of(self, *ids):
+        """({id: status}, build) from the status file of a build with no --live, as the export commit runs it."""
+        text, _ = self.status_from_main()
+        got = json.loads(text)
+        return {sid: got["steps"][sid]["status"] for sid in ids}, got["build"]
+
+    def test_the_status_file_reads_doing_from_an_open_pulls_step_line(self):
+        for order, (sid, stored) in enumerate((("c2", "todo"), ("c3", "todo"), ("c4", "todo"), ("c5", "blocked")), 2):
+            self.commit_step(sid, status=stored, order=order)
+        self.serve_pulls([self.pull_with_body(5, "feat-a", "Don't stop.\n\nStep: c2 done: the check\n", draft=True),
+                          self.pull_with_body(6, "feat-b", "Step: c5 left session: the rest\nStep: none: c4 in o/r\n")])
+        got, build_key = self.status_of("c2", "c3", "c4", "c5")
+        self.assertEqual(got, {"c2": "doing", "c3": "todo", "c4": "todo", "c5": "doing"},
+                         "a done or a left line of an open pull, a draft too, does not make its step read doing")
+        self.assertIsNone(build_key.get("doingWhy"), "a good read says doing is unknown")
+        stored = json.loads(git(self.repo, "show", "roadmap:roadmap/data/steps/c2.json"))
+        self.assertEqual(stored["status"], "todo", "doing was written to the step file")
+
+    def test_a_stored_doing_with_no_step_line_on_an_open_pull_reads_todo(self):
+        self.commit_step("c2", status="doing", order=2)
+        self.commit_step("c3", status="doing", order=3)  # control: its pull has the line
+        self.serve_pulls([self.pull_with_body(5, "lane/c2", "Work for c2, with no line."),
+                          self.pull_with_body(6, "feat-b", "Step: c3 done: the check\n")])
+        got, _ = self.status_of("c2", "c3")
+        self.assertEqual(got, {"c2": "todo", "c3": "doing"}, "a stored doing is not read from the open pulls' Step lines")
+
+    def test_a_failed_pulls_read_is_unknown_and_leaves_each_stored_status(self):
+        self.commit_step("c2", status="doing", order=2)
+        self.commit_step("c3", status="todo", order=3)
+        for name, pages, token in (("GitHub answers 500", [http_error(500)], "test-token"), ("no token", [], None)):
+            with self.subTest(read=name):
+                os.environ.pop("GH_TOKEN", None)
+                self.serve_pulls(*pages, token=token)
+                got, build_key = self.status_of("c2", "c3")
+                self.assertTrue(str(build_key.get("doingWhy")).startswith("unknown ("),
+                                "the status file does not say that doing is unknown: %r" % build_key.get("doingWhy"))
+                self.assertEqual(got, {"c2": "doing", "c3": "todo"}, "a failed read changed a status")
+
+    def test_the_ready_list_reads_doing_from_the_live_pulls_steps(self):
+        self.ready_step("c2", order=2)
+        self.ready_step("c3", order=3, status="doing")
+        self.known_read(pulls=[dict(self.live_pull(5, "feat-x"), steps=["c2"]), self.live_pull(6, "feat-y")])
+        page, _ = self.build_from_main("--live", str(self.live), expect=(0, 1))
+        self.assertEqual(self.ready_ids(self.ready_block(page)), ["c3"],
+                         "the ready list does not read c2 as doing and c3, a stored doing with no Step line, as todo")
 
 
 def ready_line(kind, **fields):

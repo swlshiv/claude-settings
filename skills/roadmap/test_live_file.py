@@ -302,6 +302,12 @@ class AddedPullKeys(LiveFileFixture):
                 want["session"] = session
                 self.assertEqual(self.read(row), want)
 
+    def test_a_row_keeps_the_steps_of_the_body_s_done_and_left_lines(self):
+        hidden = "<!--\nStep: in-comment done: x\n-->\n\n```js\nconst s = `\nStep: in-fence done: x\n`;\n```\n\n"
+        body = "Don't stop. Search for \"//\" and `/*` here.\n\n" + hidden + "Step: c2 done: the check\nStep: c3 left owner: a pick\nStep: none: no other step\n"
+        self.assertEqual(self.read(self.pull(3, "feat-three", body=body)).get("steps"), ["c2", "c3"],
+                         "the row does not hold the steps its body's Step lines name, as step_line.py reads them")
+
 
 if __name__ == "__main__":
     unittest.main()
