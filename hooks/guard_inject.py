@@ -302,9 +302,9 @@ def _fill_target(tool, tool_input, spawn_tools):
 
 def fill_brief(payload, spawn_tools) -> None:
     """Add the parts a typed brief lacks after its text, in guard_core.CALL_REWRITE (brief_from_step.start_fill). The
-    filled text is judged as typed text is: it is dropped when it would change a round or model marker or break a brief
-    check the typed text passes, since the fill refuses nothing. A failed fill leaves the brief as typed, with one stderr
-    line."""
+    filled text is judged as typed text is, since the fill refuses nothing: when it would break a brief check the typed
+    text passes, a note that the parts were not added stands in its place; when it would change a round or model marker,
+    nothing is added. A failed fill leaves the brief as typed, with one stderr line."""
     tool, tool_input = payload.get("tool_name"), payload.get("tool_input")
     try:
         agent = _fill_target(tool, tool_input, spawn_tools)
@@ -336,7 +336,13 @@ def fill_brief(payload, spawn_tools) -> None:
             from guard_agent_spawn import marker_scan
             from guard_brief import spawn_brief_hits
             rules = lambda call: {hit[0] for hit in spawn_brief_hits(call, "", tool)}  # noqa: E731
-            broke = rules(new) - rules(filled)
+            before = rules(filled)
+            broke = rules(new) - before
+            if broke:
+                print("brief fill not added: it would change the %s check" % ", ".join(sorted(broke)), file=sys.stderr)
+                slug = brief_from_step.step_and_pr(prompt)[0]
+                new = dict(filled, prompt=prompt + "\n\n" + brief_from_step.withheld_note(added, slug, agent))
+                broke = rules(new) - before
             if broke or marker_scan(new["prompt"]) != marker_scan(prompt):
                 print("brief fill not added: it would change the %s check" % (", ".join(sorted(broke)) or "marker"),
                       file=sys.stderr)
