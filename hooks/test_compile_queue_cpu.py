@@ -868,12 +868,12 @@ class BusyTestFileTest(CompileCpuCase):
                 self.assertNotIn("waiting:", proc.stderr, "%s: the queue waited before it refused" % form)
                 self.assertEqual(self.last_run(form).get("slot"), "-", "%s: a refused run took a slot" % form)
 
-    def test_a_whole_test_file_at_critical_pressure_alone_waits_and_is_not_sent_to_ci(self):
-        cmd = [sys.executable, DRAFT_PY]
-        proc, ran, _ = self.run_in(cmd, QUIET_LOAD, COMPILE_QUEUE_MEMORY_CRITICAL="1")
-        self.assertFalse(ran, "the test file ran at critical memory pressure: it must wait. %s" % proc.stderr.strip())
-        self.assertEqual(self.last_run("critical")["kind"], "timeout",
-                         "the run at critical pressure and a quiet CPU is not logged as a wait that ran out: %s" % proc.stderr.strip())
+    def test_a_whole_test_file_at_critical_pressure_alone_is_sent_to_ci(self):
+        """Owner, 00:41 CST Dec 31 2026, ruling own-busy-load-sends-work-to-github: memory that holds the run is load too."""
+        proc, ran, _ = self.run_in([sys.executable, DRAFT_PY], QUIET_LOAD, COMPILE_QUEUE_MEMORY_CRITICAL="1")
+        self.assertFalse(ran, "the test file ran at critical memory pressure: %s" % proc.stderr.strip())
+        self.assertEqual((proc.returncode, self.last_run("critical")["kind"]), (2, "ci"), proc.stderr.strip())
+        self.assertIn("memory pressure is critical", proc.stderr, "the refusal does not name the memory")
 
     def test_control_the_same_test_file_runs_under_the_limit_or_with_an_unread_load(self):
         for form, per_cpu in (("under the limit", QUIET_LOAD), ("an unread load", "unread")):
@@ -1102,6 +1102,16 @@ class BusySendsToGithubTest(CompileCpuCase):
         self.assert_sent("reached", [sys.executable, suite])
 
 
+    def test_memory_that_holds_sends_it_on_a_quiet_cpu_and_a_booted_simulator_is_exempt(self):
+        cmd = [sys.executable, DRAFT_PY]
+        env = dict(COMPILE_QUEUE_LOAD_PER_CPU=QUIET_LOAD, COMPILE_QUEUE_PLATFORM="darwin", COMPILE_QUEUE_WAIT_S="0.5",
+                   COMPILE_QUEUE_CPUS="4", COMPILE_SLOTS="3", COMPILE_QUEUE_MEMORY_CRITICAL="1",
+                   STUB_MARKER=os.path.join(self.config, "ran"))
+        proc = self.run_queue([], cmd, cwd=self.repo, **env)
+        self.assertIn("refused: memory pressure is critical", proc.stderr, proc.stderr.strip())
+        proc = self.run_queue([], cmd, cwd=self.repo, COMPILE_QUEUE_SIM_BOOTED="1", **env)
+        self.assertNotIn("refused:", proc.stderr, "a run on a simulator its own sim-test booted is not held by memory")
+
     def test_control_the_fuzz_suite_reached_but_not_edited_waits(self):
         suite = "hooks/test_checks_never_raise.py"  # its draft leg runs only the changed modules, so GitHub does not run it whole
         for path, text in ((suite, MARK_SRC), ("hooks/guard.py", "PROBE = 1\n")):
@@ -1128,6 +1138,14 @@ class BusyReadingTest(unittest.TestCase):
                 unittest.mock.patch.object(brake, "read_load_per_cpu", lambda: None), \
                 unittest.mock.patch.object(brake, "read_run_queue_per_cpu", lambda *a, **k: 99.0):
             self.assertIn("load brake's limit", brake.busy_reading("lane-lint"))
+
+
+class BusyReadingMemoryTest(unittest.TestCase):
+    def test_memory_that_holds_sends_the_lane_lint_on_a_quiet_cpu(self):
+        import guard_load_brake as brake
+        with unittest.mock.patch.object(brake, "read_memory_hold", lambda: True), \
+                unittest.mock.patch.object(brake, "_cpu_reader", lambda platform: lambda: 0.1):
+            self.assertIn("memory pressure is critical", brake.busy_reading("lane-lint"))
 
 
 class CloudCpuWaitTest(CompileCpuCase):

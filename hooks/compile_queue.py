@@ -78,7 +78,7 @@ ticket (guard_load_brake.MemoryHold). A run the owner's `override load-brake` li
 booted (COMPILE_QUEUE_SIM_BOOTED=1), is not held: its ticket records `free`, and while memory holds it passes every
 earlier ticket that does not. COMPILE_QUEUE_MEMORY_CRITICAL (1 or 0) stands in for the whole memory hold; with only the load stand-in set,
 memory holds nothing.
-Busy test file: while the CPU is over, a run of one test file, whole or some of its cases, that the draft pull request's run takes is
+Busy test file: while the CPU is over or memory holds, a run of one test file, whole or some of its cases, that the draft pull request's run takes is
 refused (exit 2, kind=ci, no slot), on a machine with no slot too: commit, push, read the draft run (owner, 00:41 CST Dec 31 2026;
 decision machine-load-brake, caller `queued-test`; `busy_test_refusal`). So is a `red-run` that adds test files and runs one, where the
 `checks` run can make that red run (`ci_proves_red`): commit with `Red-run: ci-pending:` and push. Every other run waits as above. The
@@ -1841,7 +1841,8 @@ def draft_run_takes(root, path):
 
 
 def busy_test_refusal(cmd):
-    """The refusal line when the CPU is over the brake's limit and CMD runs one test file, whole or some of its cases, that the draft
+    """The refusal line when the CPU is over the brake's limit, or memory holds (not for a run on a simulator its own sim-test
+    booted), and CMD runs one test file, whole or some of its cases, that the draft
     run takes, or is a red
     run that the `checks` run can make (`ci_proves_red`); else None. Cheapest gate first; no network and no `gh`."""
     try:
@@ -1863,10 +1864,11 @@ def busy_test_refusal(cmd):
         read, platform = cpu_stand_ins()
         per_cpu = (read or guard_load_brake._cpu_reader(platform))()
         verdict = guard_load_brake.judge_cpu(per_cpu, "queued-test", platform)
-        if verdict["action"] != "ci" or not (ci_proves_red(root, red[0], path) if red else draft_run_takes(root, path)):
+        memory = "" if sim_booted() else guard_load_brake._held_by(read_memory_critical)
+        if not (memory or verdict["action"] == "ci") or not (ci_proves_red(root, red[0], path) if red else draft_run_takes(root, path)):
             return None
-        over = "refused: the CPU is over the load brake's limit (%s%s), so " % (
-            guard_load_brake._cpu_text(per_cpu, platform), guard_load_brake.mode_note(verdict["mode"]))
+        over = "refused: %s, so " % (memory or "the CPU is over the load brake's limit (%s%s)" % (
+            guard_load_brake._cpu_text(per_cpu, platform), guard_load_brake.mode_note(verdict["mode"])))
         if red:
             return over + ("this red run of `%s` does not run here. Commit the test with no product change, with the line "
                            "`Red-run: ci-pending: %s`, and push%s. The pull request's `checks` run runs it at that commit and fails "
