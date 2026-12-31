@@ -1552,8 +1552,9 @@ body.sheet-open { overflow: hidden; }
 .rs-you.pick .linkbtn { margin-block: -8px; margin-inline-end: -4px; white-space: nowrap; }
 /* Where the answer went: a line of words above the buttons. */
 .rs-where { margin: 0; font-size: 14px; color: var(--muted); }
-/* The same three buttons in every row: the next act at the left, Close at the right edge. */
-.rs-acts { display: flex; align-items: center; gap: 8px; }
+/* The same three buttons in every row: the next act at the left, Close at the right edge. A narrow phone puts Close on a second line, and no label breaks. */
+.rs-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rs-acts .btn { white-space: nowrap; }
 .rs-acts .shut { margin-inline-start: auto; }
 .rs-body .replyform, .rs-body .replyform textarea { scroll-margin-top: 64px; }
 .rs-line:empty { display: none; }
