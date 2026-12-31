@@ -7642,6 +7642,7 @@ for (const width of [390, 1440]) {
     const m = await page.evaluate(() => { const f = document.querySelector("#dStage iframe").getBoundingClientRect(), h = document.querySelector(".dsh-head").getBoundingClientRect(); return { left: f.left, right: f.right, headH: h.height, close: document.querySelector("#dClose").getBoundingClientRect().right, sheetW: document.querySelector("#dsheet").scrollWidth, vw: innerWidth }; });
     assert.ok(m.headH < 70, "the viewer head is " + m.headH + "px high");
     assert.ok(m.close <= m.vw + 0.5, "Close is cut off: its right edge is " + m.close);
+    assert.equal(await srWeight(page.locator("#dClose")), "outlined", "the design viewer draws Close in another weight than the row does");
     assert.ok(m.sheetW <= m.vw, "the viewer scrolls sideways: " + m.sheetW + " in " + m.vw);
     assert.ok(m.right <= m.vw + 0.5 && m.left >= -0.5, "the mockup is cut: " + m.left + " to " + m.right);
     if (width > 900) assert.ok(Math.abs((m.left + m.right) / 2 - m.vw / 2) < 3, "the mockup is not centered");
@@ -10403,6 +10404,7 @@ for (const k of SR_KINDS) {
     assert.ok(await srRowGone(row), "the row he replied to is still in the strip");
     assert.ok(flat(await page.locator("#sent").textContent()).includes(k.receipt), "the bar's receipt has other words");
     assert.equal(await srBarUndo(page).count(), 1, "the bar offers no Undo send");
+    assert.equal(await srWeight(page.locator("#sentClose")), "outlined", "the Sent receipt draws Close in another weight than the row does");
     await srBarUndo(page).click();
     assert.ok(await holds(page, ([id, was]) => JSON.stringify(window.__answers()[id] || null) === was, [SR_ITEM.id, JSON.stringify(before)]), `Undo did not put the record back: ${JSON.stringify(await srAnswer(page))}`);
   });
@@ -10649,6 +10651,7 @@ for (const [kind, start] of [["an item row", async (t) => { const page = await s
     await srUnfold(s[0]);
     await s[0].click(`#reply-${SR_ASK.id}`);
     assert.equal(await srWeight(s[0].locator("#askList form.replyform").getByRole("button", { name: "Close", exact: true })), "outlined", "the card's reply box draws Close in another weight than the row does");
+    assert.equal(await srWeight(s[0].locator("#askClose")), "outlined", "the Ask sheet draws Close in another weight than the row does");
   });
 }
 
@@ -23231,6 +23234,7 @@ test("device key: Close is off while a pasted key is checked, and on again after
   assert.ok(await formShown(page), "setup: Paste new key opens no form");
   const off = () => page.evaluate(() => { const b = document.getElementById("keyClose"); return b.disabled || b.getAttribute("aria-disabled") === "true"; });
   assert.equal(await off(), false, "setup: Close is off before any check");
+  assert.equal(await srWeight(page.locator("#keyClose")), "outlined", "the key form draws Close in another weight than the row does");
   const reply = store.hold("state");
   await saveKey(page, "a-wrong-key");
   await reply.seen;
