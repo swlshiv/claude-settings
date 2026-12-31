@@ -557,6 +557,8 @@ RED = [
     # Control for the pin above: the same 200 letters with no digit are refused by the letters-only branch at any cap.
     ("api_key of 200 letters, one 16-letter block repeated, with no digit", "api_key: " + LETTERS_200, LETTERS_200),
 ]
+# A version pin in the text must not hide a real address beside it.
+RED += [("command with a version pin and an email address", "npx wrangler@4.177.0 deploy, ask " + MAIL, MAIL)]
 # A paren in the password keeps the email rule from reading the dotted host as an address, so only the URL-credentials rule
 # can refuse these. Each templated user form must refuse on its own.
 TEMPLATED_USERS = ("{cfg.user}", "{self.user}", "{{user}}", "%(user)s", "${var.db_user}", "{user!r}", "{cfg[user]}")
@@ -696,6 +698,9 @@ GREEN = [
     ("shell working-dir variable", "PWD" + "=" + "/Users/x"),
     ("ssh remote of a public host", "git" + "@" + "github.com:" + "owner/repo.git"),
     ("no-reply address", "noreply" + "@" + "anthropic.com"),
+    # A package version pin in a note or in a key is no email. A dict value puts the pin in a JSON key.
+    ("command with a package version pin", "npx wrangler@4.177.0 deploy"),
+    ("package version pin as a key", {"wrangler@4.177.0": "deploy"}),
     ("password placeholder none", "password: " + "none"),
     ("password mask", "password: " + "*" * 8),
     ("password template placeholder", "Password: " + "<your-password>"),
