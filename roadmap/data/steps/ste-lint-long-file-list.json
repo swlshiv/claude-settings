@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-30T20:16:54-06:00",
+  "id": "ste-lint-long-file-list",
+  "title": "The writing lint handles a large rename without an argument limit",
+  "why": "A 324 file rename had to ship as three pull requests.",
+  "source": "q_max session mail 887d824ac121, Dec 30",
+  "note": "actions/ste-lint/run.sh passes every changed path as arguments to git diff and fails with \"Argument list too long\". Pass a file list instead."
+}
