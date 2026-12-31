@@ -1045,7 +1045,8 @@ test("GET / serves page.html of branch stable, with a doctype and the address's 
   assert.match(text, /<meta name="?viewport"? content="width=device-width,\s*initial-scale=1,\s*viewport-fit=cover"/i, "GET /: no viewport meta, so a phone lays the page out at desktop width");
   const block = CONFIG_BLOCK.exec(text);
   assert.ok(block, "GET /: no hostConfig block");
-  assert.deepEqual(JSON.parse(block[1]), { addr: ADDR }, "GET /: the config block's content");
+  const { fileMax, ...named } = JSON.parse(block[1]); // fileMax is the /file cases' claim
+  assert.deepEqual(named, { addr: ADDR }, "GET /: the config block's content");
   assert.ok(block.index < text.indexOf('id="designData"'), "GET /: the config block is not before the page's scripts");
   w.state.page = PAGE_FIXTURE.replace("between", "edited");
   w.clock.t += DAY;
@@ -1091,6 +1092,9 @@ test("GET / sends a policy that lets only nonce'd scripts run and keeps the key 
   const nonce = nonceOf(res.headers.get("content-security-policy") || "");
   assert.deepEqual(csp["script-src"], [`'nonce-${nonce}'`], "GET /: script-src allows more than the nonce");
   assert.deepEqual(csp["connect-src"], ["'self'"], "GET /: connect-src");
+  // A file of an ask is fetched with the key and shown from an object URL (page item 1465 a).
+  assert.deepEqual(csp["img-src"], ["data:", "blob:"], "GET /: img-src");
+  assert.deepEqual(csp["media-src"], ["blob:"], "GET /: media-src");
   assert.deepEqual(csp["default-src"], ["'none'"], "GET /: default-src");
   assert.deepEqual(csp["base-uri"], ["'none'"], "GET /: base-uri");
   assert.deepEqual(csp["form-action"], ["'none'"], "GET /: form-action");
@@ -1111,7 +1115,10 @@ test("GET / needs no key and its HTML holds no key, token or secret", async () =
 test("GET /?addr= names that listed address in the config block, and with none the first listed", async () => {
   const w = world();
   const env = { ...w.env, ALLOWED_ADDRS: `${ADDR},repo/second` };
-  const block = async (path) => JSON.parse((CONFIG_BLOCK.exec((await getPage(w, path, env)).text) || [])[1] || "null");
+  const block = async (path) => {
+    const { fileMax, ...named } = JSON.parse((CONFIG_BLOCK.exec((await getPage(w, path, env)).text) || [])[1] || "{}");
+    return named;
+  };
   assert.deepEqual(await block("/?addr=repo%2Fsecond"), { addr: "repo/second" }, "GET /?addr=repo/second: the config block");
   assert.deepEqual(await block("/"), { addr: ADDR }, "GET /: the config block with no addr");
 });
@@ -3194,7 +3201,8 @@ test("the committed wrangler.toml lets a repo marked hosted send and undo, and n
     }
   }
   const { text } = await getPage(committedWorld(marked), "/");
-  assert.deepEqual(JSON.parse((CONFIG_BLOCK.exec(text) || [])[1] || "null"), { addr: ADDR }, "GET / with no addr: the address the page opens with");
+  const { fileMax, ...named } = JSON.parse((CONFIG_BLOCK.exec(text) || [])[1] || "{}"); // fileMax is the /file cases' claim
+  assert.deepEqual(named, { addr: ADDR }, "GET / with no addr: the address the page opens with");
 });
 
 test("the committed wrangler.toml sets no READ_ name as a var, and its comment lists all three as secrets", () => {
@@ -3414,3 +3422,173 @@ for (const [what, pages, fail] of [
     assert.ok(typeof body.error === "string" && body.error !== "", `GraphQL read ${what}: no reason in the reply`);
   });
 }
+
+/* ---------- /file: the bytes of a file on an ask (docs/plans/page-files.md, page item 1465 a) ---------- */
+
+/* POST /file?addr= takes the body of GitHub's blob create, {"content": <base64>, "encoding": "base64"}, as the phone wrote
+   it, and replies {"id": <the file's commit>}. GET /file?addr=&id= replies the file's bytes. DELETE /file?addr=&id= takes
+   them back. The fake below adds GitHub's git database routes to world(), and leaves every other call to it. */
+const GIT = `https://api.github.com/repos/${MAILBOX}/git`;
+const fileAtCommit = (id) => `https://api.github.com/repos/${MAILBOX}/contents/file?ref=${id}`;
+const FILE_ID = "9".repeat(39) + "a";
+const BLOB_BODY = JSON.stringify({ content: Buffer.from("png bytes").toString("base64"), encoding: "base64" });
+const sha1 = (text) => createHash("sha1").update(text).digest("hex");
+
+/* `fails` maps a step, "blobs", "trees", "commits" or "refs", to a status or "throw". `files` maps a commit id to the
+   bytes GET serves; `state.filePulls` counts the asks for them. */
+function fileWorld({ fails = {}, files = {} } = {}) {
+  const w = world();
+  const inner = w.deps.fetch;
+  w.state.filePulls = 0;
+  w.deps.fetch = async (url, init = {}) => {
+    const u = String(url), method = (init.method || "GET").toUpperCase();
+    const file = /\/contents\/file\?ref=([^&]*)$/.exec(u);
+    if (!u.startsWith(`${GIT}/`) && !file) return inner(url, init);
+    w.calls.push({ url: u, method, headers: new Headers(init.headers || {}), body: init.body ?? null });
+    if (file) {
+      if (!Object.hasOwn(files, file[1])) return json({ message: "Not Found" }, 404);
+      return new Response(new ReadableStream({
+        pull(body) {
+          w.state.filePulls++;
+          body.enqueue(Buffer.from(files[file[1]]));
+          body.close();
+        },
+      }, { highWaterMark: 0 }), { status: 200 });
+    }
+    if (method === "DELETE") return new Response(null, { status: 204 });
+    const step = u.slice(GIT.length + 1);
+    if (fails[step] === "throw") throw new TypeError("fetch failed");
+    if (fails[step]) return json({ message: "refused" }, fails[step]);
+    // A commit's sha is of its content, so two equal requests make one commit, as git does with one author and second.
+    const sent = step === "blobs" ? "" : init.body;
+    return json({ sha: sha1(`${step} ${sent}`) }, 201);
+  };
+  return w;
+}
+function fileReq({ method = "POST", key = KEY, addr = ADDR, id = null, body = BLOB_BODY, length } = {}) {
+  const headers = {};
+  if (key !== null) headers.authorization = `Bearer ${key}`;
+  const post = method === "POST";
+  if (post && length !== null) headers["content-length"] = String(length ?? Buffer.byteLength(body));
+  const query = `?addr=${encodeURIComponent(addr)}${id === null ? "" : `&id=${encodeURIComponent(id)}`}`;
+  return new Request(`https://worker.example/file${query}`, { method, headers, body: post ? body : undefined });
+}
+const upstreamOf = (w) => w.calls.filter((c) => !c.url.includes("/access_tokens"));
+const made = (w, step) => w.calls.filter((c) => c.method === "POST" && c.url === `${GIT}/${step}`);
+const fileMaxOf = async () => JSON.parse((CONFIG_BLOCK.exec((await getPage(world())).text) || [])[1] || "{}").fileMax;
+
+test("file: GET / names in hostConfig the largest file the page may send", async () => {
+  const max = await fileMaxOf();
+  assert.ok(Number.isInteger(max) && max > 0 && max <= 32 * 1024 * 1024, `hostConfig.fileMax is ${max}`);
+});
+
+test("file: POST /file writes one blob, a tree with the one path file, a commit with no parent and its own ref, and replies the commit", async () => {
+  const w = fileWorld();
+  const request = fileReq();
+  const res = await run(w, request);
+  assert.equal(res.status, 200, "POST /file: status");
+  const [blob] = made(w, "blobs"), [tree] = made(w, "trees"), [commit] = made(w, "commits"), [ref] = made(w, "refs");
+  assert.ok(blob && tree && commit && ref, `POST /file: the calls made were ${upstreamOf(w).map((c) => c.url)}`);
+  assert.equal(blob.body, request.body, "POST /file: the blob call does not get the request's own stream");
+  assert.equal(request.bodyUsed, false, "POST /file: the Worker read the body");
+  assert.equal(w.installOf(blob), w.installId, "POST /file: the blob call does not use the mailbox App's token");
+  const entries = JSON.parse(tree.body).tree;
+  assert.deepEqual(entries, [{ path: "file", mode: "100644", type: "blob", sha: sha1("blobs ") }], "POST /file: the tree");
+  const made_ = JSON.parse(commit.body);
+  assert.equal(made_.tree, sha1(`trees ${tree.body}`), "POST /file: the commit's tree");
+  assert.deepEqual(made_.parents ?? [], [], "POST /file: the commit has a parent");
+  const id = sha1(`commits ${commit.body}`);
+  assert.deepEqual(JSON.parse(ref.body), { ref: `refs/page-files/${id}`, sha: id }, "POST /file: the ref");
+  assert.deepEqual(await res.json(), { id }, "POST /file: the reply");
+});
+
+test("file: the same file sent twice gets two ids", async () => {
+  const w = fileWorld();
+  const ids = [];
+  for (let i = 0; i < 2; i++) {
+    const res = await run(w, fileReq());
+    assert.equal(res.status, 200, "POST /file: status");
+    ids.push((await res.json()).id);
+  }
+  assert.notEqual(ids[0], ids[1], "two sends of one file got one id, so removing one removes the other");
+});
+
+test("file: a body that encodes a file of fileMax is passed on", async () => {
+  const max = await fileMaxOf();
+  assert.ok(max > 0, `hostConfig.fileMax is ${max}`);
+  const w = fileWorld();
+  const res = await run(w, fileReq({ length: Math.ceil(max / 3) * 4 + 100 }));
+  assert.equal(res.status, 200, "POST /file of fileMax: status");
+});
+
+for (const [what, request, statuses] of [
+  ["POST with no key", { key: null }, [401]],
+  ["POST with a wrong key", { key: BAD_KEY }, [401]],
+  ["POST for an address that takes no send", { addr: "repo/other-repo" }, [400]],
+  ["POST with no length", { length: null }, [400, 411]],
+  ["POST with a length that is no number", { length: "lots" }, [400, 411]],
+  ["POST with a length of 0", { length: 0 }, [400, 411]],
+  ["POST over the largest file", { length: 200 * 1024 * 1024 }, [413]],
+  ["GET with no key", { method: "GET", id: FILE_ID, key: null }, [401]],
+  ["GET for a refused address", { method: "GET", id: FILE_ID, addr: "repo/other-repo" }, [400]],
+  ["GET with no id", { method: "GET" }, [400]],
+  ["GET with an id of another store", { method: "GET", id: "asset-1" }, [400]],
+  ["GET with a branch name for an id", { method: "GET", id: "mail" }, [400]],
+  ["DELETE with no key", { method: "DELETE", id: FILE_ID, key: null }, [401]],
+  ["DELETE for a refused address", { method: "DELETE", id: FILE_ID, addr: "repo/other-repo" }, [400]],
+  ["DELETE with an id that climbs out", { method: "DELETE", id: "../heads/mail" }, [400]],
+]) {
+  test(`file: ${what} is refused with no upstream call`, async () => {
+    const w = fileWorld();
+    const res = await run(w, fileReq(request));
+    assert.ok(statuses.includes(res.status), `/file, ${what}: status ${res.status}, not ${statuses.join(" or ")}`);
+    assert.equal(w.calls.length, 0, `/file, ${what}: an upstream call was made`);
+  });
+}
+
+test("file: POST for a repo with no page gets 403 and writes nothing", async () => {
+  const w = fileWorld();
+  w.state.meta = metaFile("Page test", "#123456", { hosted: false });
+  const res = await run(w, fileReq());
+  assert.equal(res.status, 403, "unmarked repo: status");
+  assert.deepEqual(upstreamOf(w).filter((c) => c.method !== "GET"), [], "unmarked repo: a write was made");
+});
+
+for (const step of ["blobs", "trees", "commits", "refs"]) {
+  for (const fail of [500, 422, "throw"]) {
+    test(`file: POST whose ${step} call ${fail === "throw" ? "throws" : `answers ${fail}`} gets 502 and no id`, async () => {
+      const w = fileWorld({ fails: { [step]: fail } });
+      const res = await run(w, fileReq());
+      assert.equal(res.status, 502, `${step} ${fail}: status`);
+      assert.equal((await res.json()).id, undefined, `${step} ${fail}: an id was replied`);
+      assert.equal(made(w, step).length, 1, `${step} ${fail}: the failing step was not reached`);
+    });
+  }
+}
+
+test("file: GET streams the path file of that commit as bytes no browser runs", async () => {
+  const svg = "<svg xmlns='http://www.w3.org/2000/svg'><script>1</script></svg>";
+  const w = fileWorld({ files: { [FILE_ID]: svg } });
+  const res = await run(w, fileReq({ method: "GET", id: FILE_ID }));
+  assert.equal(res.status, 200, "GET /file: status");
+  assert.equal(res.headers.get("content-type"), "application/octet-stream", "GET /file: content-type");
+  assert.equal(res.headers.get("x-content-type-options"), "nosniff", "GET /file: nosniff");
+  assert.equal(w.state.filePulls, 0, "GET /file: the Worker read the file");
+  assert.equal(await res.text(), svg, "GET /file: the bytes");
+  assert.deepEqual(upstreamOf(w).map((c) => c.url), [fileAtCommit(FILE_ID)], "GET /file: the calls made");
+  assert.equal(upstreamOf(w)[0].headers.get("accept"), RAW_TYPE, "GET /file: the read does not ask for the raw bytes");
+});
+
+test("file: GET of a commit with no path file, such as a mail commit, gives no content", async () => {
+  const w = fileWorld();
+  const res = await run(w, fileReq({ method: "GET", id: FILE_ID }));
+  assert.ok([404, 502].includes(res.status), `GET /file of no file: status ${res.status}`);
+  assert.deepEqual(upstreamOf(w).map((c) => c.url), [fileAtCommit(FILE_ID)], "GET /file of no file: the calls made");
+});
+
+test("file: DELETE removes that file's ref and nothing else", async () => {
+  const w = fileWorld();
+  const res = await run(w, fileReq({ method: "DELETE", id: FILE_ID }));
+  assert.ok(res.ok, `DELETE /file: status ${res.status}`);
+  assert.deepEqual(upstreamOf(w).filter((c) => c.method !== "GET").map((c) => [c.method, c.url]), [["DELETE", `${GIT}/refs/page-files/${FILE_ID}`]], "DELETE /file: the writes made");
+});
