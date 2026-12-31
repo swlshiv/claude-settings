@@ -1,0 +1,1 @@
+- created-repo-wrong-account: on 2026-12-30 a cloud session made the approved test repo with `gh api user/repos`, which put it in the shivinate7 account instead of swlshiv; `orgs/swlshiv/repos` was the right call. No check compares the owner that a ruling names with the account that a create call writes to. Seen: 2026-12-30 x1

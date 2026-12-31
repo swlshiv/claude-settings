@@ -125,6 +125,7 @@ The live program is Worker version f9dedf1e-2100-4b07-8de2-22c2cceb580e, deploye
 - One GraphQL query with the read App's token, for the address's store repo: `pulls` (open), `landed` (the 100 merged pulls updated last, with `defaultBranchRef`), `leases` (refs under `refs/heads/lease/` with their commit message) and `stepsTree` (the tree of `roadmap/data/steps` on `roadmap`). `list` and `after` move that one list's cursor. Cite: core.mjs `LIVE_QUERY`.
 - GitHub's body goes on unread, as `GET /status` sends it. The page reads its `errors` itself. Any answer but 200 gets 502. Cite: core.mjs `passOn`; core.test.mjs "GET /live answers 502 with no token in the text when GitHub's answer is not 200".
 - The page asks at each opening of the Status tab, and follows `pulls` and `leases` past one page (`skills/waiting-page/page.html` `readLive`).
+- The page also asks `/live?list=sessions`, and gets 400 until the Worker reads sessions (`page.html` `liveSessions`). The tab says "Sessions not read." meanwhile.
 - The read App needs read access to pull requests on each repo.
 - Cost of one opening: one Worker request and one GraphQL call for each page read, plus a token request while the token is cold.
 
