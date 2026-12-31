@@ -935,9 +935,18 @@ class Ios(unittest.TestCase):
     RECORD = "docs/decisions/ios-runner.md"
     SHIP_JOB = "on: workflow_dispatch\njobs:\n  ship:\n    runs-on: xcode-27\n    steps:\n      - run: make testflight\n"
 
+    IPHONE = ".github/workflows/iphone.yml"
+
+    def ios_flow_only(self):
+        """The starter without its on-demand iphone.yml, which runs on xcode-27 and states the SDK. A case about the one
+        runner of ios.yml needs no second macOS workflow beside it."""
+        repo = self.gold()
+        self.assertIn("runs-on: xcode-27", self.text(repo, self.IPHONE))  # scope: the file held a macOS job
+        return repo.git("rm", "-q", "-f", self.IPHONE)
+
     def on_runner(self, runner, comment=""):
-        """The starter with its macOS job on `runner`, and `comment` (whole lines) at the top of that workflow."""
-        repo = self.edit(self.gold(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
+        """The starter with its one macOS job, in ios.yml, on `runner`, and `comment` (whole lines) at the top of it."""
+        repo = self.edit(self.ios_flow_only(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
         return repo.write(self.FLOW, comment + self.text(repo, self.FLOW)) if comment else repo
 
     def record(self, repo, text):
@@ -1056,8 +1065,8 @@ class Ios(unittest.TestCase):
         return self.put_form(repo, text.encode("utf-8"), staged)
 
     def cannot_build(self, runner="ubuntu-latest"):
-        """The starter with its macOS job on `runner` and no compile step: a tree that cannot build the app on macos-26."""
-        repo = self.edit(self.gold(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
+        """The starter with its one macOS job on `runner` and no compile step: a tree that cannot build the app on macos-26."""
+        repo = self.edit(self.ios_flow_only(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
         return self.edit(repo, self.FLOW, "run: make app-build", "run: echo no compile")
 
     def line(self, repo, item):
@@ -1087,7 +1096,7 @@ class Ios(unittest.TestCase):
 
     def test_a_valid_form_does_not_pass_a_tree_with_no_macos_workflow(self):
         # The form waives the app compile, not the macOS runner. A macOS job on ubuntu-latest, or no workflow at all, is a gap.
-        removed = self.gold()
+        removed = self.ios_flow_only()
         removed.git("rm", "-q", "-f", self.FLOW)
         self.assertFalse(os.path.exists(os.path.join(removed.root, *self.FLOW.split("/"))))  # scope: no workflow file is left
         for label, repo in (("the macOS job on ubuntu-latest", self.cannot_build()), ("no workflow file", removed)):
@@ -1418,6 +1427,8 @@ class Ios(unittest.TestCase):
             return repo.write(".github/stamp.json", json.dumps({"merge": {"requiredChecks": required}}))
 
         repo = private(self.edit(self.gold(), self.FLOW, on, ""))
+        # Scope: the starter's iphone.yml stays, and its one pull_request trigger is the added label.
+        self.assertIn("  pull_request:\n    types: [labeled]\n", self.text(repo, self.IPHONE))
         self.assertEqual(self.line(repo, "ci checks"),
                          "ci checks: known gap - waits for compliance: private repo, no required check")
         code, out = repo.run("ios")
@@ -1426,6 +1437,20 @@ class Ios(unittest.TestCase):
             with self.subTest(case=case):
                 repo = private(self.edit(self.gold(), self.FLOW, on, ""), **state)
                 self.red(repo, "ci checks: gap - no pull_request workflow")
+        labeled = "  pull_request:\n    types: [labeled]\n"
+        with self.subTest(case="private, a labeled-only workflow behind a test of the label list"):
+            repo = private(self.edit(self.gold(), self.FLOW, on, ""))
+            repo.write(self.IPHONE, ui_flow(labeled, ui_job(condition=UI_LABEL)))
+            self.assertEqual(self.line(repo, "ci checks"),
+                             "ci checks: known gap - waits for compliance: private repo, no required check")
+        # A labeled-only workflow still counts when its job has no label test, and so does one that also runs on a push to the head.
+        for case, triggers, condition in (
+                ("labeled only, no label test", labeled, None),
+                ("labeled beside synchronize", "  pull_request:\n    types: [synchronize, labeled]\n", UI_LABEL)):
+            with self.subTest(case="private, " + case):
+                repo = private(self.edit(self.gold(), self.FLOW, on, ""))
+                repo.write(self.IPHONE, ui_flow(triggers, ui_job(condition=condition, run="make lint")))
+                self.red(repo, "ci checks: gap - no workflow runs the package tests")
         with self.subTest(case="private, its only pull_request trigger in another workflow"):
             repo = private(self.edit(self.gold(), self.FLOW, on, ""))
             repo.write(".github/workflows/notes.yml", "on:\n  pull_request:\njobs:\n  note:\n    runs-on: ubuntu-latest\n"
@@ -1476,6 +1501,8 @@ class Ios(unittest.TestCase):
                 ("on a schedule", UI_CRON, (ui_job(),), ""),
                 ("behind a named label", UI_LABELED, (ui_job(condition=UI_LABEL),), ""),
                 ("behind a named label, beside push", UI_LABELED + UI_PUSH, (ui_job(condition=UI_LABEL),), ""),
+                ("behind the label just added, or by hand", UI_LABELED + UI_HAND, (ui_job(
+                    condition="github.event_name == 'workflow_dispatch' || github.event.label.name == 'ui-tests'"),), ""),
                 ("a UI job by hand beside a plain job on push", UI_PUSH + UI_HAND,
                  (ui_job(condition="github.event_name == 'workflow_dispatch'"), ui_job("lint", run="make lint")), ""),
                 ("a workflow env command, by hand", UI_HAND, (ui_job(run="echo $UI_RUN"),), self.ENV_UI),
@@ -1502,6 +1529,7 @@ class Ios(unittest.TestCase):
                  (ui_job(condition="github.event.pull_request.draft || " + UI_LABEL),), ""),
                 ("an if on one listed type", UI_LABELED,
                  (ui_job(condition="github.event.action == 'ready_for_review' || " + UI_LABEL),), ""),
+                ("each label but one", UI_LABELED, (ui_job(condition="github.event.label.name != 'ui-tests'"),), ""),
                 ("another event", "  issue_comment:\n", (ui_job(),), ""),
                 ("a gated job beside a plain one", UI_PUSH + UI_HAND,
                  (ui_job("by-hand", "github.event_name == 'workflow_dispatch'"), ui_job("each-push")), ""),

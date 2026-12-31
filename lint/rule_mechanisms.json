@@ -1260,6 +1260,13 @@
         ]
       }
     },
+    "sim-boot": {
+      "child": {
+        "open": [
+          "child-sim-boot"
+        ]
+      }
+    },
     "playwright-setup": {
       "child": {
         "rows": [
