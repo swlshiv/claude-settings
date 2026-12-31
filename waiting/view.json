@@ -1049,7 +1049,7 @@
       "added": "2026-12-30T22:59:00-06:00",
       "alone": true,
       "context": "Goal: a session that asks another for something hears what became of it.\nProblem (rule): a session can take a request and stop without answering, and your hold on git mail work covers any check that would refuse that.\nBased on (notes): a refuter counted 486 requests taken since Dec 24, of which 56 got no later mail from the taker and 156 got only a mail that does not name the request.\nBased on (ruling): decisions/mailbox-core-waits (2026-12-16 23:45): git mail work waits until all else lands.\nDeparts from: main refuses nothing when a request goes unanswered \u2014 the taker is stopped once and told to answer it.\nWaiting on: the lane fixing this gap; you pick, then it builds.\nA reply saying \"not done yet, waiting on something\" counts as an answer.\nA mail sent as news only is not held; its reader gets a printed reminder.\nYou told the fixing session \"like neither side was held accountable it seems/feels\"; holding every mail, news included, would add about 84 replies a day, so it is not offered here, and you can ask for it.\nHow many of the 156 were real answers is not known.",
-      "dismissed": "2026-12-31T05:06:31.433Z",
+      "dismissed": "2026-12-31T06:13:10.176Z",
       "home": "step mail-answer-before-stop",
       "kind": "decision",
       "lastAnswer": {
@@ -1108,14 +1108,27 @@
       "added": "2026-12-30T23:45:00-06:00",
       "alone": true,
       "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
-      "context": "Goal: your repos pass the shared compliance check before their CI is switched on.\nProblem (rule): your iPhone standard says old tests stay as they are, with no date, and you never ruled it.\nBased on (notes): the line arrived with the first iOS standard page on Oct 26, with no words of yours or reason recorded.\nBased on (notes): two rules are involved: new tests use Apple's newer test tool, and every screen tap goes through one shared helper.\nDeparts from: main gives old tests no date and excuses none from the tap rule \u2014 one date and one trigger for both.\nWaiting on: your pick; the compliance session sizes and does the work.\nAn old test is one your iPhone apps already had on Dec 30, mostly written with XCTest, Apple's older test tool.\nA rewrite changes nothing in the app, costs work, and can weaken a test by mistake.\nNew tests follow the standard whichever you pick, and screen tapping tests stay on XCTest under either answer.",
+      "context": "Goal: your repos pass the shared compliance check before their CI is switched on.\nProblem (rule): your iPhone standard says old tests stay as they are, with no date, and you never ruled it.\nBased on (notes): the line arrived with the first iOS standard page on Oct 26, with no words of yours or reason recorded.\nBased on (measured): on Dec 31, 1128 files in degen and 16 in ios-adblock use XCTest, and none use Swift Testing.\nDeparts from: main gives old tests no date and excuses none from the tap rule \u2014 one date and one trigger for both.\nWaiting on: your pick; the compliance session sizes and does the work.\nAn old test is one your iPhone apps already had on Dec 30. All of them are already written in Swift.\nXCTest is Apple's older test tool. Swift Testing is the newer one.\nTwo rules are involved: new tests use Swift Testing, and every screen tap goes through one shared helper.\nA rewrite changes nothing in the app, costs work, and can weaken a test by mistake.\nNew tests follow the standard whichever you pick, and screen tapping tests stay on XCTest under either answer.",
+      "dismissed": "2026-12-31T06:12:48.751Z",
+      "earlier": [
+        {
+          "answer": {
+            "at": "2026-12-31T05:52:57.125Z",
+            "choice": "none",
+            "commentOnly": true,
+            "note": "\" your iPhone standard says old tests stay as they are,\" what does this mean?? i've never heard of this. whats the reason we would we let them stay?"
+          },
+          "replied": "2026-12-30T23:59:00-06:00",
+          "reply": "It means: tests your apps already have, written with Apple's older test tool (XCTest), aren't rewritten; only new ones use the newer tool (Swift Testing).\n\nI found no words of yours or recorded reason. It came in with the first iOS standard page on Oct 26.\n\nThe case for letting them stay: a rewrite changes nothing in the app, costs work, and can weaken a test. The cost: two styles side by side."
+        }
+      ],
       "home": "step rollout-compliance",
       "kind": "decision",
       "lastAnswer": {
-        "at": "2026-12-31T05:52:57.125Z",
+        "at": "2026-12-31T06:13:08.358Z",
         "choice": "none",
         "commentOnly": true,
-        "note": "\" your iPhone standard says old tests stay as they are,\" what does this mean?? i've never heard of this. whats the reason we would we let them stay?"
+        "note": "shouldn't everything be in swift or it doesnt have to be"
       },
       "n": 1490,
       "options": [
@@ -1139,12 +1152,12 @@
         }
       ],
       "rank": 8,
-      "rankAt": "2026-12-30T23:59:00-06:00",
+      "rankAt": "2026-12-31T00:14:00-06:00",
       "rankWhy": "The size of two repos' compliance work depends on it.",
       "recommended": "a",
       "ref": "the iOS app standard, skill ios-apps; ios-adblock and degen compliance work",
-      "replied": "2026-12-30T23:59:00-06:00",
-      "reply": "It means: tests your apps already have, written with Apple's older test tool (XCTest), aren't rewritten; only new ones use the newer tool (Swift Testing).\n\nI found no words of yours or recorded reason. It came in with the first iOS standard page on Oct 26.\n\nThe case for letting them stay: a rewrite changes nothing in the app, costs work, and can weaken a test. The cost: two styles side by side.",
+      "replied": "2026-12-31T00:14:00-06:00",
+      "reply": "It already is. Your old app tests are written in Swift. The line is about which of Apple's two test tools a Swift test uses, not the language.\n\nIt doesn't have to move to the newer tool, and screen tapping tests can't. For the rest, that is your pick here: a moves each old test when it is next edited, b rewrites them all now.\n\nThe JavaScript tests in ios-adblock test its web code and aren't covered by this.",
       "repo": "swlshiv/degen",
       "short": "old iPhone tests",
       "shown": [
@@ -1470,7 +1483,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T05:52:57.125Z",
+    "lastSend": "2026-12-31T06:13:08.358Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {

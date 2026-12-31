@@ -2,7 +2,7 @@
   "added": "2026-12-30T22:59:00-06:00",
   "alone": true,
   "context": "Goal: a session that asks another for something hears what became of it.\nProblem (rule): a session can take a request and stop without answering, and your hold on git mail work covers any check that would refuse that.\nBased on (notes): a refuter counted 486 requests taken since Dec 24, of which 56 got no later mail from the taker and 156 got only a mail that does not name the request.\nBased on (ruling): decisions/mailbox-core-waits (2026-12-16 23:45): git mail work waits until all else lands.\nDeparts from: main refuses nothing when a request goes unanswered \u2014 the taker is stopped once and told to answer it.\nWaiting on: the lane fixing this gap; you pick, then it builds.\nA reply saying \"not done yet, waiting on something\" counts as an answer.\nA mail sent as news only is not held; its reader gets a printed reminder.\nYou told the fixing session \"like neither side was held accountable it seems/feels\"; holding every mail, news included, would add about 84 replies a day, so it is not offered here, and you can ask for it.\nHow many of the 156 were real answers is not known.",
-  "dismissed": "2026-12-31T05:06:31.433Z",
+  "dismissed": "2026-12-31T06:13:10.176Z",
   "home": "step mail-answer-before-stop",
   "kind": "decision",
   "lastAnswer": {
