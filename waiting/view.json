@@ -18,16 +18,6 @@
       "n": 1388,
       "note": "Send two refuters on this idea"
     },
-    "merged-pr-closes-its-step": {
-      "at": "2026-12-31T01:10:53.534Z",
-      "choice": "e",
-      "followup": true,
-      "item": "merged-pr-closes-its-step",
-      "label": "E: Each pull request says done or what is left",
-      "n": 1467,
-      "note": "Can you absorb what refuter/planner cycles u used to get to this result, and spawn a new question asking if i want to improve my overall planning/question/refuter process to incorporate some of those improvements/findings, i like the result this brought me ,. ",
-      "optionId": "say-what-is-left"
-    },
     "no-unasked-privacy-work": {
       "at": "2026-12-31T01:10:53.534Z",
       "choice": "b",
@@ -779,6 +769,15 @@
       "read": "2026-12-28T06:28:00Z",
       "reply": "The route is the one you picked: mail plus a waiting command, since it works on every device. The weak part is that a session stops listening after about 4 hours. Card 1441 asks whether to fix that.",
       "text": "Is this the best route we have?"
+    },
+    "ask-myawndk0ob": {
+      "about": 1476,
+      "answered": "2026-12-31T01:49:31Z",
+      "at": "2026-12-31T01:48:29.664Z",
+      "id": "ask-myawndk0ob",
+      "read": "2026-12-31T01:49:31Z",
+      "reply": "C is two small changes.\n1. Every session reads one line at start: raise no privacy work you did not ask for. That line is already in a draft change.\n2. The check that already judges privacy talk gets one more sentence.\n\nExample: a session is about to write \"that log on your Mac is a privacy gap, should I mask the names?\"\n- In a page question or an agent brief, it is refused before it reaches you, and the session rewrites without it.\n- In a normal reply, you see it once; the session is then told to correct itself and carry on.\n\nNever flagged: real secrets, and warnings about a client's data, an email, a phone number or an address. No new model call. Not covered: what agents write in their reports, and a brief worded so mildly that it has no privacy word.",
+      "text": "ok walk me through what C will look like pls"
     }
   },
   "groups": {
@@ -860,89 +859,6 @@
     }
   },
   "items": {
-    "better-question-process": {
-      "added": "2026-12-30T19:16:00-06:00",
-      "alone": true,
-      "context": "Goal: your questions arrive already tested, like the last one on closing steps.\nProblem (rule): you liked that result and asked whether the rounds behind it should become the normal way, so which parts?\nBased on (notes): an agent read back the rounds: counting real cases first and a new round after your no helped most.\nBased on (measured): the rounds for that one question wrote about 924,000 tokens and read about 12 million, on 2026-12-30.\nDeparts from: main requires one refuter after a plan and nothing more \u2014 adds the parts you tick.\nWaiting on: nothing stopped; you pick, then a session builds it.\nThis is one case, so how much each part helps in general is unmeasured.\nThe extra refuters with named viewpoints mostly said the same thing, so they are not offered.",
-      "home": "step better-question-process",
-      "kind": "decision",
-      "multi": true,
-      "n": 1478,
-      "options": [
-        {
-          "gain": "A wrong idea dies before you see it, as closing on every merge did.",
-          "how": "When a question rests on how things behave, or you call it too simple, an agent sorts a sample of real cases and the count goes on the card.",
-          "id": "count-real-cases",
-          "key": "a",
-          "label": "Count real cases first",
-          "lose": "About nine minutes and a few million read tokens each time.",
-          "source": "(measured 2026-12-30, the 39 step sample on card 1467)"
-        },
-        {
-          "gain": "Faults that the blend adds or drops are caught.",
-          "how": "One refuter reads the finished question, options and pick before the card is written.",
-          "id": "refute-the-final",
-          "key": "b",
-          "label": "Refute the final blend",
-          "lose": "About two more minutes and one more agent per card.",
-          "source": "unmeasured: checked the refuter runs; none has read a finished blend"
-        },
-        {
-          "gain": "You get a different answer, not the same one reworded.",
-          "how": "After you say not good enough, the next brief states what success is for you and why the last design failed.",
-          "id": "sharper-second-round",
-          "key": "c",
-          "label": "Sharper brief after your no",
-          "lose": "A second round costs about as much as the first.",
-          "source": "(measured 2026-12-30, the second round on card 1467)"
-        },
-        {
-          "gain": "No added time or tokens.",
-          "how": "The process stays as it is.",
-          "id": "no-change",
-          "key": "d",
-          "label": "Change nothing",
-          "lose": "The next hard question may again start too simple.",
-          "source": "unmeasured: checked the read-back of one case; it gives no rate"
-        }
-      ],
-      "rank": 29,
-      "rankAt": "2026-12-30T19:16:00-06:00",
-      "rankWhy": "You asked for it on card 1467.",
-      "recommended": [
-        "a",
-        "b",
-        "c"
-      ],
-      "ref": "your note on card 1467 (how steps close); decision plan-refuter",
-      "repo": "swlshiv/claude-settings",
-      "short": "Improve how I ask?",
-      "shown": [
-        {
-          "id": "count-real-cases",
-          "key": "a",
-          "label": "Count real cases first"
-        },
-        {
-          "id": "refute-the-final",
-          "key": "b",
-          "label": "Refute the final blend"
-        },
-        {
-          "id": "sharper-second-round",
-          "key": "c",
-          "label": "Sharper brief after your no"
-        },
-        {
-          "id": "no-change",
-          "key": "d",
-          "label": "Change nothing"
-        }
-      ],
-      "status": "open",
-      "title": "Which parts of the rounds you liked should every question get?",
-      "why": "Each caught something the others missed, and none needs a standing agent."
-    },
     "draft-runs-reached-tests": {
       "added": "2026-12-30T15:28:32-06:00",
       "alone": true,
@@ -1189,129 +1105,6 @@
       "title": "Turn on automatic summarizing of a long session that sits idle?",
       "why": "The docs say the handoff hooks run on an idle compaction, and keeping it off makes every large idle session pay full price to resume."
     },
-    "merged-pr-closes-its-step": {
-      "added": "2026-12-30T17:10:00-06:00",
-      "alone": true,
-      "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges and a merge alone does not prove one is finished, so may a script close them from what the pull request says?\nBased on (measured): 103 roadmap steps read doing on 2026-12-30.\nBased on (notes): two planners and two refuters agree that the author should say at merge time what the merge leaves.\nBased on (ruling): decisions/stalled-steps (2026-11-11), may be stale: nobody types a doing status, and it is not built.\nDeparts from: main closes a step only by hand \u2014 a script closes it, or files what is left, from one line in the pull request.\nWaiting on: nothing stopped; you pick, then a session builds it.\nTriage stays the only writer of the roadmap: the script runs inside its page save. A CI job would be a second writer.\nA lease cannot mean being worked: 16 of 38 live step leases sit on finished steps.",
-      "earlier": [
-        {
-          "answer": {
-            "at": "2026-12-31T00:07:02.243Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "not good enough, more refuters and planners"
-          },
-          "replied": "2026-12-30T18:08:00-06:00",
-          "reply": "Two planners are on it from opposite ends, then refuters. The new design comes back on this card."
-        },
-        {
-          "answer": {
-            "at": "2026-12-31T00:15:49.853Z",
-            "choice": "none",
-            "commentOnly": true,
-            "note": "ok lmk "
-          },
-          "replied": "2026-12-30T18:18:00-06:00",
-          "reply": "The new design is option e, and I now recommend it over d. Two planners built it from opposite ends and two refuters broke parts of it. They fixed these: a work branch may not say it has no step, a half-done step reads blocked with what is left, and being worked means an open pull request names it."
-        }
-      ],
-      "home": "step step-state-reads-live",
-      "kind": "decision",
-      "lastAnswer": {
-        "at": "2026-12-31T01:10:53.534Z",
-        "choice": "e",
-        "commentOnly": true,
-        "followup": true,
-        "note": "Can you absorb what refuter/planner cycles u used to get to this result, and spawn a new question asking if i want to improve my overall planning/question/refuter process to incorporate some of those improvements/findings, i like the result this brought me ,. "
-      },
-      "n": 1467,
-      "options": [
-        {
-          "gain": "A finished step closes at the next publish.",
-          "how": "A pull request with no step line is refused, and triage's publish closes the steps it names.",
-          "id": "name-and-close",
-          "key": "a",
-          "label": "Require the step line and close by script",
-          "lose": "It closes steps that still wait on a trial, on you or on a second pull request.",
-          "source": "(measured 2026-12-30, 15 of 39 merged doing steps were finished)"
-        },
-        {
-          "gain": "No new refusal.",
-          "how": "Triage's publish closes the steps that a merged pull request body already names.",
-          "id": "script-only",
-          "key": "b",
-          "label": "Close by script only, refuse nothing",
-          "lose": "It misses many finished steps and still closes some unfinished ones.",
-          "source": "(measured 2026-12-30, the same 39 steps)"
-        },
-        {
-          "gain": "No work is spent.",
-          "how": "Nothing is built.",
-          "id": "keep-hand",
-          "key": "c",
-          "label": "Keep closing by hand",
-          "lose": "Steps keep reading doing after their work merged.",
-          "source": "(measured 2026-12-30, 101 steps read doing)"
-        },
-        {
-          "gain": "Nothing is closed wrongly, and finished steps close now with their leftovers filed.",
-          "how": "The page reads doing only while someone is on a step, shows 'landed, not checked' after a merge, and agents then judge the backlog once.",
-          "id": "true-state-then-sweep",
-          "key": "d",
-          "label": "Show the true state, then one judged pass",
-          "lose": "The pile can build again, since nothing closes a step by itself.",
-          "source": "unmeasured: checked the refuter's read; an earlier sweep on Nov 19 did not hold"
-        },
-        {
-          "gain": "Finished steps close by themselves, and unfinished ones show what is left.",
-          "how": "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once.",
-          "id": "say-what-is-left",
-          "key": "e",
-          "label": "Each pull request says done or what is left",
-          "lose": "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open.",
-          "source": "unmeasured: checked both refuter reports; no build exists to measure"
-        }
-      ],
-      "rank": 30,
-      "rankAt": "2026-12-30T17:10:00-06:00",
-      "rankWhy": "You asked why this is not solved by itself.",
-      "recommended": "e",
-      "ref": "decision stalled-steps (steps left doing); skill roadmap (the roadmap build)",
-      "replied": "2026-12-30T19:14:00-06:00",
-      "reply": "Recorded e, and a session is building it. An agent is now reading back the planner and refuter rounds; your process question comes as its own card.",
-      "repo": "swlshiv/claude-settings",
-      "short": "steps close on merge",
-      "shown": [
-        {
-          "id": "name-and-close",
-          "key": "a",
-          "label": "Require the step line and close by script"
-        },
-        {
-          "id": "script-only",
-          "key": "b",
-          "label": "Close by script only, refuse nothing"
-        },
-        {
-          "id": "keep-hand",
-          "key": "c",
-          "label": "Keep closing by hand"
-        },
-        {
-          "id": "true-state-then-sweep",
-          "key": "d",
-          "label": "Show the true state, then one judged pass"
-        },
-        {
-          "id": "say-what-is-left",
-          "key": "e",
-          "label": "Each pull request says done or what is left"
-        }
-      ],
-      "status": "open",
-      "title": "Should a pull request have to name its step, so steps close themselves?",
-      "why": "The one who did the work knows what is left, and nobody has to remember to close anything."
-    },
     "no-unasked-privacy-work": {
       "added": "2026-12-30T18:20:00-06:00",
       "alone": true,
@@ -1384,56 +1177,6 @@
       "status": "open",
       "title": "Should sessions be stopped from raising privacy work you did not ask for, by a rule alone or with a check?",
       "why": "It is what you described: a judge we already have, reading what it already reads."
-    },
-    "page-setup-test-repo": {
-      "added": "2026-12-30T19:42:30-06:00",
-      "alone": true,
-      "context": "Goal: a new repo gets its waiting page on your phone with nothing for you to do.\nProblem (goal): should the session create one private repo, swlshiv/waiting-page-proof, to prove setup, since a repo in your account needs your word?\nBased on (read): docs/plans/one-step-page-setup.md:43 asks for one new private test repo and one session there.\nDeparts from: main \u2014 adds a private repo swlshiv/waiting-page-proof to your account.\nWaiting on: the proof of setup before it reaches banchi, home and mailaudit; the page lane acts next.\nA second agent proposed reusing swlshiv/merge-queue-probe, which is not in your repo list.",
-      "home": "step page-moves-off-artifacts",
-      "kind": "decision",
-      "n": 1480,
-      "options": [
-        {
-          "gain": "Setup is proven before it reaches banchi, home and mailaudit.",
-          "how": "A session creates the private repo and runs setup in it.",
-          "id": "make-test-repo",
-          "key": "a",
-          "label": "Yes",
-          "lose": "You delete the test repo afterwards on its settings page.",
-          "source": "unmeasured: checked the session's tools; no repo delete is proven from a cloud session"
-        },
-        {
-          "gain": "No extra repo.",
-          "how": "No new repo is made.",
-          "id": "no-test-repo",
-          "key": "b",
-          "label": "No",
-          "lose": "A new repo's setup is never proven, since banchi, home and mailaudit have artifact pages and can only test a move.",
-          "source": "skills/waiting-page/store_write.py:222"
-        }
-      ],
-      "rank": 18,
-      "rankAt": "2026-12-30T19:42:30-06:00",
-      "rankWhy": "The roll-out to your other repos waits on this proof, and nothing is broken meanwhile.",
-      "recommended": "a",
-      "ref": "step page-moves-off-artifacts (one-step page setup, the proof on a new repo)",
-      "repo": "swlshiv/claude-settings",
-      "short": "A test repo for setup?",
-      "shown": [
-        {
-          "id": "make-test-repo",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no-test-repo",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Create one private test repo to prove that a new repo gets its page with no act by you?",
-      "why": "A throwaway repo takes the first failure instead of a real one."
     },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
@@ -1738,7 +1481,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T01:10:53.534Z",
+    "lastSend": "2026-12-31T01:48:04.333Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -1758,10 +1501,6 @@
     },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
-    },
-    "merged-pr-closes-its-step": {
-      "filed": "2026-12-31T01:14:00Z",
-      "read": "2026-12-31T01:14:00Z"
     },
     "no-unasked-privacy-work": {
       "read": "2026-12-31T01:14:00Z"

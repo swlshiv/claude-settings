@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T16:51:28-06:00",
   "alone": true,
+  "closed": "2026-12-31T01:49:31Z",
   "context": "Goal: attaching a file works wherever your page lives.\nProblem (goal): only the artifact page takes files, so should the hosted page take them too?\nBased on (read): `skills/waiting-page/SKILL.md` on main says the hosted page takes no file.\nDeparts from: main, the hosted page takes no file \u2014 it would take files like this page.\nWaiting on: nothing stopped; you.",
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
@@ -52,7 +53,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should the hosted page take attached files too?",
   "why": "Your page is moving there, and you asked for attachments."
 }

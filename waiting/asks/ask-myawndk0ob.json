@@ -1,0 +1,9 @@
+{
+  "about": 1476,
+  "answered": "2026-12-31T01:49:31Z",
+  "at": "2026-12-31T01:48:29.664Z",
+  "id": "ask-myawndk0ob",
+  "read": "2026-12-31T01:49:31Z",
+  "reply": "C is two small changes.\n1. Every session reads one line at start: raise no privacy work you did not ask for. That line is already in a draft change.\n2. The check that already judges privacy talk gets one more sentence.\n\nExample: a session is about to write \"that log on your Mac is a privacy gap, should I mask the names?\"\n- In a page question or an agent brief, it is refused before it reaches you, and the session rewrites without it.\n- In a normal reply, you see it once; the session is then told to correct itself and carry on.\n\nNever flagged: real secrets, and warnings about a client's data, an email, a phone number or an address. No new model call. Not covered: what agents write in their reports, and a brief worded so mildly that it has no privacy word.",
+  "text": "ok walk me through what C will look like pls"
+}

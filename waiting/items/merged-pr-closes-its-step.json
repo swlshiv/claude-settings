@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T17:10:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T01:49:31Z",
   "context": "Goal: the roadmap shows what is really finished.\nProblem (rule): steps stay doing after their pull request merges and a merge alone does not prove one is finished, so may a script close them from what the pull request says?\nBased on (measured): 103 roadmap steps read doing on 2026-12-30.\nBased on (notes): two planners and two refuters agree that the author should say at merge time what the merge leaves.\nBased on (ruling): decisions/stalled-steps (2026-11-11), may be stale: nobody types a doing status, and it is not built.\nDeparts from: main closes a step only by hand \u2014 a script closes it, or files what is left, from one line in the pull request.\nWaiting on: nothing stopped; you pick, then a session builds it.\nTriage stays the only writer of the roadmap: the script runs inside its page save. A CI job would be a second writer.\nA lease cannot mean being worked: 16 of 38 live step leases sit on finished steps.",
   "earlier": [
     {
@@ -117,7 +118,7 @@
       "label": "Each pull request says done or what is left"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a pull request have to name its step, so steps close themselves?",
   "why": "The one who did the work knows what is left, and nobody has to remember to close anything."
 }

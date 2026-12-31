@@ -1,9 +1,16 @@
 {
   "added": "2026-12-30T19:16:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T01:49:31Z",
   "context": "Goal: your questions arrive already tested, like the last one on closing steps.\nProblem (rule): you liked that result and asked whether the rounds behind it should become the normal way, so which parts?\nBased on (notes): an agent read back the rounds: counting real cases first and a new round after your no helped most.\nBased on (measured): the rounds for that one question wrote about 924,000 tokens and read about 12 million, on 2026-12-30.\nDeparts from: main requires one refuter after a plan and nothing more \u2014 adds the parts you tick.\nWaiting on: nothing stopped; you pick, then a session builds it.\nThis is one case, so how much each part helps in general is unmeasured.\nThe extra refuters with named viewpoints mostly said the same thing, so they are not offered.",
   "home": "step better-question-process",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-31T01:48:04.333Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "i think in general sometimes i get options for the sake of getting options rather than showing me very strong clear options instead if i get let's say options A through D, normally only one or two is the actually somewhat good pick, but atop that A through D aren't even all the well thought out options, i have to poke prod beg and eventually i get some actually decent choices such as how i did in the most recent process. i'd prefer for my time to basically be less wasted and that whole process done ahead of time. atop of that, i genuinely think questions should be made in a way that makes what i need to decide very clear, something i think that means is like a lot more yes/no, a lot more \"combo type\" and in general if there's one question that's ultra complex but it can be broken down into 3 yes or no's that is far more clear for me to get my direction across + less dificult on my own cognitive load, make sense?"
+  },
   "multi": true,
   "n": 1478,
   "options": [
@@ -53,6 +60,7 @@
     "c"
   ],
   "ref": "your note on card 1467 (how steps close); decision plan-refuter",
+  "reply": "Yes. The whole process runs before you see a question, and questions come as yes/no or combos.",
   "repo": "swlshiv/claude-settings",
   "short": "Improve how I ask?",
   "shown": [
@@ -77,7 +85,7 @@
       "label": "Change nothing"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Which parts of the rounds you liked should every question get?",
   "why": "Each caught something the others missed, and none needs a standing agent."
 }
