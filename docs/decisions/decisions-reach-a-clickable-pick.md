@@ -18,7 +18,7 @@ Incident, named: on 2026-10-27 a degen session put "Two ways: A (my pick) ... B 
 - A colon or dash key counts only when keys a and b are both there, so lone `Q:` and `A:` lines are no pick.
 - A run inside a line starts at a, goes on to b and so on, and each key has its own text. So "a) or b)" is no pick. A `)` that closes a bracket, as in "(option a)", is no key.
 - Lowercase letters need no pick context: two `a)` and `b)` lines are a pick.
-- Two numbered items (`1.`, `2)`) count only with pick context: a tag, a lettered key, or one of the words pick, option, way, choose or recommended. Inside a numbered item, the words option and way do not count, so numbered steps such as "Click Options" pass. They do count after the first sentence of the last item, and in an indented question under it, since that text closes the ask. The phrase "A or B" (letters A to F) counts only with pick context or a numbered item, so "Does Q or A mode apply?" passes.
+- Two numbered items (`1.`, `2)`) count only with pick context: a tag, a lettered key, or one of the words pick, option, way, choose or recommended. Inside numbered items, the words option and way count only in a closing question clause. That is the text that ends the last item with "?", after its last `.` `!` `;` `:` `,` or " - ". An indented closing question under the list counts too. Nothing else in a numbered item counts, so numbered steps such as "Click Save. Then check the Options tab." pass. The phrase "A or B" (letters A to F) counts only with pick context or a numbered item, so "Does Q or A mode apply?" passes.
 
 Limit: numbered steps under a lead that says "option" or "way" still read as a pick.
 

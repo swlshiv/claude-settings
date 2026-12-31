@@ -1,7 +1,11 @@
 """The one home of how a pick writes its options. `offers_pick` says whether an Input Needed item offers a pick, and
 `options` gives the keys and texts of a reply's options. CHAT_OPTION_LINE is a separate reader with its own rules,
 for the option lines of a question that is already on the waiting page. lint/report_guard.py and
-hooks/question_form.py read from here. Standard library only, so it still loads when question_form cannot import,
+hooks/question_form.py read from here.
+
+A pick's numbered rule: inside numbered items, the words "option" and "way" count only in a closing question clause.
+That is the text that ends the last item with "?", after its last . ! ; : , or " - ". An indented closing question
+under the list counts too. Nothing else in a numbered item counts. Standard library only, so it still loads when question_form cannot import,
 and the pick is still refused."""
 
 import collections
@@ -114,16 +118,18 @@ _NUMBER = re.compile(r"(?:^|(?<=\s))(?:[-*+]\s+)?(\d{1,2})[.)](?=\s)")
 _PICK_WORD = re.compile(r"\b(?:pick|options?|ways?|choose|recommended)\b", re.I)
 # Inside a numbered step these name a thing on a screen ("Click Options"), not a choice.
 _STEP_WORD = re.compile(r"\b(?:options?|ways?)\b", re.I)
-_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+# What starts a new clause. The mark needs a space after it, so "v1.2" and "a:b" are not split.
+_CLAUSE_END = re.compile(r"[.!;:,](?=\s)| - ")
 
 
 def _outside_steps(lines):
     """`lines` with the step words taken out of each numbered item. An item starts at a number at a line start, or at
     a number inside a line that is 1 or follows the item before, so "PR 5. Two ways" starts none. A line indented
-    under an item is part of it. The step words stay in what closes the ask: the text after the last item's first
-    sentence, and an indented question under that item."""
+    under an item is part of it. The step words count in one place only: a closing question clause. That is the text
+    that ends the last item with "?", after its last . ! ; : , or " - ". An indented question that closes the list is
+    part of the last item."""
     kept, last, indent = list(lines), 0, None
-    final = []  # the last item's rows: (line number, where its text starts, where the words after its number start)
+    final = []  # the text of each line of the last item
     for row, line in enumerate(lines):
         depth = len(line) - len(line.lstrip(" \t>"))
         starts = []
@@ -134,24 +140,17 @@ def _outside_steps(lines):
                 last = number
         if starts:
             indent, begin = depth, starts[0].start()
-            final = [(row, begin, starts[-1].end())]
+            final = [line[starts[-1].end():]]
         elif indent is not None and depth > indent:
             begin = 0
-            final.append((row, 0, 0))
+            final.append(line[depth:])
         else:
             indent = None
             continue
         kept[row] = line[:begin] + _STEP_WORD.sub(" ", line[begin:])
-    closed = False
-    for row, begin, body in final:
-        line = lines[row]
-        if closed or (not body and line.rstrip(" \t*_").endswith("?")):
-            kept[row] = line
-            continue
-        end = _SENTENCE_END.search(line, body)
-        if end:
-            kept[row] = line[:begin] + _STEP_WORD.sub(" ", line[begin:end.end()]) + line[end.end():]
-            closed = True
+    closing = " ".join(final).rstrip(" \t*_")
+    if closing.endswith("?"):
+        kept.append(_CLAUSE_END.split(closing)[-1])
     return "\n".join(kept)
 
 
