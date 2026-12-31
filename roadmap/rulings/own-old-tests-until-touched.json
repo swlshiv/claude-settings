@@ -1,0 +1,10 @@
+{
+ "id": "own-old-tests-until-touched",
+ "at": "2026-12-31T00:50:47-06:00",
+ "title": "Old iPhone app tests are redone only when a change touches them",
+ "ruling": "Card 1490: an app's old XCTest tests are not rewritten all at once. An old test is updated when a change has to edit it. It does not change what new tests use.",
+ "quote": "A",
+ "source": "waiting page card 1490 comment, saved 00:50 CST Dec 31; 00:41: \"it doesn't rly make sense to change them all en masse if it doesn't bring any benefit\"",
+ "status": "open",
+ "supersedes": []
+}
