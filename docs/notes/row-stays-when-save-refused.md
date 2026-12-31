@@ -1,0 +1,1 @@
+- row-stays-when-save-refused: On the waiting page, a New replies row the owner opened leaves even when the "That answers it" save is refused. Unchecked: from a fix lane's review nit, not run here. Code: skills/waiting-page/page.html (the kept rows, line 4173). Seen: 2026-12-30 x1

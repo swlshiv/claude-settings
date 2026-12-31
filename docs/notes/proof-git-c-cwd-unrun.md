@@ -1,0 +1,1 @@
+- proof-git-c-cwd-unrun: A commit chained after `git -C <cwd>/` was never run against the proof-line guard. Unchecked: the claim comes from a lane's report, and this note did not run it. Seen: 2026-12-30 x1
