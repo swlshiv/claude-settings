@@ -93,7 +93,7 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 CPU_LIMIT_BASE = "load-per-cpu"
 CPU_FULL_LIMIT_BASE = "load-per-cpu-full"
 CPU_DEFAULT_ACTION = "wait"
-CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alone", "session-start": "none", "ready-rows": "ci", "queued-test": "ci"}
+CPU_ACTIONS = {"agent": "refuse", "heavy-shell": "refuse", "combine": "merge alone", "session-start": "none", "ready-rows": "ci", "queued-test": "ci", "lane-lint": "ci"}
 CPU_NO_ACTION = "none"
 CPU_PUSH_OFFER = "Push and let GitHub CI run it, or wait."   # the line a wait or a refusal on the CPU gives for a run the web CI can do (owner, 17:05 CST Dec 10 2026)
 CPU_TURBO_OFFER = "To raise the limit, type `brake turbo 8h`."
@@ -597,6 +597,16 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
         if now - last_said >= CPU_SAY_EVERY_S:
             last_said = now
             tell("still waiting", "%s has waited %.0f s so far" % (caller, now - start))
+
+
+def busy_reading(caller) -> str:
+    """"" unless the table says `ci` for `caller` at this load, else the clause that names the reading. One load read and one mode-file
+    open. An unread load and a platform with no row give ""."""
+    per_cpu = read_load_per_cpu()
+    judged = judge_cpu(per_cpu, caller)
+    if judged["action"] != "ci":
+        return ""
+    return "the CPU is over the load brake's limit (%s%s)" % (_cpu_text(per_cpu, None), mode_note(judged["mode"]))
 
 
 def override_offer():

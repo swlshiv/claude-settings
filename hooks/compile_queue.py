@@ -78,10 +78,11 @@ ticket (guard_load_brake.MemoryHold). A run the owner's `override load-brake` li
 booted (COMPILE_QUEUE_SIM_BOOTED=1), is not held: its ticket records `free`, and while the pressure is critical it passes every
 earlier ticket that does not. COMPILE_QUEUE_MEMORY_CRITICAL (1 or 0) stands in for the pressure; with only the load stand-in set,
 the pressure reads as not critical.
-Busy test file: a queued run of one whole test file that the draft pull request's run takes is refused (exit 2, kind=ci, no slot) while
-the CPU is over: commit, push, read the draft run (decision machine-load-brake, caller `queued-test`; `busy_test_refusal`). So is a
-`red-run` that adds test files and runs one, where the `checks` run can make that red run (`ci_proves_red`): commit with
-`Red-run: ci-pending:` and push. Every other run waits as above. The owner's `override load-brake` runs it here, with no CPU wait.
+Busy test file: while the CPU is over, a run of one test file, whole or some of its cases, that the draft pull request's run takes is
+refused (exit 2, kind=ci, no slot), on a machine with no slot too: commit, push, read the draft run (owner, 00:41 CST Dec 31 2026;
+decision machine-load-brake, caller `queued-test`; `busy_test_refusal`). So is a `red-run` that adds test files and runs one, where the
+`checks` run can make that red run (`ci_proves_red`): commit with `Red-run: ci-pending:` and push. Every other run waits as above. The
+owner's `override load-brake` runs it here, with no CPU wait. CI runs are never refused.
 COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
 Gentle: on a Mac, outside CI and cloud, CMD starts as given with hooks/compile-shims first on its PATH, so each `xcodebuild` or `swift`
 it starts by name reads the brake mode then and puts its compile behind `taskpolicy` (that program; decision machine-load-brake, Modes).
@@ -121,6 +122,7 @@ Files written: the log line (on Windows too, under a byte lock); per take and pe
 """
 import argparse
 import contextlib
+import fnmatch
 import hashlib
 import os
 import re
@@ -1681,11 +1683,42 @@ def script_args(words):
     return words[2:] if program == "node" and words[1:2] == ["--test"] else words[1:]
 
 
-def whole_test_file(cmd):
-    """The one file CMD hands an interpreter and nothing else (`python3 FILE`, `bash FILE`, `node [--test] FILE`), after the
-    wrappers of `unwrapped`, else None: a class name, a flag, `-c` text, `red-run` and every other program are not this."""
-    args = script_args(unwrapped(cmd))
-    return args[0] if args and len(args) == 1 and not args[0].startswith("-") else None
+def test_file_run(cmd):
+    """The one test file CMD runs, whole or some of its cases, after the wrappers of `unwrapped`, else None. Read: `python3 FILE`
+    with case names, `-v` or `-k x` after it, `python3 -m unittest|pytest` naming one file or case, `bash FILE` and
+    `node [--test] [--test-x=y] FILE`. Any other word, a second file, `-c` text, `red-run` and every other program are not this."""
+    import guard_core
+    words = unwrapped(cmd)
+    args = script_args(words)
+    if not args:
+        return None
+    if args[0] == "-m" and args[1:2] in (["unittest"], ["pytest"]):
+        import guard_stream  # the one home of how a test runner names its files
+        found = {path for path, _, _ in guard_stream._suite_runs(words, 0, guard_core.basename(words[0]), args[1] + ".py")
+                 if os.path.isfile(path)}
+        return found.pop() if len(found) == 1 else None
+    if guard_core.basename(words[0]).startswith("node"):
+        while args[1:] and args[0].startswith("--test-") and "=" in args[0]:
+            args = args[1:]
+    name, rest = args[0], args[1:]
+    if name.startswith("-"):
+        return None
+    if rest and not name.endswith(".py"):
+        return None
+    names, at = [], 0
+    while at < len(rest):
+        if rest[at] == "-k":
+            at += 2
+            continue
+        if rest[at] != "-v":
+            names.append(rest[at])
+        at += 1
+    if names:
+        sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))
+        from check_red_run import case_words_fit  # the one home of what may follow a test file
+        if not case_words_fit(name, names):
+            return None
+    return name
 
 
 def red_run_parser():
@@ -1769,17 +1802,29 @@ def ci_proves_red(root, commit, path):
                                          for changed in since.stdout.split("\0") if changed)
 
 
+def reached_by_change(root, selector, path):
+    """True when `path` is a suite of the selector's REACHED_SUITES and the lane changes a product path it is built from."""
+    globs = [glob for suite, paths in selector.REACHED_SUITES if suite == path for glob in paths]
+    if not globs:
+        return False
+    changed = _nowindow.run(["git", "diff", "--name-only", "--no-renames", "-z", "--merge-base", "origin/main"], cwd=root,
+                            capture_output=True, encoding="utf-8", errors="replace", hang=_nowindow.hang_seconds_default())
+    return changed.returncode == 0 and any(fnmatch.fnmatchcase(name, glob) for name in changed.stdout.split("\0") if name
+                                           for glob in globs)
+
+
 def draft_run_takes(root, path):
     """True when the draft run of this lane's pull request would run the whole file at `path` (from the checkout's root): the lane
-    edits it against origin/main, and the selector's lists leave at least one OS's job that runs it. False on a `batch-` branch, whose
+    edits it against origin/main, or changes a path a REACHED_SUITES suite is built from (the Linux leg alone), and the selector's lists leave at least one OS's job that runs it. False on a `batch-` branch, whose
     draft run selects no tests (lane-touched-tests.yml); a detached HEAD names no branch and is judged as a lane."""
     if on_integration_branch(root):
         return False
     edited = _nowindow.run(["git", "diff", "--quiet", "--merge-base", "origin/main", "--", path], cwd=root, capture_output=True,
                            hang=_nowindow.hang_seconds_default()).returncode == 1
-    if not edited:
-        return False
     selector = load_selector(root)
+    if not edited:
+        return (reached_by_change(root, selector, path) and selector.is_test(path)
+                and selector.linux_command(path, root_npm=True)[0] is not None)
     heavy = selector.reason(path, selector.HEAVY)
     if not selector.is_test(path) or selector.reason(path, selector.NEEDS_SETUP) or (heavy and path not in selector.PLAIN_HEAVY):
         return False
@@ -1794,10 +1839,11 @@ def draft_run_takes(root, path):
 
 
 def busy_test_refusal(cmd):
-    """The refusal line when the CPU is over the brake's limit and CMD is one whole test-file run that the draft run takes, or a red
+    """The refusal line when the CPU is over the brake's limit and CMD runs one test file, whole or some of its cases, that the draft
+    run takes, or is a red
     run that the `checks` run can make (`ci_proves_red`); else None. Cheapest gate first; no network and no `gh`."""
     try:
-        name, red = whole_test_file(cmd), None
+        name, red = test_file_run(cmd), None
         root = os.getcwd()  # a run from any other folder of the checkout waits: the selector's reads are from its root
         if name is None:
             red = red_run_parts(cmd, root)
@@ -1834,6 +1880,20 @@ def busy_test_refusal(cmd):
         return None
 
 
+def sent_to_ci(args, cmd):
+    """-> (refused, lifted) for a run the draft run or `checks` can do (busy_test_refusal): refused, or lifted by the owner."""
+    refusal = busy_test_refusal(cmd)
+    if not refusal:
+        return False, False
+    import guard_load_brake
+    if guard_load_brake._owner_lift():  # asked last, so a grant is spent only on a run it lets through
+        return False, True
+    guard_load_brake._wait_row(refusal)  # the row the owner's `override load-brake` binds to
+    say(refusal)
+    write_log("", 0, "ci", 2, args.work, cmd=cmd)
+    return True, False
+
+
 def cmd_run(args):
     cmd = args.cmd
     wait_s = args.wait if args.wait is not None else float(os.environ.get("COMPILE_QUEUE_WAIT_S") or DEFAULT_WAIT_S)
@@ -1854,8 +1914,12 @@ def cmd_run(args):
             # A host with no slots (Linux, Windows with no COMPILE_SLOTS) still judges the CPU by the brake's row: a platform with no
             # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. A cloud run is judged by
             # the "cloud" row (guard_load_brake.cpu_platform). CI runs never wait.
+            refused, lifted = sent_to_ci(args, cmd)
+            if refused:
+                return 2
             try:
-                wait_for_cpu(wait_s)
+                if not lifted:
+                    wait_for_cpu(wait_s)
             except Timeout as err:
                 say("no slot within %ds: %s" % (wait_s, err.text))
                 write_log("", int(wait_s), "timeout", 1, args.work, cmd=cmd)
@@ -1888,15 +1952,9 @@ def cmd_run(args):
             code = run_cmd(cmd, None, cost, watch)
             write_log("", 0, "noslot", code, args.work, cost, cmd)
             return code
-        refusal, lifted = busy_test_refusal(cmd), False
-        if refusal:
-            import guard_load_brake
-            lifted = guard_load_brake._owner_lift()  # asked last, so a grant is spent only on a run it lets through
-            if not lifted:
-                guard_load_brake._wait_row(refusal)  # the row the owner's `override load-brake` binds to
-                say(refusal)
-                write_log("", 0, "ci", 2, args.work, cmd=cmd)
-                return 2
+        refused, lifted = sent_to_ci(args, cmd)
+        if refused:
+            return 2
         return queued(args, cmd, wait_s, watch, lifted)
 
 
