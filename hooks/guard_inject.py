@@ -13,7 +13,7 @@ that names work. With no saved result for those words: one process (bin/item-sea
 temporary file for its output, the session's one cache file, and one lock file, which it removes. With a saved result: no
 process and one file read. A search that overruns also reads the process table, to end its whole tree.
 The fill starts no process on a brief with no `Step:` or `PR:` line. A `Step:` line costs four git reads. A `PR:` line
-costs two gh reads, the same four for a step, and in a repo with hooks/mutate_guard.py one process per changed file.
+costs two gh reads, and the same four git reads for a step.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -321,8 +321,7 @@ def fill_brief(payload, spawn_tools) -> None:
             # The records are read in this checkout, so a start on another repo has none to read here.
             if named and (checkout_repo(cwd) or "").lower() != named.lower():
                 root = None
-        added, errors = brief_from_step.start_fill(prompt, agent, root, named, hang=silence_window(),
-                                                   timeout=max(ready_budget_left(), 0))
+        added, errors = brief_from_step.start_fill(prompt, agent, root, named, hang=silence_window())
         for error in errors:
             print("brief fill: " + error, file=sys.stderr)
         if not added:

@@ -58,7 +58,6 @@ import concurrent.futures
 import json
 import os
 import re
-import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -273,24 +272,21 @@ def template_sections():
     return sections
 
 
-def suites_for(files, timeout=None):
+def suites_for(files):
     """The sorted suites `mutate_guard.py --tests-for` names for the `--files` paths, each once. A run that fails adds
-    `unknown (...)` for that path, never a silent gap. `timeout` is what is left of a hook's budget."""
+    `unknown (...)` for that path, never a silent gap."""
     def lookup(path):
-        # The printer names no timeout: each caller bounds the run (the printer's test runs the CLI with timeout=60; an
-        # agent's shell tool has its own cut-off), and a pinned number would only guess at the machine's speed.
-        try:
-            return _nowindow.run([sys.executable, os.path.join(ROOT, "hooks", "mutate_guard.py"), "--tests-for", path],
-                                 capture_output=True, text=True, cwd=ROOT, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return None
+        # No timeout here: each caller bounds the run (the printer's test runs the CLI with timeout=60; an agent's
+        # shell tool has its own cut-off), and a pinned number would only guess at the machine's speed.
+        return _nowindow.run([sys.executable, os.path.join(ROOT, "hooks", "mutate_guard.py"), "--tests-for", path],
+                             capture_output=True, text=True, cwd=ROOT)
 
     suites, unknown = set(), []
     # Each lookup is its own process that parses the whole suite tree, so the paths run side by side.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(files), os.cpu_count() or 1)) as pool:
         for path, done in zip(files, pool.map(lookup, files)):
-            lines = [l.strip() for l in done.stdout.splitlines() if l.strip()] if done else []
-            if done is None or done.returncode != 0 or any(l.startswith("ERROR") for l in lines):
+            lines = [l.strip() for l in done.stdout.splitlines() if l.strip()]
+            if done.returncode != 0 or any(l.startswith("ERROR") for l in lines):
                 unknown.append("unknown (suites for %s)" % path)
             else:
                 suites.update(lines)
@@ -543,8 +539,8 @@ def step_parts(typed, slug, root, ref):
     return ["Step %s" % slug] + out if out else []
 
 
-def pr_parts(typed, number, root, repo_name, ref, has_step, hang=None, timeout=None):
-    """(lines, errors) for `PR: <number>`: the changed files, the suites that test them, and the step its head branch
+def pr_parts(typed, number, root, repo_name, ref, has_step, hang=None):
+    """(lines, errors) for `PR: <number>`: the changed files and the step its head branch
     names when the brief names none. A GitHub read that fails says "unknown"; gh stops on a hang (`hang`)."""
     out, errors = ["Pull request #%d" % number], []
     try:
@@ -556,13 +552,10 @@ def pr_parts(typed, number, root, repo_name, ref, has_step, hang=None, timeout=N
         files = [str(f["filename"]) for f in listed]
     except Exception as error:
         errors.append("PR #%d not read: %s: %s" % (number, type(error).__name__, " ".join(str(error).split())[:100]))
-        return out + ["Changed files: unknown (GitHub read failed)", "Tests for them: unknown"], errors
+        return out + ["Changed files: unknown (GitHub read failed)"], errors
     out += ["Head branch: " + head, "Changed files%s:" % (" (the first 100 only)" if len(files) >= 100 else "")]
     out += ["- " + f for f in files]
-    if not root or not os.path.isfile(os.path.join(root, "hooks", "mutate_guard.py")):
-        out.append("Tests for them: unknown (this repo has no test map)")
-    elif files:
-        out.append("Tests for them: " + (", ".join(suites_for(files, timeout)) or "none named"))
+    out.append("Tests for them: not listed at start.")
     slug = head[len(STEP_BRANCH):] if head.startswith(STEP_BRANCH) else ""
     if slug and not has_step and ref:
         try:
@@ -606,7 +599,7 @@ def role_lines(typed, agent):
     return out
 
 
-def start_fill(typed, agent, root, repo_name="", hang=None, timeout=None):
+def start_fill(typed, agent, root, repo_name="", hang=None):
     """(text to add after the typed brief, or "", error lines). `agent` is the agent type, lower case, "" for none;
     `root` is the repo's top folder, or None; `repo_name` is the owner/name a cloud start names, "" for `root`'s own.
     Raises NoStep when a `Step:` line's step cannot be read, so the brief stays as typed. With no `Step:` or `PR:` line it
@@ -629,7 +622,7 @@ def start_fill(typed, agent, root, repo_name="", hang=None, timeout=None):
     if named:
         records += step_parts(typed, named, root, ref)
     if number:
-        found, errors = pr_parts(typed, number, root, repo_name, ref, bool(named), hang, timeout)
+        found, errors = pr_parts(typed, number, root, repo_name, ref, bool(named), hang)
         records += found
     notes = []
     if agent not in READ_ONLY_ROLES:
