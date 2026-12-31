@@ -1,0 +1,1 @@
+- writer-text-reaches-owner: The hosted waiting page shows writer-facing text to the owner. It shows "Not placed. Missing: a rank..." on a card, a footer "Checked against rebuilt from origin/roadmap waiting/ (<sha>)...", and "the writer never recorded when it placed the list". Related: decision lucidity-design, item 3 (the "Not placed" box). Seen: 2026-12-31 x1

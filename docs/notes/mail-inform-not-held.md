@@ -1,0 +1,1 @@
+- mail-inform-not-held: Inform messages are not held. The mail answer check stops a turn only for a mail request the session took and no sent reply names (PR 6163, the mail-answer check). Seen: 2026-12-30 x1

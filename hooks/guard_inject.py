@@ -284,6 +284,21 @@ def _repo_root(cwd):
     return question_form._git_root_of(cwd)
 
 
+def exempt_brief(prompt, role, exempt_roles):
+    """True for a brief the start checks leave as it is: a role of `exempt_roles`, a blind brief or an audit brief."""
+    if role in exempt_roles:
+        return True
+    from blind_brief import is_blind  # the one home of the blind tag
+    from guard_agent_spawn import marker_hits
+    return bool(is_blind(prompt, role)) or ("audit", None) in marker_hits(prompt)
+
+
+def other_repo_start(tool_input, cwd):
+    """True when a cloud start names a repo other than the checkout's at `cwd`, whose records are not here."""
+    named = lane_source_repo(tool_input)
+    return bool(named) and (checkout_repo(cwd) or "").lower() != named.lower()
+
+
 def _fill_target(tool, tool_input, spawn_tools):
     """The agent type ("" for a cloud start or a spawn with none) when a start gets the brief's missing parts, else
     None: another call, or an exempt, blind or audit brief."""
@@ -293,11 +308,7 @@ def _fill_target(tool, tool_input, spawn_tools):
     if not isinstance(prompt, str) or not prompt.strip():
         return None
     role = spawn_role_of(tool_input) if tool in spawn_tools else ""
-    if role in guard_core.PRIOR_WORK_EXEMPT_ROLES:
-        return None
-    from blind_brief import is_blind  # the one home of the blind tag
-    from guard_agent_spawn import marker_hits
-    return None if is_blind(prompt, role) or ("audit", None) in marker_hits(prompt) else role
+    return None if exempt_brief(prompt, role, guard_core.PRIOR_WORK_EXEMPT_ROLES) else role
 
 
 MERGE_OWN_LEAD = "A coordinator-started lane merges its own PR"  # the lane brief template's line, read from the template
@@ -362,7 +373,7 @@ def fill_brief(payload, spawn_tools) -> None:
         if tool == CREATE_SESSION_TOOL:
             named = lane_source_repo(tool_input)
             # The records are read in this checkout, so a start on another repo has none to read here.
-            if named and (checkout_repo(cwd) or "").lower() != named.lower():
+            if other_repo_start(tool_input, cwd):
                 root = None
         added, errors = brief_from_step.start_fill(prompt, agent, root, named, hang=silence_window(),
                                                    lane=is_lane_create_session(tool, tool_input))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The checks a started session runs on itself: the load flag at its startup, the model check on its first prompt, and the role-word line on any prompt.
+"""The checks a started session runs on itself: the load flag at its startup, the model check and the brief fill on its first prompt, and the role-word line on any prompt.
 
 One hook file for two events (decision start-checks-after-call: this file is the one home of the checks run in a started
 session; a start_session call cannot be checked before it, the app card, anthropics/claude-code#103832).
@@ -43,8 +43,14 @@ surround it. A line with any other word matches nothing, so talk about roles ("a
 nothing. Lane and arbiter have no hat, so they match nothing. A first-prompt block comes first and prints no line. The match is one regex over
 the prompt, inside the process already running.
 
+UserPromptSubmit, brief fill (decision lane-brief-from-step). A started session's first prompt that passes, with a whole
+`Step:` or `PR:` line, gets the parts it lacks (brief_from_step.start_fill) as additionalContext, in one value with the
+role line, cut to the hook cap. "First" is a state file that stands with no `delivered` mark before first_prompt_block
+reads it: a prompt an override lets through a block sets the mark. A start that recorded no model gets no fill. Only a prompt with such a line starts a process (git, and gh for `PR:`). A fill that fails leaves one stderr
+line and keeps the role line.
+
 Fail-open: a failed import of guard, bad JSON, a payload that is not an object, or any error prints nothing and exits 0. It
-never exits 2 and starts no process. It writes one file at a started session's start and deletes it when its first prompt
+never exits 2, and starts a process only for the brief fill. It writes one file at a started session's start and deletes it when its first prompt
 passes.
 """
 import json
@@ -249,6 +255,23 @@ def write_state(path, entry) -> None:
     os.replace(tmp, path)
 
 
+def mark_delivered(path, entry) -> None:
+    """Note in a blocked session's state file that a prompt has reached the session."""
+    if not entry.get("delivered"):
+        entry["delivered"] = True
+        write_state(path, entry)
+
+
+def awaits_first_prompt(session_id) -> bool:
+    """True when the session has a state file and no prompt has reached it. Read before first_prompt_block, which deletes
+    the file of a prompt that passes."""
+    path = state_path(session_id)
+    if path is None or not os.path.isfile(path):
+        return False
+    with open(path, encoding="utf-8") as handle:
+        return not json.load(handle).get("delivered")
+
+
 def first_prompt_block(payload):
     """The reason to block this prompt, or "". A prompt with no state file returns before any import. The first prompt is
     judged against its own start call. A block keeps the state file, marked, so each later prompt is blocked too until the
@@ -263,7 +286,10 @@ def first_prompt_block(payload):
     import override
     family = override._family(model)
     if entry.get("blocked"):
-        return "" if override_lifts(session_id) else BLOCK_REASON % (family, family)
+        if not override_lifts(session_id):
+            return BLOCK_REASON % (family, family)
+        mark_delivered(path, entry)
+        return ""
     if family not in override.ABOVE_SONNET:
         os.remove(path)
         if family is None:
@@ -289,8 +315,64 @@ def first_prompt_block(payload):
     entry["blocked"] = True
     write_state(path, entry)
     if override_lifts(session_id):
+        mark_delivered(path, entry)
         return ""
     return BLOCK_REASON % (family, family)
+
+
+def fill_text(payload) -> str:
+    """The parts the started session's first prompt lacks, or "" (brief_from_step.start_fill). A failed fill, and a step
+    that cannot be read, give "" and one stderr line."""
+    prompt, cwd = payload.get("prompt"), payload.get("cwd")
+    if not isinstance(prompt, str):
+        return ""
+    try:
+        scripts = os.path.join(HERE, "..", "skills", "project-ops", "scripts")
+        if scripts not in sys.path:
+            sys.path.append(scripts)
+        import brief_from_step
+        import git_reads
+        import question_form  # its root walk
+        from shared_names import holds_lane_brief_line
+        root = question_form._git_root_of(cwd) if isinstance(cwd, str) and cwd else None
+        added, errors = brief_from_step.start_fill(prompt, "", root, hang=git_reads.silence_window(),
+                                                   lane=holds_lane_brief_line(prompt))
+        for error in errors:
+            print("brief fill: " + error, file=sys.stderr)
+        return added
+    except Exception as error:
+        print("brief fill not added: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)
+        return ""
+
+
+def context_text(role, prompt, added) -> str:
+    """The role line and the fill as one additionalContext value within the hook cap. A cut drops quoted record lines from
+    the end, and a line after them names the command that prints the rest. It keeps the role line and the fill's lines
+    after the quoted block (role lines and notes), which that command does not print."""
+    whole = "\n\n".join(part for part in (role, added) if part)
+    if not added:
+        return whole
+    try:
+        import brief_from_step
+        import hook_text
+        slug, number = brief_from_step.step_and_pr(prompt)
+        slug = brief_from_step.step_of(added, slug)
+        pointer = "~/.claude/bin/brief %s --role lane" % slug if slug else "pull request #%s on GitHub" % number
+        lines = added.split("\n")
+        fence = next((line for line in lines if line and set(line) == {"`"}), "")
+        end = 1 + max((n for n, line in enumerate(lines) if (line == fence if fence else line.startswith("> "))),
+                      default=len(lines) - 1)
+        items, tail = lines[:end], lines[end:]
+        cut = hook_text.fit(role, items, "\n".join(tail), pointer, "additionalContext", printed=fence + "\n")
+        kept = cut.split("\n")
+        if fence and cut != "\n".join(part for part in [role] + lines if part) and kept.count(fence) % 2:
+            # Close the quoted block ahead of the command line, so the command is not read as quoted data.
+            kept.insert(len(kept) - 1 - len(tail), fence)
+        return "\n".join(kept)
+    except Exception as error:
+        print("brief fill not cut: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]), file=sys.stderr)
+        return whole
 
 
 def quiet_note_reason(prompt) -> str:
@@ -352,6 +434,7 @@ def main() -> int:
         if not isinstance(payload, dict):
             return 0
         if payload.get("hook_event_name") == "UserPromptSubmit":
+            first = awaits_first_prompt(payload.get("session_id"))
             reason = first_prompt_block(payload)
             if reason:
                 print(json.dumps({"decision": "block", "reason": reason}))
@@ -360,7 +443,8 @@ def main() -> int:
             if quiet:
                 print(json.dumps({"decision": "block", "reason": quiet, "suppressOriginalPrompt": True}))
                 return 0
-            text = role_word_text(payload.get("prompt"))
+            prompt = payload.get("prompt")
+            text = context_text(role_word_text(prompt), prompt, fill_text(payload) if first else "")
             if text:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
             return 0

@@ -271,13 +271,14 @@ def _pointer_from_local_time():
         spec = importlib.util.spec_from_file_location("local_time_for_inbox", LT_PATH)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return getattr(module, "NOW_CENTRAL_POINTER", None)
+        return module.NOW_CENTRAL_POINTER, module.WRITING_POINTER
     except Exception:
         return None
 
 
 POINTER = _pointer_from_local_time()
-CENTRAL_PRINTED = (re.compile(CENTRAL.pattern + re.escape(POINTER)) if isinstance(POINTER, str)
+# A prompt turn's line also ends with the writing pointer; the SubagentStart line does not.
+CENTRAL_PRINTED = (re.compile(CENTRAL.pattern + re.escape(POINTER[0]) + "(?:%s)?" % re.escape(POINTER[1])) if POINTER
                    else re.compile(r"(?!)"))
 HEADER = re.compile(r"### (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) (CDT|CST) \(UTC-0[56]:00\)")
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")

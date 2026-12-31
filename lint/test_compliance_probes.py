@@ -935,9 +935,18 @@ class Ios(unittest.TestCase):
     RECORD = "docs/decisions/ios-runner.md"
     SHIP_JOB = "on: workflow_dispatch\njobs:\n  ship:\n    runs-on: xcode-27\n    steps:\n      - run: make testflight\n"
 
+    IPHONE = ".github/workflows/iphone.yml"
+
+    def ios_flow_only(self):
+        """The starter without its on-demand iphone.yml, which runs on xcode-27 and states the SDK. A case about the one
+        runner of ios.yml needs no second macOS workflow beside it."""
+        repo = self.gold()
+        self.assertIn("runs-on: xcode-27", self.text(repo, self.IPHONE))  # scope: the file held a macOS job
+        return repo.git("rm", "-q", "-f", self.IPHONE)
+
     def on_runner(self, runner, comment=""):
-        """The starter with its macOS job on `runner`, and `comment` (whole lines) at the top of that workflow."""
-        repo = self.edit(self.gold(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
+        """The starter with its one macOS job, in ios.yml, on `runner`, and `comment` (whole lines) at the top of it."""
+        repo = self.edit(self.ios_flow_only(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
         return repo.write(self.FLOW, comment + self.text(repo, self.FLOW)) if comment else repo
 
     def record(self, repo, text):
@@ -1056,8 +1065,8 @@ class Ios(unittest.TestCase):
         return self.put_form(repo, text.encode("utf-8"), staged)
 
     def cannot_build(self, runner="ubuntu-latest"):
-        """The starter with its macOS job on `runner` and no compile step: a tree that cannot build the app on macos-26."""
-        repo = self.edit(self.gold(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
+        """The starter with its one macOS job on `runner` and no compile step: a tree that cannot build the app on macos-26."""
+        repo = self.edit(self.ios_flow_only(), self.FLOW, "runs-on: macos-26", "runs-on: " + runner)
         return self.edit(repo, self.FLOW, "run: make app-build", "run: echo no compile")
 
     def line(self, repo, item):
@@ -1087,7 +1096,7 @@ class Ios(unittest.TestCase):
 
     def test_a_valid_form_does_not_pass_a_tree_with_no_macos_workflow(self):
         # The form waives the app compile, not the macOS runner. A macOS job on ubuntu-latest, or no workflow at all, is a gap.
-        removed = self.gold()
+        removed = self.ios_flow_only()
         removed.git("rm", "-q", "-f", self.FLOW)
         self.assertFalse(os.path.exists(os.path.join(removed.root, *self.FLOW.split("/"))))  # scope: no workflow file is left
         for label, repo in (("the macOS job on ubuntu-latest", self.cannot_build()), ("no workflow file", removed)):
@@ -1418,6 +1427,8 @@ class Ios(unittest.TestCase):
             return repo.write(".github/stamp.json", json.dumps({"merge": {"requiredChecks": required}}))
 
         repo = private(self.edit(self.gold(), self.FLOW, on, ""))
+        # Scope: the starter's iphone.yml stays, and its one pull_request trigger is the added label.
+        self.assertIn("  pull_request:\n    types: [labeled]\n", self.text(repo, self.IPHONE))
         self.assertEqual(self.line(repo, "ci checks"),
                          "ci checks: known gap - waits for compliance: private repo, no required check")
         code, out = repo.run("ios")
@@ -1426,6 +1437,20 @@ class Ios(unittest.TestCase):
             with self.subTest(case=case):
                 repo = private(self.edit(self.gold(), self.FLOW, on, ""), **state)
                 self.red(repo, "ci checks: gap - no pull_request workflow")
+        labeled = "  pull_request:\n    types: [labeled]\n"
+        with self.subTest(case="private, a labeled-only workflow behind a test of the label list"):
+            repo = private(self.edit(self.gold(), self.FLOW, on, ""))
+            repo.write(self.IPHONE, ui_flow(labeled, ui_job(condition=UI_LABEL)))
+            self.assertEqual(self.line(repo, "ci checks"),
+                             "ci checks: known gap - waits for compliance: private repo, no required check")
+        # A labeled-only workflow still counts when its job has no label test, and so does one that also runs on a push to the head.
+        for case, triggers, condition in (
+                ("labeled only, no label test", labeled, None),
+                ("labeled beside synchronize", "  pull_request:\n    types: [synchronize, labeled]\n", UI_LABEL)):
+            with self.subTest(case="private, " + case):
+                repo = private(self.edit(self.gold(), self.FLOW, on, ""))
+                repo.write(self.IPHONE, ui_flow(triggers, ui_job(condition=condition, run="make lint")))
+                self.red(repo, "ci checks: gap - no workflow runs the package tests")
         with self.subTest(case="private, its only pull_request trigger in another workflow"):
             repo = private(self.edit(self.gold(), self.FLOW, on, ""))
             repo.write(".github/workflows/notes.yml", "on:\n  pull_request:\njobs:\n  note:\n    runs-on: ubuntu-latest\n"
@@ -1476,6 +1501,8 @@ class Ios(unittest.TestCase):
                 ("on a schedule", UI_CRON, (ui_job(),), ""),
                 ("behind a named label", UI_LABELED, (ui_job(condition=UI_LABEL),), ""),
                 ("behind a named label, beside push", UI_LABELED + UI_PUSH, (ui_job(condition=UI_LABEL),), ""),
+                ("behind the label just added, or by hand", UI_LABELED + UI_HAND, (ui_job(
+                    condition="github.event_name == 'workflow_dispatch' || github.event.label.name == 'ui-tests'"),), ""),
                 ("a UI job by hand beside a plain job on push", UI_PUSH + UI_HAND,
                  (ui_job(condition="github.event_name == 'workflow_dispatch'"), ui_job("lint", run="make lint")), ""),
                 ("a workflow env command, by hand", UI_HAND, (ui_job(run="echo $UI_RUN"),), self.ENV_UI),
@@ -1502,6 +1529,7 @@ class Ios(unittest.TestCase):
                  (ui_job(condition="github.event.pull_request.draft || " + UI_LABEL),), ""),
                 ("an if on one listed type", UI_LABELED,
                  (ui_job(condition="github.event.action == 'ready_for_review' || " + UI_LABEL),), ""),
+                ("each label but one", UI_LABELED, (ui_job(condition="github.event.label.name != 'ui-tests'"),), ""),
                 ("another event", "  issue_comment:\n", (ui_job(),), ""),
                 ("a gated job beside a plain one", UI_PUSH + UI_HAND,
                  (ui_job("by-hand", "github.event_name == 'workflow_dispatch'"), ui_job("each-push")), ""),
@@ -11408,8 +11436,8 @@ def job_routes(**changed):
 
 
 class FixedWait(StrictSteps, unittest.TestCase):
-    """The fixed-wait group: lint/find_time_pinned.py over the child's whole tree, graded on what its `--check` fails on.
-    One item per file."""
+    """The fixed-wait group: lint/find_time_pinned.py over the child's whole tree, graded on what its `--check` fails on,
+    on a `ui-wait` and on a `wait-cap` whose bound is its own written number. One item per file."""
 
     SLEEPS = "import time\n\n\ndef test_one():\n    time.sleep(6)\n    time.sleep(6)\n"
     ELAPSED = ("import time\n\n\ndef test_two():\n    start = time.monotonic()\n    work()\n"
@@ -11422,6 +11450,43 @@ class FixedWait(StrictSteps, unittest.TestCase):
     # A UI wait with its own number: `ui-wait` to the finder (owner, 16:20 CST Dec 27, 2026).
     UI = ("import XCTest\nlet app = XCUIApplication()\n"
           "wait(for: [a], timeout: 5)\nwait(for: [b], timeout: 5)\n")
+
+    # Wait-caps. A bound written in the file, as a number or a name bound to one, is a gap. A shared bound, defined
+    # elsewhere, a poll interval and a loop that ends on progress are none. Line 2 of each holds the first gap.
+    UPTIME = "ProcessInfo.processInfo.systemUptime - started"
+    REPEATS = ("let started = ProcessInfo.processInfo.systemUptime\n"
+               "repeat { step() } while !a && %(t)s < 60\n"
+               "let bound = 60.0\n"
+               "repeat { step() } while !b && %(t)s < bound\n"
+               "repeat { step() } while !c && %(t)s < UIWait.hang\n"
+               "repeat { Thread.sleep(forTimeInterval: 0.1) } while !d && %(t)s < UIWait.hang\n") % {"t": UPTIME}
+    DO_WHILES = ("const start = Date.now();\n"
+                 "do { step(); } while (!a() && Date.now() - start < 60000);\n"
+                 "const bound = 60 * 1000;\n"
+                 "do { step(); } while (!b() && Date.now() - start < bound);\n"
+                 "do { step(); } while (!c() && Date.now() - start < HANG);\n")
+    PY_CAPS = ("from shared import HANG\n"
+               "p.wait(timeout=5)\n"
+               "BOUND = 30\n"
+               "q.get(timeout=BOUND)\n"
+               "t.join(timeout=HANG)\n")
+    JS_CAPS = ('import { HANG } from "./shared";\n'
+               "await waitFor(ready, { timeout: 2000 });\n"
+               "const BOUND = 2000;\n"
+               "await waitFor(ready, { timeout: BOUND });\n"
+               "await waitFor(ready, { timeout: HANG });\n")
+    SWIFT_CAPS = ("import XCTest\n"
+                  "wait(for: [a], timeout: 5)\n"
+                  "let bound = 5.0\n"
+                  "wait(for: [b], timeout: bound)\n"
+                  "wait(for: [c], timeout: UIWait.hang)\n")
+    NO_CAP_OF_ITS_OWN = ("let started = ProcessInfo.processInfo.systemUptime\n"
+                         'let url = "http://x/*"\n'
+                         "// repeat { step() } while !a && %(t)s < 60\n"
+                         'let doc = """\nrepeat { step() } while !a && %(t)s < 60\n"""\n'
+                         'let lone = "don\'t"\n'
+                         "repeat { step() } while !done\n"
+                         "repeat { step() } while !b && %(t)s < UIWait.hang\n") % {"t": UPTIME}
 
     def tree(self, files):
         repo = Repo(self)
@@ -11458,8 +11523,14 @@ class FixedWait(StrictSteps, unittest.TestCase):
 
     def test_each_file_with_a_fixed_wait_is_one_gap_item(self):
         lines = self.graded({"t/test_a.py": self.SLEEPS, "t/test_b.py": self.ELAPSED, "t/test_kept.py": self.KEPT,
-                             "t/test_poll.py": self.POLL, "UITests/FlowTests.swift": self.UI}, 1, "out")
-        self.assertEqual(len(lines), 3, "want a line for each of the three files with a gap and no other: %r" % lines)
+                             "t/test_poll.py": self.POLL, "UITests/FlowTests.swift": self.UI,
+                             "Tests/RepeatTests.swift": self.REPEATS, "Tests/CapTests.swift": self.SWIFT_CAPS,
+                             "Tests/SharedTests.swift": self.NO_CAP_OF_ITS_OWN, "tests/loop.test.js": self.DO_WHILES,
+                             "tests/caps.test.js": self.JS_CAPS, "t/test_caps.py": self.PY_CAPS}, 1, "out")
+        self.assertEqual(len(lines), 8, "want a line for each of the eight files with a gap and no other: %r" % lines)
+        for path in ("Tests/RepeatTests.swift", "Tests/CapTests.swift", "tests/loop.test.js", "tests/caps.test.js",
+                     "t/test_caps.py"):
+            self.item(lines, path, "wait-cap", 2, 2)
         self.item(lines, "UITests/FlowTests.swift", "ui-wait", 2, 3)
         self.item(lines, "t/test_a.py", "sleep", 2, 5)
         self.item(lines, "t/test_b.py", "elapsed-assert", 1, 7)

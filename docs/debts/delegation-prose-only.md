@@ -4,4 +4,5 @@
 - **Where.** `lint/rule_mechanisms.json` (entry `roles-orchestrator-never-builds`); `hooks/lease.py` (`DELEGATE_FIRST`, `DELEGATE_HATS`); `mods/session-board/hooks/lib.mjs` (`AGENT_CUT_SENTENCES`).
 - **Decision.** `session-tiers` (Delegation duties: the rule's per-role duties and its no-build limit).
 - **Retire.** A check that judges a session's own build act against its spawns, proven by `hooks/test_orchestrator_build.py`. That test file is not written yet.
+- **Look again.** Look again if a later save with several asks-back notes is still worked one at a time.
 Seen: 2026-12-30 x1

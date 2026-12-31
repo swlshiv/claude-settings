@@ -15,7 +15,7 @@ ROWS = [
      "    return None",
      "guard", "is refused, though it names the lane's own step"),
     ("lane-one-topic: only the first line is read for the marker, so a marker past a preamble is no lane start",
-     "    return any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())",
+     "    return holds_lane_brief_line(prompt)",
      "    return bool(lane_brief_first_line(tool_input))",
      "guard", "a start whose brief marker is past a preamble line is denied"),
     ("lane-one-topic: a start whose brief line names no Topic passes",
