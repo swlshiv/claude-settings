@@ -532,12 +532,14 @@ def _is_record_name(root, name):
     or on main, a rule anchor, or a guard rule id. A read that fails counts, since a doubt passes."""
     try:
         import rule_audit  # lint/, on the path once brief_from_step is loaded
+        import layout  # lint/layout.py, the home of the record paths
         import ruled_store
-        record = "docs/decisions/%s.md" % name
         config = os.path.dirname(lint_dir())
         for repo in (root, config):
-            if os.path.isfile(os.path.join(repo, record)) or ruled_store.ref_holds(repo, ruled_store.MAIN_REF, record):
-                return True
+            for folder in layout.candidates(repo, "decisions"):
+                record = "%s/%s.md" % (folder, name)
+                if os.path.isfile(os.path.join(repo, record)) or ruled_store.ref_holds(repo, ruled_store.MAIN_REF, record):
+                    return True
             texts = list(ruled_store.blob_texts(repo, ruled_store.MAIN_REF, ["CLAUDE.md"]).values())
             for path in [os.path.join(repo, "CLAUDE.md")] + glob.glob(os.path.join(repo, "output-styles", "*.md")):
                 if os.path.isfile(path):
