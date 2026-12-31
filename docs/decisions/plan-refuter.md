@@ -109,7 +109,7 @@ Known gaps. The exempt line is declared by the session; no code checks that the 
 is tied to its card by the Problem sentence and the option labels, so a changed gain or loss passes (read hooks/guard_search_claim.py consult_gap). A card changed by
 a `str_replace` or an update of `context` alone is not judged again (read hooks/question_form.py page_consult_units).
 A send to the consultant backs every later question of the session, whatever its text: the same weakness (read hooks/guard_search_claim.py consultant_sent). In a repo
-with no consultant lease, only a refuter counts (read hooks/guard_search_claim.py consultant_sent). A pick relayed through the page writer is not judged here (read lint/report_guard.py consult_problem). A pick split into
+with no consultant lease, a refuter counts, and so does a taken mail to the consultant role address (read hooks/guard_search_claim.py consultant_sent). A pick relayed through the page writer is not judged here (read lint/report_guard.py consult_problem). A pick split into
 one-option questions, or listed in a one-option box, passes (read hooks/question_form.py consult_units). A write to the waiting page is a relay and skips the Stop check; a repo with no waiting page has no relay by items write (read lint/report_guard.py consult_problem).
 
 ## Mechanism
