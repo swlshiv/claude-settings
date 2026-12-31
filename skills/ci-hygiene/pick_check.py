@@ -17,7 +17,7 @@ no other line. A failed select gives `select-failed` and no `also` line.
 `--every-code-file` also asks each code file that HEAD holds, whether or not a change holds it, and judges it as a
 changed path is judged. Code is what `lint/code_check_standard.json` names by suffix or first line, the NOT_ASKED rows
 aside, or what a part's `code` matches. Not asked: a test of the profile, a file under the layout's design folder, and
-every other path (data, SQL, templates, Dockerfile, Makefile, a language that the standard does not list and no part's
+every other path (data, SQL, templates, Excel macros, Dockerfile, Makefile, a language that the standard does not list and no part's
 `code` matches). A test that over half the tests import is not seen. It
 prints one `every-code-file` line that counts them. `skip-any` still reads the changes alone. Cost: one `select` process
 per code file, with no time cap (a picker that takes many paths is asked in runs of many).
@@ -106,8 +106,8 @@ LINE_KINDS = ("changes", "skip-any", "no-rule", "shared", "checked-by", "gone", 
               "select-failed", "missing-test", "pick-miss", "stale-case", "note", "replayed", "also",
               "every-code-file")
 # The languages of the standard that --every-code-file leaves out: text that another program loads, such as a frozen
-# migration or a template.
-NOT_ASKED = ("sql", "jinja")
+# migration, a template or an Excel macro.
+NOT_ASKED = ("sql", "jinja", "vba")
 WORKFLOW_PATH = r"\.github/workflows/[^/]+\.ya?ml"
 # The config paths that a shared check reads: (path pattern, the check).
 CHECKED_BY = (
