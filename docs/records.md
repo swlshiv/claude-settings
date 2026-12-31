@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 184bf62aea2a6356513bde9e2cbc6ccd560f0c1a
+Built from commit 2283a6bfda644428982cf449a35b03244d62ad80
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -103,7 +103,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `style-correct-over-brief` | Never trade correctness for brevity. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `reports-blockquote-no-fence` | Put a report to the user in one blockquote with bold labels. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-plain-words` | Use plain words everywhere. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
-| `style-question-form` | Give each question with two or more options the question form, in the question box, in this order: `Goal: <the goal>` in the user's terms; `Problem (<stake>): <the problem in one plain sentence, and why it needs their word>`. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
+| `style-question-form` | Work each question up before he sees it, box or page, as decision `plan-refuter` (section "A question gets a refuter") sets out: the shape comes first, then the reader checks the finished question. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-question-inside-box` | Put the form and the options inside the question box: its text, its options, or an option's preview. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `output-never-hand-off-doable-step` | Do an act yourself before you hand it to me. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
 | `style-hand-off-cleanup` | Access that made a thing can remove it: a thing you made, you clean up yourself. | [`output-styles/shiv-stylisms.md`](https://github.com/swlshiv/claude-settings/blob/main/output-styles/shiv-stylisms.md) |
