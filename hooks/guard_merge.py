@@ -3844,7 +3844,8 @@ def _hat_wearer_is_lane(cwd: str, root, session_id: str) -> bool:
     """True when the holder of the triage hat is a lane that wears it: the session's own checkout is on a `lane/` branch, or the session
     holds a live step lease on the push's origin. A failed read is False. Cost: one `rev-parse` and one `symbolic-ref`, then for a
     session on no lane branch one listing of the step leases and the reads of _lease_proves."""
-    if (_lane_branch_of(_checkout_top(cwd)) or "").startswith("lane/"):
+    branch = _lane_branch_of(_checkout_top(cwd)) or ""
+    if branch == lane_head_refs(branch.partition("/")[2])[1]:
         return True
     try:
         import lease

@@ -24,7 +24,7 @@ import re
 import sys
 
 HOOKS = os.path.dirname(os.path.realpath(__file__))
-for folder in (HOOKS, *(os.path.join(HOOKS, "..", *part) for part in (("lint",), ("skills", "roadmap"), ("skills", "waiting-page")))):
+for folder in (HOOKS, *(os.path.join(HOOKS, "..", part) for part in ("lint", "skills/waiting-page"))):
     sys.path.insert(0, folder)
 
 import export_page  # noqa: E402  the one home of the export's commit subjects
@@ -40,11 +40,12 @@ BUILD = "roadmap/build.py"  # the record branch's own build script, which holds 
 SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 FIELDS = ("status", "lane", "wait", "phase", "note", "blockedBy")
 Refused = store_write.Refused
+SKILL_BUILD = os.path.join(HOOKS, "..", "skills/roadmap/build.py")
 
 
 def statuses():
     """The step statuses `set` takes: the roadmap build's own list, bar `done`, which comes by `close` with its proof."""
-    spec = importlib.util.spec_from_file_location("roadmap_build", os.path.join(HOOKS, "..", "skills", "roadmap", "build.py"))
+    spec = importlib.util.spec_from_file_location("roadmap_build", SKILL_BUILD)
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
     return tuple(word for word in build.KNOWN_STATUS if word != "done")
@@ -156,9 +157,9 @@ def ruling_change(args, top, tip):
 
 
 def export_folders(top):
-    """The folders an export commit may write: each artifact's export folder, and roadmap/ for the steps it settles."""
+    """The folders an export commit may write: each artifact's export folder, and the data folder, for the steps it settles."""
     found = [entry["export"] for entry in layout.artifacts(top) if entry.get("export")]
-    return tuple(folder.rstrip("/") + "/" for folder in found + ["waiting", "roadmap"])
+    return tuple(folder.rstrip("/") + "/" for folder in found + ["waiting", ruled_store.DATA_DIR])
 
 
 def push_export(top, branch):
