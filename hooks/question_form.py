@@ -4071,6 +4071,7 @@ CONSULT_EXEMPT_REASONS = ("meaning", "test")  # his meaning, or a test only he c
 OWNER_ONLY_LINE = re.compile(r"\bOwner-only:[ \t]*(\w+)[ \t]*(?=[).;,\n]|$)", re.I | re.M)
 REFUTER_CITE = re.compile(r"\bRefuter:[ \t]*([\w-]+)", re.I)  # `Refuter: <agent id>`; the id must be a finished run (consult_gap)
 _TAG_AFTER_KEY = re.compile(r"^([ \t>]*(?:[-*+][ \t]+)?(?:\*\*|\()?\d*[A-Za-z])[ \t]*\((?:my pick|recommended|pick)\)", re.I)
+_PICK_TAG = re.compile(r"\((?:my pick|recommended|pick)\)", re.I)  # the writer's lean, no part of an option's name
 _NUMBERED_OPTION = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?\d{1,2}[.)][ \t]+(\S.*)$")
 _LABEL_END = re.compile(r"\s+(?:—|--?)\s+|\bGain:|[;.](?:\s|$)")  # where an option line stops being its label
 
@@ -4175,7 +4176,7 @@ def _option_label(text) -> str:
     """The label of an option line: its text up to the dash, `Gain:` or sentence end that starts its effects, without a
     (Recommended) tag."""
     cut = _LABEL_END.search(text)
-    return RECOMMENDED.sub("", text[:cut.start()] if cut else text).strip(" \t.,;:")
+    return _PICK_TAG.sub("", text[:cut.start()] if cut else text).strip(" \t.,;:*")
 
 
 def consult_units(tool_input) -> list:
