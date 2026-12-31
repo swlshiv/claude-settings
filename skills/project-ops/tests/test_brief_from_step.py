@@ -121,6 +121,8 @@ PUSH_BRANCH = "lane/toast-stays"
 FINDING_WORDS = "the toast closes after one second"
 PR_NUMBER = "4912"
 HEAD_SHA = "0a1b2c3d4e5f"
+FENCE_WORDS = "leave the toast colours as they are"
+OLD_SHA = "f6e5d4c3b2a1"
 NOT_GIVEN = "brief: not given: "  # the one stderr line that names each part nobody gave
 UNFILLED = ("<coordinator", "<topic-slug>")  # the markers a brief made with --task never prints
 NO_FAILURE_ROLES = ("designer", "design-reviewer", "record-writer")  # they use no failure classes or test lines
@@ -846,7 +848,8 @@ class TaskBriefs(BriefCase):
                     self.assertNotIn(marker, done.stdout, "the %s brief prints the unfilled marker %s" % (role, marker))
 
     def test_parts_nobody_gave_are_named_on_one_stderr_line(self):
-        needed = {"builder": (r"files", r"done", r"push"), "test-author": (r"files", r"done", r"push"),
+        needed = {"builder": (r"files", r"done", r"push", r"fences"),
+                  "test-author": (r"files", r"done", r"push", r"fences", r"old.?sha|base commit"),
                   "reviewer": (r"\bPR\b|pull request|head",), "fix-verifier": (r"finding",)}
         for role, parts in needed.items():
             with self.subTest(role=role):
@@ -868,6 +871,18 @@ class TaskBriefs(BriefCase):
         none = self.typed("builder", "--push", "none")
         self.assertIn("Push to: none", section(none.stdout, "Task") or "", "--push none does not say none")
         self.assertNotRegex(self.not_given(none), r"(?i)\bpush\b", "--push none is named as not given")
+
+        for role, extra in (("builder", ()), ("test-author", ("--old-sha", OLD_SHA))):
+            with self.subTest(fenced=role):
+                fenced = self.typed(role, "--fences", FENCE_WORDS, *extra)
+                task = section(fenced.stdout, "Task") or ""
+                self.assertRegex(task, r"(?m)^Fences:.*%s" % re.escape(FENCE_WORDS),
+                                 "--fences does not fill the %s brief's Fences line" % role)
+                self.assertNotRegex(self.not_given(fenced), r"(?i)fences", "given fences are named as not given")
+                if extra:
+                    self.assertIn(OLD_SHA, task, "--old-sha is not in the %s brief's Task" % role)
+                    self.assertNotRegex(self.not_given(fenced), r"(?i)old.?sha|base commit",
+                                        "a given old sha is named as not given")
 
     def test_pr_head_and_finding_reach_the_review_briefs(self):
         for role, extra in (("reviewer", ()), ("fix-verifier", ("--finding", FINDING_WORDS))):
