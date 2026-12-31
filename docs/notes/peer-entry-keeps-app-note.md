@@ -1,1 +1,0 @@
-- peer-entry-keeps-app-note: Finding as given: a peer entry keeps the app's own note. Code read: `_without_trailer` in `hooks/handoff_extract.py` (lane/audit-reads-window) cuts the text after `</cross-session-message>` only when that tail starts with `This came from another Claude session`; any other tail stays in the entry. Not reproduced here. Seen: 2026-12-30 x1
