@@ -377,6 +377,27 @@ class LaneStartHelper(unittest.TestCase):
                 self.assertLess(line.index("`add_repo`"), line.index("mail wait"), "the wait for mail comes before the attach")
                 self.assertEqual(lines[5:], brief.splitlines(), "the brief does not follow the mailbox line")
 
+    def test_a_brief_that_gives_the_merge_away_is_refused(self):
+        for sentence in ("When your PR is ready, mail triage to merge it.",
+                         "Mail repo/swlshiv-claude-settings/triage when it is ready to merge.",
+                         "Send the PR to triage to merge.",
+                         "Report to the coordinator, who merges it.",
+                         "Triage merges PRs.",
+                         "Triage will merge.",
+                         "Your coordinator merges.",
+                         "Hand the pull request to triage for merging."):
+            with self.subTest(sentence):
+                run = self.run_helper(SLUG, TOPIC, GRANT, self.brief(sentence + "\n"), "--repo", OWNER_REPO)
+                self.assert_refused(run, "lane-start-merge-away")
+
+    def test_a_brief_that_only_speaks_of_a_merge_is_printed(self):
+        for sentence in ("Mail triage once it merges.",
+                         "Tell the session to merge main first.",
+                         "Add a rule so triage merges the roadmap record.",
+                         "Fix the bug where the watcher forgets to report merge requests to the session."):
+            with self.subTest(sentence):
+                self.assertIn(sentence, self.start("--repo", OWNER_REPO, brief_text=sentence + "\n")["prompt"])
+
     def test_a_topic_that_starts_with_a_dash_is_passed_as_topic_equals_so_the_lease_tool_reads_it_as_the_value(self):
         fields = self.start("--repo", OWNER_REPO, topic="-x")
         lines = fields["prompt"].splitlines()
