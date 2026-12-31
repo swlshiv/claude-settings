@@ -9,7 +9,7 @@ Plan: docs/plans/status-tab-live.md#part-3-sessions-and-threads (all)
 
 ## Status
 
-Ruled. The writer (`hooks/session_state.py`) and the sweep (`janitor/sweep.py`) are built. The Worker and the page are not. Probes 2, 3 and 6 have not run.
+Ruled. The writer (`hooks/session_state.py`), the sweep (`state_ref_pass` in `janitor/sweep.py`) and the Worker's `list=sessions` (`skills/waiting-page/host/core.mjs`) are built. The Worker is not deployed. The page is not built; its change is in PR #6235, the page reader. Probes 2, 3 and 6 have not run.
 
 ## The ruling
 

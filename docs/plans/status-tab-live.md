@@ -1,6 +1,6 @@
 # Plan: the hosted Status tab reads live work
 
-Status: part 1 built and deployed 00:29 CST Dec 31, 2026 (its Worker version and commit: `skills/waiting-page/host/README.md`, "The live program is"). Part 2 is built. Part 3: its records are built; the page's session reader reads a file tree, not refs (step 6 changes it); the writer, the sweep and the Worker's `list=sessions` are not built. Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
+Status: part 1 built and deployed 00:29 CST Dec 31, 2026 (its Worker version and commit: `skills/waiting-page/host/README.md`, "The live program is"). Part 2 is built. Part 3: its records, writer, sweep and the Worker's `list=sessions` are built. The Worker is not deployed. The page's session reader still reads a file tree, not refs (step 6 changes it, and is not built). Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
 
 Refuter: refuter, 2026-12-30, revise (run a49581ac769f85256), on an earlier draft.
 
@@ -70,24 +70,18 @@ A question box makes no save in this design, so its event is not probed.
 2. **Tests.** Done: `hooks/test_session_state.py` and `janitor/test_session_state_sweep.py`.
 3. **Writer.** Done: `hooks/session_state.py`. Decision `session-state-ref` holds its callers and rules.
 4. **Sweep.** Done: `state_ref_pass` in `janitor/sweep.py`.
-5. **Worker.** `skills/waiting-page/host/core.mjs`, `core.test.mjs`, `host/README.md`. `list=sessions[&after=]` sends one GraphQL query to `MAILBOX_REPO` with the read App's token: `sessions: refs(refPrefix:"refs/heads/state/", first:100, after:…)`, with `pageInfo`, `name` and the commit `message`. The body passes on unread through `passOn`. Cost: one subrequest per page of 100, plus one token request when cold. Until the page reads these refs, it says "Sessions not read". This step needs the owner's deploy.
-6. **Page.** `skills/waiting-page/page.html`, `page.test.mjs`. `sessionRows` reads refs, and `liveSessions` follows every page through `liveList`. `leaseOf` reads the `local:` line, since the desktop app's session id differs from the CLI's uuid (`hooks/own_session.py` `local_session_id`). The page's `BLOCKED_OLD_MS` (line 7579) is 7 days. It becomes the waiting fold, counted from `since`. The page's state name `blocked` becomes `waiting`. Re-point `sessionsReply` in the tests, the one helper that knows the shape. Run skill `design-review`: a verdict at each size and theme.
+5. **Worker.** Done: `skills/waiting-page/host/core.mjs`, `core.test.mjs`, `host/README.md`. `list=sessions[&after=]` sends one GraphQL query to `MAILBOX_REPO` with the read App's token: `sessions: refs(refPrefix:"refs/heads/state/", first:100, after:…)`, with `pageInfo`, `name` and the commit `message`. The body passes on unread through `passOn`. Cost: one subrequest per page of 100, plus one token request when cold. Until the page reads these refs, it says "Sessions not read". Only the owner's deploy is left for this step.
+6. **Page.** `skills/waiting-page/page.html`, `page.test.mjs`. `sessionRows` reads refs, and `liveSessions` follows every page through `liveList`. `leaseOf` reads the `local:` line, since the desktop app's session id differs from the CLI's uuid (`hooks/own_session.py` `local_session_id`). The page's `BLOCKED_OLD_MS` is 7 days. It becomes the waiting fold, counted from `since`. The page's state name `blocked` becomes `waiting`. Re-point `sessionsReply` in the tests, the one helper that knows the shape. Run skill `design-review`: a verdict at each size and theme.
 7. **Merge and deploy.** Each PR on its own green run and review. The owner runs the deploy. After it, compare the tab with the live refs, and read Cloudflare's CPU figure for that minute.
 
-**Test cases** still to write.
+**Worker test cases.** Written, in `skills/waiting-page/host/core.test.mjs`: no key gets 401 (the `/live` route loop); the query goes to the mailbox repo with the read App's token; the cursor is passed; the body is unread; a non-200 answer gets 502, with no token in the text; plain `/live` is unchanged.
 
-- Worker:
-  - No key gets 401.
-  - The query goes to the mailbox repo with the read App's token.
-  - The cursor is passed.
-  - The body is unread.
-  - A non-200 answer gets 502, with no token in the text.
-  - Plain `/live` is unchanged.
-- Page, on a synthetic clock (`test-practices` P5):
-  - A `waiting` row whose `since` is 8 days old sits in its own named fold, with a count.
-  - A silent `working` row reads "no word since" after 2 hours, and leaves the count.
-  - 101 refs are all read. A failed second page reads "not read".
-  - A desktop lease joins through `local:`.
+**Page test cases** still to write, on a synthetic clock (`test-practices` P5):
+
+- A `waiting` row whose `since` is 8 days old sits in its own named fold, with a count.
+- A silent `working` row reads "no word since" after 2 hours, and leaves the count. The test at `skills/waiting-page/tests/page.test.mjs` (the hosted-page test on a blocked session) uses 3 hours.
+- 101 refs are all read. A failed second page reads "not read".
+- A desktop lease joins through `local:`.
 
 **Unknown until probed:** probes 2, 3 and 6. The limits of the design are in decision `session-state-ref`.
 
