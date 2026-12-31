@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit f936852219330f926714d6f0d39bfb496aa87e85
+Built from commit 0fe153f68f380ccdce82eaf0fcfbd5e2b6342a50
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -721,6 +721,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `install-manifest-test-gaps` | No case makes `git ls-files` fail during an install, so the branch of `shipped` that treats a failed read as shipped (`SHIP_RC` not 0) never runs under test. | [`docs/debts/install-manifest-test-gaps.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-manifest-test-gaps.md) |
 | `install-src-fixed-tmp-names` | `hooks/test_install_src.sh` sends the stderr of ten cases to fixed files under /tmp, then reads each file's size and removes the file. | [`docs/debts/install-src-fixed-tmp-names.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-src-fixed-tmp-names.md) |
 | `install-waits-for-merge` | `merge/install_from_main.sh` read main at 20:48:11Z. | [`docs/debts/install-waits-for-merge.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/install-waits-for-merge.md) |
+| `installed-guard-verdict-path` | In an installed copy, the guard's `bin/verdict` path resolves under `hooks/guard.d/`, not at the install root. | [`docs/debts/installed-guard-verdict-path.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/installed-guard-verdict-path.md) |
 | `intercom-pane-nits` | Left open at the last review round of the /intercom pane. | [`docs/debts/intercom-pane-nits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/intercom-pane-nits.md) |
 | `ios-adblock-auto-merges` | The compliance list of 2026-12-21 19:57 CST shows 6 of 7 repos merge only through the merge tool. | [`docs/debts/ios-adblock-auto-merges.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ios-adblock-auto-merges.md) |
 | `ios-template-timeout-minutes` | Decision `hang-stop` removed every time cap from CI. | [`docs/debts/ios-template-timeout-minutes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ios-template-timeout-minutes.md) |
@@ -762,6 +763,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `list-lines-boundary-untested` | Changing the `per_line` test from `crowded(n)` to `n >= LIMIT` passes all 50 cases of `lint/test_check_list_lines.py`. | [`docs/debts/list-lines-boundary-untested.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/list-lines-boundary-untested.md) |
 | `list-lines-check-unwired` | The list-lines check runs in CI only as its own fixture suite. | [`docs/debts/list-lines-check-unwired.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/list-lines-check-unwired.md) |
 | `live-lane-tree-removed-untraced` | A live lane in the home repo (lane tv-spotify, session record 22196) ran in a worktree that was removed under it. | [`docs/debts/live-lane-tree-removed-untraced.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/live-lane-tree-removed-untraced.md) |
+| `local-merge-no-review-log` | Ios-adblock pull request 234 (merge commit 6bc21db) merged with no review log on the pull request. | [`docs/debts/local-merge-no-review-log.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/local-merge-no-review-log.md) |
 | `local-triage-tier-proof` | The guard takes a session's tier only from its cloud tags, read from its own get_session record. | [`docs/debts/local-triage-tier-proof.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/local-triage-tier-proof.md) |
 | `local-whole-suite-no-guard` | A lane session's own call could run whole test files on the Mac while the load was high, though the ruling sends those runs to CI. | [`docs/debts/local-whole-suite-no-guard.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/local-whole-suite-no-guard.md) |
 | `long-lived-head-lost-in-batch` | `cut_branch` deletes the merged pull request's own origin branch. | [`docs/debts/long-lived-head-lost-in-batch.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/long-lived-head-lost-in-batch.md) |
