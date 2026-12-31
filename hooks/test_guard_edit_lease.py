@@ -47,14 +47,13 @@ DRIVER = ("import runpy, sys\n"
           "sys.path.insert(0, %r)\n"
           "%s\n"
           "runpy.run_path(%r, run_name='__main__')\n")
-# The edit-lease module replaced by one whose every attribute does nothing: the git starts of the guard without it.
+# guard.py without the edit-lease module: a stand-in whose one entry does nothing. It carries no INSTALL_ID, as a repo
+# copy's modules carry none. A stand-in that answers every name reads as a mixed install, and guard.py then clears it and
+# loads the real module.
 NO_MODULE = ("import types\n"
-             "class _Off(types.ModuleType):\n"
-             "    def __getattr__(self, name):\n"
-             "        if name.startswith('__'):\n"
-             "            raise AttributeError(name)\n"
-             "        return lambda *a, **k: None\n"
-             "sys.modules['guard_edit_lease'] = _Off('guard_edit_lease')")
+             "off = types.ModuleType('guard_edit_lease')\n"
+             "off.after_allow = lambda payload: None\n"
+             "sys.modules['guard_edit_lease'] = off")
 SHORT_WINDOW = ("import limits\n"
                 "limits.limits_path = lambda *a, **k: %r")
 # A git shim: it logs each start's arguments, and does what the case's variables ask before it runs the real git.
@@ -210,16 +209,28 @@ class World:
     def bash(self, session, command, **kwargs):
         return self.guard(session, "Bash", {"command": command}, **kwargs)
 
-    def counted(self, session, path, **kwargs):
-        """(said, the git start lines) of one edit with the logging shim first on PATH."""
+    def counting(self):
+        """(env, starts) for one child run with the logging shim first on PATH; `starts()` reads its git start lines."""
         log = os.path.join(tempfile.mkdtemp(dir=self.base), "git.log")
         env = {"PATH": self.shim() + os.pathsep + os.environ.get("PATH", ""), "REAL_GIT": REAL_GIT, "COUNT_LOG": log}
+
+        def starts():
+            if not os.path.isfile(log):
+                return []
+            with open(log, encoding="utf-8") as handle:
+                return handle.read().splitlines()
+        return env, starts
+
+    def counted(self, session, path, **kwargs):
+        """(said, the git start lines) of one edit with the logging shim first on PATH."""
+        return self.counted_call(session, "Edit", self.edit_input(session, path, kwargs.get("cwd")), **kwargs)
+
+    def counted_call(self, session, tool, tool_input, **kwargs):
+        """(said, the git start lines) of one guard call with the logging shim first on PATH."""
+        env, starts = self.counting()
         env.update(kwargs.pop("env", {}))
-        said = self.edit(session, path, env=env, **kwargs)
-        if not os.path.isfile(log):
-            return said, []
-        with open(log, encoding="utf-8") as handle:
-            return said, handle.read().splitlines()
+        said = self.guard(session, tool, tool_input, env=env, **kwargs)
+        return said, starts()
 
 
 def network(starts, verbs=("ls-remote", "fetch", "push")):
@@ -246,10 +257,11 @@ def lease_names(world, repo="claude-settings"):
     return sorted(ref[len("refs/heads/lease/"):] for ref in refs.split())
 
 
-def run_lease(world, session, *args):
+def run_lease(world, session, *args, env=None):
     """The real lease command in the session's clone, under its id."""
     child = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
     child.update({"CLAUDE_CODE_SESSION_ID": session, "CLAUDE_CONFIG_DIR": world.config})
+    child.update(env or {})
     return subprocess.run([sys.executable, os.path.join(HERE, "lease.py"), *args], cwd=world.clone(session), env=child,
                           capture_output=True, text=True, timeout=HANG_S)
 
@@ -452,12 +464,14 @@ class EditLeaseTest(EditLeaseCase):
         self.assert_allowed(world.edit(A, "a.py"))
         said, without = world.counted(A, "a.py", setup=NO_MODULE)
         self.assert_allowed(said)
+        self.assert_allowed(world.edit(A, "parent.py", setup=NO_MODULE))
+        self.assertEqual(world.files(STEP_A), ["a.py"], "control: the baseline run still has the edit-lease module")
         said, repeat = world.counted(A, "a.py")
         self.assert_allowed(said)
         said, first = world.counted(A, "b.py")
         self.assert_allowed(said)
         self.assertEqual(len(network(first, ("push",))), 1, "a first edit of a file is not one push: %r" % first)
-        self.assertLessEqual(len(first) - len(without), 18, "a first edit of a file starts too much git: %r" % first)
+        self.assertLessEqual(len(first) - len(without), 17, "a first edit of a file starts too much git: %r" % first)
         self.assertEqual(len(repeat), len(without), "a repeat edit started git: %r, without the module %r"
                          % (repeat, without))
 
@@ -644,6 +658,7 @@ class AutoTakeTest(EditLeaseCase):
 
 
     def test_a_take_of_another_step_gives_back_the_sessions_own_by_code_lease_only(self):
+        reads = {}
         for by_code in (True, False):
             with self.subTest(by_code=by_code):
                 world = World(self)
@@ -652,12 +667,63 @@ class AutoTakeTest(EditLeaseCase):
                 else:
                     world.plant("step-work-a", A)
                 plant_by_code(world, "step-bs-work", B)
-                done = run_lease(world, A, "take", "step-other-work")
+                env, starts = ({}, None) if os.name == "nt" else world.counting()  # the shim is a POSIX shell script
+                done = run_lease(world, A, "take", "step-other-work", env=env)
                 self.assertEqual(done.returncode, 0, "the take failed: " + done.stderr)
+                if starts:
+                    lines = starts()
+                    reads[by_code] = len(network(lines, ("ls-remote", "fetch")))
+                    self.assertEqual(len(network(lines, ("push",))), 1 + by_code,
+                                     "a plain take is not one push, plus one for each lease given back: %r" % lines)
                 released = lease.read(world.seed(), "origin", "step-work-a").released
                 self.assertEqual(released, by_code, "the session's earlier step lease is %s"
                                  % ("still held" if by_code else "given back, though code did not take it"))
                 self.assertEqual(world.record("step-bs-work").get("holder"), B, "another session's lease was given back")
+        if reads:
+            self.assertEqual(reads[True], reads[False], "the give back of a by-code lease added a network read")
+
+    @unittest.skipIf(os.name == "nt", "the shim is a POSIX shell script")
+    def test_the_git_starts_of_a_first_call_stay_within_the_stated_cost(self):
+        spawn = {"subagent_type": "Explore", "prompt": "Read a.py.", "description": "read", "model": "sonnet"}
+
+        def hats_and_another_step(world):
+            for name in ("coordinator", "triage", "consultant", STEP_B):
+                world.plant(name, B)
+        # (case, first call, the records before it, git starts at most, pushes, the leases code adds)
+        cases = (
+            ("take on an edit", "edit", lambda world: None, 23, 2, ["step-work-a"]),
+            ("take past three hats and another step", "edit", hats_and_another_step, 31, 2, ["step-work-a"]),
+            ("take on an agent spawn", "spawn", lambda world: None, 10, 1, ["step-work-a"]),
+            ("no step known", "edit", lambda world: no_known_step(world, A), 3, 0, []),
+            ("step held by another", "edit", lambda world: plant_by_code(world, "step-work-a", B), 6, 0, []),
+            ("hat held", "edit", lambda world: world.plant("triage", A), 5, 0, []),
+        )
+        for label, kind, prepare, most, pushes, added in cases:
+            with self.subTest(case=label):
+                world = World(self)
+                world.clone(A)
+                prepare(world)
+                before = lease_names(world)
+                tool, tool_input = ("Agent", spawn) if kind == "spawn" else ("Edit", world.edit_input(A, "a.py"))
+                said, starts = world.counted_call(A, tool, tool_input)
+                self.assert_allowed(said)
+                self.assertEqual(sorted(set(lease_names(world)) - set(before)), added,
+                                 "control: the call did not reach the case it names: " + said.raw)
+                self.assertEqual(len(network(starts, ("push",))), pushes, "the call's pushes changed: %r" % starts)
+                self.assertLessEqual(len(starts), most, "the call starts more git than decision lease states: %r" % starts)
+        commit = {"command": "git commit --allow-empty -m work"}
+        for label, tool, tool_input in (("edit", "Edit", None), ("spawn", "Agent", spawn), ("commit", "Bash", commit)):
+            with self.subTest(another_repo=label):
+                counts = []
+                for setup in (NO_MODULE, None):
+                    world = World(self)
+                    world.repo("banchi")
+                    cwd = world.clone(A, "banchi")
+                    said, starts = world.counted_call(A, tool, tool_input or world.edit_input(A, "a.py", cwd), cwd=cwd,
+                                                      setup=setup)
+                    self.assert_allowed(said)
+                    counts.append(len(starts))
+                self.assertEqual(counts[1], counts[0], "a call in another repo starts git for the edit-lease module")
 
     def test_an_agents_call_takes_no_step_lease_and_the_parents_spawn_takes_it(self):
         calls = {
