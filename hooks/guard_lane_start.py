@@ -231,7 +231,8 @@ def desktop_start_check(session: str, agent, tool: str, prompt: str, cwd: str = 
             standing.append((rule, reason))
     if standing:
         offers = ", ".join("override " + rule for rule, _ in standing)
-        print("deny\nStart refused. To lift, the owner types: %s. %s" % (
+        print("deny")
+        print("Start refused. To lift, the owner types: %s. %s" % (
             offers, " ".join("Rule %s: %s" % (rule, " ".join(reason.split())) for rule, reason in standing)))
     if notes:
         print("note\n" + " ".join("; ".join(notes).split()))
