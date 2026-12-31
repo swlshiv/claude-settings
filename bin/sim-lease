@@ -191,6 +191,17 @@ def live_leases():
     return [e for e in data["leases"] if isinstance(e, dict) and is_live(e)]
 
 
+def live_waiters():
+    """The queue records whose process is live: the runs that wait for a simulator. Read as live_leases reads (no flock, no write,
+    and it raises as that does). The compile queue's start hold reads it. Cost: one read and one `ps` per waiter."""
+    try:
+        with open(os.path.join(state_dir(), "leases.json")) as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return []
+    return [e for e in data["queue"] if isinstance(e, dict) and is_live(e)]
+
+
 class State:
     """The leases and the queue, under the file lock. Use as a context manager; call save() to write."""
 

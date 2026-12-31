@@ -2962,7 +2962,23 @@ case90() {
   held_case "$name" "$d" "$a/bin/waiter.sh"
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82 case83 case84 case85 case86 case87 case88 case89 case90"
+case91() {
+  name="case91: a folder pinned after a waiter started is removed, while the waiter's own folder stays"
+  why=""; waiter_fixture "$work/case91"
+  start_waiter "$d" "$d/clone-live/bin/waiter.sh"
+  [ "$(cat "$d/started" 2>/dev/null)" = "$a/bin" ] || why="$why; FIXTURE the stand-in did not start from A ($a): $(cat "$d/started" 2>/dev/null)"
+  move_pin_on "$d"
+  b=$(realpwd "$d/clone-live")
+  [ "$b" != "$a" ] && [ -d "$b" ] || why="$why; FIXTURE the move made no folder B: $b"
+  move_pin_on "$d"
+  move_pin_on "$d"
+  [ -f "$a/hooks/limits.json" ] || why="$why; the folder the waiter started from was removed"
+  [ ! -e "$b" ] || why="$why; folder B stayed, though no live process started from it and two newer pins exist"
+  end_waiter "$d"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73 case74 case75 case76 case77 case78 case79 case80 case81 case82 case83 case84 case85 case86 case87 case88 case89 case90 case91"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
