@@ -76,10 +76,10 @@ import git_reads  # noqa: E402  the one home of the fetch retry on a ref-lock lo
 import own_session  # noqa: E402  the one reader of a body's session line (hooks/own_session.py), which --own judges by
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import _nowindow  # noqa: E402  the one home of a child start with no console window (hooks/_nowindow.py); merge.py puts hooks/ on sys.path
-sys.path.append(os.path.join(HERE, "..", "skills", "roadmap"))
+sys.path.append(os.path.join(HERE, "..", "skills/roadmap"))
 import step_line  # noqa: E402  the one reader of a body's `Step:` lines (skills/roadmap/step_line.py)
 
-BASE ="origin/main"
+BASE = "origin/main"
 STATES = ("in-ci", "next-in-line", "queued")
 FROZEN = ("in-ci", "next-in-line")
 NO_HOME = "unknown (fast-checks-before-ready not landed)"

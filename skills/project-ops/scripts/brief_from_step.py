@@ -564,7 +564,7 @@ def pr_parts(typed, number, root, repo_name, ref, has_step, hang=None):
     out += ["- " + f for f in files]
     out.append("Tests for them: not listed at start.")
     try:
-        sys.path.append(os.path.join(HERE, "..", "..", "roadmap"))
+        sys.path.append(os.path.join(HERE, "..", "..", "roadmap/"))
         import step_line  # the one reader of the lines (decision stalled-steps)
         stated = step_line.valid(pull.get("body"))
         out += ["The body's `Step:` lines:", *stated] if stated else []
