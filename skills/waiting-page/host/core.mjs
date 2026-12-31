@@ -20,7 +20,8 @@
    An address takes sends when SEND_ONLY_ADDRS allows it, and its repo has switched or SEND_ONLY_ADDRS names the address
    itself; `*` names none. POST /send and POST /undo write only then, and GET /state says it in `takesSends`.
 
-   env: DEVICE_KEY_HASHES (comma-joined `label:sha256hex`), ALLOWED_ADDRS (comma-joined addresses allowed beside the
+   env: DEVICE_KEY_HASHES (comma-joined `label:sha256hex`), READ_KEY_HASHES (the same form: keys that open GET /state,
+   /status, /live, /mail, /design, /repos and /file and never write; unset or empty accepts none), ALLOWED_ADDRS (comma-joined addresses allowed beside the
    org's; the first is the page's default), STORE_REPOS (comma-joined `addr=owner/repo@branch`, for a repo outside the
    org or one that keeps its files elsewhere), SEND_ONLY_ADDRS (comma-joined: the addresses POST /send and POST /undo
    may write for, each with or without the page mark; `*` alone for every marked address; unset or empty for none), MAILBOX_REPO, APP_ID, INSTALLATION_ID and APP_PRIVATE_KEY (PKCS#8 PEM): the App that reads and
@@ -270,6 +271,11 @@ async function storedTextIs(env, deps, token, path, text) {
 async function authorize(request, hashes) {
   const bearer = /^Bearer (.+)$/.exec(request.headers.get("authorization") || "");
   return bearer ? deviceOf(bearer[1], hashes) : null;
+}
+
+/* The label for a key that may read: a device key, or one of the read-only list. No write route asks this. */
+async function authorizeRead(request, env) {
+  return (await authorize(request, env.DEVICE_KEY_HASHES)) || authorize(request, env.READ_KEY_HASHES);
 }
 
 const listOf = (text) => (text || "").split(",").map((part) => part.trim());
@@ -598,9 +604,10 @@ async function fileDelete(addr, id, env, deps) {
   }
 }
 
-/* The device key first, then the address, then the id. A write also needs an address that takes sends. */
+/* The key first, then the address, then the id. A write needs the device key, and also needs an address that takes sends. */
 async function fileRoute(request, env, deps) {
-  if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
+  const label = request.method === "GET" ? await authorizeRead(request, env) : await authorize(request, env.DEVICE_KEY_HASHES);
+  if (!label) return reply({ error: "unauthorized" }, 401);
   const params = new URL(request.url).searchParams;
   const addr = params.get("addr"), id = params.get("id");
   if (!(request.method === "GET" ? addrAllowed(addr, env) : writeAllowed(addr, env))) return reply({ error: "address not allowed" }, 400);
@@ -892,9 +899,9 @@ async function liveRoute(addr, request, env, deps) {
   return passOn(res);
 }
 
-/* The device key first, then the address, then any read. */
+/* A read key first, then the address, then any read. */
 async function readRoute(kind, request, env, deps) {
-  if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
+  if (!(await authorizeRead(request, env))) return reply({ error: "unauthorized" }, 401);
   const addr = new URL(request.url).searchParams.get("addr");
   if (!addrAllowed(addr, env)) return reply({ error: "address not allowed" }, 400);
   if (kind === "design") return designRoute(addr, request, env, deps);
@@ -1104,9 +1111,9 @@ async function listRepos(env, deps) {
   return repos;
 }
 
-/* The device key first, then any read. */
+/* A read key first, then any read. */
 async function reposRoute(request, env, deps) {
-  if (!(await authorize(request, env.DEVICE_KEY_HASHES))) return reply({ error: "unauthorized" }, 401);
+  if (!(await authorizeRead(request, env))) return reply({ error: "unauthorized" }, 401);
   let body;
   try {
     body = JSON.stringify({ v: 1, repos: await listRepos(env, deps) });
