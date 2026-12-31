@@ -1,0 +1,14 @@
+{
+  "id": "better-question-process",
+  "title": "Every question gets the parts of the rounds that helped",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "The owner liked the card 1467 result and asked whether those rounds should be normal.",
+  "source": "Owner, 19:10 CST Dec 30, card 1467 note; read-back agent over the subagent transcripts.",
+  "note": "Page card 1478 asks which parts. Nothing built.",
+  "order": 2312,
+  "updatedAt": "2026-12-30T19:16:00-06:00"
+}
