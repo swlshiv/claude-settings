@@ -1945,7 +1945,7 @@ def fill_of_a_dead_ruling_id_is_refused_with_the_closest_id():
                               c.folder)
             hook, _, _ = guard_run(c, start_call(c, "Agent", "Ruling: %s\nDo the pruning task." % rid))
             problems += passed_problems(hook, "ruling " + rid)
-    return problems + child_repo_ruling_problems()
+    return problems + child_repo_ruling_problems() + late_and_nested_record_problems()
 
 
 SHARED_STEP = "shared-only-step"
@@ -1987,6 +1987,39 @@ def child_repo_ruling_problems():
             reason = hook.get("permissionDecisionReason", "")
             problems += expect(denied(hook) and reason.startswith(DEAD_RULE + ":") and name in reason,
                                "child repo: the made-up id %s was not refused: %r" % (name, reason[:300]))
+    return problems
+
+
+def late_and_nested_record_problems():
+    """A decision or a rule that only the origin's main holds yet passes after one fetch, and so does a rule anchor in
+    the repo's `.claude/CLAUDE.md` or `.claude/rules/`."""
+    problems = []
+    late = {"docs/decisions/late-decision.md": "# Late\n", "CLAUDE.md": "- Keep it.<!-- rule:late-rule -->\n"}
+    for name in ("late-decision", "late-rule"):
+        with Case() as c:
+            fill_case(c)
+            record_origin(c)
+            shared_records(c)
+            fixture.point_ref(c.repo, fixture.MAIN_REF, {"README.md": "old\n"}, c.folder)
+            fixture.point_ref(c.repo, "refs/heads/newer-main", late, c.folder)
+            fixture.git(c.repo, "push", "-q", os.path.join(c.folder, LANE_REPO.replace("/", "-") + ".git"),
+                        "refs/heads/newer-main:refs/heads/main")
+            log = os.path.join(c.folder, "procs.txt")
+            hook, _, _ = guard_run(c, start_call(c, "Agent", "Ruling: %s\nDo the task." % name), spawn_spy(log))
+            problems += passed_problems(hook, "merged since the last fetch, " + name)
+            found = fetches_in(log, c.repo)
+            problems += expect(len(found) == 1, "%s: want one fetch, got %r" % (name, found))
+    for name, path in (("nested-claude-rule", ".claude/CLAUDE.md"), ("rules-folder-rule", ".claude/rules/feed.md")):
+        with Case() as c:
+            fill_case(c)
+            record_origin(c)
+            shared_records(c)
+            full = os.path.join(c.repo, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w", encoding="utf-8") as handle:
+                handle.write("- Keep it.<!-- rule:%s -->\n" % name)
+            hook, _, _ = guard_run(c, start_call(c, "Agent", "Ruling: %s\nDo the task." % name))
+            problems += passed_problems(hook, "rule anchor in " + path)
     return problems
 
 
@@ -2075,7 +2108,8 @@ def fill_of_an_unknown_or_unjudged_name_refuses_nothing():
                                            "Do the pruning task."),
                          ("HTML comment", "<!--\nStep: no-such-step\nRuling: r-nowhere\n-->\nDo the pruning task."),
                          ("numbered plan", "Plan:\nStep: 1\nRead the feed.\nStep: 2a\nPrune it."),
-                         ("lettered plan", "Plan:\nStep: A1\nRead the feed.\nStep: P2\nPrune it.")):
+                         ("lettered plan", "Plan:\nStep: A1\nRead the feed.\nStep: P2\nPrune it."),
+                         ("prose word", "Read the feed, then prune it.\nStep: double-check.")):
         with Case() as c:
             fill_case(c)
             if where == "no record branch":
@@ -2129,6 +2163,20 @@ def other_repo_brief_problems():
         record_origin(c)
         typed = "PR, head and checkout: #12, abc1234, %s\nStep: prune-the-fed\nReview it." % c.repo
         problems += refused_problems(c, "Agent", typed, "prune-the-fed", STEP_SLUG)
+    for where, line in (("prose path", "Work in %s on the feed."), ("In: line", "In: %s"),
+                        ("Target: line", "Target: octo/other")):
+        with Case() as c:
+            fill_case(c)
+            record_origin(c)
+            shared_records(c)
+            other = os.path.join(c.folder, "other")
+            subprocess.run(["git", "init", "-q", other], check=True, capture_output=True)
+            fixture.point_ref(other, fixture.STORE_REF,
+                              {"roadmap/data/steps/other-repo-step.json": json.dumps({"title": "Other"})}, c.folder)
+            record_origin(c, repo=other, name="octo/other")
+            named = line % other if "%s" in line else line
+            hook, _, _ = guard_run(c, start_call(c, "Agent", named + "\nStep: other-repo-step\nDo the task."))
+            problems += passed_problems(hook, "another repo's step, " + where)
     return problems
 
 
