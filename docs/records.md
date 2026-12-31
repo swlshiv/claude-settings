@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 8d2f50827fceab55a92c8cc96e7aea8b4ef4aa79
+Built from commit 04670cb7cf20639256708ef585c8935bd3cedc99
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -651,6 +651,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `cut-lists-lack-totals` | `merge/merge.py` and `merge/merge_main_run.py` cut lists for a reader by hand: a file list "and more" (`files[:5]`), a failing-test list (`RED_TESTS_SHOWN`), a path list (`EXPRESS_PATHS_SHOWN`), a shared-file list (`PRE_READY_REPORT_FILES`), a clash list (`PRE_READY_REPORT_LINES` in `merge/merge_ready_pass.py`), a no-patch file list and a train's clash files. | [`docs/debts/cut-lists-lack-totals.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cut-lists-lack-totals.md) |
 | `cut-read-taken-as-whole` | Claude read a waiting-page item cut to its first 4500 characters and told the owner that his comment had no reply. | [`docs/debts/cut-read-taken-as-whole.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cut-read-taken-as-whole.md) |
 | `decision-claims-unchecked` | A decision can say what `merge/merge.py` does ("enforces", "refuses", "prints") with no check that runs the named function. | [`docs/debts/decision-claims-unchecked.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/decision-claims-unchecked.md) |
+| `delegation-prose-only` | The delegate-first rule `roles-orchestrator-never-builds` is prose only. | [`docs/debts/delegation-prose-only.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/delegation-prose-only.md) |
 | `departs-word-list-limits` | `question-departs` reads a no-change word in the first clause of the change side. | [`docs/debts/departs-word-list-limits.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/departs-word-list-limits.md) |
 | `design-branch-deleted-unmerged` | An unmerged design branch was deleted, and its mockup is on no ref. | [`docs/debts/design-branch-deleted-unmerged.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/design-branch-deleted-unmerged.md) |
 | `desktop-self-archive-refused` | The archive guard refuses a desktop `self` archive, the call `mcp__ccd_session_mgmt__archive_session` with `session_id: "self"`. | [`docs/debts/desktop-self-archive-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/desktop-self-archive-refused.md) |
