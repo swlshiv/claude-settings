@@ -10,6 +10,9 @@ on the network. The detached writer applies the States rules to the tip its comm
 calls stops on a hang (decision hang-stop). A failure writes nothing and exits 0. No log and no file is written; the
 cache is the mailbox's. The cost per save is in the decision.
 
+With SESSION_STATE_WAIT set, the hook waits for the writer to end. Only a test run sets it (lint/_test_temp.py): a
+writer that outlives its hook holds and writes the case's temp folder while the case removes it.
+
 Modes:
 - StopFailure: saves `failed` with the error's type, unless the session is `waiting`.
 - Interrupt: saves `stopped`, unless the session is `waiting`.
@@ -26,6 +29,7 @@ import title_status  # noqa: E402  the one home of the title codes
 
 REF_PREFIX = "refs/heads/state/"
 WRITE_FLAG = "--write"
+WAIT_VAR = "SESSION_STATE_WAIT"
 NO_CHECKOUT = "no-checkout"
 TURN, STOP, FAIL, INTERRUPT = "turn", "stop", "fail", "interrupt"
 EVENTS = {"StopFailure": FAIL, "Interrupt": INTERRUPT}
@@ -69,8 +73,10 @@ def save(hook, event, typed=False, busy=None, reason=None):
               "title": title, "code": title_status.code_of(title)[0],
               "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds")}
     note = {"event": event, "typed": bool(typed), "busy": bool(busy and busy()), "reason": reason, "record": record}
-    _nowindow.spawn_detached([sys.executable, os.path.realpath(__file__), WRITE_FLAG, json.dumps(note)],
-                             cwd=os.path.expanduser("~"))
+    writer = _nowindow.spawn_detached([sys.executable, os.path.realpath(__file__), WRITE_FLAG, json.dumps(note)],
+                                      cwd=os.path.expanduser("~"))
+    if writer and env.get(WAIT_VAR):
+        writer.wait()
 
 
 def rules(note, last):

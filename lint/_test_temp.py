@@ -10,6 +10,8 @@ run_folder also removes its folder when the process that made it exits. SIGKILL,
 unhandled SIGTERM run no exit step, so those folders stay the sweep's job, after the hour above.
 
 Importing this module drops MAILBOX_REPO from the process environment, so no suite, and no hook a suite starts, reaches the caller's mail repo.
+It also sets SESSION_STATE_WAIT, so a hook a suite starts waits for its state writer (hooks/session_state.py): a suite that sets its own
+MAILBOX_REPO then has no live writer in a temp folder it removes.
 """
 import atexit
 import contextlib
@@ -24,6 +26,7 @@ import uuid
 import importlib.util
 
 os.environ.pop("MAILBOX_REPO", None)  # settings.json sets it in each session, and the sweep and the state hooks delete and push refs there
+os.environ["SESSION_STATE_WAIT"] = "1"  # WAIT_VAR in hooks/session_state.py; a literal, since this helper imports no hooks module
 
 TEMP_ROOT = os.path.join(tempfile.gettempdir(), "claude-settings-test-temp")
 RUN_FOLDER_RE = re.compile(r"[0-9]+-[0-9a-f]{32}")
