@@ -1,0 +1,1 @@
+- audit-facts-no-test: No case in hooks/test_guard_inject.py names the facts file or ph._write_facts, so no case checks that an Audit: spawn writes the handoff facts file (PR 6154, head ff0ac1026e). That swapping ph._write_facts for ph.facts_path still passes is unmeasured. Seen: 2026-12-30 x1

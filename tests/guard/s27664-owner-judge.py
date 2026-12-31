@@ -345,9 +345,11 @@ def _judged(case, command, payload, env):
 def read_decision(stdout):
     """The (decision, reason) a guard run printed. Empty output is an allow. A line that holds updatedInput and no
     permissionDecision is an allow whose reason is the line itself: the spawn hook's fill of a call's model and effort
-    (decision agent-model-cap), so a case that must be silent still sees a rewrite, and a case that allows reads it as allowed."""
+    (decision agent-model-cap), so a case that must be silent still sees a rewrite, and a case that allows reads it as allowed.
+    A lane start's lease listing and nothing else is a silent allow (lift_line.lease_listing)."""
     out = stdout.strip()
-    if not out or lift_line.rewrite_block(out) is not None:   # the rewrite of a spawn's input has no permissionDecision: an allow
+    # the rewrite of a spawn's input and the lease listing of a lane start have no permissionDecision: each is an allow
+    if not out or lift_line.rewrite_block(out) is not None or lift_line.lease_listing(out):
         return "allow", ""
     try:
         parsed = json.loads(out)

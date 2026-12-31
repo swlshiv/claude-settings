@@ -858,6 +858,11 @@ def judge_note_line(raw):
         print("Reply judge notes on earlier replies: " + note)
 
 
+# The writing rule, shown on each prompt turn before the reply is written (decision restated-text-follows-home). A fixed
+# pointer: the session already holds the rule's sentence from CLAUDE.md, and this path loads no rule reader (no file, no import).
+WRITING_POINTER = " Write plainly (rule:output-write-in-ste): short sentences, everyday words, one reading."
+
+
 def main(argv):
     out = sys.stdout
     seen = None  # the held stdout of a prompt turn; `--agent` and `--page-note` never hold any
@@ -876,7 +881,7 @@ def main(argv):
                                                       "additionalContext": text}})
         if not agent:
             sys.stdout = seen = Printed(out)  # the mail list is cut to the room the lines above it leave
-        print(text)
+        print(text if agent else text + WRITING_POINTER)
         if not agent:
             raw = sys.stdin.buffer.read()
             try:

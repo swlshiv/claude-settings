@@ -359,7 +359,7 @@ lint is owed.
     | `checked-by: <path> <check>` | a shared check reads this config, and `select` printed no test for it | Nothing |
     | `gone: <count>` | changed paths that HEAD does not hold, with no `no-rule` or `shared` line | Nothing |
     | `also: <path> n/m wide` or `narrow`, `also: <path> no rule`, `also: <path> gone` | the answer for each `--also <path>`, judged as `shared` is, whether or not a change holds the path. A strict run passes the files of a `test-pick: shared` exception row (decision `strict-run`) | A `narrow` or `gone` file leaves the row. A `no rule` file needs a line in the picker's map |
-    | `every-code-file: <n> asked; not asked: <t> tests, <o> other paths` | with `--every-code-file`, each code file HEAD holds was judged, whether or not a change holds it. Not asked: tests, data, SQL, templates, Dockerfile, Makefile, a language that the code standard does not list and no profile `code` pattern matches, the design folder | Nothing. A strict run adds `--every-code-file` |
+    | `every-code-file: <n> asked; not asked: <t> tests, <o> other paths` | with `--every-code-file`, each code file HEAD holds was judged, whether or not a change holds it. Not asked: tests, data, SQL, templates, Excel macros, Dockerfile, Makefile, a language that the code standard does not list and no profile `code` pattern matches, the design folder | Nothing. A strict run adds `--every-code-file` |
     | `every-test: <path>` | the profile's lockfile, or the `package.json` beside a `package-lock.json`, picks every test | Nothing |
     | `missing-test: <path>: <test>` | `select` names a test file that is not there | Re-point or drop the name. Build the list from the tree where you can |
     | `select-failed: <path> <why>` | `select` crashed, hung or did not start | Run the printed command in that checkout. Install what it loads. It must exit 0 for a path that is gone |
@@ -487,6 +487,9 @@ The opt-in templates of that decision:
   while a copy is missing or behind main.
 - `testing/skip-locally-fail-in-ci.mjs`: wrap an env-dependent probe in `needEnv`. It skips locally,
   and fails when `CI` is set.
+- `sim-boot`: creates and boots an iPhone Duo, an iPhone 18 Pro or both on a GitHub macOS runner, and writes
+  `SIM_UDID_DUO` and `SIM_UDID_PRO` for later steps. The caller sets `with: devices: duo pro`. It refuses outside
+  GitHub Actions.
 
 The other composite actions in `actions/`, in the same home:
 
@@ -514,6 +517,9 @@ The other composite actions in `actions/`, in the same home:
 - `silent-undo`: fails when a merge lost lines (`merge.md`). The caller needs checkout at `fetch-depth: 0`.
 - `phone-install`: installs an app file on the iPhone from a Linux job (skill `ios-apps`).
 - `push-skip` (step 20), `queue-scope` and `touched-tests` (`snippets.md`, section 5a).
+- `full-run-once`: a repo with a merge queue and a `workflow_dispatch` full run calls it in `scope`, so a run by hand on
+  proven work skips the jobs the queue runs. Declare an `again` input and pass it, joined by `||` with any input that widens the run. Gate those jobs on the `skip` output
+  (decision `full-run-once`).
 - Also there: `branch-sweep`, `mutation-report`, `pages`, `excel-checks` and `stable-mover`. Read each `action.yml` before you use it.
 
 ## Audit a repo
