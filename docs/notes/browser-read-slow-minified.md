@@ -1,0 +1,1 @@
+- browser-read-slow-minified: A synthetic minified script of 469 KB is under the read cap. The browser guard still takes about 11 s to read it.

@@ -1,0 +1,1 @@
+- brake-no-thermal-read: The load brake does not read the macOS thermal pressure level. The level read "heavy" once, at 00:39 CST Dec 31 2026.
