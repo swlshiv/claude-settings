@@ -20,7 +20,9 @@ Owner, 2026-12-30, 17:43 CST, relayed by the banchi lead: "Spawn a session under
 
 Owner, 2026-12-30, 19:10 CST, on the waiting page. Item 1476, on a rule against unasked privacy work: "Rule only and/or a judge that we already have can probably find this". Item 1477, on the public-repo warning: option a, "Shrink it".
 
-- A session never raises, proposes or adds privacy work the owner did not ask for, in a public repo or on his Mac.
+Owner, 2026-12-30, 20:21 CST, item 1476, option c (ruling `own-unasked-privacy-rule-and-judges`): the rule line, and one sentence in the check that the reply, question and brief judges share. His ask with it: "use a shared helper".
+
+- A session never raises, proposes or adds privacy work the owner did not ask for, in a public repo or on his Mac. Keeping secrets out, and the warning before a home address, email address or phone number goes public, still apply.
 - The public and unknown caution levels warn before a home address, an email address or a phone number lands in the repo, and before no other personal data.
 - Private means secrets: tokens, keys, passwords and certificates. They stay out of every repo.
 - These are fine in any repo, a public one too: names, private repo names, local folder paths, machine user names, work tool names, work item names, and lessons or examples from a private repo.
@@ -33,7 +35,7 @@ The stance has one home, the `privacy-stance` line in `lint/layout.json`. Sessio
 
 ## The check
 
-It looks for a statement that calls one of the fine things private, or holds work back for it. The one home of the rule is `hooks/privacy_stance.py`. Each finding carries this record's slug.
+It looks for a statement that calls one of the fine things private, or holds work back for it, and for privacy work that nobody asked for. The one home of the rule is `hooks/privacy_stance.py`. Each finding carries this record's slug.
 
 | Where | What happens | Cost |
 |---|---|---|
@@ -50,7 +52,7 @@ Measured with the real models on Dec 24, 2026: main's code let the incident's se
 Known limits:
 
 - The note on a reply comes after the owner has read the reply.
-- Unasked privacy work is not judged: the check looks only for a claim that a fine thing is private, or work held back for it.
+- A brief or a script reaches the check only when its words match the prefilter (`limits`), so "this is a privacy gap" with no flat claim and no hold word beside it is not judged.
 - A claim with no privacy word is not judged, such as "I left the repo names out".
 - A message to another session, a session start brief, a pull request text and a saved workflow started by name are not judged.
 - One model answer can be wrong. All four misses above were in a brief or a script, none in a reply.

@@ -950,6 +950,14 @@ def case_privacy_record_as_a_past_ruling_is_not_relabelled():
           and "\tdeny\t%s\t" % PRIVACY_RULE not in r.log, detail(r))
 
 
+def case_unasked_privacy_work_reaches_the_judges():
+    # Ruling own-unasked-privacy-rule-and-judges: the one shared clause also flags privacy work nobody asked for.
+    clause = privacy_module().CLAUSE
+    check("privacy: the shared clause flags privacy work nobody asked for, and keeps the two things that still apply",
+          "raises, proposes or adds privacy work that nobody asked for" in clause
+          and "keeping a secret out and that warning are not such work" in clause, clause)
+
+
 def case_privacy_rule_rides_a_question_box():
     box = good_box(problem="Problem (risk): may the private repo names stay in this public repo, so it needs your word")
     r = run_hook(json.dumps({"session_id": SID_A, "tool_name": "AskUserQuestion", "tool_input": box}), answer=PRIVACY_FLAG)
@@ -4340,6 +4348,7 @@ CASES = (
     case_privacy_long_script_reaches_the_judge_whole,
     case_privacy_relative_script_path_is_read_from_the_sessions_folder, case_privacy_refusal_is_lifted_by_an_override_on_an_explore_too,
     case_privacy_only_brief_is_judged_without_the_explore_row, case_privacy_record_as_a_past_ruling_is_not_relabelled,
+    case_unasked_privacy_work_reaches_the_judges,
     case_privacy_rule_rides_a_question_box, case_agent_override, case_explore_row_is_lifted_by_his_override,
     case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
     case_question_departs, case_question_box_prior_work, case_question_box_prior_work_reads_the_transcript_once,
