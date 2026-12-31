@@ -2435,6 +2435,9 @@ KEY_SIMILAR = ("> **Input Needed** Two questions.\n> Keep access to claude-setti
                "> Keep access to other repos?\n> a) keep it on\n> b) turn it off")
 KEY_SIMILAR_EARLIER = "> **Input Needed** Keep access to claude-settings?\n> a) keep it\n> b) remove it"
 KEY_SIMILAR_NOW = "> **Input Needed** Keep access to other repos?\n> a) keep it on\n> b) turn it off"
+KEY_UPPER = ("> **Input Needed** Two questions.\n> Keep access to claude-settings?\n> C: keep it\n> D: remove it\n"
+             "> Keep access to other repos?\n> C: keep it on\n> D: turn it off")
+KEY_NAMED_IN_TEXT = "> **Input Needed** Which?\n> a) do what option b) says\n> b) leave it"
 
 
 def case_key_overlap_similar_questions_clash():
@@ -2447,6 +2450,10 @@ def case_key_overlap_similar_questions_clash():
           bool(fn(KEY_SIMILAR, [])), "two similar questions with a and b passed")
     check("key overlap similar: a similar question with a and b clashes with an earlier reply's a and b",
           bool(fn(KEY_SIMILAR_NOW, [KEY_SIMILAR_EARLIER])), "a similar question with a and b passed")
+    check("key overlap similar: two questions that both use C: and D: clash on c and d",
+          fn(KEY_UPPER, []) == "c, d", repr(fn(KEY_UPPER, [])))
+    check("key overlap similar: an option that names another key is one label, no clash",
+          fn(KEY_NAMED_IN_TEXT, []) == "", repr(fn(KEY_NAMED_IN_TEXT, [])))
 
 
 def case_past_rulings_skips_the_debt_notes_file():
@@ -6132,6 +6139,33 @@ def case_git_read_on_the_fallback_passes_no_tree_key():
     check("git read fallback: _git returns what subprocess.run returned", result is answer, repr(result))
 
 
+TWO = None  # stands for the texts "fold it", "add a hook"
+OPTION_KEY_VERDICTS = (
+    ("Which?\nC: fold it\nD: add a hook", True, TWO),
+    ("Which?\nA: fold it\nC: add a hook", True, TWO),
+    ("x) fold it\ny) add a hook", True, TWO),
+    ("G: fold it\nH: add a hook", True, TWO),
+    ("a. fold it\nb. add a hook", True, TWO),
+    ("(a) fold it\n(b) add a hook", True, TWO),
+    ("**a** fold it\n**b** add a hook", True, TWO),
+    ("**a)** fold it\n**b)** add a hook", True, TWO),
+    ("1a) fold it\n1b) add a hook", True, TWO),
+    ("- a) fold it\n- b) add a hook", True, TWO),
+    ("- a. fold it\n- b. add a hook", True, TWO),
+    ("Which?\na) do what option b) says\nb) leave it", True, ["do what option b) says", "leave it"]),
+    ("Plan A: fold it\nPlan B: add a hook", False, []),
+    ("**Option A:**\nfold it\n**Option B:**\nadd a hook", False, []),
+    ("(option A) fold it\n(option B) add a hook", False, []),
+    ("Does A) or B) hold?", False, []),
+    ("Pick one: B) fold it C) add a hook", False, []),
+    ("Tell me whether a) the run passed and b) the page shows it.", False, []),
+    ("See section a) and part b) of the doc", False, []),
+    ("- a: 3 files\n- b: 4 files", False, []),
+    ("- a - 3 files\n- b - 4 files", False, []),
+    ("a)\nb)", False, []),
+)
+
+
 def case_offers_options_reads_keys_not_list_items():
     # Two lower-case keys offer a pick, one key does not, and a bullet with a colon is a list item, never a key
     # (decision question-form). Head-only: offers_options is the PR's reader, so main has no name to call.
@@ -6142,6 +6176,13 @@ def case_offers_options_reads_keys_not_list_items():
     check("offers options: two lower-case keys offer a pick", QF.offers_options(lower), lower)
     check("offers options: one key offers no pick", not QF.offers_options(one), one)
     check("offers options: a bullet with a colon is a list item, not a key", not QF.offers_options(listed), listed)
+    # What main reads: (section, offers_options, reply_option_texts). A key is any letter, at a line start only.
+    two = ["fold it", "add a hook"]
+    for section, offers, texts in OPTION_KEY_VERDICTS:
+        texts = two if texts is TWO else texts
+        check("offers options verdict: %r" % section, QF.offers_options(section) is offers, "offers_options changed")
+        got = QF.reply_option_texts(section)
+        check("option texts verdict: %r" % section, got == texts, repr(got))
 
 
 def case_reply_form_hit_reads_bulleted_form_lines():

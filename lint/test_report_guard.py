@@ -4823,6 +4823,70 @@ class PickGuardTests(unittest.TestCase):
             RG.reply_input_needed(self.item_report(["Two ways:"] + PICK_FORM_LINES + self.OPTIONS))
         self.assertEqual(reads, ["input_needed_item"], "a reply with the words did not reach reply_judge")
 
+    # What main reads as a pick: (section, section_offers_a_pick, reply_offers_a_pick). section reads keys A to F,
+    # inline too; reply also takes question_form's keys (any letter, at a line start). Pinned as main reads them.
+    PICK_VERDICTS = (
+        # shapes that are a pick
+        ("Which plan?\nPlan A: fold it\nPlan B: add a hook", True, True),
+        ("Which one?\n**Option A:**\nfold it\n**Option B:**\nadd a hook", True, True),
+        ("Which one?\n(option A) fold it\n(option B) add a hook", True, True),
+        ("Fold it (option A) or add a hook (option B)?", True, True),
+        ("Does A) or B) hold?", True, True),
+        ("Pick one: B) fold it C) add a hook", True, True),
+        ("Which?\nC: fold it\nD: add a hook", True, True),
+        ("Which?\nA: fold it\nC: add a hook", True, True),
+        ("A. one\nB. two", True, True),
+        ("- **A.** one\n- **B.** two", True, True),
+        ("  * C) one\n  + D) two", True, True),
+        ("A (note) one\nB (note) two", True, True),
+        ("- a) one\n- b) two", True, True),
+        ("a)\nb)", True, True),
+        ("A (my pick) folds it, B adds a hook", True, True),
+        ("A or B, pick one", True, True),
+        ("1. fold it\n2. add a hook\nPick one", True, True),
+        ("1) fold it\n2) add a hook, which option?", True, True),
+        # only question_form's keys make these a pick
+        ("a: x\nb: y", False, True),
+        ("x) one\ny) two", False, True),
+        ("G: one\nH: two", False, True),
+        ("a. one\nb. two", False, True),
+        ("(a) one\n(b) two", False, True),
+        ("**a** one\n**b** two", False, True),
+        ("1a) one\n1b) two", False, True),
+        # no pick
+        ("Tell me whether a) the run passed and b) the page shows it.", False, False),
+        ("- a: 3 files\n- b: 4 files", False, False),
+        ("- a - 3 files\n- b - 4 files", False, False),
+        ("See section a) and part b) of the doc", False, False),
+        ("Take f(A) or g(B) now", False, False),
+        ("Take xA) and 'B: now", False, False),
+        ("You picked A: fold it", False, False),
+        ("A or B", False, False),
+        ("1. fold it\n2. add a hook", False, False),
+    )
+
+    def test_fm_pick_verdicts_as_main_reads_them(self):
+        # Catches: a moved or merged pick-reading rule that changes what one shape reads as.
+        for section, by_section, by_reply in self.PICK_VERDICTS:
+            with self.subTest(section=section):
+                self.assertEqual(RG.section_offers_a_pick(section), by_section, "section_offers_a_pick changed")
+                self.assertEqual(RG.reply_offers_a_pick(section), by_reply, "reply_offers_a_pick changed")
+                refusal = RG.form_problem(self.item_report(section.split("\n")))
+                self.assertEqual(bool(refusal), by_reply, "form_problem changed: %r" % refusal)
+
+    def test_fm_report_label_rule_keeps_carry_and_departs_lines_in_the_item(self):
+        # Catches: LABEL_RE ending an item at a bold Departs from, Recovered or Handoff gave line, or reading past a label.
+        for bold in ("Departs from", "DEPARTS FROM", "Recovered", "Handoff gave", "Plan"):
+            with self.subTest(bold=bold):
+                lines = ["Keep it?", "**%s** A: x" % bold, "B: y"]
+                text = self.item_report(lines) + "\n> **Next** C: z"
+                got = RG.input_needed_section(text)
+                self.assertEqual(got.split("\n")[1:], lines[1:], "the item lines changed")
+        for bold in ("Departs from", "departs from", "Recovered", "Handoff gave"):
+            with self.subTest(skipped=bold):
+                self.assertIsNone(RG.LABEL_RE.match("**%s**" % bold), "a carry or Departs line read as a label")
+        self.assertIsNotNone(RG.LABEL_RE.match("**Next**"), "a report label was not read")
+
     def test_fm_green_one_key_is_no_pick(self):
         # Catches: one option key offering a pick to the form check. A control: it passes with or without the check. The key rules sit in
         # hooks/test_question_form.py (offers_options), since a list item with a colon is a pick by section_offers_a_pick.
