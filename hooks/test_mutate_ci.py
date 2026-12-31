@@ -2104,7 +2104,7 @@ class TestsForTests(unittest.TestCase):
                 self.assertIn(suite, printed[target],
                               "%s loads %s through a parameter, so --tests-for %s must print it" % (suite, target, target))
 
-    def test_a_path_constant_naming_guard_py_is_read_but_its_suite_is_dropped_as_unusable(self):
+    def test_a_path_constant_naming_guard_py_prints_the_suite_that_copies_it(self):
         target = "hooks/guard.py"
         self.assertNotIn(target, dict(mutate_guard.REPORT_TARGETS), "the fixture: %s must be unlisted" % target)
         loader = "hooks/test_wrappers.py"
@@ -2114,8 +2114,8 @@ class TestsForTests(unittest.TestCase):
                       "%s copies guard.py by its GUARD_PY path constant, so the read of %s must find it" % (loader, target))
         code, out, err = run_cli(["--tests-for", target])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
-        self.assertNotIn(loader, out.splitlines(),
-                         "%s is in GUARD_MODULE_DROPPED_SUITES, so --tests-for %s drops it" % (loader, target))
+        self.assertIn(loader, out.splitlines(),
+                      "%s copies guard.py and is green on its clean source, so --tests-for %s must print it" % (loader, target))
 
     def test_a_path_constant_naming_settings_json_prints_the_suite_that_opens_it(self):
         target = "settings.json"
@@ -2950,7 +2950,7 @@ class GuardModuleFamilyTests(unittest.TestCase):
                 self.assertNotIn("hooks/test_guard.py", out.splitlines(),
                                  "%s prints the whole hooks/test_guard.py, which takes minutes per mutant" % module)
 
-    def test_tests_for_guard_py_runs_family_slices_and_never_the_two_whole_slow_suites(self):
+    def test_tests_for_guard_py_runs_family_slices_and_never_a_whole_slow_suite(self):
         """hooks/guard.py: the whole hooks/test_guard.py and merge/test_merge.py time out at 180 s on the clean source, so
         no mutant starts inside the 300 s budget (step mutation-tests-for-cost, 6 runs, 0 of 10 mutants ran)."""
         target = "hooks/guard.py"
@@ -2963,9 +2963,9 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertNotIn("merge/test_merge.py", printed, "the whole merge/test_merge.py takes minutes per mutant")
         self.assertTrue([line for line in printed if line.startswith("hooks/test_guard.py::")],
                         "hooks/guard.py prints at least one hooks/test_guard.py::<family> line")
-        for name in ("hooks/test_wrappers.py", "lint/test_layout.py", "lint/test_report_guard_stamped.py"):
-            self.assertNotIn(name, printed, "%s is in GUARD_MODULE_DROPPED_SUITES, so hooks/guard.py does not print it"
-                             % name)
+        self.assertNotIn("lint/test_layout.py", printed, "the whole lint/test_layout.py takes minutes per mutant")
+        for name in ("hooks/test_wrappers.py", "lint/test_report_guard_stamped.py"):
+            self.assertIn(name, printed, "%s reads guard.py's text and is green on its clean source, so it is printed" % name)
 
     def test_a_suite_that_loads_a_table_module_inside_a_function_is_kept(self):
         """lint/test_guard_merge_imports.py imports guard_merge inside a test method, so the import walk finds it only
