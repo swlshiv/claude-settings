@@ -1,0 +1,14 @@
+{
+  "id": "no-unasked-privacy-work",
+  "title": "No session raises privacy work the owner did not ask for",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "A banchi session called a local log a privacy gap unasked, and the owner objected.",
+  "source": "Owner, 17:43 and 18:05 CST Dec 30, relayed by banchi session 8b8a90a6 (mail 038022d9ff40).",
+  "note": "Page cards 1476 (rule and check) and 1477 (narrow the warning) ask him. Nothing built. Done check: the line is on main, then mail repo/swlshiv-banchi.",
+  "order": 2310,
+  "updatedAt": "2026-12-30T18:20:00-06:00"
+}
