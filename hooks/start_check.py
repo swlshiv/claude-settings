@@ -45,8 +45,8 @@ the prompt, inside the process already running.
 
 UserPromptSubmit, brief fill (decision lane-brief-from-step). A started session's first prompt that passes, with a whole
 `Step:` or `PR:` line, gets the parts it lacks (brief_from_step.start_fill) as additionalContext, in one value with the
-role line. "First" is the state file standing before first_prompt_block reads it, so a start that recorded no model gets
-no fill. Only a prompt with such a line starts a process (git, and gh for `PR:`). A fill that fails leaves one stderr
+role line, cut to the hook cap. "First" is a state file that stands with no `delivered` mark before first_prompt_block
+reads it: a prompt an override lets through a block sets the mark. A start that recorded no model gets no fill. Only a prompt with such a line starts a process (git, and gh for `PR:`). A fill that fails leaves one stderr
 line and keeps the role line.
 
 Fail-open: a failed import of guard, bad JSON, a payload that is not an object, or any error prints nothing and exits 0. It
@@ -255,6 +255,23 @@ def write_state(path, entry) -> None:
     os.replace(tmp, path)
 
 
+def mark_delivered(path, entry) -> None:
+    """Note in a blocked session's state file that a prompt has reached the session."""
+    if not entry.get("delivered"):
+        entry["delivered"] = True
+        write_state(path, entry)
+
+
+def awaits_first_prompt(session_id) -> bool:
+    """True when the session has a state file and no prompt has reached it. Read before first_prompt_block, which deletes
+    the file of a prompt that passes."""
+    path = state_path(session_id)
+    if path is None or not os.path.isfile(path):
+        return False
+    with open(path, encoding="utf-8") as handle:
+        return not json.load(handle).get("delivered")
+
+
 def first_prompt_block(payload):
     """The reason to block this prompt, or "". A prompt with no state file returns before any import. The first prompt is
     judged against its own start call. A block keeps the state file, marked, so each later prompt is blocked too until the
@@ -269,7 +286,10 @@ def first_prompt_block(payload):
     import override
     family = override._family(model)
     if entry.get("blocked"):
-        return "" if override_lifts(session_id) else BLOCK_REASON % (family, family)
+        if not override_lifts(session_id):
+            return BLOCK_REASON % (family, family)
+        mark_delivered(path, entry)
+        return ""
     if family not in override.ABOVE_SONNET:
         os.remove(path)
         if family is None:
@@ -295,6 +315,7 @@ def first_prompt_block(payload):
     entry["blocked"] = True
     write_state(path, entry)
     if override_lifts(session_id):
+        mark_delivered(path, entry)
         return ""
     return BLOCK_REASON % (family, family)
 
@@ -312,10 +333,10 @@ def fill_text(payload) -> str:
         import brief_from_step
         import git_reads
         import question_form  # its root walk
-        from shared_names import LANE_BRIEF_MARKER_LINE
+        from shared_names import holds_lane_brief_line
         root = question_form._git_root_of(cwd) if isinstance(cwd, str) and cwd else None
-        lane = any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())
-        added, errors = brief_from_step.start_fill(prompt, "", root, hang=git_reads.silence_window(), lane=lane)
+        added, errors = brief_from_step.start_fill(prompt, "", root, hang=git_reads.silence_window(),
+                                                   lane=holds_lane_brief_line(prompt))
         for error in errors:
             print("brief fill: " + error, file=sys.stderr)
         return added
@@ -323,6 +344,30 @@ def fill_text(payload) -> str:
         print("brief fill not added: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
               file=sys.stderr)
         return ""
+
+
+def context_text(role, prompt, added) -> str:
+    """The role line and the fill as one additionalContext value within the hook cap. A cut keeps the role line, and its
+    last line names the command that prints the rest."""
+    whole = "\n\n".join(part for part in (role, added) if part)
+    if not added:
+        return whole
+    try:
+        import brief_from_step
+        import hook_text
+        slug, number = brief_from_step.step_and_pr(prompt)
+        slug = brief_from_step.step_of(added, slug)
+        pointer = "~/.claude/bin/brief %s --role lane" % slug if slug else "pull request #%s on GitHub" % number
+        lines = added.split("\n")
+        fence = next((line for line in lines if line and set(line) == {"`"}), "")
+        cut = hook_text.fit(role, lines, "", pointer, "additionalContext", printed=fence + "\n")
+        kept = cut.split("\n")
+        if fence and cut != "\n".join(part for part in [role] + lines if part) and kept.count(fence) % 2:
+            kept.insert(len(kept) - 1, fence)  # close the quoted block, so the command is not read as quoted data
+        return "\n".join(kept)
+    except Exception as error:
+        print("brief fill not cut: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]), file=sys.stderr)
+        return whole
 
 
 def quiet_note_reason(prompt) -> str:
@@ -384,8 +429,7 @@ def main() -> int:
         if not isinstance(payload, dict):
             return 0
         if payload.get("hook_event_name") == "UserPromptSubmit":
-            path = state_path(payload.get("session_id"))
-            first = path is not None and os.path.isfile(path)  # read before first_prompt_block deletes it
+            first = awaits_first_prompt(payload.get("session_id"))
             reason = first_prompt_block(payload)
             if reason:
                 print(json.dumps({"decision": "block", "reason": reason}))
@@ -394,8 +438,8 @@ def main() -> int:
             if quiet:
                 print(json.dumps({"decision": "block", "reason": quiet, "suppressOriginalPrompt": True}))
                 return 0
-            parts = [role_word_text(payload.get("prompt")), fill_text(payload) if first else ""]
-            text = "\n\n".join(part for part in parts if part)
+            prompt = payload.get("prompt")
+            text = context_text(role_word_text(prompt), prompt, fill_text(payload) if first else "")
             if text:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}))
             return 0
