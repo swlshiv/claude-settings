@@ -563,12 +563,11 @@ RED += [("command with a version pin and an email address", "npx wrangler@4.177.
 # an @ is still found, and so are an IP host and a retina image name in a JSON string.
 AT_SIGN_PHONE = "512-" + "555-" + "0148"
 AT_SIGN_STREET = "1600 " + "Elm " + "Street"
-AT_SIGN_PASSWORD = "Sup3r" + "S3cret"
 AT_SIGN_HOST = ".".join(("10", "0", "0", "5"))
 AT_SIGN_RED = [
     ("phone", "call me " + "@" + AT_SIGN_PHONE, AT_SIGN_PHONE),
     ("address", "dinner " + "@" + AT_SIGN_STREET, AT_SIGN_STREET),
-    ("url-credentials", "postgres" + "://" + "admin:'" + AT_SIGN_PASSWORD + "'" + "@" + AT_SIGN_HOST + '"', AT_SIGN_PASSWORD),
+    ("url-credentials", "postgres" + "://" + "admin:'" + SUP_PASSWORD + "'" + "@" + AT_SIGN_HOST + '"', SUP_PASSWORD),
     ("email", "root" + "@" + AT_SIGN_HOST, "root" + "@" + AT_SIGN_HOST),
     ("email", "logo" + "@" + "2x.png", "logo" + "@" + "2x.png"),
 ]
