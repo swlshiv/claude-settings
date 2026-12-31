@@ -50,7 +50,7 @@ On a failure turn, `hooks/local_time.py` prints one JSON object, not plain text.
 
 - `mail wait` prints it after its `not started` line: `MAILBOX_REPO` unset, no address, a lock that cannot be taken, or an unreadable mailbox. A live waiter that holds the lock is no failure and prints none. A bad option is the caller's to fix and prints none.
 - The git-mail mod shows it when its checks fail for 5 minutes: one transcript line, and one prompt so the reply names it. Once per run of failures. Exit 3 is no failure. The mod holds a copy of the text, because it must show when Python is what failed (rule `verification-recovery-independent-of-state`); `mods/git-mail/git-mail.test.mjs` keeps it equal.
-- Cost: none on a good check. A failed `mail wait` loads `decision_watch` in its own process. The mod adds no process, timer or file, and one model turn per run of failures.
+- Cost: none on a good check. A failed `mail wait` loads `decision_watch` in its own process. The mod adds no process, timer or file. Its prompt costs a model turn when the alert fires.
 
 ## Left out
 
