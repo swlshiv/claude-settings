@@ -1,0 +1,14 @@
+{
+ "id": "mail-wait-reads-page-address",
+ "title": "The page writer's mail wait and read include the page address",
+ "status": "doing",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "Mail to repo/<owner>-<repo> sat unseen: banchi over an hour, claude-settings a day.",
+ "source": "mail a3634f9e8193, banchi session, sent at the owner's ask (02:53 CST Dec 31, relayed)",
+ "note": "Placed ahead of nothing. Go: card 1458 ruling, plumbing gap; the owner asked the banchi session to send it. Done check: red then green case in hooks/test_mail.py.",
+ "ask": "mail wait, mail read and the turn-start read include the page address when this session holds lease/triage, as peek does.",
+ "updatedAt": "2026-12-31T02:54:00-06:00"
+}
