@@ -195,7 +195,8 @@ log or timer. The page-ruling row adds
 one read of the waiting page's items (n, status, home) to that same publish. This script adds no git
 process, file, timer or log for it. The dated-claim row adds no git process, file, timer or log: it reads
 the notes already loaded.
-The next act (`next_act`) serves the ready steps and the stalled steps. A ready step (status todo or ready, phase now,
+The next act (`next_act`) serves the ready steps and the stalled steps. A ready step (status todo or ready, or blocked
+with `wait.who` session; phase now,
 no live lane, no open pull naming it, no valid pause, no open lane-less page item, not landed) prints `ready not
 started: <id> (<age>h)`; one more than READY_AGE_LIMIT_HOURS old also prints `ready over limit: <id> (start lane;
 owner <owner>; age <N>h)` and the build exits 1, as on a stalled step. An unknown age is never over. A todo step with
@@ -332,6 +333,7 @@ LINT = HERE.parent.parent / "lint"
 sys.path.insert(0, str(HERE.parent.parent / "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import git_reads  # noqa: E402  the one home of a checkout's GitHub repo, shared with the guard (hooks/git_reads.py)
+import local_time  # noqa: E402  the one home of the Central time form (hooks/local_time.py)
 from shared_names import lane_head_refs  # noqa: E402  the one home of the lane head refs, shared with the guard (hooks/shared_names.py)
 try:
     import title_status  # noqa: E402  the one home of the title codes and the title form (hooks/title_status.py)
@@ -1368,10 +1370,14 @@ def status_build(info, slug):
             "stalled": stalled_out, "live": out}
 
 
-def status_json(data, info, slug):
-    """The status file: the data render_block embeds as ROADMAP_DATA, and under `build` what status_build takes, as canonical
-    JSON (sorted keys at every level, a trailing newline). build.builtAt changes at each run."""
-    return json.dumps(dict(data, build=status_build(info, slug)), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+def status_json(data, info, slug, steps_tree=None):
+    """The status file: the data render_block embeds as ROADMAP_DATA, and under `build` what status_build takes and, when
+    given, `stepsTree` (the tree id of the step folder it was built from), as canonical JSON (sorted keys at every level, a
+    trailing newline). build.builtAt changes at each run."""
+    build = status_build(info, slug)
+    if steps_tree:
+        build["stepsTree"] = steps_tree
+    return json.dumps(dict(data, build=build), sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
 def status_path_refusal(raw):
@@ -1399,6 +1405,9 @@ def main(argv=None):
     ap.add_argument("--repo", default=".", help="the checkout to read (default: the current folder)")
     ap.add_argument("--record-branch", default=None,
                     help="the branch that holds roadmap/data/ (default: the checkout's record-branch key, else roadmap)")
+    ap.add_argument("--record-ref", metavar="COMMIT",
+                    help="read the record from this commit, with no fetch and no working tree (the two store writers name the "
+                         "commit they write on)")
     ap.add_argument("--main-branch", default="main", help="the branch whose merges carry Step: trailers")
     ap.add_argument("--live", help="the publisher's live-work file: project threads, open pull requests and branches")
     ap.add_argument("--sessions-source", default=LIVE_FILE_SOURCE, metavar="NAME",
@@ -1425,7 +1434,11 @@ def main(argv=None):
     repo = pathlib.Path(args.repo).resolve()
     if args.record_branch is None:
         args.record_branch = default_record_branch(repo)
-    source, why = record_source(repo, args.record_branch, fetch=True)
+    if args.record_ref:
+        source, why = Ref(repo, args.record_ref), None
+        source.label = args.record_branch  # the page names the steps' home by its branch, never by the commit
+    else:
+        source, why = record_source(repo, args.record_branch, fetch=True)
     if args.block and not args.out:
         raise SystemExit("--block writes the data block to a file, so name it with --out FILE.")
     if args.out:
@@ -1468,7 +1481,9 @@ def main(argv=None):
     if page_wanted:
         out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
     if status_path is not None and data is not None:
-        status_path.write_text(status_json(data, info, slug), encoding="utf-8")
+        # a checkout read as a Tree names HEAD's step folder
+        tree = ruled_store.step_tree_id(repo, source.ref if isinstance(source, Ref) else "HEAD")
+        status_path.write_text(status_json(data, info, slug, tree), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
         print("%s: unknown (steps unknown)" % PAIR_LINE)
@@ -1749,57 +1764,245 @@ def pull_shape_why(row):
 SESSION_ID = re.compile(r"(?<!\w)(?:session_[0-9][A-Za-z0-9]{19,}|local_[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})(?!\w)")
 
 
+def rest_rows(url, token, what, row_why, last=None):
+    """(rows, None) or (None, why): the GitHub list at `url` (with a query), read a page at a time. `what` names the list
+    in a why, and `row_why` says why a row is unusable, or None. `last(row)` true on a page's last row ends the read. A
+    full page is otherwise followed by one more, at most REST_PAGE_CAP: the answer is complete or unknown, never a
+    partial list."""
+    rows = []
+    for page in range(1, REST_PAGE_CAP + 1):
+        try:
+            body, headers = rest_get("%s&per_page=%d&page=%d" % (url, REST_PAGE_SIZE, page), token)
+        except urllib.error.HTTPError as err:
+            if err.code in (403, 429):
+                return None, "unknown (GitHub refused the read, HTTP %d: rate limit or no access)" % err.code
+            return None, "unknown (the %s read failed: HTTP %d)" % (what, err.code)
+        except ValueError:
+            return None, "unknown (the %s reply was not JSON)" % what
+        except (OSError, http.client.HTTPException) as err:
+            return None, "unknown (the %s read failed: %s)" % (what, err or type(err).__name__)
+        if not isinstance(body, list):
+            return None, "unknown (the %s reply was not a list)" % what
+        for row in body:
+            bad = row_why(row)
+            if bad:
+                return None, "unknown (%s read: %s)" % (what, bad)
+        rows += body
+        if len(body) < REST_PAGE_SIZE or (last and last(body[-1])):
+            return rows, None
+        left = headers.get("X-RateLimit-Remaining") if headers is not None else None
+        if left is not None and str(left).strip() == "0":
+            return None, "unknown (GitHub rate limit reached before the last page of %s)" % what
+    return None, "unknown (more than %d %s: the read stopped at %d pages)" % (
+        REST_PAGE_CAP * REST_PAGE_SIZE, what, REST_PAGE_CAP)
+
+
+def github_token():
+    return os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+
+
 def open_pulls_rest(slug):
     """([{number, title, branch, head_repo, draft, updated_at, head, createdAt, url, session}], None) for every open pull
     of `slug`, or (None, why). head_repo is head.repo.full_name, None when GitHub gives no head repo (a deleted fork).
     head, createdAt and url are each left out when GitHub gave none. session is the last session id the pull's body
     names, or None when the body names none; the body is not kept.
 
-    Reads GitHub's pulls list a page at a time (a manual page loop: the list is complete or the read is unknown, never a
-    partial list). A full page is followed by one more, so N open pulls cost N // 100 + 1 calls, at most REST_PAGE_CAP.
+    Reads GitHub's pulls list through rest_rows, so N open pulls cost N // 100 + 1 calls, at most REST_PAGE_CAP.
     """
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    token = github_token()
     if not slug:
         return None, "unknown (the repo's GitHub name could not be read)"
     if not token:
         return None, "unknown (no GH_TOKEN or GITHUB_TOKEN to read the open pulls)"
+    found, why = rest_rows("https://api.github.com/repos/%s/pulls?state=open" % urllib.parse.quote(slug, safe="/"),
+                           token, "open pulls", pull_shape_why)
+    if why:
+        return None, why
     rows = []
-    for page in range(1, REST_PAGE_CAP + 1):
-        url = "https://api.github.com/repos/%s/pulls?state=open&per_page=%d&page=%d" % (
-            urllib.parse.quote(slug, safe="/"), REST_PAGE_SIZE, page)
-        try:
-            body, headers = rest_get(url, token)
-        except urllib.error.HTTPError as err:
-            if err.code in (403, 429):
-                return None, "unknown (GitHub refused the read, HTTP %d: rate limit or no access)" % err.code
-            return None, "unknown (the open pulls read failed: HTTP %d)" % err.code
-        except ValueError:
-            return None, "unknown (the open pulls reply was not JSON)"
-        except (OSError, http.client.HTTPException) as err:
-            return None, "unknown (the open pulls read failed: %s)" % (err or type(err).__name__,)
-        if not isinstance(body, list):
-            return None, "unknown (the open pulls reply was not a list)"
-        for row in body:
-            bad = pull_shape_why(row)
-            if bad:
-                return None, "unknown (open pulls read: %s)" % bad
-            head_repo = row["head"].get("repo")
-            full_name = head_repo.get("full_name") if isinstance(head_repo, dict) else None
-            rows.append({"number": row["number"], "title": row.get("title") if isinstance(row.get("title"), str) else "",
-                         "branch": row["head"]["ref"], "head_repo": full_name if isinstance(full_name, str) else None,
-                         "draft": row["draft"], "updated_at": zoned_time(row["updated_at"])})
-            sessions = SESSION_ID.findall(row["body"]) if isinstance(row.get("body"), str) else []
-            added = (("head", row["head"].get("sha")), ("createdAt", row.get("created_at")),
-                     ("url", row.get("html_url")))
-            rows[-1].update((key, value) for key, value in added if isinstance(value, str))
-            rows[-1]["session"] = sessions[-1] if sessions else None
-        if len(body) < REST_PAGE_SIZE:
-            return rows, None
-        left = headers.get("X-RateLimit-Remaining") if headers is not None else None
-        if left is not None and str(left).strip() == "0":
-            return None, "unknown (GitHub rate limit reached before the last page of open pulls)"
-    return None, "unknown (more than %d open pulls: the read stopped at %d pages)" % (
-        REST_PAGE_CAP * REST_PAGE_SIZE, REST_PAGE_CAP)
+    for row in found:
+        head_repo = row["head"].get("repo")
+        full_name = head_repo.get("full_name") if isinstance(head_repo, dict) else None
+        rows.append({"number": row["number"], "title": row.get("title") if isinstance(row.get("title"), str) else "",
+                     "branch": row["head"]["ref"], "head_repo": full_name if isinstance(full_name, str) else None,
+                     "draft": row["draft"], "updated_at": zoned_time(row["updated_at"])})
+        sessions = SESSION_ID.findall(row["body"]) if isinstance(row.get("body"), str) else []
+        added = (("head", row["head"].get("sha")), ("createdAt", row.get("created_at")),
+                 ("url", row.get("html_url")))
+        rows[-1].update((key, value) for key, value in added if isinstance(value, str))
+        rows[-1]["session"] = sessions[-1] if sessions else None
+    return rows, None
+
+
+SETTLED_MARK = "roadmap/data/meta/settled.json"
+
+
+def merged_shape_why(row):
+    """Why a closed-pulls row is unusable to settle, or None."""
+    why = pull_shape_why(row)
+    if why:
+        return why
+    if not isinstance(row.get("base"), dict) or not isinstance(row["base"].get("ref"), str):
+        return "#%d has no base.ref" % row["number"]
+    if row.get("merged_at") is not None and zoned_time(row["merged_at"]) is None:
+        return "#%d has no usable merged_at" % row["number"]
+    return None
+
+
+def close_step(step, number, check):
+    """Files a proved `done` on `step`: done, with the proof that done_without_check reads. A feel step with no valid
+    device trial waits for it instead."""
+    if is_feel(step) and device_check(step) != "valid":
+        step["status"] = "blocked"
+        step["wait"] = {"who": "trial", "text": "device trial, after: %s" % check, "pr": number}
+        return
+    step["status"] = "done"
+    step.pop("wait", None)
+    proof = "Done check green on main: #%d" % number
+    note = step.get("note")
+    step["note"] = "%s %s" % (note, proof) if isinstance(note, str) and note else proof
+
+
+def parts_done(steps, step):
+    """True when `step` has no `parts` list, or each part it names is `done`."""
+    parts = step.get("parts")
+    if not isinstance(parts, list):
+        return True
+    return all(isinstance(p, str) and (steps.get(p) or {}).get("status") == "done" for p in parts)
+
+
+def file_line(steps, step, line, number):
+    """Files one `done` or `left` line of pull `number` on `step`. False when a `done` is refused because another pull's
+    wait holds the step and the line does not cover it. A `done` on a step with a part not done changes nothing."""
+    if line["kind"] == "left":
+        step["status"] = "blocked"
+        step["wait"] = {"who": line["who"], "text": line["text"], "pr": number}
+        return True
+    held = step.get("wait")
+    if held:
+        by = held.get("pr") if isinstance(held, dict) else None
+        if by is None or by not in (number, line["covers"]):
+            return False
+    if parts_done(steps, step):
+        close_step(step, number, line["text"])
+    return True
+
+
+def took(step):
+    """The pull numbers `step` records as taken."""
+    return step["settled"] if isinstance(step.get("settled"), list) else []
+
+
+def close_parents(steps, dirty, filed):
+    """Closes each step whose `parts` are all done and that holds no wait, citing the newest pull a part took. A pull it
+    already took closes it no second time, unless a part is in `filed`, the ids this run filed a line on. (ids changed,
+    True when an uncommitted step was skipped)."""
+    changed, skipped, again = set(), False, True
+    while again:
+        again = False
+        for sid, step in steps.items():
+            parts = step.get("parts")
+            if not isinstance(parts, list) or not parts or step.get("wait") or step.get("status") in ("done", "folded"):
+                continue
+            if not parts_done(steps, step):
+                continue
+            number = max((n for p in parts for n in took(steps[p])), default=None)
+            fresh = any(p in filed or p in changed for p in parts)
+            if number is None or (number in took(step) and not fresh):
+                continue
+            if sid in dirty:
+                skipped = True
+                continue
+            if number not in took(step):
+                step["settled"] = took(step) + [number]
+            close_step(step, number, "each part is done")
+            changed.add(sid)
+            again = True
+    return changed, skipped
+
+
+def write_json(path, value, ascii_only=False):
+    path.write_text(json.dumps(value, indent=2, ensure_ascii=ascii_only) + "\n", encoding="utf-8", newline="\n")
+
+
+def settle(repo, slug, main_branch="main"):
+    """Files the `Step:` lines of the pulls merged into `main_branch` since the mark on the step files of the record
+    checkout `repo`, oldest merge first. {"why": None or "unknown (...)", "noLine": [pull number]}. `noLine` lists each
+    pull that names a step with no valid line, has a malformed `Step:` line or a line naming no step, or has a `done`
+    another pull's wait refused. A body's `done` lines are not filed when it holds a malformed line, and a `done` is
+    not filed on a step the same body has a `left` line for.
+
+    The mark, SETTLED_MARK {"since": ISO}, is the newest `updated_at` GitHub gave, so no local clock is compared. It
+    stays when a read fails or an uncommitted step is skipped. It commits nothing. Cost: one git status, one git
+    ls-files, and one GitHub read for each REST_PAGE_SIZE pulls updated since the mark; no process per step."""
+    repo = pathlib.Path(repo)
+
+    def unknown(why):
+        return {"why": why, "noLine": []}
+
+    dirty = ruled_store.uncommitted_steps(str(repo))
+    if dirty is None:
+        return unknown("unknown (git status could not run)")
+    try:
+        data = load(Tree(repo))
+    except (ValueError, SystemExit) as err:
+        return unknown("unknown (the step files could not be read: %s)" % err)
+    steps = {k: d for k, d in data["steps"].items() if isinstance(d, dict)}
+    mark = data["meta"].get("settled")
+    since = zoned_time(mark.get("since")) if isinstance(mark, dict) else None
+    if since is None:
+        return unknown("unknown (%s holds no usable since)" % SETTLED_MARK)
+    token = github_token()
+    if not slug or not token:
+        return unknown("unknown (no repo name, GH_TOKEN or GITHUB_TOKEN to read the merged pulls)")
+    url = "https://api.github.com/repos/%s/pulls?state=closed&base=%s&sort=updated&direction=desc" % (
+        urllib.parse.quote(slug, safe="/"), urllib.parse.quote(main_branch, safe=""))
+    rows, why = rest_rows(url, token, "closed pulls", merged_shape_why,
+                          last=lambda row: zoned_time(row["updated_at"]) < since)
+    if why:
+        return unknown(why)
+    import step_line  # here, so a plain build does not load the PR body reader
+
+    fresh = [r for r in rows if zoned_time(r["updated_at"]) >= since]
+    merged = {r["number"]: r for r in fresh if r.get("merged_at") and r["base"]["ref"] == main_branch}
+    changed, no_line, skipped = set(), set(), False
+    for row in sorted(merged.values(), key=lambda r: (zoned_time(r["merged_at"]), r["number"])):
+        number, title = row["number"], row.get("title") if isinstance(row.get("title"), str) else ""
+        lines, bad = step_line.parse(row.get("body") if isinstance(row.get("body"), str) else "")
+        if bad:
+            no_line.add(number)
+        if not lines:
+            pull = {"branch": row["head"]["ref"], "title": title}
+            if any(pull["branch"] in lane_head_refs(k) or names_step(pull, k) for k in steps):
+                no_line.add(number)
+            continue
+        before = {sid for sid, step in steps.items() if number in took(step)}
+        left = {line["id"] for line in lines if line["kind"] == "left"}
+        # parents last, so one body's line on a part is filed before its line on the parent
+        for line in sorted(lines, key=lambda x: bool((steps.get(x["id"]) or {}).get("parts"))):
+            sid = line["id"]
+            if line["kind"] == "none" or sid in before or (line["kind"] == "done" and (bad or sid in left)):
+                continue
+            if sid in dirty:
+                skipped = True
+            elif sid not in steps:
+                no_line.add(number)
+            else:
+                step = steps[sid]
+                if not file_line(steps, step, line, number):
+                    no_line.add(number)
+                if number not in took(step):
+                    step["settled"] = took(step) + [number]
+                changed.add(sid)
+    parents, parent_skipped = close_parents(steps, dirty, changed)
+    now = local_time.central_iso(local_time.clock())
+    for sid in sorted(changed | parents):
+        path = repo / ruled_store.step_path(sid)
+        steps[sid]["updatedAt"] = now
+        write_json(path, steps[sid], ruled_store.step_is_ascii(repo, sid))
+    newest = max((r["updated_at"] for r in fresh), key=zoned_time, default=None)
+    if not (skipped or parent_skipped) and newest and zoned_time(newest) > since:
+        write_json(repo / SETTLED_MARK, dict(mark, since=newest))
+    return {"why": None, "noLine": sorted(no_line)}
 
 
 LIVE_FILE_SOURCE = "live-file"
@@ -2130,11 +2333,18 @@ def phase_unusable(step):
     return not isinstance(phase, str) or not phase or phase != phase.strip().lower()
 
 
+def session_wait(step):
+    """True when the step is blocked and a session holds what is left (`wait.who`), so a session can start it."""
+    held = step.get("wait")
+    return step.get("status") == "blocked" and isinstance(held, dict) and held.get("who") == "session"
+
+
 def ready_steps(steps, work, marks=None, marks_why=None):
     """The page's ready block: {"why", "steps": [next_act entry] | None, "unknown": [step id]}. A step is listed when
-    its status is todo or ready, its phase is now, no live lane holds it (an ended lane does not), no open pull names
+    its status is todo or ready, or it is blocked on a session (session_wait), its phase is now, no live lane holds it (an ended lane does not), no open pull names
     it (pulled_steps), it has no valid `paused` field, no open waiting-page item homed to it lacks a lane (an
-    unanswered item), and it has not landed on main (`marks`; the landed upkeep rows name it). A todo step with an
+    unanswered item), and it has not landed on main (`marks`; the landed upkeep rows name it; a session_wait step
+    stays listed, since what landed is not all of it). A todo step with an
     unusable phase is not listed; its id goes in `unknown`. `steps` is None only when `why` says a read is unknown,
     never []: the live read, or main (`marks_why`, landed_marks' why), since then no step can be shown landed."""
     _, why = stalled_items(work)  # live_why, then itemsWhy, then an open row with no lane key
@@ -2147,7 +2357,9 @@ def ready_steps(steps, work, marks=None, marks_why=None):
     read = live_read(work)
     out, unknown = [], []
     for k, d in open_steps(steps):
-        if (d.get("status") not in TODO_STATUS or k in (marks or {}) or k in pulled or lane_live(work, k)
+        rest = session_wait(d)
+        if (not (rest or d.get("status") in TODO_STATUS) or (k in (marks or {}) and not rest) or k in pulled
+                or lane_live(work, k)
                 or pause_why(d) is None or k in unanswered):
             continue
         if phase_unusable(d):
@@ -2158,9 +2370,10 @@ def ready_steps(steps, work, marks=None, marks_why=None):
 
 
 def pulled_steps(steps, work):
-    """The todo steps an open pull names (todo_pairs): the pair line names them, so the ready list holds them back.
-    The caller has checked live_why(work), which covers the pulls read."""
-    return {k for k, _ in todo_pairs(steps, work) or []}
+    """The steps the ready list holds back for an open pull: the todo steps one names (todo_pairs, which the pair line
+    prints) and the session_wait steps one names. The caller has checked live_why(work), which covers the pulls read."""
+    return ({k for k, _ in todo_pairs(steps, work) or []}
+            | {k for k, d in steps.items() if session_wait(d) and any(names_step(p, k) for p in work["pulls"])})
 
 
 def over_limit(block):

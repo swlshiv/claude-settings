@@ -1,0 +1,1 @@
+- export-all-drops-page-verdicts: `export_page.py --all` drops the waiting page's `same` verdict lines, and its held lines, when `commit_copies` raises an error other than `Stop`. Those lines print only after the commit, and `commit_copies` catches only `Stop` (branch lane/status-file-build). Seen: 2026-12-30 x1

@@ -1,0 +1,1 @@
+- compile-queue-read-no-slot: A round 1 reviewer saw `compile-queue` fail to read `claude-settings-live-a361f7a0ca39/hooks/limits.json`, so some runs had no slot. Not reproduced. The no-slot exit of `bin/compile-queue` is 1, per the header of `hooks/compile_queue.py`. Seen: 2026-12-30 x1

@@ -14,6 +14,16 @@ Owner, 2026-12-05, 21:47 CST, waiting-page item 991 ("none of these"), on whethe
 
 Owner, 2026-12-16, 21:47 CST, on whether to remove the unredacted group plans (an employer name and link, client names, billing figures) from the branches that still hold them, after a redacted copy reached the record branch: he picked "b: leave them" and wrote "this is fine dismiss it".
 
+Owner, 2026-12-27, 15:31 CST, waiting-page item 313 c (banchi), relayed by a banchi session: "Claude settings I believe has my stance on public facing items, I want you to point all your privacy doctrine to the same levle don't be more witholding of public data than I ask."
+
+Owner, 2026-12-30, 17:43 CST, relayed by the banchi lead: "Spawn a session under you to address both in your repo and probs claude-settings the point of self interjecting privacy concerns into public repos where I asked for none"
+
+Owner, 2026-12-30, 19:10 CST, on the waiting page. Item 1476, on a rule against unasked privacy work: "Rule only and/or a judge that we already have can probably find this". Item 1477, on the public-repo warning: option a, "Shrink it".
+
+Owner, 2026-12-30, 20:21 CST, item 1476, option c (ruling `own-unasked-privacy-rule-and-judges`): the rule line, and one sentence in the check that the reply, question and brief judges share. His ask with it: "use a shared helper".
+
+- A session never raises, proposes or adds privacy work the owner did not ask for, in a public repo or on his Mac. Keeping secrets out, and the warning before a home address, email address or phone number goes public, still apply.
+- The public and unknown caution levels warn before a home address, an email address or a phone number lands in the repo, and before no other personal data.
 - Private means secrets: tokens, keys, passwords and certificates. They stay out of every repo.
 - These are fine in any repo, a public one too: names, private repo names, local folder paths, machine user names, work tool names, work item names, and lessons or examples from a private repo.
 - A session never calls one of these private, and never holds work back for it.
@@ -25,7 +35,7 @@ The stance has one home, the `privacy-stance` line in `lint/layout.json`. Sessio
 
 ## The check
 
-It looks for a statement that calls one of the fine things private, or holds work back for it. The one home of the rule is `hooks/privacy_stance.py`. Each finding carries this record's slug.
+It looks for a statement that calls one of the fine things private, or holds work back for it, and for privacy work that nobody asked for. The one home of the rule is `hooks/privacy_stance.py`. Each finding carries this record's slug.
 
 | Where | What happens | Cost |
 |---|---|---|
@@ -42,6 +52,7 @@ Measured with the real models on Dec 24, 2026: main's code let the incident's se
 Known limits:
 
 - The note on a reply comes after the owner has read the reply.
+- A brief or a script reaches the check only when its words match the prefilter (`limits`), so "this is a privacy gap" with no flat claim and no hold word beside it is not judged, nor is "mask the user name in the local log", which has no privacy word.
 - A claim with no privacy word is not judged, such as "I left the repo names out".
 - A message to another session, a session start brief, a pull request text and a saved workflow started by name are not judged.
 - One model answer can be wrong. All four misses above were in a brief or a script, none in a reply.
@@ -61,7 +72,7 @@ Decision `child-list` (owner, 2026-11-25 14:27 CST): private repo names and ids 
 
 ## Amends
 
-Decision `repo-kind-and-caution`: each caution level in `lint/layout.json` prints the stance line. The public and unknown levels also say to warn the owner before a client's personal data or an email address lands in the repo.
+Decision `repo-kind-and-caution`: each caution level in `lint/layout.json` prints the stance line. The public and unknown levels also say to warn the owner before a home address, an email address or a phone number lands in the repo.
 
 ## Does not cover
 

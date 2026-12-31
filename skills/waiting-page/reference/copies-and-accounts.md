@@ -72,7 +72,7 @@ in the page's `designData` block, not in the database.
 The scan reads shapes: tokens, keys, cookie and auth headers, named cookies set with `=`, bare bearer or basic credentials,
 passwords, URL query secrets and credentials in a URL. It reads secret, token, key or cookie names in any case form set to a random-looking value
 (`API_SECRET=...`, `apiKey: ...`). It also reads email addresses,
-phone numbers and postal addresses (street, PO box, "City, ST ZIP"). A personal fact in plain words, such as an employer or a city name alone, passes. Do not write one in an item.
+phone numbers and postal addresses (street, PO box, "City, ST ZIP"). A personal fact in plain words, such as an employer or a city name alone, passes.
 A password word with a placeholder, a mask or a plain word as its value, and only blanks or plain prose after it on
 its line, passes. Prose is a function word, then letter words. After a `,` `;` or and/or/but/is/are, a later word on the
 line that is no function word refuses. The `,` `;` or `.` that ends the value does not count. So `none, then swordfish`

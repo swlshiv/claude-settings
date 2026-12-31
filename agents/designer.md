@@ -64,7 +64,7 @@ For each screen the brief names, write two files in the design folder:
   `data-theme` on the root, and `prefers-color-scheme` sets the default. Give each state a deep
   link in the URL hash (`#s=empty`, `#s=error`, `t=dark`), so a reviewer opens one state with one
   URL. Use the repo's real tokens (except as a blind designer) and the real data shapes. Never put a token, password, cookie or
-  personal datum in a mockup.
+  other secret in a mockup.
 - `<screen>-notes.md`, or `<screen>-<kind>-<n>-notes.md` in such a run: one numbered item per design choice. Each item says what it is, the gain, the
   loss, and your pick. Mark an item that changes the spec or a ruling `Owner grant: yes`. Show every
   option first, and let the owner cull. Give each option a control in the mockup that hides it, so

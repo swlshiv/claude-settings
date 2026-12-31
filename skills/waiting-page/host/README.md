@@ -3,7 +3,7 @@
 A Cloudflare Worker that takes an answer from the owner's phone and writes it as one mail file on the `mail` branch of
 the mailbox repo. Design: decision `page-moves-off-claude-artifacts` (slice 1).
 
-Only the program of commit cfa6f660 is deployed, as the test page, with the three `READ_` secrets set (decision `page-moves-off-claude-artifacts`, "The live test"; 11:23 CST Dec 25, 2026). Main may hold newer code. Each later deploy needs the owner's grant.
+The live program is Worker version f9dedf1e-2100-4b07-8de2-22c2cceb580e, deployed 15:04 CST Dec 30, 2026, with the files of commit 144fc8dd3b. Earlier deploys: commit 5c46078c (16:12 CST Dec 27, 2026) and commit cfa6f660 (11:23 CST Dec 25, 2026, the test page; decision `page-moves-off-claude-artifacts`, "The live test"). The three `READ_` secrets are set. Main may hold newer code. Each later deploy needs the owner's grant.
 
 ## Files
 
@@ -13,13 +13,14 @@ Only the program of commit cfa6f660 is deployed, as the test page, with the thre
 - `POST /undo` (undo rules below).
 - `GET /chat`, `GET /threads` and `POST /chat/send`: the chat view (chat view rules below). `chat.html` is its page.
 - `GET /state?addr=`, `GET /status?addr=` and `GET /mail?addr=&id=` (read rules below).
+- `GET /live?addr=[&list=&after=]`: the Status tab's live lists (live rules below).
 - `GET /design?addr=&item=&design=&commit=` and `GET /frame` (design rules below).
 - `GET /repos` (repo rules below).
 - `wrangler.toml`: name, entry, compatibility date and the non-secret vars.
 
 ## Page rules
 
-- `GET /` reads `skills/waiting-page/page.html` of `swlshiv/claude-settings` at branch `stable` from `raw.githubusercontent.com`, with no token and no api.github.com call. So a page edit needs no deploy, and the page needs no App config. The route takes no key, so this keeps a stranger's loads off the App installation's API quota. GitHub limits downloads with no token and Workers share addresses, so a page load can get a 502 from others' traffic; unmeasured. Cost: one Worker request and one subrequest per load. Cite: core.mjs `PAGE_URL` and `servePage`.
+- `GET /` reads `skills/waiting-page/page.html` of `swlshiv/claude-settings` at branch `stable` from `raw.githubusercontent.com`, with no token and no api.github.com call. So a page edit needs no deploy, and the page needs no App config. The route takes no key, so this keeps a stranger's loads off the App installation's API quota. GitHub limits downloads with no token and Workers share addresses, so a page load can get a 502 from others' traffic; unmeasured. Cost: one Worker request and one subrequest per load. Measured 2026-12-30 CST on the live host: a `page.html` reply of 653,806 bytes took 8.9 to 16.2 ms of CPU, some over the free plan's 10 ms, none refused (Cloudflare `workersInvocationsAdaptive`). Cite: core.mjs `PAGE_URL` and `servePage`.
 - The page can lag `stable`. The raw host sends `cache-control: max-age=300`, and the Worker's cache holds the reply by that header (`cf.cacheEverything`). The raw host has its own cache first, so the two can add up to about 10 minutes. Not measured on a deployed Worker. Cite: core.mjs `servePage`, the `cf` option of its fetch; no test covers it.
 - It takes no key, and the HTML holds none.
 - `?addr=` picks the address, else the first of `ALLOWED_ADDRS`. One not allowed (repo rules below) gets 400 before any read. A 404, 429, 5xx or other non-200, a thrown read, an empty body or a file with no script that runs gets a plain 502.
@@ -33,7 +34,7 @@ Only the program of commit cfa6f660 is deployed, as the test page, with the thre
 | `style-src https://fonts.googleapis.com` | the font stylesheet |
 | `font-src https://fonts.gstatic.com` | the font files |
 | `img-src data:` | the repo's icon |
-| `connect-src 'self'` | `/state`, `/status`, `/mail`, `/send`, `/undo` |
+| `connect-src 'self'` | `/state`, `/status`, `/live`, `/mail`, `/send`, `/undo` |
 
 - Objects, framing, `base-uri` and `form-action` are `'none'`. Cite, for the table and this line: core.mjs `servePage`; no test covers objects; core.test.mjs "GET / sends a policy that lets only nonce'd scripts run and keeps the key on this origin, with a new nonce each load".
 
@@ -101,7 +102,7 @@ Only the program of commit cfa6f660 is deployed, as the test page, with the thre
 ## Read rules
 
 - All three routes check the device key, then the address (repo rules above), before any read. Cite: core.mjs `readRoute`; core.test.mjs "GET /state with no key makes no upstream call or read" and "GET /state for an address outside ALLOWED_ADDRS makes no upstream call or read".
-- `GET /status` passes on GitHub's body of the repo's `waiting/status.json` as a stream the Worker never reads: the roadmap data, and under `build` what the Status tab draws, with no thread list or session rows (`skills/roadmap/build.py` `status_build`). The page asks when the Status tab first opens, once, and again at the next opening after a failed read (`skills/waiting-page/page.html` `readStatus`). Its headers are `content-type: application/json`, `cache-control: no-store`, `x-content-type-options: nosniff`, and GitHub's `content-encoding` when GitHub sends one. It copies no other header of GitHub's. Reading the file in the Worker costs more than the CPU limit (decision `page-moves-off-claude-artifacts`). Do not set `encodeBody: "manual"` on this reply: in local `workerd` 2026-12-17 it sent unpacked bytes labelled `gzip`. Cite: core.mjs `readRoute`; core.test.mjs "GET /status with a good key gets 200 with the status file's bytes verbatim", "GET /status keeps GitHub's content-encoding and its bytes, and sends no ETag" and "GET /status sends no header of GitHub's but content-encoding, and names its own JSON type".
+- `GET /status` passes on GitHub's body of the repo's `waiting/status.json` as a stream the Worker never reads: the roadmap data, and under `build` what the Status tab draws, with no thread list or session rows (`skills/roadmap/build.py` `status_build`). The page asks when the Status tab first opens, once, and again at the next opening after a failed read (`skills/waiting-page/page.html` `readStatus`). Its headers are `content-type: application/json`, `cache-control: no-store`, `x-content-type-options: nosniff`, and GitHub's `content-encoding` when GitHub sends one. It copies no other header of GitHub's. Reading the file in the Worker costs more than the CPU limit (decision `page-moves-off-claude-artifacts`). Do not set `encodeBody: "manual"` on this reply: in a local `workerd` run of 2026-12-17 it sent unpacked bytes labelled `gzip`. Measured 2026-12-30 CST on the live host: the 6,274,813-byte status file was passed on in 1.65 ms of CPU (Cloudflare `workersInvocationsAdaptive`); see docs/plans/switch-this-repo-page.md, "Live test". Cite: core.mjs `readRoute`; core.test.mjs "GET /status with a good key gets 200 with the status file's bytes verbatim", "GET /status keeps GitHub's content-encoding and its bytes, and sends no ETag" and "GET /status sends no header of GitHub's but content-encoding, and names its own JSON type".
 - `GET /state` replies
   `{"v":1,"view":<waiting/view.json bytes>,"mail":[{id,text,author}],"takesSends":<boolean>}`. The view is spliced in as it stands; it is parsed only to look for the page mark. Cite: core.mjs `readStoreText` (returns the text, no parse) and `readRoute`; core.test.mjs "GET /state splices a view of CRLF and tabs byte for byte". No test covers a view that is not JSON.
 - `mail` holds every `.md` file directly under `mail/<addr>/` on the `mail` branch (never `done/`), from one GraphQL call. Cite: core.mjs `readMail` (the `.md` filter, the `errors` check and the `isTruncated` check); core.test.mjs "GET /state's mail holds only files directly under the address folder, never done/" and "GET /state returns all ten open mail files, with no cap on their count". `author` is the author of the last commit that touched that folder, since GraphQL gives a file no commit of its own (core.mjs `readMail`; core.test.mjs "GET /state's reply parses as v 1, the view as its JSON value, and mail entries of id, text and author"). No cap on the list. A GitHub limit or a failed or partial read gets 502 naming `view` or `mail`, never a short list (core.test.mjs "GET /state answers 502 that names the mail when GitHub answers <code>, with no partial list"). No test covers a truncated blob or an `errors` array in the GraphQL reply.
@@ -115,6 +116,18 @@ Only the program of commit cfa6f660 is deployed, as the test page, with the thre
 - `GET /state` finishes the mail read before it starts the view read. A capture writes the view and then takes the mail, so one that lands between the two reads leaves the answer in the reply. Cite: core.mjs `readRoute`; core.test.mjs "GET /state keeps an answer in the reply when a capture lands between its two reads".
 - A public store repo needs no App install: an installation token read a public repo its App is not installed on (200, contents API and GraphQL, probe at 14:33 CST Dec 22, 2026). A private store repo without the install is not tested.
 - Cloudflare's docs accept `cache: "no-store"` from compatibility date 2024-11-11 (flag `cache_option_enabled`), and wrangler.toml sets 2026-12-01. Not checked on the live Worker.
+
+## Live rules
+
+`GET /live?addr=<addr>[&list=pulls|landed|leases&after=<cursor>]` reads what the Status tab lays over the status file.
+
+- The device key, then the address, are checked before any read, as on the other read routes. `after` with no `list`, another `list`, or a cursor that is no base64 text gets 400 with no GitHub call. Cite: core.mjs `readRoute` and `liveRoute`; core.test.mjs "GET /live with an unknown list gets 400 and makes no GitHub call".
+- One GraphQL query with the read App's token, for the address's store repo: `pulls` (open), `landed` (the 100 merged pulls updated last, with `defaultBranchRef`), `leases` (refs under `refs/heads/lease/` with their commit message) and `stepsTree` (the tree of `roadmap/data/steps` on `roadmap`). `list` and `after` move that one list's cursor. Cite: core.mjs `LIVE_QUERY`.
+- GitHub's body goes on unread, as `GET /status` sends it. The page reads its `errors` itself. Any answer but 200 gets 502. Cite: core.mjs `passOn`; core.test.mjs "GET /live answers 502 with no token in the text when GitHub's answer is not 200".
+- The page asks at each opening of the Status tab, and follows `pulls` and `leases` past one page (`skills/waiting-page/page.html` `readLive`).
+- The page also asks `/live?list=sessions`, and gets 400 until the Worker reads sessions (`page.html` `liveSessions`). The tab says "Sessions not read." meanwhile.
+- The read App needs read access to pull requests on each repo.
+- Cost of one opening: one Worker request and one GraphQL call for each page read, plus a token request while the token is cold.
 
 ## Design rules
 
@@ -158,7 +171,7 @@ The chat view shows the git mailbox as threads by address, and sends a message t
 | `STORE_REPOS` | var (wrangler.toml) | comma-joined `addr=owner/repo@branch`: the store repo and branch of an address outside the org, or one that reads another repo's store. Once the read App is set, a private repo outside the account cannot be read |
 | `APP_ID`, `INSTALLATION_ID` | var (wrangler.toml) | the GitHub App that reads and writes mail, and its install on the mailbox repo |
 | `APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key (`BEGIN PRIVATE KEY`) |
-| `READ_APP_ID`, `READ_INSTALLATION_ID` | secret | the read-only App for the view, status, design, page mark and repo list reads, and its install on the org |
+| `READ_APP_ID`, `READ_INSTALLATION_ID` | secret | the read-only App for the view, status, live, design, page mark and repo list reads, and its install on the org |
 | `READ_APP_PRIVATE_KEY` | secret | that App's PKCS#8 PEM key. With none of the three `READ_` names set, those reads use the mail App, and `GET /repos` gets 500; set in part, they get 500 |
 | `CHAT_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's reads only; unset refuses every read |
 | `CHAT_SEND_KEY_HASHES` | secret | comma-joined `label:sha256hex` for the chat view's sends only; unset refuses every send. A hash also in `CHAT_KEY_HASHES` defeats the split |

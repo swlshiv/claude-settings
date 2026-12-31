@@ -1,0 +1,1 @@
+- parent-address-always-cloud: the cloud mail text in `mail_line` of `hooks/session_start.sh` names the parent at `cloud/<session_id>` for any parent kind, since no branch of the text reads the parent's kind (origin/main, line 162). Seen: 2026-12-30 x1

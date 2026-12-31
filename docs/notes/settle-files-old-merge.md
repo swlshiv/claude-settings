@@ -1,0 +1,1 @@
+- settle-files-old-merge: `settle` in `skills/roadmap/build.py` files a pull merged before the mark when it was touched later, because it filters on `updated_at`. Probed by a review, not met. Seen: 2026-12-30 x1
