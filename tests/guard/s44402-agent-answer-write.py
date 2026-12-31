@@ -5,7 +5,7 @@ FAMILY = "agent-answer-write"
 # one (set, update, str_replace, delete) is refused, by ArtifactData or a claude-artifacts db tool, alone or in a batch. The
 # session's own writes, an agent's reads of answers, its writes to another collection and its writes to another registered
 # artifact pass. s43891 pins the session side and the agent's item write.
-# Uses from earlier sections: AGENT_ID_VALUE (29526); PQ_REPO, PQ_HOLDER, PQ_URL (25354); PW_OTHER, PW_SLUG (43891);
+# Uses from earlier sections: NOGIT (00442); AGENT_ID_VALUE (29526); PQ_REPO, PQ_HOLDER, PQ_URL (25354); PW_OTHER, PW_SLUG (43891);
 # OL_REG_REPO, DB_REG (28192); mcp_copy_guard (43811).
 AW_RULE = "agent-answer-write"
 AW_DB = "mcp__claude-artifacts__"
@@ -52,7 +52,19 @@ aw_case("an agent's db_str_replace of an answer is refused", "deny", tool=AW_DB 
 aw_case("with agent-mcp-kind off, an agent's db_delete of an answer is still refused", "deny", tool=AW_DB + "db_delete",
         slug=PW_SLUG, path="answers/a-1", guard=mcp_copy_guard("nokind"))
 
-# What stays allowed. The session's own writes (s43891 pins its ArtifactData set without the lease).
+# The page named in a link shape that is not the claude.ai one, and an artifact the repo registers nowhere (it may be
+# another repo's page).
+aw_data("an agent's answer set on the page named by an http link is refused", "deny", "set",
+        url=PQ_URL.replace("https:", "http:"))
+aw_data("an agent's answer set on an artifact the repo does not register is refused", "deny", "set",
+        url="https://claude.ai/artifact/elsewhere")
+# A write that names the collection in its path alone.
+aw_data("an agent's answer set that names the collection in its doc_id alone is refused", "deny", "set",
+        collection=None, doc_id="answers/a-1")
+
+# What stays allowed. A cwd in no checkout identifies no page. The session's own writes (s43891 pins its ArtifactData set
+# without the lease).
+aw_data("an agent's answer set from a folder in no checkout is allowed", "allow", "set", cwd=NOGIT)
 aw_data("the page writer's own delete of an answer is allowed", "allow", "delete", agent_id=None)
 aw_case("the page writer's own db_write of an answer is allowed", "allow", tool=AW_DB + "db_write", slug=PW_SLUG,
         ops=[AW_SET], agent_id=None)
