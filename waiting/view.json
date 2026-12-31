@@ -1186,6 +1186,56 @@
       "title": "Should we redo your apps' old tests now, or only when we're changing them anyway?",
       "why": "It is the small job, and your apps look the same either way."
     },
+    "pointer-shell-write": {
+      "added": "2026-12-31T00:18:00-06:00",
+      "alone": true,
+      "context": "Goal: no session changes the settings every other session is running on.\nProblem (rule): should the lock that stops the edit tool also stop a script writing the same file, given that building it needs your go?\nBased on (notes): on Dec 31 a session was refused an edit, then wrote the file with a script and undid it at once.\nBased on (notes): the fix was written in November and closed only as old, with no record that anyone rejected it.\nDeparts from: main lets script writes into that folder pass \u2014 they would be refused like normal edits.\nWaiting on: your pick; nothing stopped.\nThis is the narrow lock on one folder. A wider lock on every refused file is not proposed.\nThe fix needs rebuilding on today's guard: it was 81 new lines in 5 files.",
+      "home": "step pointer-checkout-edit",
+      "kind": "decision",
+      "n": 1491,
+      "options": [
+        {
+          "gain": "The lock holds against the easy way around it.",
+          "how": "A session rebuilds the November fix, so a script write into that folder is refused too.",
+          "id": "yes",
+          "key": "a",
+          "label": "Yes",
+          "lose": "It may sometimes refuse a harmless script, and it misses a script that builds the file name as it runs.",
+          "source": "unmeasured: checked the November change and its commit message; its false alarms were not counted"
+        },
+        {
+          "gain": "No new check to maintain.",
+          "how": "Nothing is built; the written rule stays.",
+          "id": "no",
+          "key": "b",
+          "label": "No",
+          "lose": "A session can still change the live settings by script.",
+          "source": "docs/decisions/pointer-edit.md"
+        }
+      ],
+      "rank": 9,
+      "rankAt": "2026-12-31T00:18:00-06:00",
+      "rankWhy": "It guards the folder every session runs from, but nothing has broken yet.",
+      "recommended": "a",
+      "ref": "step pointer-checkout-edit, the guard over the folder every session runs from",
+      "repo": "swlshiv/claude-settings",
+      "short": "lock script writes too",
+      "shown": [
+        {
+          "id": "yes",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Should the lock on your live settings folder also stop script writes into it?",
+      "why": "It is small, already written once, and closes a way around that has been used."
+    },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
       "alone": true,
