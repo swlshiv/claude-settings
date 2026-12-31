@@ -1,6 +1,6 @@
 # Concept: ci
 
-Built from commit 593e2d2fe80d6b8263fca4cacfdcb8fe4526420d
+Built from commit eddedcf528034b9accd86298ac722ea0135044ba
 
 CI covers the CI jobs themselves: which jobs exist and where they run, what scope they run in (draft skip, push skip, touched tests, once per batch), their time caps and hang stops, CI speed and runner cost, and the shared CI actions and templates. Merge gates, session CI waits and pin policy are on other pages. Each ruling or record that governs that work is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -66,13 +66,14 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 - record: dispatch-not-on-pr-head
 - record: run-cancel
 - record: copied-lists-fail
+- record: full-run-once
 
 ## Rulings
 
 <!-- concept-rulings:begin -->
 Built from store commit eabde478ef36b6966341998e3179b22bc0d0bd25
 
-Built from records commit 593e2d2fe80d6b8263fca4cacfdcb8fe4526420d
+Built from records commit eddedcf528034b9accd86298ac722ea0135044ba
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T11:57:48-06:00: `"note that while both can run in parallel is what immapproving im not saying to do these runs that often anywyas remember how i say tjese checks need to ofcur more effectively its aprt of our larger ci plans"` — store own-724-a-qmax-test-beside-checks, step tci-11-qmax-shards
@@ -135,4 +136,5 @@ Built from records commit 593e2d2fe80d6b8263fca4cacfdcb8fe4526420d
 - record, 2026-12-01: A manual run stays off an open PR's head, ruling text: `Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queu…` — dispatch-not-on-pr-head, no step
 - record, no date: A session's cancel of a moving CI run is refused, ruling text: `Question: who may cancel a CI run?` — run-cancel, no step
 - record, 2026-12-21: A copied list fails the check, ruling text: `Dec 12, 2026, 14:12 CST: the owner bans a retyped list.` — copied-lists-fail, no step
+- record, 2026-12-30: A full run by hand is not repeated on proven work, ruling text: `Owner, 2026-12-30 23:30 CST, typed in the banchi lead session and relayed by mail:…` — full-run-once, no step
 <!-- concept-rulings:end -->
