@@ -1,0 +1,14 @@
+{
+ "id": "code-check-knows-excel-macros",
+ "title": "The shared code check knows Excel macro file types",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "A repo with .bas, .cls, .frm or .frx files fails the shared code check, so job-cost-reporting cannot add the job.",
+ "source": "mail 08ee1236d6f9, job-cost-reporting session, 01:23 CST Dec 31; owner's pick on its page (item 18, 01:22 CST), relayed",
+ "note": "Add shared rows or not_code.extensions entries in lint/code_check_standard.json, the same for every repo. Measured by the sender at main 1aa09f62c: actions/code-check/code_check.py lines 887-889 fail a file with no language row. Waits for his go.",
+ "ask": "Relayed: ask claude-settings triage for the file-type inclusions.",
+ "updatedAt": "2026-12-31T01:25:00-06:00"
+}

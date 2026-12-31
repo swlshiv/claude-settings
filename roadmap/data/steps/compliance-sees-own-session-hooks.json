@@ -1,0 +1,14 @@
+{
+ "id": "compliance-sees-own-session-hooks",
+ "title": "The compliance check flags a repo's own session hook and copied guards",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "A hand-built SessionStart hook beside session-setup, and a hook that redoes shared guards, passed /compliance-check.",
+ "source": "mail e696625a1534, job-cost-reporting session, 01:23 CST Dec 31; owner's pick on its page (item 24, 01:22 CST), relayed",
+ "note": "Sender's asks: a probe for a tracked SessionStart command that is not session-setup and names no exception; list session-setup in arrives.md; a probe for a hook that reuses shared guard names. Its reading: find_copies.py flags only near-equal files, two probes read Markdown only. Unchecked by triage. Waits for his go.",
+ "ask": "Relayed: tell claude-settings triage about this gap. The sender says the owner called it a devastating fault.",
+ "updatedAt": "2026-12-31T01:25:00-06:00"
+}
