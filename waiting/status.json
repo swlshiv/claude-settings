@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T04:59:27+00:00",
+    "builtAt": "2026-12-31T05:01:44+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -835,7 +835,7 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "fad416f40a"
+        "read": "5be3d6ad7d"
       },
       {
         "home": "origin/main",
@@ -870,7 +870,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "fad416f40a"
+        "read": "5be3d6ad7d"
       },
       {
         "home": null,
@@ -891,7 +891,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "391496c7e4c9f7fc0248304688c5c01d91b8ceb8"
+    "stepsTree": "682204fcca9f8eaff105e36fa04db9c3f9d7bf6f"
   },
   "meta": {
     "advisor": {
@@ -20127,14 +20127,14 @@
     "mail-answer-before-stop": {
       "blockedBy": [],
       "id": "mail-answer-before-stop",
-      "note": "Waits on card 1484. PR 6160 holds the printed reminders.",
+      "note": "Card 1484: yes, 23:00 CST Dec 30. Lane session_01CTP6d3Jd4i6zuqDeidPMJj builds it after PR 6160.",
       "owner": "triage",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "lane inform-tell-back and a refuter, 2026-12-30",
-      "status": "todo",
+      "status": "doing",
       "title": "A session answers a mail request before it ends its turn (card 1484)",
-      "updatedAt": "2026-12-30T22:59:00-06:00",
+      "updatedAt": "2026-12-30T23:00:30-06:00",
       "why": "A taken mail owes nothing today; the sender of 560afb884dec was not told the outcome until asked."
     },
     "mail-check-races-read-unknown": {

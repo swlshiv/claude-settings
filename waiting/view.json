@@ -9,6 +9,16 @@
       "n": 1388,
       "note": "Send two refuters on this idea"
     },
+    "mail-answer-before-stop": {
+      "at": "2026-12-31T05:00:26.770Z",
+      "choice": "a",
+      "followup": true,
+      "item": "mail-answer-before-stop",
+      "label": "A: Yes",
+      "n": 1484,
+      "note": "let me know if there's more nuance to this than just this but yes sounds far better than no",
+      "optionId": "yes"
+    },
     "put-checks-key-on-windows-and-cloud": {
       "at": "2026-12-26T19:59:28.413Z",
       "item": "put-checks-key-on-windows-and-cloud",
@@ -1027,6 +1037,12 @@
       "context": "Goal: a session that asks another for something hears what became of it.\nProblem (rule): a session can take a request and stop without answering, and your hold on git mail work covers any check that would refuse that.\nBased on (notes): a refuter counted 486 requests taken since Dec 24, of which 56 got no later mail from the taker and 156 got only a mail that does not name the request.\nBased on (ruling): decisions/mailbox-core-waits (2026-12-16 23:45): git mail work waits until all else lands.\nDeparts from: main refuses nothing when a request goes unanswered \u2014 the taker is stopped once and told to answer it.\nWaiting on: the lane fixing this gap; you pick, then it builds.\nA reply saying \"not done yet, waiting on something\" counts as an answer.\nA mail sent as news only is not held; its reader gets a printed reminder.\nYou told the fixing session \"like neither side was held accountable it seems/feels\"; holding every mail, news included, would add about 84 replies a day, so it is not offered here, and you can ask for it.\nHow many of the 156 were real answers is not known.",
       "home": "step mail-answer-before-stop",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-31T05:00:26.770Z",
+        "choice": "a",
+        "followup": true,
+        "note": "let me know if there's more nuance to this than just this but yes sounds far better than no"
+      },
       "n": 1484,
       "options": [
         {
@@ -1053,6 +1069,8 @@
       "rankWhy": "A lane waits on it and you asked for this gap to be fixed tonight.",
       "recommended": "a",
       "ref": "decision mailbox-core-waits (git mail work waits); PR 6160 (printed tell-the-sender reminders)",
+      "replied": "2026-12-31T05:00:43Z",
+      "reply": "Recorded as yes, and the fixing lane is told. The fine print: only the session that took the request is stopped, once; mail sent as news holds nobody, so the sender's side is the choice to ask for an answer; \"not done yet\" counts; a session that dies is not caught; mail nobody takes is not covered. A yes lifts your git mail hold for this one check.",
       "repo": "swlshiv/claude-settings",
       "short": "answer requests first",
       "shown": [
@@ -1378,7 +1396,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T04:32:06.202Z",
+    "lastSend": "2026-12-31T05:00:26.770Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -1394,6 +1412,10 @@
   "receipts": {
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
+    },
+    "mail-answer-before-stop": {
+      "filed": "2026-12-31T05:00:43Z",
+      "read": "2026-12-31T05:00:43Z"
     },
     "powershell-own-gh-login": {
       "read": "2026-12-28T06:28:07Z"

@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-31T05:00:26.770Z",
+  "choice": "a",
+  "followup": true,
+  "item": "mail-answer-before-stop",
+  "label": "A: Yes",
+  "n": 1484,
+  "note": "let me know if there's more nuance to this than just this but yes sounds far better than no",
+  "optionId": "yes"
+}
