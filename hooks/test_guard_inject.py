@@ -1859,13 +1859,15 @@ def start_call(c, tool, typed):
 
 def refused_problems(c, tool, typed, dead, closest):
     """Problems with the answer to a start that names `dead`: it is refused by DEAD_RULE, names `closest`, and follows
-    one fetch of the record branch."""
+    one fetch of the record branch. The shared home's records are readable here, so no doubt passes the name."""
+    shared_records(c)
     log = os.path.join(c.folder, "procs.txt")
     hook, _, _ = guard_run(c, start_call(c, tool, typed), spawn_spy(log))
     if not denied(hook):
         return ["%s: a brief that names %r was not refused" % (tool, dead)]
     reason = hook.get("permissionDecisionReason", "")
-    found = fetches(log)
+    own = os.path.realpath(c.repo)
+    found = [p for p in fetches(log) if "-C" in p and os.path.realpath(p[p.index("-C") + 1]) == own]
     return expect(reason.startswith(DEAD_RULE + ":"), "%s: refused by another rule: %r" % (tool, reason[:200])) \
         + expect(closest in reason, "%s: the refusal does not print %r: %r" % (tool, closest, reason[:400])) \
         + expect(len(found) == 1 and "roadmap" in found[0],
@@ -1940,9 +1942,13 @@ def fill_of_a_dead_ruling_id_is_refused_with_the_closest_id():
     return problems + child_repo_ruling_problems()
 
 
-def shared_records(c):
+SHARED_STEP = "shared-only-step"
+
+
+def shared_records(c, record_branch=True):
     """Make this case's pointer checkout (fill_case's role table) the home of shared records that this repo does not
-    hold: a decision and a rule on disk and on its main, and a ruling on its record branch."""
+    hold: a decision and a rule on disk and on its main, and a ruling and a step on its record branch. With
+    `record_branch` False it is a clone with no record branch, so its steps and rulings cannot be read."""
     pointer = os.path.join(c.folder, "pointer")
     files = {"docs/decisions/shared-only-decision.md": "# Shared\n",
              "CLAUDE.md": "- Keep it.<!-- rule:shared-only-rule -->\n"}
@@ -1953,8 +1959,10 @@ def shared_records(c):
             handle.write(text)
     subprocess.run(["git", "init", "-q", pointer], check=True, capture_output=True)
     fixture.point_ref(pointer, fixture.MAIN_REF, files, c.folder)
-    fixture.point_ref(pointer, fixture.STORE_REF,
-                      fixture.ruling_files({"own-shared-only": fixture.entry("own-shared-only")}), c.folder)
+    if record_branch:
+        store = fixture.ruling_files({"own-shared-only": fixture.entry("own-shared-only")})
+        store["roadmap/data/steps/%s.json" % SHARED_STEP] = json.dumps({"title": "Shared", "status": "ready"})
+        fixture.point_ref(pointer, fixture.STORE_REF, store, c.folder)
 
 
 def child_repo_ruling_problems():
@@ -1973,6 +1981,30 @@ def child_repo_ruling_problems():
             reason = hook.get("permissionDecisionReason", "")
             problems += expect(denied(hook) and reason.startswith(DEAD_RULE + ":") and name in reason,
                                "child repo: the made-up id %s was not refused: %r" % (name, reason[:300]))
+    return problems
+
+
+@case
+def fill_of_a_step_or_ruling_the_shared_home_may_hold_passes():
+    """D6. In a child repo with steps of its own, a step only the shared home's record branch holds passes, and a step
+    neither holds is refused. An unreadable shared record passes. When no shared home is found, an unknown ruling
+    passes."""
+    problems = []
+    for where, typed, shared in (
+            ("shared step", "Step: %s\nDo the task." % SHARED_STEP, True),
+            ("unreadable shared record", "Step: %s\nDo the task." % SHARED_STEP, False),
+            ("no shared home", "Ruling: own-made-up-here\nDo the task.", None)):
+        with Case() as c:
+            fill_case(c)
+            record_origin(c)
+            if shared is not None:
+                shared_records(c, record_branch=shared)
+            hook, _, _ = guard_run(c, start_call(c, "Agent", typed))
+            problems += passed_problems(hook, where)
+    with Case() as c:
+        fill_case(c)
+        record_origin(c)
+        problems += refused_problems(c, "Agent", "Step: prune-the-fed\nDo the task.", "prune-the-fed", STEP_SLUG)
     return problems
 
 
