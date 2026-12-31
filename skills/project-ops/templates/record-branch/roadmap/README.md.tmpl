@@ -1,7 +1,8 @@
 # Roadmap
 
 `data/` holds one JSON file per document: `data/steps/<id>.json`, `data/topics/<id>.json` and
-`data/meta/<name>.json`. A step file holds the fields `title`, `status` (`todo`, `doing`, `active`, `done`),
+`data/meta/<name>.json`. Triage writes a step or a ruling with
+`~/.claude/bin/roadmap-write` (`--help` lists the verbs). An agent commits and pushes each other file. A step file holds the fields `title`, `status` (`todo`, `doing`, `active`, `done`),
 `phase`, `order`, `why`, `note`, `ask` and `updatedAt`. A `doing` or `active` step with no live lane and no open
 PR is stalled: the build exits 1 until triage sets it `todo` or `done`, or writes `paused`
 (`{"why", "decides": "owner" | "coordinator" | "triage", "at": ISO time with a zone, "by": "triage"}`; triage

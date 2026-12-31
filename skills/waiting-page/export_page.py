@@ -1563,6 +1563,12 @@ def tree_with(top, paths):
         return step("commit-tree", step("write-tree"), "-p", "HEAD", "-m", "The settled steps, for the status build")
 
 
+EXPORT_MESSAGE = "Export the page copy: %d file(s)"
+EXPORT_DELETE_MESSAGE = "DELETE: %d file(s) from the page copy, %d changed in all"
+# The subject of each commit an export makes, which `roadmap-write push-export` reads (hooks/roadmap_write.py).
+EXPORT_SUBJECT = re.compile("|".join(re.escape(text).replace("%d", r"\d+") for text in (EXPORT_MESSAGE, EXPORT_DELETE_MESSAGE)))
+
+
 def commit_copies(folders, unchecked=False, viewed=(), note=None):
     """One commit of what is uncommitted under the copy `folders` of one checkout, of the step files and the mark that
     settle_steps writes, and of no other path. It never pushes: the push stays the session's own act, which the
@@ -1632,9 +1638,9 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
             if not staged:  # the writes put back what HEAD already holds
                 return True, None
             deleted = sorted(path for path, status in staged.items() if status == "D")
-            message = ["-m", "Export the page copy: %d file(s)" % len(staged)]
+            message = ["-m", EXPORT_MESSAGE % len(staged)]
             if deleted:
-                message = ["-m", "DELETE: %d file(s) from the page copy, %d changed in all" % (len(deleted), len(staged)),
+                message = ["-m", EXPORT_DELETE_MESSAGE % (len(deleted), len(staged)),
                            "-m", "\n".join(deleted)]
             if note:
                 message += ["-m", note]

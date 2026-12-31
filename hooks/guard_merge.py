@@ -3776,11 +3776,23 @@ def _unread_folder_names(where: str) -> str:
     return ", ".join("a command substitution" if name in ("$(", "`") else name for name in names)
 
 
+# The hat holder's own main session writes by the record writer, not by hand (ruling own-record-writes-and-long-jobs-leave-triage).
+# Two keep the hand push: an agent, which is the holder's route for every record file the writer has no verb for, and a lane
+# that wears the triage hat for a while.
+RECORD_HAND_MATCH = RECORD_MATCH + " by hand from the triage session"
+RECORD_HAND_REASON = (
+    "roadmap-one-writer: the triage session does not push the record branch by hand. Write it with "
+    "`~/.claude/bin/roadmap-write` (close, add, set, note, ruling; `push-export` for an export's commits). For any other "
+    "record file, start an agent that commits and pushes it. "
+    + RECORD_DECISION_CITE
+)
+
+
 def record_reason(matched: str) -> str:
     """The refusal text for a record_writer_hit result, with its names filled in."""
     if matched.startswith(RECORD_FOLDER_MATCH):
         return RECORD_FOLDER_REASON.format(names=matched[len(RECORD_FOLDER_MATCH):])
-    return RECORD_REASON
+    return RECORD_HAND_REASON if matched == RECORD_HAND_MATCH else RECORD_REASON
 
 
 LEASE_REMOTE = "origin"  # the remote a hat lease lives on, as `lease take` names it by default (hooks/lease.py)
@@ -3819,17 +3831,35 @@ def _lease_proves(names, holder: str, root) -> bool:
         return False
 
 
+def _hat_holder(session_id: str) -> str:
+    """The id this session's leases are held under: the cloud session's own, else the hook payload's. "" when unreadable."""
+    try:
+        from override import LANE_ENV, remote_session_id
+        return (remote_session_id() if os.environ.get(LANE_ENV) else session_id) or ""
+    except Exception:
+        return ""
+
+
+def _hat_wearer_is_lane(cwd: str, root, session_id: str) -> bool:
+    """True when the holder of the triage hat is a lane that wears it: the session's own checkout is on a `lane/` branch, or the session
+    holds a live step lease on the push's origin. A failed read is False. Cost: one `rev-parse` and one `symbolic-ref`, then for a
+    session on no lane branch one listing of the step leases and the reads of _lease_proves."""
+    if (_lane_branch_of(_checkout_top(cwd)) or "").startswith("lane/"):
+        return True
+    try:
+        import lease
+        names = tuple(lease.listed(root, LEASE_REMOTE, "step-"))
+    except Exception:
+        return False
+    return _lease_proves(names, _hat_holder(session_id), root)
+
+
 def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None) -> bool:
     """True when a live lease/<role> on the checkout's origin is held by this session (_lease_proves), for the triage role only: the lease is the only proof
     of a role (ruling 992a), so the transcript is not read (it stays a parameter for the callers). The holder is the cloud session's own id, session_<x> for
     the cloud id cse_<x> (hooks/override.py remote_session_id), else the hook payload's `session_id`, a local session's.
     Fails closed: no id, no checkout or any read error is False. Cost: one lease read, at most 4 git starts."""
-    try:
-        from override import LANE_ENV, remote_session_id
-        holder = remote_session_id() if os.environ.get(LANE_ENV) else session_id
-    except Exception:
-        return False
-    return role == RECORD_WRITER_TIER and _lease_proves(role, holder, root)  # glossary-ok: RECORD_WRITER_TIER is the existing name
+    return role == RECORD_WRITER_TIER and _lease_proves(role, _hat_holder(session_id), root)  # glossary-ok: RECORD_WRITER_TIER is the existing name
 
 
 def _open_substitutions(text: str) -> int:
@@ -3947,7 +3977,7 @@ def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tag
     return _lane_branch_of(root) in lane_head_refs(slugs.pop())
 
 
-def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of, read_verb, session_id: str = "") -> str:
+def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of, read_verb, session_id: str = "", agent_id=None) -> str:
     """Return the reason text when a segment pushes to the checkout's record branch, or to the default
     name `roadmap`, and the session neither holds the triage lease nor pushes a lane's own handoff from that lane's branch, else ''.
     The text is `RECORD_MATCH`, or `RECORD_FOLDER_MATCH` plus the unread variable names when
@@ -3955,7 +3985,8 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
     `record_branch_of(root)` reads the checkout's branch (lint/layout.py); a read error means the default.
     `read_verb(subcommand, args)` is guard.py's own test for a dry run, which moves nothing. The proof is
     read only after a push reaches the branch. `session_id` is the hook payload's id, which a local session's
-    triage lease is read for. Triage is allowed with no diff read. Any other session is allowed only for its own lane's handoff
+    triage lease is read for. Triage is allowed with no diff read, by its agents (`agent_id` set) and by a lane that wears the hat
+    (`_hat_wearer_is_lane`); its own main session is refused with RECORD_HAND_MATCH. Any other session is allowed only for its own lane's handoff
     file (`_lane_handoff_holds`), which reads the pushed range's paths and the checkout's branch in three git processes."""
     for segment in split_segments(stripped):
         for args, where, overrides in _push_calls(segment, stripped, cwd):
@@ -3975,7 +4006,9 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             from override import remote_session_id
             proof_root = root if root and os.path.isdir(root) else (_checkout_top(cwd) if remote_session_id() else root)
             if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
-                continue
+                if agent_id or _hat_wearer_is_lane(cwd, proof_root, session_id):
+                    continue
+                return RECORD_HAND_MATCH
             unread = _unread_folder_names(where)
             if unread and DEFAULT_RECORD_BRANCH in destinations:
                 return RECORD_FOLDER_MATCH + unread
