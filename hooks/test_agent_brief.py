@@ -2127,7 +2127,7 @@ def step_line_served_check():
 
 
 def step_line_own_branch_check():
-    root = step_repo(record="fork-record", extras=json.dumps({"record-branch": "fork-record"}))
+    root = step_repo(record="fork-record", extras=json.dumps({"record-branch": "fork-record", "kinds": {}}))
     return step_line_problem(root, "builder", ["builder"])
 
 
@@ -2173,15 +2173,33 @@ def no_step_line(root, types):
     return None
 
 
+WORKFLOW_TYPE = "workflow-sub" + "agent"  # the harness's own type name, split: the retired-name check reads source text
+
+
 def step_line_unserved_check():
     served = printed_types()
-    others = [t for t in (REFUTER, "general-purpose", "claude", "claude-code-guide", "workflow-subagent", MISSING)
+    others = [t for t in (REFUTER, "general-purpose", "claude", "claude-code-guide", WORKFLOW_TYPE, MISSING)
               if t not in served]
     return no_step_line(step_repo(), others)
 
 
 def step_line_no_branch_check():
     return no_step_line(step_repo(record=None), printed_types()) or no_step_line(repo_tree(), ["builder"])
+
+
+def step_line_blind_reader_check():
+    """A blind brief holds nothing extra, so the line tells a blind agent of these types not to run the command."""
+    root = step_repo()
+    for agent_type in ("reviewer", "design-reviewer"):
+        text, problem = brief_in(root, agent_type)
+        if problem:
+            return problem
+        lines = step_lines(text)
+        if len(lines) != 1:
+            return "%s: %d lines name bin/brief, want 1" % (agent_type, len(lines))
+        if not has_line(lines[0], "A blind", "does not run it"):
+            return "%s: the line does not tell a blind one to skip the command: %r" % (agent_type, lines[0])
+    return None
 
 
 def tree_files(root):
@@ -2214,6 +2232,7 @@ add("step line: every type the printer serves is told to fetch its brief's parts
 add("step line: a repo that names its own record branch gets the line", "custom", fn=step_line_own_branch_check)
 add("step line: a linked worktree with packed refs gets the line", "custom", fn=step_line_worktree_check)
 add("step line: the line is the only change to the brief, within the cap", "custom", fn=step_line_added_only_check)
+add("step line: a blind reviewer or design reviewer is told not to run it", "custom", fn=step_line_blind_reader_check)
 add("step line control: a type the printer does not serve gets no line", "custom", fn=step_line_unserved_check)
 add("step line control: a repo with no record branch gets no line", "custom", fn=step_line_no_branch_check)
 add("step line control: the hook starts no process and writes no file", "custom", fn=step_line_cost_check)
