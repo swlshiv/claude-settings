@@ -325,6 +325,8 @@ class LaneStartHelper(unittest.TestCase):
         self.assertIn(switch, lines[2], "the prompt's third line does not tell the lane to switch to its lane branch first")
         self.assertIn("EnterWorktree", lines[2], "the prompt's third line does not have the lane call EnterWorktree first")
         self.assertLess(lines[2].index("EnterWorktree"), lines[2].index(switch), "the prompt's third line runs the switch before EnterWorktree")
+        self.assertRegex(lines[2], r"(?i)\bassigned\b[^.]*\bbranch\b|\bbranch\b[^.]*\bassigned\b",
+                         "the switch line does not say that it wins over the branch the session was assigned")
         lease = LEASE_TAKE_TEXT % (step_lease_name(SLUG), TOPIC)
         self.assertGreater(len(lines), 3, "the prompt ends at the switch line: it has no lease line")
         self.assertIn(lease, lines[3], "the prompt's fourth line does not tell the lane to run %r" % lease)

@@ -441,6 +441,9 @@ def lane_prompt(body=LANE_BODY):
                       shared_names.lane_mail_line()] + ([body] if body else []))
 
 
+# The first lines of a cloud start that is no lane: the guard lets one through with no brief line.
+NOT_A_LANE = "Not a lane: a side session.\nPush to: none\n"
+
 DESKTOP_SEND = "mcp__ccd_session_mgmt__send_message"
 
 
@@ -490,6 +493,40 @@ def lane_start_and_lane_brief_get_the_block_and_need_no_line():
                                and "mailbox" not in words,
                                "%s: the words searched are not the body's: %r" % (tool, words))
             problems += expect(refusal(payload) is None, "%s: still refused with no Prior work line" % tool)
+    return problems
+
+
+def merge_own_line():
+    """The lane brief template's line that says a lane merges its own pull request."""
+    path = os.path.join(HERE, os.pardir, "skills", "project-ops", "templates", "brief.md")
+    with open(path, encoding="utf-8") as handle:
+        found = [line for line in handle.read().splitlines() if line.startswith("A coordinator-started lane merges its own PR")]
+    assert len(found) == 1, "the template holds %d merges-its-own-PR lines" % len(found)
+    return found[0]
+
+
+@case
+def lane_start_gets_the_lanes_lines_once_each():
+    """D. A cloud start with a brief line gets the switch, lease, mail and merges-its-own-PR lines once each, built from the
+    slug alone: typed by hand, on a repo this checkout cannot read the step of, or printed by bin/lane-start."""
+    import shared_names
+    slug, topic = "zebra-slug", "quokka-topic"
+    lines = (("switch", shared_names.lane_switch_line(slug)),
+             ("lease", shared_names.lane_lease_line(shared_names.step_lease_name(slug), topic)),
+             ("mail", shared_names.lane_mail_line()), ("merge", merge_own_line()))
+    typed = "Grant: none\n%s\n%s" % (shared_names.lane_brief_line(slug, topic), LANE_BODY)
+    problems = []
+    for where, text, repo in (("typed by hand", typed, LANE_REPO), ("another repo", typed, "octo/other"),
+                              ("printed by lane-start", lane_prompt(), LANE_REPO)):
+        with Case() as c:
+            c.stub(RUN_OUT)
+            payload = lane_call(c, shared_names.CREATE_SESSION_TOOL, text, repo)
+            sent = (c.inject(payload) or payload["tool_input"])["prompt"]
+            problems += expect(sent.startswith("Grant: none\n"), "%s: the typed Grant line is not first" % where)
+            problems += expect(LANE_BODY in sent, "%s: the typed body was dropped" % where)
+            for name, line in lines:
+                problems += expect(sent.count(line) == 1,
+                                   "%s: the %s line appears %d times, want 1" % (where, name, sent.count(line)))
     return problems
 
 
@@ -1500,7 +1537,7 @@ def fill_step_adds_the_step_to_a_cloud_session_prompt():
     and it rewrites only a call those rules allow."""
     import shared_names
     problems = []
-    for where, typed in (("plain", TYPED), ("lane brief", lane_prompt(TYPED))):
+    for where, typed in (("plain", NOT_A_LANE + TYPED), ("lane brief", lane_prompt(TYPED))):
         with Case() as c:
             fill_case(c)
             payload = lane_call(c, shared_names.CREATE_SESSION_TOOL, typed)
@@ -1596,7 +1633,8 @@ def pr_run(c, mode, typed, sleep=0, other_repo="", outside="", no_branch=False, 
     if not other_repo and not outside:
         return fill_run(c, typed, cap=150, pre=pre, **env)
     import shared_names
-    tool_input = {"prompt": typed, "title": "check"}
+    lead = "" if outside == "Agent" else NOT_A_LANE
+    tool_input = {"prompt": lead + typed, "title": "check"}
     if other_repo:
         tool_input["source_url"] = "https://github.com/" + other_repo
     cwd = c.repo
@@ -1606,7 +1644,7 @@ def pr_run(c, mode, typed, sleep=0, other_repo="", outside="", no_branch=False, 
     payload = spawn(c.transcript([]), cwd, typed, model=None) if outside == "Agent" \
         else hook_payload(shared_names.CREATE_SESSION_TOOL, tool_input, c.transcript([]), cwd)
     hook, err, after = guard_run(c, payload, pre, 150, **env)
-    return hook, err, after["prompt"]
+    return hook, err, after["prompt"].removeprefix(lead)
 
 
 PR_TYPED = "PR: 7\nCheck the pruning change."
@@ -1890,7 +1928,7 @@ def cloud_no_step_problems():
             fill_case(c)
             log = os.path.join(c.folder, "procs.txt")
             pre = spawn_spy(log) + ("\nimport guard_inject\nguard_inject.fill_brief = lambda *a: None" if off else "")
-            guard_run(c, lane_call(c, shared_names.CREATE_SESSION_TOOL, "Do the pruning task."), pre)
+            guard_run(c, lane_call(c, shared_names.CREATE_SESSION_TOOL, NOT_A_LANE + "Do the pruning task."), pre)
             seen.append(sorted(json.dumps(p).replace(c.folder, "") for p in started(log)))
     return expect(seen[0] == seen[1], "a cloud start with no Step or PR line starts more processes: %r, without the "
                   "fill %r" % (seen[0], seen[1]))

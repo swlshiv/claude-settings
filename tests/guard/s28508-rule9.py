@@ -1126,11 +1126,11 @@ add("floor: start_session naming sonnet is allowed", "allow",
 CREATE_SESSION_CALL = "mcp__claude-code-remote__create_session"
 for _model in ("haiku", "claude-haiku-5-5", "Claude-HAIKU-5-5", ["haiku"]):
     add("floor: create_session naming %r is denied" % (_model,), "deny", "agent-model-floor",
-        tool=CREATE_SESSION_CALL, prompt="x", model=_model)
+        tool=CREATE_SESSION_CALL, prompt=NOT_A_LANE, model=_model)
 for _model in ("sonnet", "claude-sonnet-5-5", "opus", "claude-opus-5-5"):
     add("floor: create_session naming %s is allowed" % (_model,), "allow",
-        tool=CREATE_SESSION_CALL, prompt="x", model=_model)
-add("floor: create_session with no model is allowed", "allow", tool=CREATE_SESSION_CALL, prompt="x")
+        tool=CREATE_SESSION_CALL, prompt=NOT_A_LANE, model=_model)
+add("floor: create_session with no model is allowed", "allow", tool=CREATE_SESSION_CALL, prompt=NOT_A_LANE)
 
 # ---- The Agent brief checks have one home. spawn_brief_hits (hooks/guard.py) gives the hits judge() gives for the same Agent
 # input, and the brief printer calls it too (decision lane-brief-from-step, plan R1). judge() refuses on its first hit, so the

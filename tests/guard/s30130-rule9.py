@@ -129,11 +129,11 @@ lane_add("lane-start-settings: lane start among several leftover tags with a mod
     model="sonnet", source_url=LANE_SOURCE_URL, tags=list(LANE_LEFTOVER_TAGS),
     transcript=role_path("lane-start-listed"), env_path=LANE_START_PATH)
 add("lane-start-settings: coordinator call with no model and no source_url is allowed", "allow",
-    tool=LANE_TOOL, tags=["cs-build:coordinator"], prompt="do the task")
+    tool=LANE_TOOL, tags=["cs-build:coordinator"], prompt=NOT_A_LANE)
 add("lane-start-settings: triage call with no model and no source_url is allowed", "allow",
-    tool=LANE_TOOL, tags=["cs-build:triage"], prompt="do the task")
+    tool=LANE_TOOL, tags=["cs-build:triage"], prompt=NOT_A_LANE)
 add("lane-start-settings: batch-runner call with no model and no source_url is allowed", "allow",
-    tool=LANE_TOOL, tags=["cs-build:batch-runner"], prompt="do the task")
+    tool=LANE_TOOL, tags=["cs-build:batch-runner"], prompt=NOT_A_LANE)
 
 
 # The settings rule's own contract: a call with no Lane brief line is not judged (lane_start_settings_hit's docstring). The judge
@@ -194,8 +194,8 @@ for _name, _call in (
         ("Task", dict(tool="Task", prompt="do it", model="haiku")),
         ("start_session", dict(tool="mcp__ccd_session__start_session", initiation="user_asked", prompt="x",
                                model="haiku")),
-        ("create_session with no tags", dict(tool=CREATE_SESSION_CALL, prompt="x", model="haiku")),
-        ("create_session with a triage tag", dict(tool=CREATE_SESSION_CALL, prompt="x", model="haiku",
+        ("create_session with no tags", dict(tool=CREATE_SESSION_CALL, prompt=NOT_A_LANE, model="haiku")),
+        ("create_session with a triage tag", dict(tool=CREATE_SESSION_CALL, prompt=NOT_A_LANE, model="haiku",
                                                   tags=["cs-build:triage"]))):
     add("floor remedy: %s on haiku keeps the no-model remedy" % _name, "deny", "agent-model-floor",
         carries="let the default apply", **_call)

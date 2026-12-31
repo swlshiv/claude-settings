@@ -5,7 +5,7 @@ AGENT_ID_VALUE = "a1b2c3d4e5f607182"  # 17 hex characters, the measured agent_id
 # archive_session is judged by lane-closes-after-records, which refuses a target it cannot read as a non-lane. A
 # triage target is the allowed one (archive_allow above), so the archive rows reach the agent rule on old code.
 OUTWARD_CALLS = (
-    ("create_session", {"prompt": "x"}, None),
+    ("create_session", {"prompt": NOT_A_LANE}, None),
     ("archive_session", {"session_id": ROLE_OTHER}, role_path("arch-done")),
     ("send_message", {"session_id": "session_AGENTSEND01", "message": "x"}, None),
     ("set_session_tags", {"session_ids": ["session_AGENTTAG01"], "add": ["x"]}, None),
