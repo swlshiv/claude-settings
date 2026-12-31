@@ -33,7 +33,7 @@ let board = null // { rows, band, note, now, hidden }
 let view = { id: null, detail: null } // id null: all-sessions view
 const bgTasks = new Set() // background command and workflow task ids seen to start and not yet seen to end
 const START_CHECK_MS = 10_000 // the run's own stop for a start with no name to check
-// A prompt with a Step or Ruling line reads and fetches records, about 10 s for a dead ruling on a Mac: above
+// A prompt with a Step or Ruling line reads and fetches records, 4 to 7 s for a dead name on a Mac: above
 // guard_lane_start.NAME_CHECK_SECONDS.
 const NAMED_CHECK_MS = 50_000
 const START_PROMPT_MAX = 30_000
