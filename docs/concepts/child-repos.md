@@ -1,6 +1,6 @@
 # Concept: child-repos
 
-Built from commit 0eb44f8805005d66bc34bc7fd3210faf4dc6b381
+Built from commit ee68e319ac361873e171ce5625a8f2f6cd241fc2
 
 Child repos covers what child repos inherit from claude-settings and how they sync. Each member says what a child repo's tree or CI must hold, or how a child departs from or catches up to claude-settings. A ruling that only names a child is not a member. Each ruling or record that governs this is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -44,9 +44,9 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 9716d8834e4704596443ed8356934e23634a3a0d
+Built from store commit 2ceaee762db896442db017d55d02d11a43ac0a19
 
-Built from records commit 0eb44f8805005d66bc34bc7fd3210faf4dc6b381
+Built from records commit ee68e319ac361873e171ce5625a8f2f6cd241fc2
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
@@ -115,7 +115,7 @@ Built from records commit 0eb44f8805005d66bc34bc7fd3210faf4dc6b381
 - record, 2026-10-27: A repo names its app kind and its caution level, ruling text: `Owner, 2026-10-27 00:30 and 00:31 CDT, roadmap step c115: about 1 in 5 home sessions refuse to log in to the owner's own Home Assistant or KEF speakers.` — repo-kind-and-caution, no step
 - record, 2026-10-27: A repo matches a shared format; the shared tool never grows a second form, ruling text: `Owner, 2026-10-27 12:51 CDT, topic t18 (one home, then variants): when a repo differs from a shared format, the repo changes to match it.` — uniform-over-variants, no step
 - record, 2026-10-30: Every repo runs the same kinds of checks, ruling text: `Owner, 2026-10-30 15:03 CDT, waiting item 87: every owner repo runs the same kinds of checks, judged by the same outcomes.` — same-check-kinds, no step
-- record, 2026-08-29: Opt-in CI templates are composite actions, ruling text: `` Nine templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. `` — opt-in-ci-templates-composite, no step
+- record, 2026-08-29: Opt-in CI templates are composite actions, ruling text: `` Ten templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. `` — opt-in-ci-templates-composite, no step
 - record, 2026-12-16: Every child repo uses per-lane merge, ruling text: `Owner, 2026-12-16 21:01 CST, typed in chat: "the cutover shouldn't be at thing get rid of it all repos should be good ... its super stale get rid of it please".` — all-repos-switch-together, no step
 - record, 2026-10-26: CI pins of claude-settings actions, ruling text: `Owner, 2026-10-26 (gripe on the degen Duo batch): "doesn't this just mean CI is old? why would we conform".` — action-pins-follow-sessions, no step
 - record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename.` — one-shared-record-stamp, no step

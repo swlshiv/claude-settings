@@ -1,6 +1,6 @@
 # Concept: building
 
-Built from commit 0eb44f8805005d66bc34bc7fd3210faf4dc6b381
+Built from commit ee68e319ac361873e171ce5625a8f2f6cd241fc2
 
 Building covers four principles: one home per capability, a port keeps behaviour, recovery independent of state, and uniform over variants. A record or ruling is a member below if it states, scopes or excepts one of the four, if its Home line names one, or if its stated reason is to merge duplicates into one home. Each ruling or record is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -40,9 +40,9 @@ Building covers four principles: one home per capability, a port keeps behaviour
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 9716d8834e4704596443ed8356934e23634a3a0d
+Built from store commit 2ceaee762db896442db017d55d02d11a43ac0a19
 
-Built from records commit 0eb44f8805005d66bc34bc7fd3210faf4dc6b381
+Built from records commit ee68e319ac361873e171ce5625a8f2f6cd241fc2
 
 - owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds — newer ruling: own-spawn-check-exempt-list
 - owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
@@ -72,7 +72,7 @@ Built from records commit 0eb44f8805005d66bc34bc7fd3210faf4dc6b381
 - record, 2026-12-12: "Rule wording names ASD-STE100." — restated-text-follows-home, no step
 - record, 2026-12-12: "Shared home for every token spot." — restated-text-follows-home, no step
 - record, 2026-10-30: A waiting item names only fields the page renders, ruling text: `A field on a waiting item is for the owner to read.` — item-field-rendered, no step
-- record, 2026-08-29: Opt-in CI templates are composite actions, ruling text: `` Nine templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. `` — opt-in-ci-templates-composite, no step
+- record, 2026-08-29: Opt-in CI templates are composite actions, ruling text: `` Ten templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. `` — opt-in-ci-templates-composite, no step
 - record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
 - record, 2026-12-16: Every child repo uses per-lane merge, ruling text: `Owner, 2026-12-16 21:01 CST, typed in chat: "the cutover shouldn't be at thing get rid of it all repos should be good ... its super stale get rid of it please".` — all-repos-switch-together, no step
 - record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
