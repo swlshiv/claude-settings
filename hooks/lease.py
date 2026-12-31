@@ -920,7 +920,8 @@ def main(argv=None):
         if args.name.startswith(shared_names.step_lease_name("")):
             others = step_list(args.repo_dir, args.remote, args.name)
             on_no_lane = branch_line(args.repo_dir, args.remote, args.name)
-            others += [on_no_lane] if on_no_lane else []
+            if on_no_lane:  # advice, not a result of the take, so stdout keeps to the take's own lines
+                print(on_no_lane, file=sys.stderr)
         for line in _role_lines(args.name) + mail_lines + (_bullet(*paths[:2]) if paths else []) + others:
             encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
             print(line.encode(encoding, "replace").decode(encoding))

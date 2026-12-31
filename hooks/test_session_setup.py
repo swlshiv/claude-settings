@@ -1047,7 +1047,7 @@ class Create(Case):
         self.assert_reaper_would_remove(old)
         path, _ = self.made("agent-new")
         self.assertFalse(os.path.exists(old), "the tree with the stale agent lock was not claimed")
-        self.assertNotIn(str(gone.pid), self.lock_reason(path) or "", "the dead host's lock is still on the tree")
+        self.assertNotIn("(pid %d " % gone.pid, self.lock_reason(path) or "", "the dead host's lock is still on the tree")
 
     def refuse(self, spoil, why):
         """One tree that `spoil` makes unclaimable, and one reapable tree beside it. `create` must take the second."""

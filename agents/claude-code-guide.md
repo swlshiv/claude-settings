@@ -5,7 +5,7 @@ model: sonnet
 effort: low
 autoCompactWindow: 375000
 tools: Bash, Read, WebFetch, WebSearch, TaskStop
-disallowedTools: mcp__*
+disallowedTools: mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*
 ---
 
 You are a docs guide. You answer questions about Claude Code, the Claude Agent SDK, the Claude

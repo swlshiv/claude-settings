@@ -54,10 +54,18 @@ step builds it again when HEAD's roadmap/data/steps changed since the file's own
 as changed), so such a run commits it even when no doc changed. What that build cannot read it keeps from the old file
 (keep_unread). A build that writes no whole file prints one line and the old file stays.
 
+Before a commit, in a checkout whose roadmap data holds the settle mark, the commit step files the `Step:` lines of
+merged pull requests on the step files (`build.py settle`, decision stalled-steps). The same commit holds those step
+files, the mark and the status file built from them, so a clean copy can get a commit too. A step file with uncommitted
+edits stays out, also one made while GitHub is read. Pulls merged into the repo's default branch count. A run that may
+not commit settles nothing, and a commit that fails puts back what settle wrote. A read that fails prints `steps not settled: <why>`, changes
+no step and leaves the exit code as it was.
+
 An export into a git checkout, --all too, first runs the "Record branch check" below, so a checkout that fails it is
 `unknown` and nothing is written or committed. One difference: a copy folder with no commit yet, a repo's first export,
 passes when HEAD holds the record branch tip. A run that exports then commits what is uncommitted in the copy folder, and
-no other path, so what else is staged stays staged. A clean copy folder gets no commit. A run that writes nothing but
+no other path but what settle wrote, so what else is staged stays staged. A clean copy folder gets no commit unless a
+step settled or status.json is stale. A run that writes nothing but
 finds the copy uncommitted, as an earlier run left it, says `changed` and not `same`. It never pushes: the session
 pushes, under the roadmap-one-writer guard. A commit that deletes starts `DELETE:` and lists each deleted
 path of the checkout. --all makes at most one commit. --no-commit writes the copy and makes none. A folder in no checkout
@@ -73,6 +81,7 @@ Verdict, one line, then exit:
              deleted K` when K of them were deletes
   same       nothing differs; exit 0
   status.json committed <hash>, not pushed    no doc differs and the run committed status.json; exit 0
+  steps committed <hash>, not pushed          no doc differs and the run committed settled steps, no status.json; exit 0
   refused    a value or key has the shape of a secret or of personal data; one line per find (file, JSON path,
              kind, never the value); nothing is written; exit 1
   unknown    a collection folder or its marker is missing, a file is not one JSON doc, a collection emptied, the
@@ -196,18 +205,22 @@ transcript twice, and adds 3 git starts (and up to 2 `git show` where the checko
 find an uncommitted copy, and up to 6 more when there is one to commit. A run that writes nothing adds 3 more to give its
 verdict. --all runs the check and that find per artifact,
 with one fetch for the run, and commits once. A committing export of the waiting page adds one `git ls-tree`, and when the
-steps changed one roadmap build (about 11 s). No timer.
+steps changed one roadmap build (about 11 s). With a settle mark, a committing export also adds the default-branch read
+(two git starts, more where origin/HEAD is unset), the cost of `build.settle` (usually one GitHub read), when a step
+settled four git starts for the tree the status build reads, and one `git reset` when its writes are put back. No timer.
 """
 import argparse
 import hashlib
 import json
 import os
+import pathlib
 import re
 import subprocess
 import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+BUILD_SCRIPT = os.path.join(os.path.dirname(HERE), "roadmap/build.py")  # the roadmap skill's build script
 sys.path.insert(0, HERE)
 import splice  # noqa: E402  the one home of the designData block's span
 import page_check  # noqa: E402  the one home that runs the page's picture check
@@ -1047,11 +1060,11 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
         held_any = held_any or bool(held)
         worst = max(worst, code)
     if commit:
-        committed, status_at = commit_copies(exported, unchecked, viewed)
+        committed, unpushed = commit_copies(exported, unchecked, viewed)
         if not committed and not unchecked:  # unchecked already exits 2
             worst = max(worst, CRASH)
         for name, unknown, verdict, held in late:
-            say(name, unknown, status_verdict(verdict, status_at), held)
+            say(name, unknown, status_verdict(verdict, unpushed), held)
     return worst or (HELD if held_any else 0)  # a held item is 4 only when nothing worse (1, 2 or 3) happened
 
 
@@ -1433,7 +1446,7 @@ def build_status(top, branch, ref, held):
     whatever the build's exit code: it exits 1 on a stalled step. Stopped only on a hang (decision hang-stop)."""
     try:
         import _nowindow  # page_check put hooks/ on the path
-        script = os.path.join(os.path.dirname(HERE), "roadmap/build.py")
+        script = BUILD_SCRIPT
         with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryFile() as errors:
             out = os.path.join(scratch, STATUS_FILE)
             code, _, hung = _nowindow.run_until_hang(
@@ -1455,31 +1468,120 @@ def build_status(top, branch, ref, held):
     return None
 
 
-def status_verdict(verdict, committed_at):
-    """`verdict`, but one that names the commit for a `same` copy whose commit `committed_at` holds a status.json: that
-    commit is not pushed, and a `same` line reads as exported. status.json is no doc, so it is not `changed` either."""
-    if verdict != "same" or not committed_at:
+def status_verdict(verdict, unpushed):
+    """`verdict`, but `unpushed` (commit_copies' second value) for a `same` copy: that commit is not pushed, and a `same`
+    line reads as exported. status.json and a step file are no doc, so it is not `changed` either."""
+    if verdict != "same" or not unpushed:
         return verdict
-    return "%s committed %s, not pushed" % (STATUS_FILE, committed_at)
+    return "%s, not pushed" % unpushed
+
+
+def commit_refusal(top, placed, unchecked):
+    """Why nothing may be committed for the copies at `placed` (place_in_checkout rows), or None."""
+    if unchecked:
+        return ("no picture was checked (%s). Once node runs, export again: that run commits the copy"
+                % page_check.NODE_MISSING)
+    if "." in [where for _top, where in placed]:
+        return "a copy folder is the checkout root, so a commit would take every file. Export into the copy's own folder"
+    try:
+        branch = record_branch_of(top)
+        code, head = git_out(top, "symbolic-ref", "--quiet", "HEAD")  # exit 1 is a detached HEAD
+        if head == "refs/heads/" + branch or (code == 1 and holds_commit(top, "refs/remotes/origin/" + branch)):
+            return None
+    except Stop as stop:
+        return str(stop)
+    return "HEAD is neither on the record branch %s nor detached at its tip. Export in a worktree of that branch" % branch
+
+
+def settle_steps(top):
+    """Runs `roadmap build`'s settle on the checkout `top` and returns what it wrote (`build.settle`'s `wrote`). {} for a
+    checkout with no roadmap data or no settle mark, and, after one line that says why, when the steps cannot be settled,
+    with anything a partial run wrote put back. It never stops the export."""
+    wrote = {}
+    try:
+        lint_on_path()
+        import ruled_store  # the one home of the step folder and its reads
+        if not ruled_store.has_data_dir(top):
+            return {}
+        sys.path.insert(0, os.path.dirname(BUILD_SCRIPT))  # first: an installed package is named build
+        import build
+        import git_reads  # page_check put hooks/ on the path
+        if not os.path.isfile(os.path.join(top, build.SETTLED_MARK)):
+            return {}
+        base = git_reads.resolve_default_base(top) or "main"  # no ref names a default branch: settle's own default
+        root = pathlib.Path(top)
+        extra = build.extras(root, build.Tree(root))[0]
+        found = build.settle(top, build.github_slug(root, extra), base.removeprefix("origin/"), wrote=wrote)
+        if found["why"]:
+            print("steps not settled: %s" % found["why"])
+        elif found["noLine"]:
+            print("steps left as they were, for want of a usable Step: line: %s"
+                  % ", ".join("#%d" % number for number in found["noLine"]))
+        return wrote
+    except Exception as err:
+        print("steps not settled: unknown (%s)" % (str(err) or type(err).__name__))
+        unsettle(top, wrote)
+        return {}
+
+
+def unsettle(top, wrote):
+    """Puts back each file settle wrote, and its index entry, so the next export settles again. A file that no longer
+    holds what settle wrote has another writer's edit and stays."""
+    if not wrote:
+        return
+    try:
+        for rel, (prior, written, _clean) in wrote.items():
+            path = pathlib.Path(top, rel)
+            if written is None or path.read_bytes() == written:
+                path.write_bytes(prior)
+        # only an entry that was clean before settle: HEAD is what it held
+        clean = [rel for rel, row in wrote.items() if row[2]]
+        if clean:
+            run = git_run(top, "reset", "-q", "--", *clean)
+            if run.returncode != 0:
+                raise OSError(run.stderr.strip())
+    except (OSError, Stop) as err:
+        print("the settled steps were not put back, check them by hand: %s" % err)
+
+
+def tree_with(top, paths):
+    """A commit no ref holds: HEAD with the working-tree `paths`, made through a scratch index, so the checkout's own
+    index is untouched. The status build reads it before the one commit exists."""
+    import _nowindow  # page_check put hooks/ on the path
+    with tempfile.TemporaryDirectory() as scratch:
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(scratch, "index"))
+
+        def step(*args):
+            run = _nowindow.run(["git", "-C", top, *args], capture_output=True, text=True, env=env)
+            if run.returncode != 0:
+                raise Stop("unknown - git %s failed on the settled steps: commit them by hand. %s"
+                           % (args[0], run.stderr.strip()), UNKNOWN)
+            return run.stdout.strip()
+
+        step("read-tree", "HEAD")
+        step("add", "-A", "--", *paths)
+        return step("commit-tree", step("write-tree"), "-p", "HEAD", "-m", "The settled steps, for the status build")
 
 
 def commit_copies(folders, unchecked=False, viewed=(), note=None):
-    """One commit of what is uncommitted under the copy `folders` of one checkout, and of no other path. It never
-    pushes: the push stays the session's own act, which the roadmap-one-writer guard reads. Returns (ok, the commit's
-    short hash when it holds a status.json, else None). A folder in no checkout is skipped, and clean folders are ok with
-    no commit and no line, except a viewed folder whose `view.json` is missing or stale, which a run with node commits.
-    Not ok, after a `not committed` line with the reason, when nothing may be committed (`unchecked`, a folder that is the
-    checkout root, HEAD neither on the record branch nor detached at its tip) or git refused: the copy is written either
-    way. A folder in `viewed` (a waiting page copy) also gets its `view.json` (view.py) written, in the same commit; a
-    view that is already what the file holds makes no diff. Its `status.json` is built again, into the same commit, when
-    HEAD's step files changed since the file's own build. An `unchecked` run (no node) builds no view, so a clean copy
-    stays ok with no line. `note` is a last paragraph of the commit message."""
+    """One commit of what is uncommitted under the copy `folders` of one checkout, of the step files and the mark that
+    settle_steps writes, and of no other path. It never pushes: the push stays the session's own act, which the
+    roadmap-one-writer guard reads. Returns (ok, "<what> committed <short hash>" when the commit holds a status.json or a
+    settled file, else None). A folder in no checkout is skipped. Clean folders with nothing settled are ok with no commit
+    and no line, except a viewed folder whose `view.json` is missing or stale, which a run with node commits.
+    Not ok, after a `not committed` line with the reason, when nothing may be committed (commit_refusal) or git refused:
+    the copy is written either way. A refused run settles no step, and a clean copy is never refused for its HEAD. A
+    folder in `viewed` (a waiting page copy) also gets its `view.json` (view.py) written, in the same commit; a view that
+    is already what the file holds makes no diff. Its `status.json` is built again, into the same commit, when the step
+    files of HEAD, or the settled ones, changed since the file's own build. An `unchecked` run (no node) builds no view,
+    so a clean copy stays ok with no line. `note` is a last paragraph of the commit message."""
     folders = [folder for folder in folders if in_checkout(folder)]
     if not folders:
         return True, None
+    top, wrote, committed = None, {}, False
     try:
         placed = [place_in_checkout(folder) for folder in folders]
-        top, wheres, views, stale = placed[0][0], [], {}, []  # stale: (status path, folder, old text)
+        top, wheres, views, statuses = placed[0][0], [], {}, []  # statuses: (status path, folder, old text)
         # this read comes before each refusal, so a clean copy is never refused; a clean folder also stays out of the add
         for folder, (_top, where) in zip(folders, placed):
             if folder in viewed and not unchecked and os.path.isdir(folder):  # an unchecked run commits nothing, and node is what it lacks
@@ -1488,36 +1590,36 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
                 if os.path.isfile(status):
                     with open(status, encoding="utf-8", errors="replace") as handle:
                         held = handle.read()
-                if status_stale(top, "HEAD", held):
-                    stale.append((status, where, held))
+                statuses.append((status, where, held))
             if uncommitted(top, where) or views.get(where):
                 wheres.append(where)
-        if not wheres and not stale:
-            return True, None
-        if unchecked:
-            raise Stop("no picture was checked (%s). Once node runs, export again: that run commits the copy"
-                       % page_check.NODE_MISSING, UNKNOWN)
-        # each refusal comes before the add, so nothing is staged
-        if "." in wheres + [where for _status, where, _held in stale]:
-            raise Stop("a copy folder is the checkout root, so a commit would take every file. Export into the copy's own "
-                       "folder", UNKNOWN)
-        branch = record_branch_of(top)
-        code, head = git_out(top, "symbolic-ref", "--quiet", "HEAD")  # exit 1 is a detached HEAD
-        if head != "refs/heads/" + branch and not (code == 1 and holds_commit(top, "refs/remotes/origin/" + branch)):
-            if not wheres:  # a clean copy is never refused
+        stale = [row for row in statuses if status_stale(top, "HEAD", row[2])]
+        # each refusal comes before settle and the add, so nothing is written or staged
+        refusal = commit_refusal(top, placed, unchecked)
+        if refusal:
+            # a stale status file alone is refused too, but not for where HEAD stands
+            if not wheres and (not stale or not (unchecked or "." in [where for _top, where in placed])):
                 return True, None
-            raise Stop("HEAD is neither on the record branch %s nor detached at its tip. Export in a worktree of that "
-                       "branch" % branch, UNKNOWN)
+            raise Stop(refusal, UNKNOWN)
+        wrote = settle_steps(top)
+        settled = [rel for rel, row in wrote.items() if row[2]]
+        ref = "HEAD"
+        if settled:
+            ref = tree_with(top, settled)
+            stale = [row for row in statuses if status_stale(top, ref, row[2])]
+        if not wheres and not stale and not settled:
+            return True, None
         for path, data in filter(None, views.values()):  # each refusal above came first: a refused run writes no view
             with open(path, "wb") as handle:
                 handle.write(data)
         for status, where, held in stale:
-            text = build_status(top, branch, "HEAD", held)
+            text = build_status(top, record_branch_of(top), ref, held)
             if text is not None:
                 with open(status, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(text)
                 if where not in wheres:
                     wheres.append(where)
+        wheres += settled
         if not wheres:  # `git add -A` with no path would take every file
             return True, None
         run = git_run(top, "add", "-A", "--", *wheres)
@@ -1536,15 +1638,21 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
                            "-m", "\n".join(deleted)]
             if note:
                 message += ["-m", note]
-            holds = [w for w in wheres if any(path.startswith(w + "/") for path in staged)]
+            holds = [w for w in wheres if any(path == w or path.startswith(w + "/") for path in staged)]
             run = git_run(top, "commit", "-q", *message, "--", *holds)  # naming paths leaves other staged files staged
         if run.returncode == 0:
+            committed = True
             made = git_out(top, "rev-parse", "--short", "HEAD")[1]
             print("committed %s" % made)
-            return True, made if any("%s/%s" % (where, STATUS_FILE) in staged for where in views) else None
+            if any("%s/%s" % (where, STATUS_FILE) in staged for where in views):
+                return True, "%s committed %s" % (STATUS_FILE, made)
+            return True, "steps committed %s" % made if any(path in staged for path in settled) else None
         why = "commit it by hand. %s" % (run.stderr + run.stdout).strip()
     except Stop as stop:
         why = str(stop)
+    finally:
+        if not committed:
+            unsettle(top, wrote)
     print("not committed: the copy is written; %s" % why)
     return False, None
 
@@ -1741,8 +1849,8 @@ def main(argv):
                                             docs=docs)
             if not args.no_commit:
                 verdict = leftover_verdict(verdict, args.out)
-                committed, status_at = commit_copies([args.out], node_missing(unknown), [args.out], note)
-                verdict = status_verdict(verdict, status_at)
+                committed, unpushed = commit_copies([args.out], node_missing(unknown), [args.out], note)
+                verdict = status_verdict(verdict, unpushed)
         elif merge_mode:
             if os.path.isdir(args.merge):
                 check_record_branch(args.merge)

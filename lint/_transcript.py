@@ -1045,6 +1045,9 @@ MAIL_STATUS_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+status\b")
 MAIL_SENT_LINE_RE = re.compile(r"^sent ([0-9a-f]{12}) to (\S+)", re.M)
 # A turn start's line for a mail that is a reply (hooks/mail.py `render`): group 1 is the mail id it answers.
 MAIL_REPLY_LINE_RE = re.compile(r"^mail: [0-9a-f]{12} from \S+ kind reply re ([0-9a-f]{12}),", re.M)
+# A take of a mail request, and the line bin/mail prints for it (decision session-messages, "An owed answer").
+MAIL_TAKE_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+take\b")
+MAIL_OWED_LINE_RE = re.compile(r"^request ([0-9a-f]{12}) is owed an answer\b", re.M)
 MAIL_WAIT_CMD_RE = re.compile(r"\bmail(?:\.cmd)?[\"']?\s+wait\b")
 # A turn start's line for a mail that is a new piece of work: group 1 is its id.
 MAIL_REQUEST_LINE_RE = re.compile(r"^mail: ([0-9a-f]{12}) from \S+ kind request\b", re.M)
@@ -1086,6 +1089,17 @@ def mail_sends(records):
         if lines:
             sends[use.get("id")] = lines
     return sends
+
+
+def mail_owed_ids(records):
+    """The mail requests a take in `records` left owed an answer, in take order."""
+    return [mid for _, out in _shell_results(records, MAIL_TAKE_CMD_RE) for mid in MAIL_OWED_LINE_RE.findall(out)]
+
+
+def mail_answered_ids(records):
+    """The mail ids that a `mail send --re <id>` of `records` answered: the call printed its `sent` line."""
+    return {mid for use, out in _shell_results(records, MAIL_SEND_CMD_RE) if MAIL_SENT_LINE_RE.search(out)
+            for mid in re.findall(r"--re[= ][\"']?([0-9a-f]{12})", str(use["input"].get("command", "")))}
 
 
 def mail_taken_ids(records):

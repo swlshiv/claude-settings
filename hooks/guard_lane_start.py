@@ -60,18 +60,34 @@ _MERGE_AWAY = (
 )
 _NEGATION = re.compile(r"(?i)\b(?:not|never|no)\b|n't\b")
 _SENTENCE_END = re.compile(r"(?<=[.!?;])\s+")
+_OWN_BLOCK = re.compile(r"\s*(?:[-*+#|]|\d+[.)])")  # a list item, a heading or a table row never continues the line above
+
+
+def _paragraphs(prompt: str) -> list:
+    """The prompt's own words as paragraphs, a wrapped line joined to the one above it, so a sentence reads whole. A
+    fenced block, a blockquote row and a quoted or backticked span are another text's words: each is left out, and the
+    first two end a paragraph, as a blank line does."""
+    lines = prompt.splitlines()
+    fenced = {at for first, last in fence_pairs(lines) or () for at in range(first, last + 1)}
+    paragraphs, open_one = [], False
+    for at, line in enumerate(lines):
+        if at in fenced or not line.strip() or line.lstrip().startswith(">"):
+            open_one = False
+            continue
+        text = QUOTED_SPAN.sub(" q ", line).strip()  # line by line, so a lone quote never spans two
+        if open_one and not _OWN_BLOCK.match(line):
+            paragraphs[-1] += " " + text
+        else:
+            paragraphs.append(text)
+        open_one = True
+    return paragraphs
 
 
 def _merge_away_sentence(prompt: str) -> str:
-    """The first sentence of `prompt` that gives the lane's merge away, or "". A fenced block, a blockquote row and a
-    quoted or backticked span are another text's words, so they are not read. A sentence about a refusal of the merge
-    tool is the lane template's own line on who merges then."""
-    lines = prompt.splitlines()
-    fenced = {at for first, last in fence_pairs(lines) or () for at in range(first, last + 1)}
-    for at, line in enumerate(lines):
-        if at in fenced or line.lstrip().startswith(">"):
-            continue
-        for sentence in _SENTENCE_END.split(QUOTED_SPAN.sub(" q ", line)):
+    """The first sentence of `prompt`'s own words (_paragraphs) that gives the lane's merge away, or "". A sentence about
+    a refusal of the merge tool is the lane template's own line on who merges then."""
+    for paragraph in _paragraphs(prompt):
+        for sentence in _SENTENCE_END.split(paragraph):
             if not _HAS_ROLE.search(sentence) or "refus" in sentence.lower():
                 continue
             for shape in _MERGE_AWAY:

@@ -1935,6 +1935,29 @@ def writer_item_writes(tool_input, cwd=""):
     return writes if writes and is_waiting_page(tool_input, cwd) else []  # glossary-ok: the name main already uses
 
 
+WAITING_ANSWERS = "answers"  # the owner's answers, which the page writes on his press
+
+
+def agent_answer_write(tool_input, cwd=""):
+    """The `answers/<doc id>` this ArtifactData call writes or deletes on an artifact that may be a waiting page, else ""
+    (rule agent-answer-write). Another repo's waiting page cannot be told from any other artifact, so from a git checkout
+    every artifact counts, save one that cwd's repo registers as something else; an unread registry counts it too.
+    A cwd in no checkout identifies no page."""
+    if not isinstance(tool_input, dict):
+        return ""
+    layout = _layout()  # puts lint/ on the path for _transcript
+    import _transcript
+    written = [e for op, e in _write_entries(tool_input)
+               if op in WRITER_OPS and WAITING_ANSWERS in _transcript._named_collections(e)]
+    if not written:
+        return ""
+    root, url = _git_root_of(cwd), tool_input.get("url")
+    if not root or (isinstance(url, str) and layout.names_a_registered_artifact(root, url)
+                    and not layout.is_waiting_page_url(root, url, any_form=True)):
+        return ""
+    return "%s/%s" % (WAITING_ANSWERS, written[0].get("doc_id") or "?")
+
+
 def page_item_hit(tool_input, cwd="", session_id=None):
     """((rule, matched), writes) for one ArtifactData call. `writes` are the (op, entry) item writes of
     this repo's waiting page, empty for a read, another collection or another page (such a write still gets the check for an option keyed none). The hit is the first

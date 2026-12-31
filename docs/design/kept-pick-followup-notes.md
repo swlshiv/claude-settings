@@ -101,9 +101,13 @@ the page read or not".
    (item 11). Labels considered: "Close" (taken by the strip row and the receipts), "Mark done" (taken by the
    task card), "Done" (reads as Mark done on a task). Pick: "That answers it". Owner grant: yes (new
    act name).
-9. **Change (`#s=change`).** The quiet "Change" in the band is today's act name. It opens the options
-   with the current pick marked. Send stays off until a different pick; "Keep my pick" puts the band
-   back. The thread stays. The writer undoes the old act and acts on the new pick. Pick: keep.
+9. **Change (`#s=change`).** The quiet "Change" in the band is today's act name. It opens the
+   options with the current pick marked. "Keep my pick" puts the band back. The thread stays, with
+   the usual Reply box under it. The writer undoes the old act and acts on the new pick. Pick: keep.
+   Changed (owner, 20:21 CST Dec 30, 2026: "three buttons", "lost my ability to chat on that
+   question"): the box is back, and Keep my pick and Send are the only two buttons. Send carries a
+   different pick, with or without words, or words alone as a reply that keeps the pick. It stays
+   off until there is one or the other.
 10. **A task (`#s=task-sent`, `#s=task-reply`).** The same flow. The band reads "You marked it done.";
     Mark done is absent; Change reopens Mark done. Pick: keep.
 11. **After That answers it (`#s=closed`).** The card, its strip row and its rail chip leave at once.

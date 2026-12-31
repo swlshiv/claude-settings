@@ -1,0 +1,1 @@
+- withheld-note-omits-push-default: `withheld_note` in `skills/project-ops/scripts/brief_from_step.py` (near lines 681-693) says the push note was left out, but its text drops the default "No push line: push nothing, and report it." (`PUSH_NOTE`, line 496). That default is fixed guard text and could stay. Unchecked: whether it would trip a brief check. Seen: 2026-12-30 x1
