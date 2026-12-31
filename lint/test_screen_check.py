@@ -564,7 +564,7 @@ class ScreenCheck(unittest.TestCase):
         self.assertFalse({"create", "delete", "boot"} & set(simctl), "the command boots or creates simulators itself")
         self.assertIn("half", [c[-1] for c in case.calls() if c[0] == "duo-fold"], "half open was not folded by duo-fold")
         folds = [c[-1] for c in case.calls() if c[0] == "duo-fold"]
-        # One close when the outer screen draws. Measured on GitHub Macs (swlshiv/mailaudit PR 521, Dec 30, 2026): the
+        # One close when the outer screen draws. Measured on GitHub Macs (swlshiv/mailaudit, Dec 30, 2026): the
         # first close after a boot made the outer display active 32 of 32 times; a second one, after an open, stuck in 5
         # of 24 jobs.
         self.assertEqual(folds[:2], ["folded", "half"], "a good first close was opened and closed again")
