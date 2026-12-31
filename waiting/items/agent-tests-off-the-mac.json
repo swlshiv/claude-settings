@@ -1,9 +1,16 @@
 {
   "added": "2026-12-31T00:37:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T06:44:00Z",
   "context": "Goal: your Mac stays usable while agents work.\nProblem (goal): your Mac lagged at about 2 load per core, but agent work is only held back at 4, so what should change?\nBased on (notes): the brake acts at 4 per core on the Mac and only holds new starts.\nBased on (notes): on the Mac only app builds run at low priority; tests and lints run at full speed.\nBased on (ruling): decisions/lanes-run-no-full-ci-job (2026-12-03), may be stale: you then wanted agents to catch cheap mistakes on the Mac, before this lag.\nDeparts from: main slows only app builds and runs the pre-push lint on the Mac \u2014 option a slows agent tests and lints too, option b moves that lint to GitHub.\nWaiting on: your pick; a session builds it.\nReading at 00:39 CST: load about 2.2 per core, memory pressure normal, and the two busiest programs were headless Chrome windows that nobody has traced to a session yet.\nThe next busiest were a Python run, git and five app compiles.\nSo a low-priority change helps with the tests but may not cure the lag on its own.\nAgents' own red and green test proofs stay on the Mac under either option.\nThis is a gap in the tools more than in the briefs.",
   "home": "decision machine-load-brake",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-31T06:41:12.462Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "i can for sure rule right now that the part of like anything that can be pushed onto github in times of load should somehow be tied to the brake to auto send it to github mechanically "
+  },
   "multi": true,
   "n": 1492,
   "options": [
@@ -33,6 +40,7 @@
     "a"
   ],
   "ref": "your 00:32 question about Mac lag, from the Mac chat",
+  "reply": "Taken as your ruling and your go. A session builds it: under load the brake sends what GitHub can run to GitHub.\n\nThe brake acts at 4 load per core and your Mac was at about 2.2, so low priority for agent tests is kept aside until we know what was eating the Mac.",
   "repo": "swlshiv/claude-settings",
   "short": "agent checks vs Mac lag",
   "shown": [
@@ -47,7 +55,7 @@
       "label": "Run the pre-push lint only on GitHub"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "What should change so agents' checks stop slowing your Mac? (tick any, or none)",
   "why": "It needs no new limit and keeps agents' proofs quick."
 }

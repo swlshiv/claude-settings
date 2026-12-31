@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T05:47:44+00:00",
+    "builtAt": "2026-12-31T06:45:43+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -25,7 +25,8 @@
       ],
       "step-state-reads-live": [
         "#6138",
-        "#6149"
+        "#6149",
+        "#6159"
       ]
     },
     "live": {
@@ -835,12 +836,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "1cf8fa3402"
+        "read": "971b661ccd"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "8d2f50827f"
+        "read": "0eb44f8805"
       },
       {
         "home": null,
@@ -870,7 +871,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "1cf8fa3402"
+        "read": "971b661ccd"
       },
       {
         "home": null,
@@ -891,7 +892,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "da22cabbb572e235e3223ada921859efce7c7d51"
+    "stepsTree": "8bbf98e63d8a6366a39e083747d456720543dafe"
   },
   "meta": {
     "advisor": {
@@ -1044,8 +1045,8 @@
       "timebox": "Mon Oct 19"
     },
     "page-built": {
-      "at": "2026-12-30T22:57:15-06:00",
-      "blob": "41c515bc24c8eb121871d88937093a73ef946590"
+      "at": "2026-12-31T00:25:43-06:00",
+      "blob": "4600b470b9401a433098cf2fbb44cedd17c8e113"
     },
     "phases": {
       "design": {
@@ -4650,6 +4651,20 @@
       "title": "No bulk close of PRs until the evidence ledger for them exists",
       "updatedAt": "2026-11-13T12:02:33-06:00",
       "why": "Incident 11:27 CST Nov 13: triage delegated the backlog-drain lane's 87-PR close list to a Sonnet agent; it closed 35 with no comment before the coordinator's hold arrived, 3 of them marked keep (1585, 2129, 1748). All 35 reopened 11:30 CST, read back 11:33 CST: none still closed. The lane judged from diffs only; the owner asked whether the closes were checked beyond titles."
+    },
+    "busy-brake-sends-to-github": {
+      "ask": "Owner, 00:41 CST Dec 31: anything that can be pushed onto github in times of load should somehow be tied to the brake to auto send it to github mechanically.",
+      "blockedBy": [],
+      "id": "busy-brake-sends-to-github",
+      "note": "Lane started 00:4x CST Dec 31.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "ruling own-busy-load-sends-work-to-github; waiting page card 1492",
+      "status": "doing",
+      "title": "Under load, the brake sends what GitHub can run to GitHub",
+      "updatedAt": "2026-12-31T00:41:30-06:00",
+      "why": "Your Mac lagged while agents ran checks that GitHub could run."
     },
     "busy-file-across-batches": {
       "blockedBy": [],
