@@ -3201,7 +3201,8 @@ test("the committed wrangler.toml lets a repo marked hosted send and undo, and n
     }
   }
   const { text } = await getPage(committedWorld(marked), "/");
-  assert.deepEqual(JSON.parse((CONFIG_BLOCK.exec(text) || [])[1] || "null"), { addr: ADDR }, "GET / with no addr: the address the page opens with");
+  const { fileMax, ...named } = JSON.parse((CONFIG_BLOCK.exec(text) || [])[1] || "{}"); // fileMax is the /file cases' claim
+  assert.deepEqual(named, { addr: ADDR }, "GET / with no addr: the address the page opens with");
 });
 
 test("the committed wrangler.toml sets no READ_ name as a var, and its comment lists all three as secrets", () => {
