@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit 73087c4f46b2e94c74d370b4d9e573d1e18f7b13
+Built from commit 5b78a08c4cf9056ed6aaab1eca3049afd15e899e
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -548,6 +548,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `cant-claim-design-talk` | A reply that talks about design, in a turn with no tool call, blocks as a cannot-claim with no try. | [`docs/debts/cant-claim-design-talk.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cant-claim-design-talk.md) |
 | `cant-claim-reachable-passes` | "I can't check whether the host is reachable." and "I can't verify whether the token works." pass with no try, because a `whether` clause reads as a fact. | [`docs/debts/cant-claim-reachable-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/cant-claim-reachable-passes.md) |
 | `card-comment-read-as-no-pick` | On the waiting page the owner can type a comment and tick no option. | [`docs/debts/card-comment-read-as-no-pick.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/card-comment-read-as-no-pick.md) |
+| `card-measure-not-replayed` | Claude put "34 minutes for the slowest fifth of drafts" on a waiting-page card and told the owner the same. | [`docs/debts/card-measure-not-replayed.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/card-measure-not-replayed.md) |
 | `carried-head-red-case-unpinned` | No test case has a carried head that is red or cancelled under a green own run. | [`docs/debts/carried-head-red-case-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/carried-head-red-case-unpinned.md) |
 | `carry-source-words` | `SOURCE_RE` accepts only the words git, page and digest as the source of a Recovered item. | [`docs/debts/carry-source-words.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/carry-source-words.md) |
 | `case-new-mixed-folder-refused` | An honest zero-hit `bin/item-search --in lint` or `--in hooks` search over a mixed folder is refused by the case-new-searched guard. | [`docs/debts/case-new-mixed-folder-refused.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/case-new-mixed-folder-refused.md) |
@@ -849,6 +850,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `probe-keeps-host-session-id` | `hooks/probe.py` drops `CLAUDE_CODE_SESSION_ID` and `CLAUDE_CODE_REMOTE_SESSION_ID` from the guard's env and keeps `CLAUDE_CODE_HOST_SESSION_ID`. | [`docs/debts/probe-keeps-host-session-id.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-keeps-host-session-id.md) |
 | `probe-misses-sibling-imports` | Case (h), "local_time's prompt path loads no guard-family module", misses the modules that `local_time` loads. | [`docs/debts/probe-misses-sibling-imports.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-misses-sibling-imports.md) |
 | `probe-runner-cannot-force-model` | The 2026-12-12 probe of whether agent types load the global CLAUDE.md cannot force a model, and it ran with hooks off. | [`docs/debts/probe-runner-cannot-force-model.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-runner-cannot-force-model.md) |
+| `probe-workflow-model-override` | A `claude -p` probe on model Haiku that runs a Workflow sends the workflow's agents to the model that `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` names in the user's settings, over the script's own model. | [`docs/debts/probe-workflow-model-override.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/probe-workflow-model-override.md) |
 | `prog-imports-guard-frozen` | Every python or node queued run also imports `hooks/guard_frozen.py`, to read the flags of python and node that take a value. | [`docs/debts/prog-imports-guard-frozen.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prog-imports-guard-frozen.md) |
 | `prose-round-spawn-passes` | A reviewer brief whose first line reads `Review round 2 of 3.`, spawned with no model, passes the spawn guard and is read as round 1. | [`docs/debts/prose-round-spawn-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/prose-round-spawn-passes.md) |
 | `ps-assign-in-braces` | A PowerShell assignment inside braces is not read, so a write to a frozen path `T` through that variable is allowed. | [`docs/debts/ps-assign-in-braces.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/ps-assign-in-braces.md) |
