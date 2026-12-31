@@ -1532,15 +1532,17 @@ def tree_with(top, paths):
     import _nowindow  # page_check put hooks/ on the path
     with tempfile.TemporaryDirectory() as scratch:
         env = dict(os.environ, GIT_INDEX_FILE=os.path.join(scratch, "index"))
-        for args in (["read-tree", "HEAD"], ["add", "-A", "--", *paths], ["write-tree"],
-                     ["commit-tree", "-p", "HEAD", "-m", "The settled steps, for the status build"]):
-            if args[0] == "commit-tree":
-                args.append(run.stdout.strip())
-            run = _nowindow.run(["git", "-C", top] + args, capture_output=True, text=True, env=env)
+
+        def step(*args):
+            run = _nowindow.run(["git", "-C", top, *args], capture_output=True, text=True, env=env)
             if run.returncode != 0:
                 raise Stop("unknown - git %s failed on the settled steps: commit them by hand. %s"
                            % (args[0], run.stderr.strip()), UNKNOWN)
-    return run.stdout.strip()
+            return run.stdout.strip()
+
+        step("read-tree", "HEAD")
+        step("add", "-A", "--", *paths)
+        return step("commit-tree", step("write-tree"), "-p", "HEAD", "-m", "The settled steps, for the status build")
 
 
 def commit_copies(folders, unchecked=False, viewed=(), note=None):
