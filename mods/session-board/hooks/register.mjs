@@ -11,6 +11,7 @@ import {
   INTERCOM_CHECK_ROW, LATER_FILTERED, intercomDue, filterRows, matchCounts, intercomList, INTERCOM_STATES, activeText, byRepo, clockText, intercomClock, intercomLate, intercomState, intercomMatch, intercomNoMatch, intercomPreview, intercomText, isFresh, parseFilter, parseIntercom, readIntercom, readIntercomDraft, skipClash,
   BRAKE_KEEPS_LINE, BRAKE_MODES, brakeSummary, cpuLimits, cpuLines, hasReset, modeInForce, parseLineEdit, parseLines, parseLoad, shortTime,
   GUARD_PY, QUESTION_RULE, answered, liveAgentCount, questionRefusal, startedCount, startsSession, stoppedTaskId, goneTaskId, taskNotice,
+  cutAgentSentences,
 } from './lib.mjs'
 
 const PANE = 'session-board'
@@ -275,6 +276,16 @@ export function register(on, options) {
     await soon($, guardLog($, 'deny', `agents=${agents} tasks=${bgTasks.size}`))
     return { decision: 'deny', reason }
   }).catch(($, e, next) => next(e)) // a failure here lets the box through
+
+  on('tool.describe', { tool: 'Agent' }, async ($, e, next) => {
+    const result = await next(e)
+    try {
+      return { ...result, description: cutAgentSentences(result.description) }
+    } catch (err) {
+      note($, 'Agent description not cut: ' + (err && err.message))
+      return result
+    }
+  })
 
   // A background task's notice reaches the session when the task ends.
   on('session.receive', async ($, e, next) => {

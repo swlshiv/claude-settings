@@ -799,6 +799,15 @@ def tree_data_texts(checkout_dir, folders):
     return found
 
 
+def step_tree_id(repo_dir, ref):
+    """The git tree id of the step folder at `ref`: "" when `ref` holds no step file, None when git fails."""
+    code, out = _git(str(repo_dir), ["ls-tree", ref, "--", STEP_DIR.rstrip("/")])
+    if code != 0:
+        return None
+    row = out.decode("utf-8", errors="replace").split()  # mode, type, id, path
+    return row[2] if row else ""
+
+
 def step_first_commits(repo_dir, ref):
     """{slug: the tz-aware time of the commit that first added the step file} on `ref`. None when git fails."""
     code, out = _git(repo_dir, ["log", ref, "--diff-filter=A", "--format=@%aI", "--name-only", "--", STEP_DIR])

@@ -28,7 +28,15 @@ Liveness: a holder is live when its pid is alive and its start time is the one i
 `_process_start_ms`: `ps -o lstart=` on a Mac, the creation time and the exit code on Windows, where a process that has exited is dead even
 while a handle to its pid stays open). A read that cannot tell counts as live. A slot whose holder is dead is taken over, and the log says so.
 SIGKILL is recovered at the next take.
-Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
+Start hold (a Mac only): a build that has just started is not yet in the load average, so before a take the queue judges the last
+build start (hooks/guard_load_brake.py StartHold; rows load-shows-seconds and load-settles-seconds of hooks/limits.json). That start is
+one record per host in the cell `compile-<hosthash>-start`, which a run writes before it takes a slot; of two runs that ask at once,
+one writes it and the other reads it again. A last start that only waits for a simulator (bin/sim-lease `live_waiters`) holds nobody
+for its age. A run's own start never holds it. `override load-brake` lifts the hold, and a lifted run passes the earlier tickets the
+hold stops. COMPILE_QUEUE_NEW_LOAD_PER_CPU stands in for the 1-minute load per CPU; with only COMPILE_QUEUE_LOAD_PER_CPU set, there is
+no hold.
+Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once, save a simulator build (COMPILE_QUEUE_FROM_SIM_TEST=1),
+which waits out the start hold and writes its own start first; the outer run's start does not hold it.
 No slot: a CMD that is no compile (`needs_no_slot`: `cheap-lints`, or `sim-test --hold` with no build or test after its `--`, after an optional `verdict`) runs at once, with no CPU
 wait, no slot and no hang stop, and logs slot=- kind=noslot; `waits` leaves it out of the wait counts. The disk floor still refuses it and the disk stop still ends it.
 No-op: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`), or Windows with COMPILE_SLOTS unset or not a positive
@@ -97,7 +105,9 @@ Cost per run (one run of `true`, no wait): the git store's 13 git starts for a t
 give back's push), plus 2 (`fetch`, `log`) per record on the store that this process has not read, at most the slots plus 16 waiter cells (R), and a
 take of a cell that holds a released record reads it: 13 + 2R, about 1 s at R=0 and under 3 s at the worst R. A Mac run adds `ioreg` once for the host
 id and one `ps` per live holder it reads; a Windows run starts no such process. A waiting run adds 13 for its ticket and one `ls-remote` per poll (every
-5 s). A lost take adds one take push (6 starts) for each further free cell of the same read, and no sleep. First use of the default store adds 3 starts (`git init`, two `git config`);
+5 s). A lost take adds one take push (6 starts) for each further free cell of the same read, and no sleep. On a Mac a take
+also pushes the start cell (6 starts) and reads its record (2). While the last start is young, each 5 s poll of a run it could hold
+adds one read of sim-lease's queue, and when a run waits there, one `ps -A` and one `ps` per waiter. First use of the default store adds 3 starts (`git init`, two `git config`);
 each give back of a local bare store adds one `git gc --auto` start, outside the take's count, with no stat and no marker.
 The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
 one log line about 37 bytes longer, and `prog=`, at most 120 bytes; no process start, no file. A stop (INT, TERM, HUP to the run) reads the process list once with `ps -A` on POSIX, to TERM CMD's whole tree, and once more
@@ -145,6 +155,10 @@ Cell = namedtuple("Cell", "entry token")  # entry: dict of the live record, None
 
 class StoreUnread(Exception):
     """The store could not be read: the run is granted over the cap, as the lease decision rules for a compile."""
+
+
+class Locked(StoreUnread):
+    """A young `.lock` sits on a cell's ref: another writer is at work."""
 
 
 class Refused(Exception):
@@ -670,7 +684,7 @@ class GitStore:
             return False
         age = time.time() - seen.st_mtime
         if age <= self.lease.PUSH_TIMEOUT_S:
-            raise StoreUnread("another writer holds the lock on %s" % name)
+            raise Locked("another writer holds the lock on %s" % name)
         moved = os.path.join(self.bare, "%s.stale.%d.%s" % (name, os.getpid(), os.urandom(4).hex()))  # outside refs/: no ref read sees it
         try:
             os.rename(lock, moved)
@@ -717,15 +731,20 @@ class GitStore:
                     entry = {"holder": fields["holder"], "pid": fields.get("pid"), "start": fields.get("start"),
                              "at": fields.get("at"), "seq": int(fields.get("seq") or 0)}
                     entry["pid"] = int(entry["pid"]) if re.fullmatch(r"[0-9]+", entry["pid"] or "") else None
-                    if fields.get("free"):
-                        entry["free"] = 1
+                    for key in ("free", "lifted"):
+                        if fields.get(key):
+                            entry[key] = 1
+                    for key in ("began", "prog"):
+                        if fields.get(key):
+                            entry[key] = fields[key]
                 cells[name] = Cell(entry, record.sha)
             return cells
         except lease.Unknown as err:
             raise StoreUnread(str(err)) from None
 
     def take(self, name, entry, token):
-        lines = ["lease " + name] + ["%s: %s" % (key, entry[key]) for key in ("holder", "pid", "start", "at", "seq", "free") if key in entry]
+        lines = ["lease " + name] + ["%s: %s" % (key, entry[key]) for key in ("holder", "pid", "start", "at", "seq", "free", "lifted", "began", "prog")
+                                     if key in entry]
         while True:
             try:
                 sha = self.lease.put(self.repo, self.remote, name, token or "", "\n".join(lines))
@@ -787,24 +806,123 @@ def memory_hold(free):
         return None
 
 
-def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False):
-    """Take a slot for `entry`, in the order runs arrived, save that a run memory does not hold (`lifted`: the owner's grant;
-    `booted`: its own sim-test booted the simulator) passes the runs that critical memory holds. -> Grant. Raises Timeout past
-    wait_s, Refused, StoreUnread, Stopped."""
+def waits_for_simulator(pid):
+    """True while a live entry of sim-lease's queue is `pid` or a process below it: that build has not started. False when the queue
+    cannot be read."""
+    try:
+        waiting = {entry["pid"] for entry in _nowindow.load_sim_lease().live_waiters()}
+        return bool(waiting) and (pid in waiting or bool(waiting.intersection(_nowindow.descendants(pid))))
+    except Exception:
+        return False
+
+
+def start_hold():
+    """The brake's start hold (hooks/guard_load_brake.py StartHold), or None where it holds nothing: any platform but a Mac, a run
+    that stands in the 5-minute load with no 1-minute stand-in, and a fault in the brake. Each stand-in is read at each poll."""
+    new, old = (os.environ.get(name) for name in ("COMPILE_QUEUE_NEW_LOAD_PER_CPU", "COMPILE_QUEUE_LOAD_PER_CPU"))
+    if old and not new:
+        return None
+    try:
+        import guard_load_brake
+        read, platform = cpu_stand_ins()
+        if guard_load_brake.cpu_platform(platform) != "darwin":
+            return None
+        read_new = (lambda: float(os.environ["COMPILE_QUEUE_NEW_LOAD_PER_CPU"])) if new else None
+        return guard_load_brake.StartHold("compile-queue", alive, waits_for_simulator, read=read, read_new=read_new)
+    except Exception:
+        return None
+
+
+def last_start(cells, host, own):
+    """(the start cell's name, the sha a write must still find, the record of another run's last build start or None). The start cell
+    holds one record per host, of the last build start. `own` names the holders that are this run."""
+    name = cell_name(host, "start")
+    cell = cells.get(name, Cell(None, None))
+    return name, cell.token, cell.entry if cell.entry and cell.entry.get("holder") not in own else None
+
+
+def claim_start(store, name, token, entry, cmd):
+    """Write this run's start into the start cell over the record it read, so two runs that ask at once start one at a time.
+    -> False when another run is writing or wrote first. True on a refused push: the start then holds nobody."""
+    record = {key: entry[key] for key in ("holder", "pid", "start", "at")}
+    record.update(began=repr(time.time()), prog=prog_name(cmd))
+    try:
+        return store.take(name, record, token)
+    except Locked:
+        return False
+    except Refused:
+        return True
+
+
+def nested_start(args, cmd, held, wait_s):
+    """A simulator build inside a run that holds slot `held` takes no slot, but it is a build start: it waits for the last one, then
+    writes its own. The outer run's start does not hold it. An unread or refusing store holds nothing. Raises Timeout past wait_s."""
+    start = start_hold()
+    if start is None:
+        return
+    deadline = time.monotonic() + wait_s
+    lifted = False
+    try:
+        store = (GitStore(args.repo_dir or os.getcwd(), args.remote or "origin") if (args.repo_dir or args.remote)
+                 else default_store())
+        host = host_hash()
+        entry = run_entry(host)
+        while True:
+            cells = store.read(host)
+            outer = cells.get(held)
+            if outer and outer.entry:  # the start is the outer run's: it holds none of that run's later simulator builds
+                entry["holder"] = outer.entry.get("holder")
+            name, token, last = last_start(cells, host, {entry["holder"]})
+            stopped = not lifted and last is not None and start.stops(last)
+            if stopped:
+                lifted = start.lift()
+            if stopped and not lifted:
+                start.tell()
+            elif claim_start(store, name, token, entry, cmd):
+                return
+            if time.monotonic() >= deadline:
+                raise Timeout(start.why if stopped else "another run was writing its build start")
+            time.sleep(max(0.0, min(store.poll_s, deadline - time.monotonic())))
+    except (StoreUnread, Refused) as err:
+        say("the store cannot be read (%s); starting with no hold" % " ".join(str(err).split()))
+
+
+def run_entry(host):
+    """This run's record for a cell of the store."""
+    start = start_time(os.getpid())
+    return {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
+            "pid": os.getpid(), "start": start, "at": now_utc()}
+
+
+def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False, cmd=()):
+    """Take a slot for `entry`, in the order runs arrived, save that a run memory or the start hold does not hold (`lifted`: the
+    owner's grant; `booted`, memory only: its own sim-test booted the simulator) passes the runs that one holds. A slot is taken only
+    after `cmd`'s start is written (claim_start). -> Grant. Raises Timeout past wait_s, Refused, StoreUnread, Stopped."""
     deadline = time.monotonic() + wait_s
     slot_names = [cell_name(host, str(n)) for n in range(1, nslots + 1)]
     waiter_names = [cell_name(host, "w%d" % k) for k in range(1, WAITER_CELLS + 1)]
-    ticket, my_key, told, marked = None, None, False, False
-    hold = memory_hold(lifted or booted)
+    ticket, my_key, told, marked = None, None, set(), {}
+    hold, start = memory_hold(lifted or booted), start_hold()
     try:
         while True:
             cells = store.read(host)
             critical, held = hold.poll() if hold else (False, False)
+            lifted = lifted or bool(hold and hold.free and not booted)
+            start_name, start_token, last = last_start(cells, host, {entry["holder"]})
+            stopped = bool(start) and last is not None and start.stops(last)
+            if stopped and not lifted and start.lift():
+                lifted = True
+                if hold:
+                    hold.free = True
+            waiting_start = stopped and not lifted
+            if waiting_start:
+                start.tell()
             free = bool(hold and hold.free)
+            flags = dict(({"free": 1} if free else {}), **({"lifted": 1} if lifted else {}))
             # A lift that came after the ticket was filed goes onto it, so that other lifted runs see it is not held.
             cell = cells.get(ticket) if ticket else None
-            if free and cell and not marked:
-                marked = store.take(ticket, dict(entry, seq=my_key[0], free=1), cell.token)
+            if cell and flags != marked and store.take(ticket, dict(entry, seq=my_key[0], **flags), cell.token):
+                marked = flags
             ahead = False  # a live ticket of an earlier run: it, not this run, takes the next free slot
             slot_holders = {cells[n].entry.get("holder") for n in slot_names if n in cells and cells[n].entry}
             for name in waiter_names:
@@ -815,35 +933,49 @@ def acquire(store, host, nslots, entry, wait_s, lifted=False, booted=False):
                 theirs = (cell.entry.get("seq") or 0, cell.entry["holder"])
                 if critical and free and not cell.entry.get("free"):
                     continue  # memory holds that run, not this one
+                if stopped and lifted and not cell.entry.get("lifted"):
+                    continue  # the start hold holds that run, not this one
                 if (my_key is None or theirs < my_key) and alive(cell.entry):
                     ahead = True
                     break
-            if not ahead and not held:
+            raced = False  # another run holds the start cell or wrote it first
+            if not ahead and not held and not waiting_start:
+                claimed = False
                 for name in slot_names:
                     cell = cells.get(name, Cell(None, None))
                     dead = cell.entry is not None and not alive(cell.entry)
                     if cell.entry is not None and not dead:
                         continue
+                    if start and not claimed:
+                        claimed = claim_start(store, start_name, start_token, entry, cmd)
+                        if not claimed:
+                            raced = True
+                            break  # another run is starting: judge its start at the next read
                     if store.take(name, {k: v for k, v in entry.items() if k != "seq"}, cell.token):
                         return Grant(name, "takeover" if dead else "taken")
                     # Lost: another run took this cell first. Try the next free or dead cell of the same read; when every one is lost,
                     # fall through to the ticket and the wait as any waiter does, and read again after the store's poll.
             if time.monotonic() >= deadline:
-                raise Timeout(("memory pressure is critical; " if held else "") + holders_text(cells, slot_names))
+                why = "memory pressure is critical; " if held else ""
+                if waiting_start:
+                    why += "waited for %s; " % start.waited
+                raise Timeout(why + ("another run was writing its build start" if raced else holders_text(cells, slot_names)))
             if ticket is None:
                 seq = time.time_ns()
                 for name in waiter_names:
                     cell = cells.get(name, Cell(None, None))
-                    mine = dict(entry, seq=seq, **({"free": 1} if free else {}))
+                    mine = dict(entry, seq=seq, **flags)
                     if (cell.entry is None or not alive(cell.entry)) and store.take(name, mine, cell.token):
-                        ticket, my_key, marked = name, (seq, entry["holder"]), free
+                        ticket, my_key, marked = name, (seq, entry["holder"]), flags
                         break
-            if not told and not held:  # a held run has said its own line
-                told = True
-                free = [n for n in slot_names if cells.get(n, Cell(None, None)).entry is None or not alive(cells[n].entry)]
-                why = ("every slot is held (%s)" % holders_text(cells, slot_names) if not free else
+            line = "start" if raced else "slot"
+            if line not in told and not held and not waiting_start:  # a held run has said its own line
+                told.add(line)
+                unheld = [n for n in slot_names if cells.get(n, Cell(None, None)).entry is None or not alive(cells[n].entry)]
+                why = ("another run is writing its build start, which is read again" if raced else
+                       "every slot is held (%s)" % holders_text(cells, slot_names) if not unheld else
                        "an earlier waiter takes the next free slot first (%d of %d slots free; %s)" % (
-                           len(free), len(slot_names), holders_text(cells, slot_names)))
+                           len(unheld), len(slot_names), holders_text(cells, slot_names)))
                 print("waiting: %s%s%s" % (why, "" if ticket else "; no ticket free, waiting unqueued", push_offer()), file=sys.stderr, flush=True)
             time.sleep(max(0.0, min(store.poll_s, deadline - time.monotonic())))
     finally:
@@ -1168,8 +1300,9 @@ class HangWatch:
 
     @staticmethod
     def early():
-        """-> (window, bin/verdict or None), read before the run waits. An install removes the live folder this run started from while
-        it waits (merge/install_from_main.sh prune_trees), and a stop read after that finds no file."""
+        """-> (window, bin/verdict or None), read before the run waits. On Windows an install can remove the live folder this run
+        started from while it waits (merge/install_from_main.sh prune_trees holds no folder for a live process there), and a stop
+        read after that finds no file."""
         hang = _nowindow.hang_seconds_default()
         try:
             return hang, _nowindow.load_verdict() if hang else None
@@ -1373,9 +1506,9 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
 # ---------------------------------------------------------------- run
 
 def cpu_stand_ins():
-    """(read, platform) from the two env stand-ins, each None where the brake reads this machine's own."""
+    """(read, platform) from the two env stand-ins, each None where the brake reads this machine's own. The load is read at each call."""
     stand_in = os.environ.get("COMPILE_QUEUE_LOAD_PER_CPU")
-    return (lambda: float(stand_in)) if stand_in else None, os.environ.get("COMPILE_QUEUE_PLATFORM") or None
+    return (lambda: float(os.environ["COMPILE_QUEUE_LOAD_PER_CPU"])) if stand_in else None, os.environ.get("COMPILE_QUEUE_PLATFORM") or None
 
 
 def read_memory_critical():
@@ -1729,9 +1862,21 @@ def cmd_run(args):
                 return 1
         watch = _nowindow.DiskWatch(cmd)
         if kind:
-            cost = dict(NO_COST)
+            cost, waited = dict(NO_COST), 0
+            if kind == "nested" and os.environ.get(SIM_MARKER) == "1":
+                asked = time.monotonic()
+                try:
+                    nested_start(args, cmd, held, wait_s)
+                except Timeout as err:
+                    say("no start within %ds: %s" % (wait_s, err.text))
+                    write_log(held, int(wait_s), "timeout", 1, args.work, cmd=cmd)
+                    return 1
+                except Stopped as err:
+                    write_log(held, int(time.monotonic() - asked), "stopped", 128 + err.signum, args.work, cmd=cmd)
+                    return 128 + err.signum
+                waited = int(time.monotonic() - asked)
             code = run_cmd(cmd, held if kind == "nested" else None, cost, watch)
-            write_log(held if kind == "nested" else "", 0, kind, code, args.work, cost, cmd)
+            write_log(held if kind == "nested" else "", waited, kind, code, args.work, cost, cmd)
             return code
         full = disk_refusal(watch)
         if full:
@@ -1766,9 +1911,7 @@ def queued(args, cmd, wait_s, watch=None, lifted=False):
                      else default_store())
         except StoreUnread as err:  # the run is granted over the cap below, as for any unread store
             store, unread = None, err
-        start = start_time(os.getpid())
-        entry = {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
-                 "pid": os.getpid(), "start": start, "at": now_utc()}
+        entry = run_entry(host)
     except Exception:  # a fault before the grant: logged as an error, never run as if granted; the traceback reaches stderr, exit 1
         write_log("", 0, "error", 1, args.work, cmd=cmd)
         raise
@@ -1782,7 +1925,7 @@ def queued(args, cmd, wait_s, watch=None, lifted=False):
                 left, lifted = wait_for_cpu(wait_s)  # this wait does not depend on the slot: an unread store waits too
             if unread:
                 raise unread
-            grant = acquire(store, host, nslots, entry, left, lifted=lifted, booted=sim_booted())
+            grant = acquire(store, host, nslots, entry, left, lifted=lifted, booted=sim_booted(), cmd=cmd)
             slot, kind = grant.slot, grant.kind
             owned = kind in ("taken", "takeover")
         except StoreUnread as err:
