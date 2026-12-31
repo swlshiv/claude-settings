@@ -5316,7 +5316,7 @@ test("closes: Undo after That answers it brings back the note he had typed on th
 // Owner, Dec 13 CST: Reply asks again on a kept pick. Send reply saves the message with its own time and keeps the pick. The question then waits on
 // triage again, since the later message is newer than the writer's reply. Item search (skills/waiting-page/tests) found no case for the kept card's Reply.
 test("reopen: Reply on a kept pick saves its message with its own time, keeps the pick, and puts the question back in Waiting on triage", async (t) => {
-  const it = mk("kept-reply", 1, { added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-reply-o", 2, { added: NEW_ADDED });
+  const it = mk("kept-reply", 1, { title: "Where should the nightly backup of the photo library go once the old disk is full and replaced?", added: at(5), reply: "Red, not grey.", replied: REPLIED_AT }), other = mk("kept-reply-o", 2, { added: NEW_ADDED });
   const page = await open(t, { items: [other, it], answers: answerOf(it, "a", { note: "Kept it.", followup: true }), clock: LOAD_AT }); if (!page) return;
   await need(page.locator(`#keptreply-${it.id}`), `No. ${it.n}, a kept pick the reply returned, has no Reply button`);
   await page.click(`#keptreply-${it.id}`);
@@ -5330,6 +5330,16 @@ test("reopen: Reply on a kept pick saves its message with its own time, keeps th
   assert.equal(body.messages[1].text, "Blue would also do.", `Send reply did not keep the added message of No. ${it.n}`);
   assert.ok(!Number.isNaN(Date.parse(body.messages[1].at)) && body.messages[1].at !== ANSWERED_AT, `the added message of No. ${it.n} has no time of its own`);
   assert.ok(await holds(page, (id) => { const el = document.getElementById("item-" + id); const s = el && el.closest("section.tier"); return !!s && s.id === "tier-wait"; }, it.id), `No. ${it.n} did not go back to Waiting on triage after Send reply`);
+  // Its collapsed line keeps the words of what stands readable beside a long title, on a phone and then at desktop width.
+  for (const [width, height] of [[390, 800], [1280, 900]]) {
+    await page.setViewportSize({ width, height });
+    const kp = await page.locator(`#wl-${it.id} .wlast .kp`).evaluate((e) => {
+      const r = e.getBoundingClientRect(), box = e.closest(".wlast").getBoundingClientRect();
+      return { words: e.textContent.trim(), needs: Math.round(r.width), shows: Math.round(Math.max(0, Math.min(r.right, box.right) - Math.max(r.left, box.left))) };
+    });
+    assert.equal(kp.words, "A stands.", `No. ${it.n}'s line does not say what stands at ${width}px`);
+    assert.ok(kp.needs > 0 && kp.shows >= kp.needs - 1, `No. ${it.n}'s waiting line squeezes "${kp.words}" at ${width}px: ${kp.shows}px of ${kp.needs}px show`);
+  }
 });
 
 // Owner, Dec 13 CST: Change on a kept pick opens its options with the pick marked. Send stays off until a different pick. A different pick saves as a
