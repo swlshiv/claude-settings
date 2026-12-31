@@ -69,6 +69,19 @@ exec "$SIM_LEASE_TEST_REAL_PS" "$@"
 """
 
 
+# bin/sim-lease under a stand-in for the brake's compressed-memory read, which is in-process and so no PATH shim reaches it:
+# SIM_LEASE_TEST_COMPRESSED is the share in percent, unread when unset. No case reads this host's compressor.
+RUN_SIM_LEASE = """import os, runpy, sys
+tool = sys.argv[1]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(tool))), "hooks"))
+import guard_load_brake
+share = os.environ.get("SIM_LEASE_TEST_COMPRESSED")
+guard_load_brake._read_compressed_share = lambda: float(share) if share else None
+sys.argv = sys.argv[1:]
+runpy.run_path(tool, run_name="__main__")
+"""
+
+
 def device_list(pairs):
     """`xcrun simctl list devices -j` for (name, udid) PAIRS: one runtime, every device available and shut down."""
     return json.dumps({"devices": {RUNTIME: [
@@ -201,7 +214,8 @@ class LeaseCase(unittest.TestCase):
 
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items() if k not in (
-            "CI", "GITHUB_ACTIONS", "CLAUDE_CONFIG_DIR", "SIM_LEASE_WAIT", "SIM_LEASE_POLL", "SIM_LEASE_TEST_UNAME")}
+            "CI", "GITHUB_ACTIONS", "CLAUDE_CONFIG_DIR", "SIM_LEASE_WAIT", "SIM_LEASE_POLL", "SIM_LEASE_TEST_UNAME",
+            "SIM_LEASE_TEST_COMPRESSED")}
         env.update(HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg,
                    PATH=self.shims + os.pathsep + os.environ.get("PATH", ""), SIM_LEASE_POLL="1",
                    SIM_LEASE_TEST_LOAD=self.load_file, SIM_LEASE_TEST_LOADLOG=self.load_log,
@@ -213,7 +227,7 @@ class LeaseCase(unittest.TestCase):
         return env
 
     def run_tool(self, *args, env=None):
-        return subprocess.run([sys.executable, SIM_LEASE, *args], env=self.env(**(env or {})),
+        return subprocess.run([sys.executable, "-c", RUN_SIM_LEASE, SIM_LEASE, *args], env=self.env(**(env or {})),
                               capture_output=True, text=True, timeout=60)
 
     def take(self, device, pid, wait=1, env=None, udid=False, avoid=()):
@@ -253,7 +267,7 @@ class LeaseCase(unittest.TestCase):
 
     def queue_waiter(self, device, pid):
         """Starts a take that waits in the background. Returns once status lists its pid: a condition, not a delay."""
-        p = subprocess.Popen([sys.executable, SIM_LEASE, "take", "--device", device, "--pid", str(pid), "--wait", "30"],
+        p = subprocess.Popen([sys.executable, "-c", RUN_SIM_LEASE, SIM_LEASE, "take", "--device", device, "--pid", str(pid), "--wait", "30"],
                              env=self.env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL)
         self.addCleanup(stop, p)
@@ -751,6 +765,17 @@ class MemoryPressureTest(LeaseCase):
         for call in calls:
             self.assertTrue("vm.loadavg" in call and "memorystatus_vm_pressure_level" in call,
                             "a poll starts sysctl for one name only, so the take starts more than one per poll: %s" % calls)
+
+    def test_compressed_memory_at_40_percent_grants_nothing_and_names_it(self):
+        r = self.take("duo", os.getpid(), wait=2, env={"SIM_LEASE_TEST_COMPRESSED": "40"})
+        self.assertEqual(grant(r), (1, ""), "a take is granted with compressed memory at 40%")
+        self.assertIn("compressed memory", r.stderr, "the refusal does not name compressed memory: %s" % r.stderr)
+        self.assertNotIn("critical", r.stderr, "the refusal blames critical pressure: %s" % r.stderr)
+
+    def test_control_compressed_memory_under_40_percent_grants(self):
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid, env={"SIM_LEASE_TEST_COMPRESSED": "39.9"})), (0, "1"),
+                         "a take is refused with compressed memory at 39.9%")
 
     def test_control_warning_pressure_grants(self):
         self.set_pressure(2)
