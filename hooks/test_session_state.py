@@ -10,6 +10,7 @@ Every case drives a real hook entry against a bare mailbox on a file:// URL: hoo
 hook's JSON on stdin and `hook_event_name` set. The runner replaces `_nowindow.spawn_detached`: it logs the argv, and
 runs a session_state child to its end, so no case waits or reads a clock. Pinned here, since the record names no format:
 `since` and `at` are ISO 8601 with an offset. A case that expects no write also runs a control that must write.
+One case runs a hook with no runner (`real=True`), so the hook starts its writer itself.
 """
 import json
 import os
@@ -95,19 +96,21 @@ class Case(unittest.TestCase):
 
     # --- the hooks
 
-    def run_hook(self, script, payload, *args, **env):
+    def run_hook(self, script, payload, *args, real=False, **env):
+        start = [sys.executable] if real else [sys.executable, "-c", RUNNER, HERE]
         full = {"session_id": SID, "cwd": self.machine.checkout, **payload}
-        done = subprocess.run([sys.executable, "-c", RUNNER, HERE, os.path.join(HERE, script), *args],
+        done = subprocess.run(start + [os.path.join(HERE, script), *args],
                               input=json.dumps(full), env=dict(self.env, **env), cwd=full["cwd"],
                               capture_output=True, text=True, timeout=90)
         self.assertEqual(done.returncode, 0, "%s failed the turn: %s" % (script, done.stderr[-600:]))
         return done.stdout
 
-    def stop(self, records, agents=(), active=False, **payload):
+    def stop(self, records, agents=(), active=False, real=False, **payload):
         env = payload.pop("env", {})
         path = ws.transcript(records, agents, folder=tm.tempfile.mkdtemp(dir=self.dir))
         return self.run_hook("stall_watch.py", dict({"hook_event_name": "Stop", "transcript_path": path,
-                                                     "stop_hook_active": active}, **payload), "--stop", **env)
+                                                     "stop_hook_active": active}, **payload), "--stop",
+                             real=real, **env)
 
     def turn_start(self, prompt="go on", **payload):
         env = payload.pop("env", {})
@@ -356,6 +359,19 @@ class WhoWrites(Case):
                 subs = [json.loads(line)["sub"] for line in tm.read_lines(log)]
                 self.assertFalse({"ls-remote", "fetch", "push"} & set(subs),
                                  "the hook itself waited on the remote: %r" % subs)
+
+    def test_a_test_run_stop_returns_after_its_writer(self):
+        # No runner: the hook starts its writer itself, under the env lint/_test_temp.py gives a test run. A writer
+        # that outlives the hook holds the case's temp HOME while teardown removes it.
+        if os.name == "nt":
+            self.skipTest(tm.NT_NO_STUB)
+        once = os.path.join(self.dir, "slow-push")
+        self.machine.stub_actions({"push": {  # the push takes far longer than the hook needs to return
+            "kind": "before", "once": once, "record": once + ".json", "env": self.env,
+            "argv": [sys.executable, "-c", "import time; time.sleep(5)"]}})
+        self.stop([title("fin [cs] Fix: Thing")], real=True)
+        self.assertEqual(self.state(), "done", "the Stop returned before its state writer saved the ref")
+        self.assertTrue(os.path.exists(once), "control: the writer's push was not slowed")
 
     def test_a_dead_remote_fails_no_hook(self):
         self.stop([title("fin [cs] Fix: Thing")])
