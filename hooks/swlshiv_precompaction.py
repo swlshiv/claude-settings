@@ -1176,7 +1176,9 @@ def _write_facts(session_id, transcript, cwd):
         handoff_facts = importlib.import_module("handoff_facts")
         text = _handoff_text(session_id)
         numbers = [int(t[1:]) for t in kept_tokens(text or "") if t.startswith("#")]
-        if text and handoff_facts.write_facts(path, text, numbers, transcript, own_repo(cwd), cwd):
+        own = own_repo(cwd)
+        foreign = {int(t[1:]) for t in pr_words(handoff_facts.without_branches(text or ""), own)[0]}
+        if text and handoff_facts.write_facts(path, text, numbers, foreign, transcript, own, cwd):
             return path
     except Exception as e:
         sys.stderr.write("swlshiv_precompaction: could not write the facts file: %s\n" % e)
