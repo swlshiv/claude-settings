@@ -25,14 +25,14 @@ The load brake is not one of the three. Locally, an agent's own write may read t
 
 The doorbell (`mail wait`) is a waiting process beside these three, not one of them. Its record is the doorbell section of decision `session-messages` (ruling 3.15, owner 2026-11-11 13:22 CST). That section names cost test `test_the_decision_states_the_measured_doorbell_cost` in `hooks/test_mail_wait.py`. A session's mail is watched on the git-mail mod's beat too, with no waiting process (same section, "Local: the mod"). `/intercom` does not use the doorbell or the mailbox: it sends through the session-board store, to local sessions only (decision `intercom`, an exception to `session-messages` "One route").
 
-A model-call hook is not an exception. Each one is a child inside its own hook budget. Each call reads a stored key or token file with no extra process. A key that fails with a login, billing or limit error starts one more child for the next key inside the same budget (decision `haiku-prompt-hooks`).
+A model-call hook is not an exception. Each one is a child inside its own hook budget, and each call reads a stored key or token file with no extra process, and a key that fails with a login, billing or limit error starts one more child for the next key inside the same budget (decision `haiku-prompt-hooks`).
 
 ## Adding a guard rule
 
 Decision `guard-split-by-family` (one module per guard rule family) is the standing rule.
 
 - A new rule goes in its family's module, `hooks/guard_<family>.py`, never in `hooks/guard.py`. `hooks/guard.py` is the dispatcher only.
-- The rule runs from the module's `hit(call)` (every judged call) or `shell_hit(call)` (once for every shell call). It refuses with `guard_core.refuse` and a literal rule id, or returns. The dispatcher calls both, so adding the rule edits no line of `hooks/guard.py`.
+- The rule runs from the module's `hit(call)` (every judged call) or `shell_hit(call)` (once for every shell call). It refuses with `guard_core.refuse` and a literal rule id, or returns. The dispatcher calls both, so the rule edits no line of `hooks/guard.py`.
 - List the new rule id in the module's `Rule index:` header section: two spaces, the id, then what it refuses. `lint/rule_audit.py --base` fails a new literal id with no line, or one that another family's section lists. If the module has no section, make it, and replace a sentence that says the rule index stays in `guard.py`'s header. A moved rule carries its line.
 - A rule with no family gets a new `hooks/guard_<family>.py`, a `FAMILIES` row in `hooks/test_guard.py` and a `GUARD_MODULE_FAMILIES` row in `hooks/mutate_guard.py`.
 - Before you add a rule, search the guard modules for one that already refuses the act. Remold that rule; do not add a second.

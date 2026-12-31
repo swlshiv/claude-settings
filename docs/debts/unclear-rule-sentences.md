@@ -3,6 +3,7 @@
 - **What.** The plain rewrite left these sentences as they were, because each has two readings. Each needs the code, a record or the owner to pick one. Delete a sentence from the list when it is fixed.
 - **Where.** The files named in the list below.
 - **Decision.** `speak-rule-reads-one-way` (a rule sentence reads one way).
+- **Also not rewritten.** Main was changing these files while the rewrite waited to merge, so they keep main's text: `.claude/rules/hooks.md`, `agents/refuter.md`, `docs/decisions/ci-job-caps.md`, `docs/decisions/draft-until-reviewed.md`, `docs/decisions/lane-brief-from-step.md`, `docs/decisions/lease.md`, `docs/decisions/machine-load-brake.md`, `docs/decisions/page-moves-off-claude-artifacts.md`, `docs/decisions/plan-refuter.md`, `docs/decisions/precompact-handoff.md`, `docs/decisions/question-form.md`, `docs/decisions/session-messages.md`, `docs/decisions/session-tiers.md`, `docs/decisions/strict-run.md`, `skills/ci-hygiene/SKILL.md`, `skills/ios-apps/SKILL.md`, `skills/waiting-page/SKILL.md`, `skills/waiting-page/host/README.md`. Rewrite their hard sentences in a later pull request.
 - **Retire.** The list is empty. No test reads what a sentence means, so the close needs a `Retire-run:` cite.
 
 ```text

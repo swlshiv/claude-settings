@@ -1220,3 +1220,34 @@ FIXTURELESS_CHECKS.add(_brief_hits_check)  # it builds its own config folders an
 # __X__ word, and the whole value must be one (a sentence that holds one passes). The guard reads args and each
 # array item or object value one level down. Each refusal names the placeholder and the fix. The args are
 # structured values, not source text, so no comment-opener or quote case applies.
+
+
+# ---- A brief that names a dead step (rule brief-dead-name). hooks/test_guard_inject.py holds the whole behaviour; this
+# one refusal is here because a mutant row's required case is a guard case. The repo's origin is a bare repo beside it,
+# so the guard's fetch before the refusal works. Selector: MUTATE_ONLY=brief-dead-name: runs it alone.
+import test_ruled_store as _store  # noqa: E402  the record branch helpers, their one home (lint/test_ruled_store.py)
+DEAD_NAME_REPO = os.path.join(ROOT, "dead-name", "repo")
+DEAD_NAME_ORIGIN = os.path.join(ROOT, "dead-name", "origin.git")
+os.makedirs(DEAD_NAME_REPO)
+for _args in (["init", "-q", DEAD_NAME_REPO], ["init", "-q", "--bare", DEAD_NAME_ORIGIN]):
+    subprocess.run(["git"] + _args, check=True, capture_output=True)
+_store.point_ref(DEAD_NAME_REPO, _store.STORE_REF, {"roadmap/data/steps/prune-the-feed.json": "{}"},
+                 os.path.join(ROOT, "dead-name"))
+for _args in (["push", "-q", DEAD_NAME_ORIGIN, _store.STORE_REF + ":refs/heads/roadmap"],
+              ["remote", "add", "origin", DEAD_NAME_ORIGIN]):
+    subprocess.run(["git", "-C", DEAD_NAME_REPO] + _args, check=True, capture_output=True)
+# The shared home every repo reads, with a record branch that can be read, so no doubt passes the dead name.
+DEAD_NAME_SHARED = os.path.join(ROOT, "dead-name", "shared")
+DEAD_NAME_CFG = os.path.join(ROOT, "dead-name", "cfg")
+os.makedirs(DEAD_NAME_CFG)
+subprocess.run(["git", "init", "-q", DEAD_NAME_SHARED], check=True, capture_output=True)
+_store.point_ref(DEAD_NAME_SHARED, _store.STORE_REF, {"roadmap/data/steps/paint-the-shed.json": "{}"},
+                 os.path.join(ROOT, "dead-name"))
+for _path, _text in ((os.path.join(DEAD_NAME_SHARED, "CLAUDE.md"), "shared\n"),
+                     (os.path.join(DEAD_NAME_CFG, "CLAUDE.md"),
+                      "@%s/CLAUDE.md\n" % DEAD_NAME_SHARED.replace(os.sep, "/"))):
+    with open(_path, "w", encoding="utf-8") as _handle:
+        _handle.write(_text)
+add("brief-dead-name: builder brief whose Step line names no step is denied", "deny", "brief-dead-name",
+    tool="Agent", cwd=DEAD_NAME_REPO, prompt="Step: prune-the-fed\nDo the pruning task.",
+    subagent_type="builder", model="sonnet", carries=("prune-the-feed",), config=DEAD_NAME_CFG)

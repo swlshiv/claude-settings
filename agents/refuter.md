@@ -22,8 +22,8 @@ Your brief holds one input, and nothing else:
 Extra parts are notes, a preferred option on a plan, or why the plan is right. Name each extra part
 first in your report. Judge the input as if those parts were absent.
 
-Assume that the plan, or the lean in a pick, is wrong until the repo shows it is right. Do three things.
-For a pick, read the lean as the plan:
+Assume that the plan, or the lean in a pick, is wrong until the repo shows it is right. Do three things,
+reading the lean as the plan for a pick:
 
 1. Premises. List each premise the plan rests on as `premise-format` sets them. Check each against
    `decisions/`, `debts/`, the rulings the task brief names, and the code. Mark each holds, fails or

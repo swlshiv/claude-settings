@@ -11436,8 +11436,8 @@ def job_routes(**changed):
 
 
 class FixedWait(StrictSteps, unittest.TestCase):
-    """The fixed-wait group: lint/find_time_pinned.py over the child's whole tree, graded on what its `--check` fails on.
-    One item per file."""
+    """The fixed-wait group: lint/find_time_pinned.py over the child's whole tree, graded on what its `--check` fails on,
+    on a `ui-wait` and on a `wait-cap` whose bound is its own written number. One item per file."""
 
     SLEEPS = "import time\n\n\ndef test_one():\n    time.sleep(6)\n    time.sleep(6)\n"
     ELAPSED = ("import time\n\n\ndef test_two():\n    start = time.monotonic()\n    work()\n"
@@ -11450,6 +11450,43 @@ class FixedWait(StrictSteps, unittest.TestCase):
     # A UI wait with its own number: `ui-wait` to the finder (owner, 16:20 CST Dec 27, 2026).
     UI = ("import XCTest\nlet app = XCUIApplication()\n"
           "wait(for: [a], timeout: 5)\nwait(for: [b], timeout: 5)\n")
+
+    # Wait-caps. A bound written in the file, as a number or a name bound to one, is a gap. A shared bound, defined
+    # elsewhere, a poll interval and a loop that ends on progress are none. Line 2 of each holds the first gap.
+    UPTIME = "ProcessInfo.processInfo.systemUptime - started"
+    REPEATS = ("let started = ProcessInfo.processInfo.systemUptime\n"
+               "repeat { step() } while !a && %(t)s < 60\n"
+               "let bound = 60.0\n"
+               "repeat { step() } while !b && %(t)s < bound\n"
+               "repeat { step() } while !c && %(t)s < UIWait.hang\n"
+               "repeat { Thread.sleep(forTimeInterval: 0.1) } while !d && %(t)s < UIWait.hang\n") % {"t": UPTIME}
+    DO_WHILES = ("const start = Date.now();\n"
+                 "do { step(); } while (!a() && Date.now() - start < 60000);\n"
+                 "const bound = 60 * 1000;\n"
+                 "do { step(); } while (!b() && Date.now() - start < bound);\n"
+                 "do { step(); } while (!c() && Date.now() - start < HANG);\n")
+    PY_CAPS = ("from shared import HANG\n"
+               "p.wait(timeout=5)\n"
+               "BOUND = 30\n"
+               "q.get(timeout=BOUND)\n"
+               "t.join(timeout=HANG)\n")
+    JS_CAPS = ('import { HANG } from "./shared";\n'
+               "await waitFor(ready, { timeout: 2000 });\n"
+               "const BOUND = 2000;\n"
+               "await waitFor(ready, { timeout: BOUND });\n"
+               "await waitFor(ready, { timeout: HANG });\n")
+    SWIFT_CAPS = ("import XCTest\n"
+                  "wait(for: [a], timeout: 5)\n"
+                  "let bound = 5.0\n"
+                  "wait(for: [b], timeout: bound)\n"
+                  "wait(for: [c], timeout: UIWait.hang)\n")
+    NO_CAP_OF_ITS_OWN = ("let started = ProcessInfo.processInfo.systemUptime\n"
+                         'let url = "http://x/*"\n'
+                         "// repeat { step() } while !a && %(t)s < 60\n"
+                         'let doc = """\nrepeat { step() } while !a && %(t)s < 60\n"""\n'
+                         'let lone = "don\'t"\n'
+                         "repeat { step() } while !done\n"
+                         "repeat { step() } while !b && %(t)s < UIWait.hang\n") % {"t": UPTIME}
 
     def tree(self, files):
         repo = Repo(self)
@@ -11486,8 +11523,14 @@ class FixedWait(StrictSteps, unittest.TestCase):
 
     def test_each_file_with_a_fixed_wait_is_one_gap_item(self):
         lines = self.graded({"t/test_a.py": self.SLEEPS, "t/test_b.py": self.ELAPSED, "t/test_kept.py": self.KEPT,
-                             "t/test_poll.py": self.POLL, "UITests/FlowTests.swift": self.UI}, 1, "out")
-        self.assertEqual(len(lines), 3, "want a line for each of the three files with a gap and no other: %r" % lines)
+                             "t/test_poll.py": self.POLL, "UITests/FlowTests.swift": self.UI,
+                             "Tests/RepeatTests.swift": self.REPEATS, "Tests/CapTests.swift": self.SWIFT_CAPS,
+                             "Tests/SharedTests.swift": self.NO_CAP_OF_ITS_OWN, "tests/loop.test.js": self.DO_WHILES,
+                             "tests/caps.test.js": self.JS_CAPS, "t/test_caps.py": self.PY_CAPS}, 1, "out")
+        self.assertEqual(len(lines), 8, "want a line for each of the eight files with a gap and no other: %r" % lines)
+        for path in ("Tests/RepeatTests.swift", "Tests/CapTests.swift", "tests/loop.test.js", "tests/caps.test.js",
+                     "t/test_caps.py"):
+            self.item(lines, path, "wait-cap", 2, 2)
         self.item(lines, "UITests/FlowTests.swift", "ui-wait", 2, 3)
         self.item(lines, "t/test_a.py", "sleep", 2, 5)
         self.item(lines, "t/test_b.py", "elapsed-assert", 1, 7)
