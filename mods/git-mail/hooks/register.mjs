@@ -7,6 +7,12 @@ const BEAT_MS = 30_000
 const FRESH_MS = 20_000 // under one beat, so a lone session checks on each beat
 const TIMEOUT_MS = 30_000
 const TIP_KEY = 'mailtip' // { tip, at }: the mailbox's tip as last read by any session
+const ALERT_AFTER_MS = 5 * 60_000 // one lost network call is no failed doorbell; `mail wait` retries its start this long
+// The alert of decision judge-fail-alert. A copy of hooks/decision_watch.py doorbell_alert: a mod cannot import Python, and
+// the alert must show when Python or bin/mail is what failed. git-mail.test.mjs keeps the two equal.
+const ALERT = why => 'Mail doorbell failed: ' + why.replace(/\s+/g, ' ').trim().replace(/\.+$/, '') + '. No new mail wakes this session. ' +
+  'The owner asked to be told of this in the reply to him. One line is enough, and the earlier reply is not sent again. ' +
+  'A failure already reported in this chat needs no second line. An agent puts the line in its report, and the session that started it tells the owner.'
 
 let beat = null
 let watches = false // a mailbox is set, read once at session start: a beat reads no variable for it
@@ -17,6 +23,10 @@ let tip = '' // the mail tip this session last dealt with
 let tipFor = '' // the id tip belongs to
 let turns = 0 // turn starts: a check that began before the latest one keeps no tip
 let staleId = '' // after /clear: the id the host may still answer until the new one binds
+let fault = '' // why the check that runs now failed
+let answered = false // bin/mail answered in the check that runs now
+let failingSince = null // when the current run of failed checks began
+let alerted = false // that run already has its alert
 
 export function register(on) {
   on('session.start', async ($, e, next) => {
@@ -27,6 +37,8 @@ export function register(on) {
 
   on('session.end', async ($, e, next) => {
     tip = ''
+    failingSince = null // the next session is told anew
+    alerted = false
     if (e.reason === 'clear' || e.reason === 'resume') staleId = e.sessionId // the process goes on, and so does the beat
     else {
       ended = true
@@ -56,6 +68,8 @@ async function startUp($) {
   working = false
   tip = ''
   staleId = ''
+  failingSince = null
+  alerted = false
   watches = !!(await $.env.get('MAILBOX_REPO'))
   if (beat) beat.cancel()
   beat = watches ? $.clock.every(BEAT_MS, () => { void check($) }) : null
@@ -67,6 +81,8 @@ async function check($) {
   if (checking || working || !watches) return
   checking = true
   const mine = turns
+  fault = ''
+  answered = false
   try {
     const id = await $.session.id()
     if (ended || !id || id === staleId) return
@@ -86,7 +102,29 @@ async function check($) {
       await mail($, ['mark', '--session', id, ...found.keys])
     }
     if (mine === turns) tip = found.tip || ''
-  } catch (err) { note($, 'mail check failed: ' + (err && err.message)) } finally { checking = false }
+  } catch (err) {
+    fault = 'mail check failed: ' + clean(err && err.message)
+    note($, fault)
+  } finally {
+    try { await judge($) } catch (err) { note($, 'alert failed: ' + (err && err.message)) }
+    checking = false
+  }
+}
+
+// Failed checks for ALERT_AFTER_MS: one line on screen and one prompt, so the reply names it. A check that bin/mail answered
+// ends the run; a check that asked it nothing changes nothing.
+async function judge($) {
+  if (!fault) {
+    if (answered) { failingSince = null; alerted = false }
+    return
+  }
+  const now = await $.clock.now()
+  if (failingSince === null) failingSince = now
+  if (alerted || ended || now - failingSince < ALERT_AFTER_MS) return
+  alerted = true
+  const text = ALERT(fault)
+  $.ui.log(text) // a transcript line: the person sees it even when no prompt can be sent
+  await $.prompt.submit({ text })
 }
 
 // bin/mail's stdout, or null when it did not exit 0 (exit 3: a `mail wait` watches, or the session is not to be woken).
@@ -98,15 +136,24 @@ async function mail($, args) {
   const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home ? home + sep + '.claude' : '')
   if (!config) return null
   const cwd = await $.session.cwd()
+  let why = ''
   for (const py of win ? ['python', 'python3'] : ['python3', 'python']) {
     try {
       const r = await bounded($, $.process.run([py, '-I', '-B', config + sep + 'bin' + sep + 'mail', ...args], { cwd, timeoutMs: TIMEOUT_MS }))
-      if (r.exitCode === 0) return String(r.stdout)
-      if (r.exitCode === 3) return null
-      note($, 'mail unknown: ' + clean(String(r.stderr).trim().split('\n').pop()))
-      if (r.exitCode === 2) return null
-    } catch (err) { note($, 'mail did not run: ' + clean(err && err.message)) }
+      if (r.exitCode === 0 || r.exitCode === 3) {
+        answered = true
+        return r.exitCode === 0 ? String(r.stdout) : null
+      }
+      const line = clean(String(r.stderr).trim().split('\n').pop())
+      why = line.startsWith('mail unknown:') ? line : 'mail unknown: ' + line
+      note($, why)
+      if (r.exitCode === 2) break
+    } catch (err) {
+      why = 'mail did not run: ' + clean(err && err.message)
+      note($, why)
+    }
   }
+  fault = why
   return null
 }
 
