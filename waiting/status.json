@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T05:21:56+00:00",
+    "builtAt": "2026-12-31T05:31:13+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -835,7 +835,7 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "0a87cf9ba2"
+        "read": "90910c3e4a"
       },
       {
         "home": "origin/main",
@@ -870,7 +870,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "0a87cf9ba2"
+        "read": "90910c3e4a"
       },
       {
         "home": null,
@@ -891,7 +891,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "85bb08b20d6ccc03f755068d365275a784eb4ee9"
+    "stepsTree": "df9438ca767cc8954818be1c3e7c1bb402bb2b42"
   },
   "meta": {
     "advisor": {
@@ -31339,13 +31339,13 @@
     "question-workup-check": {
       "blockedBy": [],
       "id": "question-workup-check",
-      "note": "Candidate check in the question judge or form guard: a behaviour question carries a Based on (measured) line, and a refuter or consultant read the card before it was written. Round 3 review of PR 6143, nits in docs/decisions/plan-refuter.md: the ruled list adds 'each one able to be the pick'; step 1 limits the case count the ruled bullet does not; the read line lacks path:line and commit; 'the guard below still checks the cite' is wrong for a consultant reader; no way to reject a revise or refuted verdict, so a money question could be dropped.",
-      "phase": "next",
+      "note": "Owner, 23:24-23:25 CST Dec 30: it belongs in the pre-tool question checks and is thereby enforceable. Lane question-workup-check builds it. Candidate check in the question judge or form guard: a behaviour question carries a Based on (measured) line, and a refuter or consultant read the card before it was written. Round 3 review of PR 6143, nits in docs/decisions/plan-refuter.md: the ruled list adds 'each one able to be the pick'; step 1 limits the case count the ruled bullet does not; the read line lacks path:line and commit; 'the guard below still checks the cite' is wrong for a consultant reader; no way to reject a revise or refuted verdict, so a money question could be dropped.",
+      "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "Triage, pull request 6143, Dec 30",
-      "status": "todo",
+      "status": "doing",
       "title": "A check that a question was worked through before he sees it",
-      "updatedAt": "2026-12-30T20:45:00-06:00",
+      "updatedAt": "2026-12-30T23:26:00-06:00",
       "why": "Ruling own-question-process-done-ahead is rule text only; nothing reads it."
     },
     "question-you-could-take": {

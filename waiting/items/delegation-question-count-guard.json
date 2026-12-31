@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-30T23:31:00-06:00",
+  "alone": true,
+  "context": "Goal: a session hands your questions to agents in parallel instead of answering them one by one.\nProblem (goal): nothing stops a session that does it all itself, and a cheap check now looks possible.\nBased on (ruling): claude-md/rule-outcomes-mechanize-rules (time unknown), may be stale: it says to turn rules into checks, and a session read its cost limits as forbidding this one until you doubted that at 23:23.\nBased on (notes): the delegation lane ran a planner and a refuter, and the refuter found this design.\nBased on (notes): replayed on one session only, it fires 29 seconds before you complained at 16:53.\nDeparts from: main refuses nothing here \u2014 the existing command and page-write guard refuses the second working turn once.\nWaiting on: your pick; the delegation lane builds it.\nIt counts question marks, answered reply blocks and page notes in your last message. Repeating the call passes.\nA second design that counts 6 reading turns was weighed and left out: it missed your case and its one hit was a false alarm.\nTime per call is not measured for this design; the other design cost 2.3 ms per shell call.",
+  "home": "step delegation-after-fixes",
+  "kind": "decision",
+  "n": 1488,
+  "options": [
+    {
+      "gain": "The case you caught is stopped before you have to say it.",
+      "how": "The lane first replays the check on more of your sessions, then builds it only if the false alarms stay rare.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes, after it is replayed on more sessions",
+      "lose": "It can stop a session once for nothing, and it misses a long solo dig from one question.",
+      "source": "unmeasured: checked the delegation lane's one-session replay; more sessions not yet run"
+    },
+    {
+      "gain": "No new refusal in any session.",
+      "how": "No check is built and the debt stays open.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "You remain the one who notices a session not fanning out.",
+      "source": "hooks/lease.py:96"
+    }
+  ],
+  "rank": 5,
+  "rankAt": "2026-12-30T23:31:00-06:00",
+  "rankWhy": "You asked for this gap to be closed tonight.",
+  "recommended": "a",
+  "ref": "debt delegation-prose-only (PR 6162, nothing refuses a session doing the work itself)",
+  "repo": "swlshiv/claude-settings",
+  "short": "guard: fan out asks",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes, after it is replayed on more sessions"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Stop a session once when you asked 3 or more questions and it started no agent?",
+  "why": "It caught your real case, and the replay guards against a noisy check."
+}
