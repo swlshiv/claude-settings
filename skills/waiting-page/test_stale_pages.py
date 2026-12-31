@@ -2524,6 +2524,21 @@ def followup_picks(numbers, note, text=PLAIN_PICK_NOTE):
     return items, answers
 
 
+REPLIED_EARLIER = "2026-11-05T02:45:00Z"  # a reply after EARLY and before MESSAGE_AT
+
+
+def settled_picks():
+    """(items, answers, receipts) of noted answers the writer owes nothing: two closed items, one with a reply and one without,
+    and an open item whose reply is as new as the last message, with an older receipt."""
+    replied_items, replied = noted_picks((901,))
+    silent_items, silent = noted_picks((902,))
+    open_items, told = followup_picks((903,), PLAIN_PICK_NOTE)
+    replied_items[0]["data"].update(status="closed", reply="Because.", replied=LATER_REPLY)
+    silent_items[0]["data"].update(status="closed")
+    open_items[0]["data"].update(reply="Because.", replied=MESSAGE_AT)
+    return replied_items + silent_items + open_items, replied + silent + told, [receipt_entry("item-903", read=EARLY)]
+
+
 class FolderCase(unittest.TestCase):
     """A folder of saved store files, one folder per case. The store modes share this base: the run-folder temp, the file writer, the unknown check and the tree."""
     FOLDER = "folder"
@@ -3154,6 +3169,32 @@ class UnreadStale(FolderCase):
         self.store(items=items, answers=answers)
         _rc, out = self.run_unread()
         self.assert_fan_out(out, (702,))
+
+    def assert_settled_is_silent(self, n):
+        """The settled answer of item `n` (settled_picks), alone in the store, prints no fan-out line."""
+        items, answers, receipts = ([r for r in rows if r["id"] == "item-%d" % n] for rows in settled_picks())
+        self.store(items=items, answers=answers, receipts=receipts)
+        _rc, out = self.run_unread()
+        self.assertEqual(fan_out_lines(out), [], "a settled note was counted: " + out)
+
+    def test_a_note_on_a_closed_item_with_a_reply_is_not_counted(self):
+        self.assert_settled_is_silent(901)
+
+    def test_a_note_on_a_closed_item_with_no_reply_is_not_counted(self):
+        self.assert_settled_is_silent(902)
+
+    def test_a_note_replied_to_at_its_last_message_is_not_counted(self):
+        self.assert_settled_is_silent(903)
+
+    def test_a_follow_up_message_newer_than_the_reply_is_counted(self):
+        for n, status in ((904, "closed"), (905, "open")):
+            with self.subTest(status):
+                items, answers = followup_picks((n,), PLAIN_PICK_NOTE)
+                items[0]["data"].update(status=status, reply="Because.", replied=REPLIED_EARLIER)
+                self.clear_store()
+                self.store(items=items, answers=answers, receipts=[receipt_entry("item-%d" % n, read=EARLY)])
+                _rc, out = self.run_unread()
+                self.assert_fan_out(out, (n,))
 
     def test_no_unread_written_note_prints_no_fan_out_line(self):
         items, answers = noted_picks((401, 402), note="")
@@ -6243,6 +6284,16 @@ class StoreRun(FolderCase):
         self.assertEqual(len(lines), 1, "want one fan-out line: " + r.stdout + r.stderr)
         for part in (r"\b2 unread\b", r"\b801\b", r"\b802\b"):
             self.assertRegex(lines[0], part, "the fan-out line does not count both follow-up notes")
+
+    def test_a_store_run_counts_no_settled_note(self):
+        items, answers, receipts = settled_picks()
+        live_items, live = noted_picks((906,))
+        self.write_waiting({name: {r["id"]: r["data"] for r in rows} for name, rows in
+                            (("items", items + live_items), ("answers", answers + live), ("receipts", receipts))})
+        r = self.store_run()
+        lines = fan_out_lines(r.stdout)
+        self.assertEqual(len(lines), 1, "want one fan-out line: " + r.stdout + r.stderr)
+        self.assertRegex(lines[0], r"\b1 unread\b.*\b906\b", "the fan-out line counts a settled note")
 
     def test_a_woke_in_meta_page_hides_no_answer(self):
         docs = {"items": {"q": {"n": 3, "kind": "decision", "status": "open", "owner": "triage"}},

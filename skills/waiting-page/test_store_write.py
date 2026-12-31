@@ -1329,6 +1329,12 @@ class CaptureFanOut(MailSide):
         # a noted answer the writer has read: no count takes it
         docs["answers/item-0045"] = answer(45, GIVEN, choice="a", note="why?")
         docs["receipts/item-0045"] = {"read": "2026-12-10T00:05:00.000Z"}
+        # noted answers on settled items, none with a receipt that covers it: no count takes them
+        for n, changes in ((46, {"status": "closed", "reply": "Because.", "replied": "2026-12-10T00:05:00.000Z"}),
+                           (47, {"status": "closed"}),
+                           (48, {"reply": "Because.", "replied": "2026-12-10T00:05:00.000Z"})):
+            docs["items/item-%04d" % n] = item(n, **changes)
+            docs["answers/item-%04d" % n] = answer(n, GIVEN, choice="a", note="why?")
         return docs
 
     def capture_answer(self, mid, n, body):
@@ -1352,6 +1358,18 @@ class CaptureFanOut(MailSide):
         for n in (41, 42, 43, 44):
             self.assertRegex(lines[0], r"\b%d\b" % n, "the fourth take does not name item %d" % n)
         self.assertNotRegex(lines[0], r"\b45\b", "the fan-out line names a read answer")
+
+    def test_a_capture_counts_no_settled_note(self):
+        lines = self.capture_answer("ans-live", 41, answer(41, GIVEN, choice="a", note="why?"))
+        self.assertEqual(len(lines), 1, "the capture printed no single fan-out line: %r" % lines)
+        self.assertRegex(lines[0], r"\b1 unread\b.*\b41\b", "the fan-out line counts a settled note")
+
+    def test_a_captured_follow_up_newer_than_the_reply_on_a_closed_item_is_counted(self):
+        body = answer(46, GIVEN, choice="a", note="why?", followup=True,
+                      messages=[{"text": "and this?", "at": "2026-12-10T00:10:00.000Z"}])
+        lines = self.capture_answer("ans-follow", 46, body)
+        self.assertEqual(len(lines), 1, "the follow-up printed no single fan-out line: %r" % lines)
+        self.assertRegex(lines[0], r"\b46\b", "the fan-out line does not name the followed-up item")
 
     def test_a_captured_answer_with_no_unread_note_prints_no_fan_out_line(self):
         read = write("set", "receipts/item-0043", {"read": "2026-12-10T00:05:00.000Z"})
