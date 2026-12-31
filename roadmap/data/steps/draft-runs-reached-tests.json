@@ -8,8 +8,8 @@
  "blockedBy": [],
  "why": "About half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft found and left out (CI speed lane, 2026-12-30).",
  "source": "CI speed lane mail 05ff0565c8be, 15:25 CST Dec 30. Debt reached-suite-red-in-queue; decision draft-until-reviewed.",
- "note": "Waits on card 1481; nothing is built before the pick. The card says the second Linux run of an edited test on one draft is removed whichever is picked (build it with the answer). CI lane replay, mail 327f65afa588: red queue runs Dec 25-30, 36 real, 17 in a reached unedited test; touched-tests.py replayed on those and 40 merged PRs; seconds are medians of 40 green queue runs; six jobs, max(longest piece, total/6), no set-up time, so a floor. Code and docs: 14.2 and 23.7 min, 85 and 142 runner min. Code only: 11.4 and 19.7 min, 49 and 118. Draft today: 17.8 and 22.4 min (127 drafts). Draft PR 6148 covers the measuring.",
- "updatedAt": "2026-12-30T20:38:00-06:00",
+ "note": "Picked: card 1481 a, 22:29 CST Dec 30 (ruling own-draft-runs-every-reached-test). Build it, and drop the second Linux run of an edited test on one draft. He wants a two day check after it merges, then keep or revert (his call, no fixed limit): reached-test breaks in the merge queue (before: 17 in 6 days), whole draft wait (before: 17.8 min median, 22.4 slowest fifth), runner minutes. The lane reports the merge to triage, which sets one check-in two days later. Lane replay figures: code and docs 14.2 and 23.7 min, 85 and 142 runner min; code only 11.4 and 19.7, 49 and 118 (mail 327f65afa588).",
+ "updatedAt": "2026-12-30T22:30:00-06:00",
  "order": 2303,
  "lane": "session_01CTP6d4TBnt871x2EbBdcnY"
 }

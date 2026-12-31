@@ -1,0 +1,13 @@
+{
+ "id": "own-draft-runs-every-reached-test",
+ "at": "2026-12-30T22:29:00-06:00",
+ "title": "A draft run also runs every reached test",
+ "ruling": "Owner, saved on the waiting page at 22:29 CST Dec 30, card 1481: option a, yes, a draft pull request also runs every test that the change reaches. With it he asked how to lock the answer in and check for a couple of days before deciding on a revert.",
+ "quote": "A: Yes",
+ "source": "answers/draft-runs-every-reached-test on the waiting page",
+ "status": "open",
+ "supersedes": [
+  "own-draft-keeps-edited-tests"
+ ],
+ "step": "draft-runs-reached-tests"
+}
