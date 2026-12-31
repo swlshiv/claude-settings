@@ -318,6 +318,7 @@ extras key `page-writer`; the pick guard uses it when the transcript has no `met
 On a moved repo (`waiting/meta/page.json` on the record branch holds `hosted: true`):
 
 - The writer is the holder of `lease/triage` (`lease show triage`). Never read `ArtifactData get meta/page`: that doc is frozen there.
+- A store write or export that rebuilds the status file may print `step <id> waits on the owner or a trial, and no open item names it`: add an item whose `home` names that step.
 - Each write this file shows as an `ArtifactData` call is a `store_write.py` batch instead: `python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --tip <sha you read> --writes <file>`. Run it in a checkout whose origin holds the branch and the lease. The code takes the record branch only when it is named `roadmap`. The table in "On a moved repo: git in place of ArtifactData" gives the other forms.
 
 ## Chat first

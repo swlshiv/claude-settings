@@ -7,6 +7,7 @@ Each group goes red on the gap it guards, and stays quiet on a repo that is fine
 folder, a vendored screenshot script, a generated token file, a cited cap and an owner-named cap.
 PROBES_UNDER_TEST names the script under test (default: the one beside this file).
 """
+import ast
 import contextlib
 import glob
 import http.server
@@ -11838,6 +11839,71 @@ class FixedWait(StrictSteps, unittest.TestCase):
             rows = [line for line in handle.read().splitlines() if "<!-- probe:fixed-wait -->" in line]
         self.assertEqual(len(rows), 1, "probes.md has no one row marked probe:fixed-wait")
         self.assertIn("compliance_probes.py fixed-wait", rows[0])
+
+
+def graded_warnings(source):
+    """(the check names of the functions of `source` that return the warning grade, how many "warning" literals it holds).
+    A function's check name is its own name with hyphens."""
+    nodes = list(ast.walk(ast.parse(source)))
+    names = {f.name.replace("_", "-") for f in nodes if isinstance(f, ast.FunctionDef)
+             for r in ast.walk(f) if isinstance(r, ast.Return) and r.value is not None
+             for n in ast.walk(r.value) if isinstance(n, ast.Name) and n.id == "WARNING_GRADE"}
+    return names, sum(isinstance(n, ast.Constant) and n.value == "warning" for n in nodes)
+
+
+def unmapped_warnings(probes, source, groups, hand):
+    """Each warning check with no entry in `probes.WARNING_STEPS`: a warning group, a `warn` hand row, or a graded one."""
+    names = set(groups) | {rid for rid, row in hand.items() if row.warn} | graded_warnings(source)[0]
+    return sorted(names - set(getattr(probes, "WARNING_STEPS", {})))
+
+
+class WarningSteps(unittest.TestCase):
+    """Every warning check has a roadmap step that waits for its verdict, or its recorded verdict."""
+
+    def real(self):
+        probes = load_probes()
+        with open(probes.__file__, encoding="utf-8") as handle:
+            source = handle.read()
+        hand = {}
+        for rel, heading, row in probes.HAND_FILES:
+            with open(os.path.join(os.path.dirname(HERE), *rel.split("/")), encoding="utf-8") as handle:
+                hand.update(probes.hand_rows(handle.read(), heading, row))
+        return probes, source, hand
+
+    def test_each_warning_check_in_the_code_names_its_trial_step_or_its_verdict(self):
+        probes, source, hand = self.real()
+        self.assertTrue([r for r in hand.values() if r.warn] and probes.WARNING_GROUPS, "scope: no warning check was read")
+        self.assertEqual(unmapped_warnings(probes, source, probes.WARNING_GROUPS, hand), [],
+                         "these warning checks have no step id in WARNING_STEPS")
+        steps = getattr(probes, "WARNING_STEPS", {})
+        # copy-of: lint/compliance_probes.py: the test pins the names as its oracle, so a dropped entry goes red
+        for name in ("fixed-wait", "ui-wait", "presses-never-wait", "save-tests", "route-trips", "screen-requests"):
+            with self.subTest(name):
+                self.assertRegex(str(steps.get(name)), r"^(trial-%s$|verdict: )" % name)
+
+    def test_the_graded_warning_is_one_named_constant(self):
+        probes, source, _hand = self.real()
+        self.assertEqual(getattr(probes, "WARNING_GRADE", None), "warning")
+        names, literals = graded_warnings(source)
+        self.assertEqual(literals, 1, 'a "warning" literal outside WARNING_GRADE escapes the step check')
+        self.assertIn("ui-wait", names, "scope: ui_wait was not read as a graded warning")
+
+    def test_a_new_warning_check_with_no_step_is_named(self):
+        probes, source, hand = self.real()
+        planted = source + '''
+def planted_check(root):
+    return WARNING_GRADE, "why"
+
+
+def planted_reader(grade):
+    return grade == 1
+'''
+        row = probes.HandRow(False, "words", 0, (), True)
+        got = unmapped_warnings(probes, planted, probes.WARNING_GROUPS + ("planted-group",),
+                                dict(hand, **{"planted-row": row}))
+        for name in ("planted-check", "planted-group", "planted-row"):
+            self.assertIn(name, got)
+        self.assertNotIn("planted-reader", got)
 
 
 # Retired names, built from parts: lint/check_retired_names.py refuses them in this file.

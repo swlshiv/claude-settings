@@ -1451,22 +1451,51 @@ def keep_unread(text, held):
     return json.dumps(data, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
 
 
-def build_status(top, branch, ref, held):
+def copy_items(folder):
+    """The item docs of the page copy `folder`, or None when they cannot be read. A copy with no items folder holds none."""
+    path = os.path.join(folder, ITEMS)
+    try:
+        return list(docs_in(path, ITEMS).values()) if os.path.lexists(path) else []
+    except (Stop, OSError):
+        return None
+
+
+def forward_waits(said):
+    """Prints each line of the build's output `said` about a step that waits with no open item."""
+    try:
+        sys.path.insert(0, os.path.dirname(BUILD_SCRIPT))  # first: an installed package is named build
+        import build
+        for line in said.splitlines():
+            if build.UNASKED_WAIT in line:
+                print(line)
+    except Exception as err:  # the line never stops the write that carries the status file
+        print("unknown: the build's waiting steps were not read (%s)" % (str(err) or type(err).__name__))
+
+
+def build_status(top, branch, ref, held, items):
     """The status file `roadmap build --status-json` writes from the record at `ref`, with what keep_unread takes from
     `held`, the old file's text or None; or None after one line that says why there is none. A whole file is a success
-    whatever the build's exit code: it exits 1 on a stalled step. Stopped only on a hang (decision hang-stop)."""
+    whatever the build's exit code: it exits 1 on a stalled step. `items` is the waiting page's item docs, or None when
+    they could not be read; the build's lines about waiting steps that no open one names are printed. Stopped only on a hang (decision hang-stop)."""
     try:
         import _nowindow  # page_check put hooks/ on the path
         script = BUILD_SCRIPT
         with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryFile() as errors:
             out = os.path.join(scratch, STATUS_FILE)
-            code, _, hung = _nowindow.run_until_hang(
-                [sys.executable, script, "--repo", top, "--record-branch", branch, "--record-ref", ref, "--status-json", out],
+            extra = []
+            if items is not None:
+                extra = ["--wait-items", os.path.join(scratch, "items.json")]
+                with open(extra[1], "w", encoding="utf-8") as handle:
+                    json.dump(items, handle)
+            code, said_out, hung = _nowindow.run_until_hang(
+                [sys.executable, script, "--repo", top, "--record-branch", branch, "--record-ref", ref, "--status-json", out]
+                + extra,
                 cwd=top, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), stdin=subprocess.DEVNULL, stderr=errors)
             try:
                 with open(out, encoding="utf-8") as handle:
                     text = handle.read()
                 if isinstance(json.loads(text)["build"], dict):
+                    forward_waits(said_out)
                     return keep_unread(text, held)
             except (OSError, ValueError, KeyError, TypeError):
                 pass
@@ -1630,7 +1659,7 @@ def commit_copies(folders, unchecked=False, viewed=(), note=None):
             with open(path, "wb") as handle:
                 handle.write(data)
         for status, where, held in stale:
-            text = build_status(top, record_branch_of(top), ref, held)
+            text = build_status(top, record_branch_of(top), ref, held, copy_items(os.path.dirname(status)))
             if text is not None:
                 with open(status, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(text)
