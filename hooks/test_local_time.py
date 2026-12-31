@@ -131,7 +131,8 @@ except Exception as e:
 # The printed line ends with the pointer the hook emits, exactly: the constant itself, never a copy of it
 # (building-allow-list-is-the-constant). Without the constant nothing matches, so no printed line passes.
 POINTER = getattr(LT, "NOW_CENTRAL_POINTER", None)
-LINE_PRINTED = (re.compile(LINE_FULL.pattern + re.escape(POINTER)) if isinstance(POINTER, str)
+WRITING = getattr(LT, "WRITING_POINTER", "")
+LINE_PRINTED = (re.compile(LINE_FULL.pattern + re.escape(POINTER) + "(?:%s)?" % re.escape(WRITING)) if isinstance(POINTER, str)
                 else re.compile(r"(?!)"))
 
 

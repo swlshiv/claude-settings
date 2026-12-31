@@ -912,6 +912,7 @@ def _invoke_model_argv_body():
         "--tools", "",
         "--safe-mode",
         "--permission-mode", "plan",
+        "--append-system-prompt", dw.reason_rule(),  # the writing rule for the judge's own words
     ]
     print("invoke_model argv: %r" % argv)
     check("invoke_model_argv: matches the expected restricted command line", argv[1:] == expected, argv)

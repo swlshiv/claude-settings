@@ -957,15 +957,15 @@ def judge_row(key):
 
 
 def reason_rule():
-    """The writing rule for the words a judge writes itself, or "" when its reader does not load. It binds the judge's own
+    """The writing rule for the words a judge writes itself, or None when its reader does not load. It binds the judge's own
     text only: the owner rules out any grade of the text under review (decision restated-text-follows-home)."""
     try:
         from guard_pointer import writing_line  # noqa: E402  the one reader of a rule's live sentence
-        return ("\n\nWrite any sentence of your own answer by this rule. It governs only your own words. "
+        return ("Write any sentence of your own answer by this rule. It governs only your own words. "
                 "Never judge the text under review by it. " + writing_line("decision_watch"))
     except Exception as e:  # the judge call still runs
         print("decision_watch: writing rule not read: %s" % e, file=sys.stderr)
-        return ""
+        return None
 
 
 def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort=_FROM_ROW, log_as=None, row=None, whole=False):
@@ -989,7 +989,6 @@ def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE,
     or a tool name for PreToolUse.
     `whole` True cuts neither the line's matched field nor a failed call's error text (card 1405: the reply judge).
     """
-    prompt = prompt + reason_rule()
     row = row or DECISION_WATCH_ROW
     row_model, row_effort = judge_row(row)
     model = row_model if model is None else model
@@ -1058,6 +1057,7 @@ def _run_attempt(prompt, model, timeout, shape, effort, keys, key, whole=False):
     except TokenUnreadable as exc:
         return None, "%s could not be read" % exc.label, False
     scrub = _scrubber(env, keys)
+    rule = reason_rule()
     try:
         run = _nowindow.run(
             [
@@ -1068,7 +1068,7 @@ def _run_attempt(prompt, model, timeout, shape, effort, keys, key, whole=False):
                 "--tools", "",
                 "--safe-mode",
                 "--permission-mode", "plan",
-            ],
+            ] + (["--append-system-prompt", rule] if rule else []),
             input=prompt.encode("utf-8", "replace"), capture_output=True,  # bytes: text mode turns LF into CRLF on Windows
             timeout=timeout, cwd=root, env=env,
             **({"tree": True} if _nowindow is not subprocess else {}),  # a timed-out judge's whole child tree ends, so the hook can print the alert
