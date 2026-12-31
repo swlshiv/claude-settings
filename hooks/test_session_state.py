@@ -39,6 +39,8 @@ import _nowindow
 def spawn(argv, cwd=None, pass_fds=()):
     with open(os.environ["SPAWN_LOG"], "a") as log:
         log.write(json.dumps(argv) + chr(10))
+    if os.environ.get("SPAWN_FAIL") and any("session_state" in str(a) for a in argv):
+        raise OSError("spawn refused by the test")
     if os.environ.get("SPAWN_RUN") != "0" and any("session_state" in str(a) for a in argv):
         subprocess.run(argv, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
 _nowindow.spawn_detached = spawn
@@ -103,6 +105,7 @@ class Case(unittest.TestCase):
                               input=json.dumps(full), env=dict(self.env, **env), cwd=full["cwd"],
                               capture_output=True, text=True, timeout=90)
         self.assertEqual(done.returncode, 0, "%s failed the turn: %s" % (script, done.stderr[-600:]))
+        self.stderr = done.stderr
         return done.stdout
 
     def stop(self, records, agents=(), active=False, real=False, **payload):
@@ -379,6 +382,11 @@ class WhoWrites(Case):
         dead = {"MAILBOX_REPO": self.store.url + "-gone"}
         self.stop([title("fin [cs] Fix: Thing")], env=dead)
         self.event("StopFailure", env=dead, error="rate_limit")  # run_hook asserts exit 0
+        for name, run in (("turn start", self.turn_start),  # a save that raises says why, and fails no hook
+                          ("Stop", lambda env: self.stop([title("fin [cs] Fix: Thing")], env=env))):
+            with self.subTest(name):
+                run(env={"SPAWN_FAIL": "1"})
+                self.assertIn("spawn refused by the test", self.stderr, "the %s hid its save error" % name)
 
 
 class Races(Case):
@@ -407,6 +415,17 @@ class Races(Case):
                 run()
                 self.assertTrue(os.path.exists(once), "the writer never pushed")
                 self.assertEqual(self.tip(), other, "a late save replaced a newer record")
+        # Another writer of this machine already put the newer record in the cache, so no push is rejected.
+        for state, run in (("waiting", lambda: self.turn_start()),
+                           ("working", lambda: self.stop([title("fin [cs] Fix: Thing")]))):
+            with self.subTest("in the cache: %s" % state):
+                self.reset()
+                self.turn_start()  # builds the cache
+                newer = self.seed(state, at=FUTURE)
+                tm.git(self.machine.cache, ["fetch", "--quiet", self.store.url,
+                                            "+%s:%s" % (self.ref(), self.ref())], self.store.env)
+                run()
+                self.assertEqual(self.tip(), newer, "a late save went on top of a newer cached record")
 
     def test_an_older_remote_record_gets_the_rules_again(self):
         with self.subTest("the rules still write: one more push on that tip"):

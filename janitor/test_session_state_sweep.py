@@ -6,11 +6,12 @@ Run it from the repository root:
     python3 janitor/test_session_state_sweep.py
 
 Each case runs the real `sweep.main` with --confirm on one fixture repository, with MAILBOX_REPO a bare store on a
-file:// URL and every read of the real machine stubbed. A ref's age is set both in its record's `at` and in
+file:// URL, or named only by a fixture settings file, and every read of the real machine stubbed. A ref's age is set both in its record's `at` and in
 its commit date.
 """
 import contextlib
 import io
+import json
 import os
 import sys
 import unittest
@@ -52,9 +53,14 @@ class StateRefSweep(unittest.TestCase):
         rows = self.bare("for-each-ref", "--format=%(refname)", "refs/heads/state/")
         return {row.rsplit("/", 1)[1] for row in rows.splitlines()}
 
-    def run_sweep(self, cloud=False):
+    def run_sweep(self, cloud=False, mailbox=None, settings=None):
+        """`mailbox` replaces MAILBOX_REPO, and False unsets it. `settings` stands in for the sweep's settings file."""
         base = self.machine.home
         env = {k: v for k, v in self.machine.env.items() if k != "CLAUDE_CODE_REMOTE"}
+        if mailbox is False:
+            env.pop("MAILBOX_REPO", None)
+        elif mailbox is not None:
+            env["MAILBOX_REPO"] = mailbox
         if cloud:
             env["CLAUDE_CODE_REMOTE"] = "true"
         out = io.StringIO()
@@ -64,6 +70,8 @@ class StateRefSweep(unittest.TestCase):
                 mock.patch.object(sweep, "derived_data_pass", return_value=0), \
                 mock.patch.object(sweep, "stray_test_pass", return_value=[]), \
                 mock.patch.object(sweep, "draft_idle_pass"), \
+                mock.patch.object(sweep, "default_settings_path",
+                                  return_value=settings or sweep.default_settings_path()), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = sweep.main(["--restore-log", os.path.join(self.dir, "restore.log"), "--confirm",
                                self.machine.checkout])
@@ -79,6 +87,18 @@ class StateRefSweep(unittest.TestCase):
         self.run_sweep()
         self.assertEqual(self.names(), {sid for sid, _, _, stays in rows if stays})
         self.assertEqual(self.store.tip(), mail, "the sweep moved the mail ref")
+
+    def test_the_daily_job_reads_the_mailbox_from_settings(self):
+        # The launchd and Task Scheduler jobs get no `env` from settings.json: only a Claude Code session does.
+        settings = os.path.join(self.dir, "settings.json")
+        with open(settings, "w", encoding="utf-8") as handle:
+            json.dump({"env": {"MAILBOX_REPO": self.store.url}}, handle)
+        self.state("old", "stopped", 8)
+        self.state("new", "stopped", 1)
+        self.run_sweep(mailbox="", settings=settings)
+        self.assertEqual(self.names(), {"old", "new"}, "a MAILBOX_REPO set empty must switch the pass off")
+        self.run_sweep(mailbox=False, settings=settings)
+        self.assertEqual(self.names(), {"new"}, "with MAILBOX_REPO unset, the pass did not use the settings' address")
 
     def test_the_cloud_never_sweeps(self):
         self.state("old", "stopped", 100)

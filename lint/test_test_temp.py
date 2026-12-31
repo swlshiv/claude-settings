@@ -11,7 +11,7 @@ the child's own. The child's temp dir is a folder of this run, so a leftover can
 SweepStaleReadOnly cases: sweep() removes a stale run folder that holds a read-only file. That pins the Windows fault; see the class.
 
 CallerMailRepo cases: a suite run never reaches the caller's real mail repo. settings.json sets MAILBOX_REPO in every session, and
-hooks and the sweep push to and delete from it. Importing _test_temp drops it, and every suite that names one of those writers
+hooks and the sweep push to and delete from it. Importing _test_temp empties it, and every suite that names one of those writers
 imports _test_temp, itself or through a test module it imports.
 
 Run: python3 lint/test_test_temp.py [--stand-in PATH]
@@ -586,13 +586,14 @@ def suites_without_the_pin(root, paths):
 
 class CallerMailRepo(unittest.TestCase):
     def test_importing_the_helper_drops_the_callers_mail_repo(self):
+        # Set and empty, not unset: with it unset, the sweep reads the real address from settings.json.
         real = "file:///caller/real/mail.git"  # names no repo: nothing here reads or writes it
         code = ("import os, subprocess, sys\nsys.path.insert(0, sys.argv[1])\nimport _test_temp\n"
                 "subprocess.run([sys.executable, '-c', \"import os; print(os.environ.get('MAILBOX_REPO'))\"], check=True)\n")
         done = subprocess.run([sys.executable, "-c", code, LINT], env=dict(os.environ, MAILBOX_REPO=real),
                               capture_output=True, text=True, timeout=CHILD_TIMEOUT)
         self.assertEqual(done.returncode, 0, "scope: the child did not run: %s" % done.stderr)
-        self.assertEqual(done.stdout.strip(), "None", "a hook started by a suite still gets the caller's MAILBOX_REPO")
+        self.assertEqual(done.stdout.strip(), "", "a hook started by a suite still gets the caller's MAILBOX_REPO")
 
     def test_every_suite_that_names_a_mail_writer_imports_the_helper(self):
         listed = subprocess.run(["git", "-C", ROOT, "ls-files", "-z", "*.py"], capture_output=True, text=True,
