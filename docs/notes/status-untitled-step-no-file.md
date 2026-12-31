@@ -1,0 +1,1 @@
+- status-untitled-step-no-file: On the hosted Status tab, the roadmap step compliance-check-aligned reads "Untitled step". A lease exists for it, and no step file does. Same state as note step-lease-no-step-file-passes, which covers the send guard in hooks/mail.py, not this tab. Seen: 2026-12-31 x1
