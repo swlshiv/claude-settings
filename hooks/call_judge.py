@@ -38,7 +38,9 @@ quotes the whole line or value and shows the line after the change in full. A st
 that passes item_hit is judged on its new_str alone, as a fragment: the prompt tells the model to judge
 only plain words, unexplained ids and pointers outside the item, and never to flag a missing line or
 option. The ArtifactData str_replace field is one top-level string key, so only `context` occurs in
-practice (note page-judge-dead-fragment-fields).
+practice (note page-judge-dead-fragment-fields). Before that call, a written pick of two or more options
+(question_form.page_consult_units) is refused as consult-before-ask with no model call when no refuter run of the
+session read its card (guard_search_claim.consult_refusal, decision plan-refuter).
 
 Model guard (only an override the owner typed lifts it, and a grant of another rule does not): an Explore spawn whose model field is neither sonnet nor opus, except a missing one on
 an `Audit:` brief, which the guard fills. That is the Explore row of agent-model-cap. Any override lifts every other
