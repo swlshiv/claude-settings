@@ -1926,10 +1926,9 @@ def settle(repo, slug, main_branch="main"):
     def unknown(why):
         return {"why": why, "noLine": []}
 
-    paths = ruled_store.uncommitted_paths(str(repo), [ruled_store.STEP_DIR])
-    if paths is None:
+    dirty = ruled_store.uncommitted_steps(str(repo))
+    if dirty is None:
         return unknown("unknown (git status could not run)")
-    dirty = {pathlib.PurePosixPath(p).stem for p in paths}
     try:
         data = load(Tree(repo))
     except (ValueError, SystemExit) as err:
@@ -1986,7 +1985,7 @@ def settle(repo, slug, main_branch="main"):
     for sid in sorted(changed | parents):
         path = repo / ruled_store.step_path(sid)
         steps[sid]["updatedAt"] = now
-        write_json(path, steps[sid], path.read_bytes().isascii())
+        write_json(path, steps[sid], ruled_store.step_is_ascii(repo, sid))
     newest = max((r["updated_at"] for r in fresh), key=zoned_time, default=None)
     if not (skipped or parent_skipped) and newest and zoned_time(newest) > since:
         write_json(repo / SETTLED_MARK, dict(mark, since=newest))
