@@ -1,6 +1,6 @@
 # Concept: testing
 
-Built from commit 926088031d82dc03421d7828959dfd42a76c88d3
+Built from commit 29ca71eb84244ced804c2abda492776aeabd4732
 
 Testing covers test practices, red runs, and mutants. A record or ruling belongs here when it governs how a test is written, how it is isolated, how it is proven red, how mutants score it, how it is timed, or how its cases are kept from being lost in a merge. Where suites run, how browsers install, and how CI steps stop belong on other pages. Each ruling or record that governs these things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -36,9 +36,9 @@ Testing covers test practices, red runs, and mutants. A record or ruling belongs
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 10d8fa398dcf69f315ad4887b5cc91a8c47dd3ab
+Built from store commit 44ba48a91d432c1a35109c3a72c0cba08640f784
 
-Built from records commit 926088031d82dc03421d7828959dfd42a76c88d3
+Built from records commit 29ca71eb84244ced804c2abda492776aeabd4732
 
 - owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
 - owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit

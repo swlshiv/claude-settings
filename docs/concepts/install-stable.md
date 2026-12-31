@@ -1,6 +1,6 @@
 # Concept: install-stable
 
-Built from commit 926088031d82dc03421d7828959dfd42a76c88d3
+Built from commit 29ca71eb84244ced804c2abda492776aeabd4732
 
 Install-stable covers install, the stable branch, and pins. It says how a session gets claude-settings onto a machine and keeps it fresh, which commit it follows (stable or main), and how tool, action and version pins are set and kept in step. Each ruling or record that governs those things is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -47,9 +47,9 @@ Install-stable covers install, the stable branch, and pins. It says how a sessio
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 10d8fa398dcf69f315ad4887b5cc91a8c47dd3ab
+Built from store commit 44ba48a91d432c1a35109c3a72c0cba08640f784
 
-Built from records commit 926088031d82dc03421d7828959dfd42a76c88d3
+Built from records commit 29ca71eb84244ced804c2abda492776aeabd4732
 
 - owner, 2026-11-16T12:59:00-06:00: `"Just keep stable matching main for now then if that's easiest / Probably is easiest; Like keep that as a match every time main merges stable goes ahead too"` — store stable-follows-main-every-merge, step github-billing-blocks-ci
 - owner, 2026-11-16T12:52:00-06:00: `"We should point everyone at main rather htan stable temporarily for this time."` — store point-everyone-at-main, step github-billing-blocks-ci
@@ -68,7 +68,7 @@ Built from records commit 926088031d82dc03421d7828959dfd42a76c88d3
 - waiting/answers/pick-1938-pin-design.json (2026-11-15T17:57:48Z = 11:57:48 CST Nov 15, choice a, optionId archive, no note). Owner; filed by triage., 2026-11-15T11:57:48-06:00, store text: Owner, page item 727 (pick-1938-pin-design), option a "Keep `pin_tree`, port the per-step pins onto it, drop `--pinned` (coordinator's pick)", saved 11:57:48 CST Nov 15: ste-lint under --lint runs the pinned copy through main's `pin_tree` (a git archive); PR #1938's worktree machinery, signal cleanup and dead-run sweep are not used; the `--pinned` flag set by merge's ready check is dropped. The item text adds, from the retrospective (12:15 CST Nov 13, undoable): `pin_tree` first resolves a moving ref (the stable branch CI uses) to its commit, then archives it; the lane keeps exit 3 on a stale pin and compares to the stable branch head when it resolves. The owner did not veto those additions. Covers the act a names, no variant. — store own-727-a-pin-tree-drop-pinned, step lane-lint-runs-local-tools
 - waiting/answers/pick-pin-audit-cooldown.json (00:37:37Z Nov 15 = 18:37:37 CST Nov 14, choice b, optionId newest-passing, no note). Owner., 2026-11-14T18:37:37-06:00, store text: Owner, page item 834 (pick-pin-audit-cooldown), option b, saved on the page at 18:37 CST Nov 14 with no note: a lane keeps taking the newest version that passes its checks, as degen #704 did, with no new waiting period (root rule verification-newest-that-passes). Option a (a lane skips any version under 7 days old) is not chosen. The `cooldown: default-days: 7` in degen's .github/dependabot.yml binds dependabot's own PRs only (runner 11's read, unchecked by triage). The ruling covers pin audits by a lane; it adds no waiting period and edits no rule. It does not say whether the dependabot setting itself should stay; that is degen's own file. Nothing waited on this item: #704 needs no change for it. — store own-834-b-pins-newest-passing, step degen-pins-newest
 - record, 2026-11-12: Installers and the merge tool fall back to main when stable is missing, ruling text: `Orchestrator pick, not an owner ruling, recorded 2026-11-12 15:27 CST under R42 part 2.` — stable-fallback-warn, no step
-- record, 2026-10-15: Each merge reinstalls from the main checkout, ruling text: `` The links in `~/.claude` point at one pinned checkout. `` — merge-reinstalls-from-main, no step
+- record, 2026-12-30: Each merge reinstalls from the main checkout, ruling text: `` The links in `~/.claude` point at one pinned checkout. `` — merge-reinstalls-from-main, no step
 - record, 2026-11-17: The stale-install check reads no origin on a prompt, ruling text: `A cloud prompt makes no network call (owner, 2026-11-17 09:34 CST).` — stale-install-cost, no step
 - record, 2026-11-12: A session fast-forwards its own clean checkout to origin/main, ruling text: `Owner, 2026-11-12 21:59 CST: at session start, a session fast-forwards its own clean checkout to origin/main.` — fast-forward-clean-start, no step
 - record, no date: A listed checkout follows origin/main and runs that repo's after-main, ruling text: `Owner, 14:22 CST Dec 27, 2026, relayed by his Mac session: "Have that be mechanized if possible please".` — follow-main-checkouts, no step
