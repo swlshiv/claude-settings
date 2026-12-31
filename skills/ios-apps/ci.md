@@ -17,8 +17,12 @@ Where CI is off in a private repo, `make native-check` on the Mac is the gate fo
 
 When a slow suite runs off CI, the script that ran it posts a commit status on the tested head, one per part. A cheap
 Linux job then gates the pull request on that status. Never post the status by hand. A line in the pull request's text is
-no proof. Today no run on a GitHub Mac posts a `native-check` status: where a repo's gate asks for it, only the Mac
-run counts.
+no proof.
+
+The `native-check` status has one poster, `native-check-post` (its header holds the refusals). The repo's script calls it
+after the checks pass, on the owner's Mac or in a GitHub Mac job. The job's checkout takes the head commit, not a
+pull request's merge commit, and the job holds `statuses: write`. The starter's `iphone.yml` is the form. On the Mac,
+the starter's `make native-check` posts nothing by itself.
 
 ## The runner and its Xcode
 
