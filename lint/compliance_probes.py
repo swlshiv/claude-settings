@@ -31,6 +31,7 @@
     python3 lint/compliance_probes.py suites <child root>
     python3 lint/compliance_probes.py scorecard <child root> < group-lines
     python3 lint/compliance_probes.py lifts <child root>
+    python3 lint/compliance_probes.py start-hooks <child root>
     python3 lint/compliance_probes.py strict <child root>
     python3 lint/compliance_probes.py parent <claude-settings root>
 
