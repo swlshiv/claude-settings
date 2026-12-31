@@ -12,7 +12,7 @@ The refusal names the route. Ordinary text, for every unsent pick except one fro
 
 Incident, named: on 2026-10-27 a degen session put "Two ways: A (my pick) ... B ..." under Input Needed as report text only. No control offered a click, and the owner found it late. This guard is the answer to that named incident. It also guards a likely risk: any session ends a report this way.
 
-**What counts as a pick with options.** `offers_pick` in `hooks/option_shapes.py` holds it, and `section_offers_a_pick` in `lint/report_guard.py` reads it. It reads the Input Needed item only. `options` in the same file gives the keys and labels to every reader.
+**What counts as a pick with options.** `offers_pick` in `hooks/pick_options.py` holds it, and `section_offers_a_pick` in `lint/report_guard.py` reads it. It reads the Input Needed item only. `options` in the same file gives the keys and labels to every reader.
 
 - Two or more distinct letters A to F. A letter is a key at a line start (`A)`, `a)`, `a.`, `**a**)`, `A:`, `a - x`, `Option A:`, `A (my pick):`), a key in a run inside a line (`a) x b) y`), or a letter with a "(my pick)", "(recommended)" or "(pick)" tag. After a tagged letter, another bare capital letter A to F counts too.
 - A colon or dash key counts only when keys a and b are both there, so lone `Q:` and `A:` lines are no pick.

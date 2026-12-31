@@ -83,8 +83,8 @@ def install_path(*parts):
 
 from swlshiv_precompaction import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
 import cut_list  # noqa: E402  the one home of a cut list's total line
-import option_shapes  # noqa: E402  the one reader of a pick's options
-from option_shapes import CHAT_OPTION_LINE  # noqa: E402  report_guard reads it by this name
+import pick_options  # noqa: E402  the one reader of a pick's options
+from pick_options import CHAT_OPTION_LINE  # noqa: E402  report_guard reads it by this name
 from own_session import _CREATED_ID as SESSION_ID, local_session_id  # noqa: E402  the one home of the cloud and local session id shapes
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, WIDENING_DEFINITION  # noqa: E402  the one home of the gh logins and the widening definition
 
@@ -2182,7 +2182,7 @@ LETTER_KEYS_REASON = ("Each option's key is the letter the page shows for its po
                       "label carries no letter of its own: the page's key is the only letter, so a label "
                       "never opens with a tag such as B: or Option B.")
 
-# A page label's tag is no line of a pick, so it stays here and not in option_shapes. Incident, Nov 1 16:12 CST: options keyed a-d carried the labels "B: ...",
+# A page label's tag is no line of a pick, so it stays here and not in pick_options. Incident, Nov 1 16:12 CST: options keyed a-d carried the labels "B: ...",
 # "D: ...", "A: ...", "C: ...", so the owner's answer letter named two options. Only an opening tag counts:
 # `X:` `X)` `X.` `X]` before a space or end, `(X)`, `[X]`, a spaced dash after X, or the words "Option X". A
 # letter word ("A rail"), "A/B", "AI-first", "B2B" and "E.g." are text, not tags.
@@ -2360,7 +2360,7 @@ PAGE_ITEM_CITE = re.compile(r"Page item(?:[ \t]*:|[ \t]+(?=[^\s*_`]*[-\d]))[ \t*
 CHAT_LOOSE_CITE = re.compile(r"Page item[ \t]+[ \t*_`]*([^\s*_`]+)", re.I)
 # A line of one letter, a space and text ("A Blue"). It is no option line: reading it as one would read prose as
 # options. A page option's letter that opens such a line, with no option line of its own, is noted. It is no option
-# shape, so it stays here and not in option_shapes.
+# shape, so it stays here and not in pick_options.
 CHAT_BARE_LINE = re.compile(r"^[ \t>*-]*\**\(?([A-Za-z])[ \t]+(\S.*)$", re.M)
 CHAT_TAIL_BYTES = 1 << 20  # how far back from the transcript's end the cited chat question is looked for
 LABELS_REASON = ("A question sent to the chat and the page carries the same option text in the same order, so "
@@ -3773,7 +3773,7 @@ def _plain_label(match) -> str:
 
 def reply_lines(section, keep_bullet=False, keep_number=False) -> str:
     """`section` with each line's leading quote mark, bullet or number taken off, and a bold form label made plain
-    (Goal, Problem, Based on, Departs from): the text the form patterns read. With `keep_bullet` the bullet stays, so option_shapes can tell a bulleted `a:` from
+    (Goal, Problem, Based on, Departs from): the text the form patterns read. With `keep_bullet` the bullet stays, so pick_options can tell a bulleted `a:` from
     a key. With `keep_number` a list number stays, for the reader of numbered options."""
     mark = _NO_NUMBER_MARK if keep_number else _NO_BULLET_MARK if keep_bullet else _LIST_MARK
     return "\n".join(_BOLD_LABEL.sub(_plain_label, mark.sub("", line, count=1), count=1)
@@ -3781,15 +3781,15 @@ def reply_lines(section, keep_bullet=False, keep_number=False) -> str:
 
 
 def offers_options(section) -> bool:
-    """True when a reply's Input Needed item holds two or more options with distinct keys (option_shapes.options). A
+    """True when a reply's Input Needed item holds two or more options with distinct keys (pick_options.options). A
     bullet with a colon (`- a: 3 files`) is a list item, never a key."""
     lines = reply_lines(section, keep_bullet=True).splitlines()
-    return len({o.key.lower() for o in option_shapes.options(lines)}) >= 2
+    return len({o.key.lower() for o in pick_options.options(lines)}) >= 2
 
 
 def _split_key(line):
     """The option that opens `line` for splitting questions and dropping a key, else None."""
-    found = option_shapes.line_key(line)
+    found = pick_options.line_key(line)
     return found if found and not found.listed else None
 
 
@@ -4217,7 +4217,7 @@ def _option_label(text) -> str:
     """The label of an option line: its text up to the dash, `Gain:` or sentence end that starts its effects, without a
     (Recommended) tag."""
     cut = _LABEL_END.search(text)
-    return option_shapes.PICK_TAG.sub("", text[:cut.start()] if cut else text).strip(" \t.,;:*")
+    return pick_options.PICK_TAG.sub("", text[:cut.start()] if cut else text).strip(" \t.,;:*")
 
 
 def consult_units(tool_input) -> list:
@@ -4230,11 +4230,11 @@ def consult_units(tool_input) -> list:
 
 
 def reply_option_texts(section) -> list:
-    """The option labels of a reply's Input Needed question: the text of each keyed option (option_shapes.options, with a
+    """The option labels of a reply's Input Needed question: the text of each keyed option (pick_options.options, with a
     `(my pick)` tag allowed after the key), else of each numbered item, up to the dash or `Gain:` that opens its effects."""
-    lines = [option_shapes.TAG_AFTER_KEY.sub(r"\1", line)
+    lines = [pick_options.TAG_AFTER_KEY.sub(r"\1", line)
              for line in reply_lines(section, keep_bullet=True).splitlines()]
-    lettered = [_option_label(o.text) for o in option_shapes.options(lines)]
+    lettered = [_option_label(o.text) for o in pick_options.options(lines)]
     if len(lettered) >= 2:
         return [label for label in lettered if label]
     numbered = [_NUMBERED_OPTION.match(line) for line in str(section).splitlines()]  # reply_lines drops the number
@@ -4246,11 +4246,11 @@ _PHRASE_CLOSE = re.compile(r"^(?:$|\s*[,;.:)(\"'/?!-]|\s+(?:or|and|vs)\b)")  # w
 
 
 def _without_option_key(line) -> str:
-    """`line` without the option key it starts with (`a) `, `(a) `, `a. `, `1. `: option_shapes.line_key and
+    """`line` without the option key it starts with (`a) `, `(a) `, `a. `, `1. `: pick_options.line_key and
     _NUMBERED_OPTION), else `line`. The key is no word of the label, and what follows it starts the label. A spaced dash
     stays: with one line there is no second key to show it is one."""
-    line = option_shapes.TAG_AFTER_KEY.sub(r"\1", line)
-    found = option_shapes.line_key(line)
+    line = pick_options.TAG_AFTER_KEY.sub(r"\1", line)
+    found = pick_options.line_key(line)
     if found and not found.listed and found.mark != "-":
         return found.text
     numbered = _NUMBERED_OPTION.match(line)
@@ -4285,7 +4285,7 @@ def _option_keys(reply) -> list:
     found, asked, first = [], "", ""
     lines = input_needed_section(reply).splitlines()
     keyed = collections.defaultdict(list)
-    for option in option_shapes.options(lines):
+    for option in pick_options.options(lines):
         keyed[option.line].append(option)
     for number, line in enumerate(lines):
         # The words before an inline pick ask its question, as a line of their own would.

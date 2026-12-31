@@ -28,7 +28,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 - what is true now for the PRs, page items, jobs and branches a handoff names — `hooks/handoff_facts.py:write_facts`
 - the waiting page's database as a session's own `db_list` results hold it — `skills/waiting-page/session_lists.py:read_set`
 - reading source text with comments and strings blanked — `skills/plain-english-map/scripts/lib/source-text.mjs:blankCommentsAndStrings`
-- reading the option keys and labels of a pick, and whether text offers one — `hooks/option_shapes.py:options`
+- reading the option keys and labels of a pick, and whether text offers one — `hooks/pick_options.py:options`
 - taking, giving back and lifting a lease in git — `hooks/lease.py`
 - finding Python for a Windows launcher in `bin/`, past the WindowsApps alias — `bin/_py.cmd`
 - the list of files that make up the guard set, read by install.sh and the CI scope script — `hooks/guard-set.txt`

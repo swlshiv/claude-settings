@@ -1,1 +1,1 @@
-- pick-guard-drive-letters: a drive name such as "the A: drive and the B: drive" in an Input Needed item reads as two lettered options (hooks/option_shapes.py `options`). Decision: decisions-reach-a-clickable-pick. Fix: none — rare and harmless. Until: 2026-11-21
+- pick-guard-drive-letters: a drive name such as "the A: drive and the B: drive" in an Input Needed item reads as two lettered options (hooks/pick_options.py `options`). Decision: decisions-reach-a-clickable-pick. Fix: none — rare and harmless. Seen: 2026-12-31 x1

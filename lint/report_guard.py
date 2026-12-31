@@ -318,7 +318,7 @@ def _hooks_on_path():
 
 
 _hooks_on_path()
-import option_shapes  # noqa: E402  the one reader of a pick's options
+import pick_options  # noqa: E402  the one reader of a pick's options
 from shared_names import MAKE_VALUE_FLAGS  # noqa: E402
 from shared_names import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names
 from shared_names import CI_CHECKIN_TOOLS  # noqa: E402  the one home of the check-in tool names, shared with hooks/stall_watch.py
@@ -2483,8 +2483,8 @@ def offers_a_pick(text):
 
 
 def section_offers_a_pick(section):
-    """True when `section` offers a pick (hooks/option_shapes.py offers_pick)."""
-    return option_shapes.offers_pick(section)
+    """True when `section` offers a pick (hooks/pick_options.py offers_pick)."""
+    return pick_options.offers_pick(section)
 
 
 def asks_a_question(text):
