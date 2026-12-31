@@ -125,6 +125,13 @@ Owner, 2026-10-13 11:20 CDT: the reorient and re-read hooks live in claude-setti
 
 Reason for items 8 and 9: after /clear or a fork a session started blind. After compaction a session could work a turn before it read its handoff. The guard refuses that work at each call it judges. The Stop refusal catches a turn that ends unread. Reason for item 10: a compaction summary and an old handoff hold beliefs with no source.
 
+24. **The audit reads a facts file of what is true now** (`hooks/handoff_facts.py`; roadmap step `handoff-stale-guard`; owner, page item 1471, options b and e, 18:07 CST Dec 30, 2026). Mistake: a handoff keeps a state that has moved, such as a draft PR or an open card. `--audit-brief` writes `state/handoff/<session>.facts` in its own process, and the brief's `Facts:` line names it. The module holds the line formats.
+    - It holds each PR the handoff names (`#N`, `owner/repo#N`, a PR URL) or the session opened, each page item the handoff names, each job still running, and each branch the handoff names. A card is `answered` when its item is closed or holds an answer other than a park or a follow-up. A failed read is `UNKNOWN`. Cards come only from a fetch of the record branch made now, never an older copy.
+    - The brief and prompt step 3 rank it above the handoff and the compaction summary. A contradicted line goes under STALE with the true value. Its token is a run of the wrong words, never a bare id, because a STALE id is free to drop (rule 4).
+    - A session with no handoff gets no facts file.
+    - SessionEnd with reason `clear` removes it, and the reorient sweep removes one older than `STALE_AGE`.
+    - **Cost, once per audit brief printed.** One file written. `gh`: one open-PR list read per repo with more than one named PR, then one read for each PR not in the list, at most 24 per repo (`PROOF_MAX_IDS`); past that, a PR absent from a whole list reads `not open`. `git`: one fetch, one `grep` and one `log` when a page item is named; one `ls-remote` when a branch is named. No model call.
+
 A handoff is a short-term note. It is never a ruling's only home (`memory-never-rulings-only-home`).
 
 ## Every handoff and compaction check

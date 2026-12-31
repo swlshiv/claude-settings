@@ -312,14 +312,29 @@ def fetch_remote(where: str, remote: str, timeout=None, prune: bool = False, han
     return False
 
 
+def _ls_remote(where: str, remote: str, *refs):
+    """(sha, ref) of each live branch of `remote`, those of `refs` when any is named; None when the read failed."""
+    done = _git(where, "ls-remote", "--heads", remote, *refs, env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
+    if done is None or done.returncode != 0:
+        return None
+    return [(fields[0], fields[1]) for fields in (line.split() for line in done.stdout.splitlines()) if len(fields) == 2]
+
+
 def ls_remote_heads(where: str, remote: str):
     """The branch-head shas of `remote`'s live branches (`git ls-remote --heads <remote>`), read in `where`; the clone
     need not hold them. None when the read failed or was stopped, so a caller can tell an empty remote from no answer. A
     prompt is switched off, as in `fetch_remote`. The read takes `_git`'s default bound."""
-    done = _git(where, "ls-remote", "--heads", remote, env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
-    if done is None or done.returncode != 0:
+    found = _ls_remote(where, remote)
+    return None if found is None else [sha for sha, _ref in found]
+
+
+def ls_remote_branches(where: str, remote: str, names):
+    """{branch: head sha} of those of `names` that `remote` has, from one `git ls-remote`; None as in
+    `ls_remote_heads`."""
+    found = _ls_remote(where, remote, *("refs/heads/" + name for name in names))
+    if found is None:
         return None
-    return [fields[0] for fields in (line.split() for line in done.stdout.splitlines()) if len(fields) == 2]
+    return {ref[len("refs/heads/"):]: sha for sha, ref in found if ref.startswith("refs/heads/")}
 
 
 def held_commits(where: str, shas):

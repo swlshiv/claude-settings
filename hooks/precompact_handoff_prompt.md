@@ -33,6 +33,10 @@ Change it only in a PR, never as this update.
 Use the compaction summary above. Read the digest file the reorient message named, when
 it named one. Together they cover the work since the handoff's last write.
 
+The audit brief names a facts file: what is true now for the PRs, page items, jobs and branches the
+handoff names. The facts file outranks the compaction summary and the old handoff for what it lists.
+Read it before you rewrite.
+
 After a compaction, also send one Explore agent to audit the handoff, on the first model of the `Explore that audits or judges meaning` row
 of decision `agent-model-cap`, with the `Audit:` marker. Print its
 brief with the command that the guard's refusal and the Stop block print, which ends in

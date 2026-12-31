@@ -719,6 +719,11 @@ def extract_path(session_id):
     return os.path.join(config_dir(), "state", "handoff", "%s.%d.words" % (session_id, time.time_ns()))
 
 
+def facts_path(session_id):
+    """The facts file of the newest audit brief (handoff_facts.write_facts)."""
+    return os.path.join(config_dir(), "state", "handoff", "%s.facts" % session_id)
+
+
 def window_path(session_id, n):
     """Window file `n`, from 1, of the session's readable transcript window (handoff_extract.window_pages)."""
     return os.path.join(config_dir(), "state", "handoff", "%s.%d.window" % (session_id, n))
@@ -1100,6 +1105,8 @@ def run_session_end(payload):
         _remove(extract)
     for _n, window in _window_files(session_id):
         _remove(window)
+    if os.path.lexists(facts_path(session_id)):
+        _remove(facts_path(session_id))
     drop_plan_reads(session_id)
     os.makedirs(pointer_dir(), exist_ok=True)
     path = os.path.join(pointer_dir(), "%s.json" % session_id)
@@ -1159,10 +1166,27 @@ def _boundary_lines(transcript):
     return lines
 
 
-def audit_brief(session_id, transcript, pages=()):
+def _write_facts(session_id, transcript, cwd):
+    """The facts file's path, or None when none was written: an older one then goes, so no brief names stale facts.
+    A session with no handoff has no line to check, and gets none."""
+    path = facts_path(session_id)
+    try:
+        import handoff_facts  # lazy: only an audit brief reads the live state
+        text = _handoff_text(session_id)
+        numbers = [int(t[1:]) for t in kept_tokens(text or "") if t.startswith("#")]
+        if text and handoff_facts.write_facts(path, text, numbers, transcript, own_repo(cwd), cwd):
+            return path
+    except Exception as e:
+        sys.stderr.write("swlshiv_precompaction: could not write the facts file: %s\n" % e)
+    if os.path.lexists(path):
+        _remove(path)
+    return None
+
+
+def audit_brief(session_id, transcript, pages=(), facts=None):
     """The audit agent's brief (prompt step 3), with the transcript path, the compaction boundaries, the handoff path,
-    the extract of the owner's words and the feedback log filled in, and the window files of the transcript when `pages`
-    names them (_write_window). Its first line carries the audit marker, and the transcript path is on a line of its own:
+    the extract of the owner's words and the feedback log filled in, the window files of the transcript when `pages`
+    names them (_write_window), and the facts file when `facts` is its path (_write_facts). Its first line carries the audit marker, and the transcript path is on a line of its own:
     reread_check.audit_spawn lets a spawn clear the audit only when its brief names the session's transcript path,
     and reread_check's Stop judgment reads the MISSING, STALE and DONE lists this brief asks for."""
     marks = _boundary_lines(transcript) if transcript else []
@@ -1206,6 +1230,7 @@ def audit_brief(session_id, transcript, pages=()):
         "Extract: %s" % (extract if isinstance(extract, str) and os.path.isfile(extract) else
                          "none was written, so read every message the owner typed from the transcript itself"),
         "Feedback log: %s" % (inbox[0] if inbox else "none"),
+        "Facts: %s" % (facts or "none was written"),
         *named,
         "Boundary: %s. A boundary is a `compact_boundary` system record and the summary that follows it; "
         "a line that only quotes the text is no boundary." % where,
@@ -1214,6 +1239,13 @@ def audit_brief(session_id, transcript, pages=()):
         "The Extract file holds every message the owner typed in this session, from its start, each with its "
         "transcript line and Central time. Read all of it, in pieces when it is long. Read the Feedback log too, when "
         "it exists. " + rest,
+        "",
+        "The Facts file says what was true when this brief was printed, for the PRs, cards, jobs and branches the "
+        "handoff names; it lists every running job unless it says jobs: UNKNOWN. Read it whole. It outranks the handoff "
+        "and the compaction summary. List each handoff line that it contradicts under STALE, with the true value after "
+        "the token. The token of such a line is a run of its wrong words, never a bare id, so the id stays in the "
+        "handoff. An UNKNOWN line proves nothing. For a changeable claim the file lacks, such as a CI run or a lease, "
+        "read it now or say UNKNOWN.",
         "",
         "Reply as three lists, each under its own heading line `MISSING`, `STALE` or `DONE`. "
         "One item per line, each with exactly one backticked token that names it: a PR as `#N`, a feedback id "
@@ -1250,7 +1282,9 @@ def run_audit_brief(payload, argv):
         return 0
     transcript = payload.get("transcript_path")
     transcript = transcript if isinstance(transcript, str) and transcript else find_transcript(session_id)
-    sys.stdout.write(audit_brief(session_id, transcript, _write_window(session_id, transcript)))
+    cwd = payload.get("cwd") or recorded_dir(session_id) or os.getcwd()
+    pages = _write_window(session_id, transcript)
+    sys.stdout.write(audit_brief(session_id, transcript, pages, _write_facts(session_id, transcript, cwd)))
     return 0
 
 
@@ -1292,8 +1326,8 @@ def pointers():
 
 def sweep(cwd):
     """Drop records no session can use: a malformed pointer, a pointer for this dir whose
-    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .plans, .planread, .words or .window record
-    or a .window.tmp file older than STALE_AGE (a paused .audit excepted). Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
+    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone, .checkpoint, .plans, .planread, .words, .window or .facts
+    record or a .window.tmp or .facts.tmp file older than STALE_AGE (a paused .audit excepted). Another dir's pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
     for path, (sid, pcwd) in pointers().items():
         if sid is None or (same_dir(pcwd, cwd) and not os.path.isfile(handoff_path(sid))):
             _remove(path)
@@ -1303,7 +1337,7 @@ def sweep(cwd):
         base, ext = os.path.splitext(name)
         path = os.path.join(sdir, name)
         flat = ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint", ".plans") and "." not in base
-        if (flat or ext in (".planread", ".words", ".window") or name.endswith(".window.tmp")) and os.path.isfile(path):
+        if (flat or ext in (".planread", ".words", ".window", ".facts") or name.endswith((".window.tmp", ".facts.tmp"))) and os.path.isfile(path):
             try:
                 old = now - os.path.getmtime(path) > STALE_AGE
             except OSError:
@@ -2183,7 +2217,7 @@ def goal_cites(text):
 def _goal_pr_state(number, cwd, cache, now, repo=None, hung=None):
     """OPEN, CLOSED, MERGED, NOTPR (no pull request has the number, such as an issue) or None (unknown)
     for `number`, read from `cache` (the nudge state's "goal_prs") or by one REST read. Sets the
-    cache entry, with the head ref and sha of an open PR. A failed read is cached as UNKNOWN for the TTL,
+    cache entry, with the head ref and sha and the draft flag of an open PR. A failed read is cached as UNKNOWN for the TTL,
     so a dead network costs one silence window per TTL. A read the hang stop ended sets `hung` (a
     threading.Event) when one is given.
     `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the checkout's remote."""
@@ -2203,7 +2237,7 @@ def _goal_pr_state(number, cwd, cache, now, repo=None, hung=None):
         state = ci_wake.pr_state(raw)   # a closed or merged PR needs no head fields
         if state == "OPEN":
             pr = ci_wake.pr_fields(raw)
-            head = {"ref": pr["headRefName"], "sha": pr["headRefOid"]}
+            head = {"ref": pr["headRefName"], "sha": pr["headRefOid"], "draft": pr["isDraft"]}
     except ci_wake.NoPR:
         state = "NOTPR"
     except Exception as e:
