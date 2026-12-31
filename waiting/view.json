@@ -1385,6 +1385,56 @@
       "title": "Should sessions be stopped from raising privacy work you did not ask for, by a rule alone or with a check?",
       "why": "It is what you described: a judge we already have, reading what it already reads."
     },
+    "page-setup-test-repo": {
+      "added": "2026-12-30T19:42:30-06:00",
+      "alone": true,
+      "context": "Goal: a new repo gets its waiting page on your phone with nothing for you to do.\nProblem (goal): should the session create one private repo, swlshiv/waiting-page-proof, to prove setup, since a repo in your account needs your word?\nBased on (read): docs/plans/one-step-page-setup.md step 9 asks for one new private test repo and one session there.\nDeparts from: main \u2014 adds a private repo swlshiv/waiting-page-proof to your account.\nWaiting on: the proof of setup before it reaches banchi, home and mailaudit; the page lane acts next.",
+      "home": "step page-moves-off-artifacts",
+      "kind": "decision",
+      "n": 1480,
+      "options": [
+        {
+          "gain": "Setup is proven before it reaches banchi, home and mailaudit.",
+          "how": "A session creates the private repo and runs setup in it.",
+          "id": "make-test-repo",
+          "key": "a",
+          "label": "Yes",
+          "lose": "You delete the test repo afterwards on its settings page.",
+          "source": "unmeasured: checked the session's tools; no repo delete is proven from a cloud session"
+        },
+        {
+          "gain": "No extra repo.",
+          "how": "Setup runs first on a repo you already have.",
+          "id": "no-test-repo",
+          "key": "b",
+          "label": "No",
+          "lose": "The first real repo is the first test.",
+          "source": "docs/plans/one-step-page-setup.md:43"
+        }
+      ],
+      "rank": 18,
+      "rankAt": "2026-12-30T19:42:30-06:00",
+      "rankWhy": "The roll-out to your other repos waits on this proof, and nothing is broken meanwhile.",
+      "recommended": "a",
+      "ref": "step page-moves-off-artifacts (one-step page setup, the proof on a new repo)",
+      "repo": "swlshiv/claude-settings",
+      "short": "A test repo for setup?",
+      "shown": [
+        {
+          "id": "make-test-repo",
+          "key": "a",
+          "label": "Yes"
+        },
+        {
+          "id": "no-test-repo",
+          "key": "b",
+          "label": "No"
+        }
+      ],
+      "status": "open",
+      "title": "Create one private test repo to prove that a new repo gets its page with no act by you?",
+      "why": "A throwaway repo takes the first failure instead of a real one."
+    },
     "powershell-own-gh-login": {
       "added": "2026-12-28T05:35:00Z",
       "alone": true,
