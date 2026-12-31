@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T07:34:25+00:00",
+    "builtAt": "2026-12-31T08:22:00+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -836,12 +836,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "56a16e7748"
+        "read": "0b34b32244"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "9fe13c1dbf"
+        "read": "c2750adf18"
       },
       {
         "home": null,
@@ -871,7 +871,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "56a16e7748"
+        "read": "0b34b32244"
       },
       {
         "home": null,
@@ -892,7 +892,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "9a2df7a992681bc726b9f2eb87a9b828f8aecf38"
+    "stepsTree": "7e0c8d83f529e5e5b801cd8ca0ac01a27a2b4cb1"
   },
   "meta": {
     "advisor": {
@@ -19916,6 +19916,19 @@
       "updatedAt": "2026-11-12T07:22:00-06:00",
       "why": "A fetch failure that is not a network failure can leave a live merge lock behind, because Lock.release leases its delete on more than the ls-remote listing (lane merge-lock-expired-delete-race, 07:09 CST Nov 8)."
     },
+    "long-jobs-run-in-agents": {
+      "blockedBy": [],
+      "id": "long-jobs-run-in-agents",
+      "note": "Ruling own-record-writes-and-long-jobs-leave-triage. A guard refuses the lease holder's main-session background shell call except a lone mail wait; one agent per job, in the agent's foreground; a PR that changes rules or records goes to a lane. Limits: an agent cannot set a check-in (hooks/shared_names.py:90); one foreground call stops at 10 min; agent merge in the cloud under auto mode is unmeasured.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "delegation lane, 02:14 CST Dec 31; owner 02:13 'Start those two'",
+      "status": "doing",
+      "title": "Long jobs of the triage session run in agents",
+      "updatedAt": "2026-12-31T02:15:00-06:00",
+      "why": "75 merge calls and 17.6M tokens reread in the main session (delegation lane's measure)."
+    },
     "long-lived-process-rule-wording": {
       "blockedBy": [],
       "id": "long-lived-process-rule-wording",
@@ -32998,6 +33011,19 @@
       "updatedAt": "2026-12-06T14:48:29-06:00",
       "why": "Consultant 15:22 CST Nov 18 (his sort of the owner's 11-item review, owner 14:54 CST; the feedback came from a local tile-windows coordinator session; all 11 open on main per the consultant's Explore read, not read by triage)."
     },
+    "record-writes-by-script": {
+      "blockedBy": [],
+      "id": "record-writes-by-script",
+      "note": "Ruling own-record-writes-and-long-jobs-leave-triage. No model in the script; it commits and pushes itself. Then a guard refuses the lease holder's hand push to the record branch when the call has no agent_id (hooks/guard.py:2031, 2493). Cover the export's push, a lane wearing triage's hat and child repos. record-writer is Markdown only (hooks/guard_paths.py:926); operating-model.md:78,83 wrongly sends record writes to it.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "delegation lane, 02:14 CST Dec 31; owner 02:13 'Start those two'",
+      "status": "doing",
+      "title": "Record writes go through a fixed-verb script",
+      "updatedAt": "2026-12-31T02:15:00-06:00",
+      "why": "Triage writes and pushes records by hand: 37 hand git commits or pushes in 121 min (delegation lane's measure)."
+    },
     "recorded-cite-accepts-page": {
       "blockedBy": [],
       "id": "recorded-cite-accepts-page",
@@ -38532,6 +38558,19 @@
       "updatedAt": "2026-11-14T09:59:00",
       "why": "Proposal from lane child-ci-degen (degen #706; coordinator 06:36 CST Nov 14, relayed; as data, triage read none of it). Mistake it made: it wrote the `Drops-lines:` remedy line in its own paragraph twice (commits 319f31a07 and e8869badb), so git read no trailer and the scan still refused. Harm: two wasted pushes and ready runs at runner 11; CI on one ran for a head that was replaced (no wall measured). Proposed guard: the check_silent_undo refusal prints its remedy as a complete commit message (subject, then ONE last paragraph holding `Drops-lines: ...` with the Co-Authored-By and Claude-Session lines together), and the lane lint prints `git log -1 --format='%(trailers:key=Drops-lines)'` as the proof to run after the commit. A guard or check change: round 3 applies. Pair with silent-undo-inplace-rewrite (same scan; a lane may take both). Lane pushed 01d375cd01bd with a real trailer. Filed as a step, not a debt: the mistake has happened twice in one PR and a remedy that misleads is likely in normal work. LANE STARTED 06:51 CST Nov 14 (coordinator 06:48, relayed): lane silent-undo-trailer-and-rewrite (session_013NEJL1sQdYhZzBrVywMEdX, Sonnet medium, tracker the coordinator, path ALONE, draft first, branch slug silent-undo-trailer-rewrite, created 12:46Z) takes steps silent-undo-inplace-rewrite and silent-undo-remedy-shows-trailer: one scan. First act: read the guard record and reproduce on the #706 diff, red then green, with a real-drop control. The brief does not say round 3 applies; the merge tool decides (owner item 833 open). CORRECTION 07:30 CST Nov 14 (coordinator 07:30, from runner 11; unread by triage): the scan took the FIRST Drops-lines trailer per path, so on degen #706 it read the old reason (\"one sentence, no meaning dropped\", commit 01d375cd0); a later reason in the PR body would not have overridden it. The earlier claim that it would was runner 11's read of `allowed`, passed on by the coordinator, and was wrong; moot now (#706 merged, main d37b88bd47d0). The true reason sits only in commit 1fe4944a9. Add to the lane: the scan takes the first trailer per path, so a remedy printed once must be right the first time; test that a second trailer for the same path does not override the first, or change it to read the last (the lane reads the code first). Owner look: the narrowed sentence is now in degen main; triage decided no owner item (ruling push-skip-proven-tree covers it); the coordinator asked that this be named. LANE HAND-IN 07:48 CST Nov 14 (lane silent-undo-trailer-rewrite, 07:47, as data; triage read neither PR nor code): PR #3401, head c1da982d76, handed off. Lane read allowed() by running it: with several commits carrying a Drops-lines line for one path, the scan keeps the OLDEST commit's reason (git log newest first, each line overwrites); a PR-body line beats all commits only where the merge tool passes the body. So a wrong first reason sticks, as on degen #706 (this corrects the earlier \"first trailer\" wording only in method: same result, the oldest). The lane took option A, its own reversible pick: keep oldest-wins, print a warning in the remedy, and add tests that pin it; no change to the check's verdict. Its question to the coordinator and to triage is withdrawn; no owner item. Option B (read the newest; gain: a later commit corrects a wrong reason; lose: a later reason can silently replace an honest one, and it is a check change, so another review round) stays open as a later step if wanted: not filed. Not reported by the lane: whether #3401 also stops the scan refusing an in-place rewrite that keeps the original words (the step silent-undo-inplace-rewrite); read the PR before closing that step. HOLD 08:31 CST Nov 14 (coordinator 08:31): PR #3401 has no record row at any head, so the tool refuses every row at the live head c1da982d76fb; a fresh round 1 is owed (coordinator's pick: a fresh reviewer; the tool decides what is next). See record-after-each-round. MERGED 09:57 CST Nov 14 (runner 10, 09:56): #3401 merged 09:54:56 CST, main c03312687. Triage has not read the diff, so the status stays doing until the diff shows whether it stops the in-place-rewrite refusal itself. DONE 09:59 CST Nov 14 (coordinator 09:56, relayed): #3401 merged 09:54:56 CST, main c03312687c13825b46e2cf9f5f2db95c54e84796 (coordinator REST read: merged true 15:54:56Z; ls-remote matches). DIFF READ 09:59 CST Nov 14 (triage, REST file list of #3401; tests not run by triage): remedy_text() in lint/check_silent_undo.py is the one home; the CLI (say_remedy) and both merge/merge.py undo_check refusals print it: a whole commit message between the two marker lines, the trailers in one last paragraph, and the proof command `git log -1 --format=...`. Tests commit the printed message and read the trailer back with git."
     },
+    "silent-undo-rename-false-alarm": {
+      "blockedBy": [],
+      "id": "silent-undo-rename-false-alarm",
+      "note": "Go: his 16:52 CST Dec 30 ruling (card 1458, plumbing gaps). Sender's cause, unchecked: lost_quotes reads renames as deletes, and a quote that spans a code span never matches.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "mail a25843004d32, job-cost-reporting triage, 02:10 CST Dec 31",
+      "status": "doing",
+      "title": "A renamed record with a code span in a quote passes the silent-undo check",
+      "updatedAt": "2026-12-31T02:12:00-06:00",
+      "why": "The merge tool refuses job-cost-reporting PR 227, a pure rename of 378 records, and no override lifts it."
+    },
     "silent-undo-renames": {
       "note": "Lane started Oct 29 15:52 CDT (coordinator; [ended:lane-silent-undo-renames]). Red first: a rename-only diff is refused today; green after, while a real reversed hunk is still refused. Needs no answer. Port: the check is shared, so every repo gets it on its next pin bump. joyous#53 (shiv's 15:22 CDT merge grant) waits on it. Placed ahead of child-repo-gap (triage 12, Oct 29): it blocks that step's last merges. Built: #816, joins batch 21 (coordinator, 16:28 CDT). Done: batch 21 #821 merged Oct 29 18:42 CDT as main 1ce1fcb7 (#816).",
       "order": 103.3375,
@@ -42685,6 +42724,22 @@
       },
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
+    "trial-github-route": {
+      "blockedBy": [],
+      "id": "trial-github-route",
+      "note": "Waits on the owner's verdict after trial numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "child-repo-pass lane, mail d1907bd590e4, 02:03 CST Dec 31; claude-settings PR 6202",
+      "status": "blocked",
+      "title": "Verdict on the warning for iPhone slow tests off GitHub Macs",
+      "updatedAt": "2026-12-31T02:04:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
+      "why": "A new compliance warning needs a verdict after its trial."
+    },
     "trial-presses-never-wait": {
       "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
       "blockedBy": [],
@@ -42818,6 +42873,22 @@
       "title": "Verdict on refusing long record names and relative hook paths",
       "updatedAt": "2026-12-31T01:31:00-06:00",
       "why": "Two warning-only child checks have run their trial and nobody asked for a verdict."
+    },
+    "trial-writing-rule-shown": {
+      "blockedBy": [],
+      "id": "trial-writing-rule-shown",
+      "note": "Waits on the owner's verdict after trial numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "child-repo-pass lane, mail d1907bd590e4, 02:03 CST Dec 31; claude-settings PR 6202",
+      "status": "blocked",
+      "title": "Verdict on the warn row writing-rule-shown",
+      "updatedAt": "2026-12-31T02:04:00-06:00",
+      "wait": {
+        "who": "owner"
+      },
+      "why": "A warning-only check row landed with no step, so nobody would ask for its verdict."
     },
     "trust-card-guard": {
       "note": "Placed ahead of c52 and every other open step: owner ask, Oct 31 14:12 CDT. Lane started Oct 31 14:52 CDT (coordinator); it merges main after batch 37, which also edits hooks/guard.py. Fix: the guard refuses mcp__claude-code-remote__confirm_repository_trust and mcp__claude-code-remote__request_computer_folder in any session tagged cs-build:<tier>. A PC bridge that needs the card is its own untagged session. The rule's record names the incident and the landing date (rule building-guard-needs-incident). Done check: test-author cases go red on main and green on the fix, for both tools, in a tagged and an untagged session. Needs no answer. Files: hooks/guard*.py, hooks/test_guard.py, the settings matcher. Done: #897 in batch 39 #916, main d657e1da (coordinator, Oct 31 20:01 CDT).",
