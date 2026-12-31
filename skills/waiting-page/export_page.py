@@ -220,6 +220,7 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+BUILD_SCRIPT = os.path.join(os.path.dirname(HERE), "roadmap/build.py")  # the roadmap skill's build script
 sys.path.insert(0, HERE)
 import splice  # noqa: E402  the one home of the designData block's span
 import page_check  # noqa: E402  the one home that runs the page's picture check
@@ -1445,7 +1446,7 @@ def build_status(top, branch, ref, held):
     whatever the build's exit code: it exits 1 on a stalled step. Stopped only on a hang (decision hang-stop)."""
     try:
         import _nowindow  # page_check put hooks/ on the path
-        script = os.path.join(os.path.dirname(HERE), "roadmap/build.py")
+        script = BUILD_SCRIPT
         with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryFile() as errors:
             out = os.path.join(scratch, STATUS_FILE)
             code, _, hung = _nowindow.run_until_hang(
@@ -1502,7 +1503,7 @@ def settle_steps(top):
         import ruled_store  # the one home of the step folder and its reads
         if not ruled_store.has_data_dir(top):
             return {}
-        sys.path.insert(0, os.path.join(os.path.dirname(HERE), "roadmap"))  # first: an installed package is named build
+        sys.path.insert(0, os.path.dirname(BUILD_SCRIPT))  # first: an installed package is named build
         import build
         import git_reads  # page_check put hooks/ on the path
         if not os.path.isfile(os.path.join(top, build.SETTLED_MARK)):
