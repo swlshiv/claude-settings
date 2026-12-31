@@ -186,7 +186,7 @@ It needs one small code change: `refuse_switched` (`skills/waiting-page/export_p
 
 Measured 2026-12-30 CST, after the deploy of 15:04 CST that day (version f9dedf1e-2100-4b07-8de2-22c2cceb580e, files of commit 144fc8dd3b). Source: Cloudflare `workersInvocationsAdaptive`.
 
-- The claude-settings status file, 6,274,813 bytes: read in 1.65 ms.
+- The claude-settings status file, 6,274,813 bytes: passed on in 1.65 ms.
 - `page.html` replies, 653,806 bytes each: 8.9 to 16.2 ms. Some are over the free plan's 10 ms limit. None was refused.
 
 ## Unread, unmeasured, unreconciled

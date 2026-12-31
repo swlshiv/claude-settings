@@ -32,7 +32,7 @@ Why not the others: the Worker cannot encode 5 MB inside 10 ms (196 to 253 ms in
 - A picture is fetched with the key and kept as one object URL per id. A draft picture after a reload gets the same fetch, and its own fallback to the named link (`loadFiles`, `fileItem`).
 - A PDF, video or text file: open the window in the press, then fill it, as `/frame` does. SVG and unknown types download, since a script there would run beside the device key.
 - An old claude.ai file id shows its name with no link.
-- Red: the present `files:` cases run on the hosted page too; `page.test.mjs` "no paperclip on the hosted page" is re-pointed under item 1465 a; no `fileMax` means no paperclip; a reply still has none; an SVG never opens on this origin.
+- Red: the present `files:` cases run on the hosted page too; the last assert of `page.test.mjs` "files: the attach control is in the Ask sheet alone, with none on a reply, none when assets is null and none on the hosted page" is re-pointed under item 1465 a; no `fileMax` means no paperclip; a reply still has none; an SVG never opens on this origin.
 
 **3. Session side.** No new command. `SKILL.md` and `reference/routing-and-sessions.md` say how to read a 40-hex id: `git fetch "$MAILBOX_REPO" refs/page-files/<id>`, then `git show FETCH_HEAD:file > <scratch file>`. One case proves that `store_write.capture` keeps an ask's `files`.
 
