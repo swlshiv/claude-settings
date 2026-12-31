@@ -482,23 +482,15 @@ def brief_destructive_check(tool: str, tool_input):
 # is missing. No file written, no process kept.
 BRIEF_DEAD_NAME_REASON = (
     "This brief's `%s` line names `%s`, which %s does not hold (fetched just now). The closest real name is `%s`. "
-    "Correct the line, or drop it: work with no roadmap step writes `Step: none`.")
+    "Correct the line, or drop it: work with no roadmap step writes `Step: none`. (decision lane-brief-from-step)")
 
 
 def _known_names(root, ref, steps, rulings):
     """(step slugs, ruling ids and aliases) the records hold, each None when it was not asked for, cannot be read or
-    holds nothing. A ruling is read on the record branch and on main; a file that cannot be read counts by its name."""
+    holds nothing."""
     import ruled_store  # lint/, on the path once brief_from_step is loaded
-    held_steps = ruled_store.file_stems(root, ref, ruled_store.STEP_DIR) if steps else None
-    held = ruled_store.file_stems(root, ref, ruled_store.STORE_DIR) if rulings else None
-    if held is not None:
-        held |= ruled_store.file_stems(root, ruled_store.MAIN_REF, ruled_store.STORE_DIR) or set()
-        if not {r.lower() for r in rulings} <= {h.lower() for h in held}:  # an alias needs the files' text
-            for at in (ref, ruled_store.MAIN_REF):
-                for entry in ruled_store.read_store(root, at)[0]:
-                    aliases = entry.get("aliases")
-                    listed = aliases if isinstance(aliases, list) else []
-                    held |= {n for n in [entry.get("id")] + listed if isinstance(n, str) and n}
+    held_steps = ruled_store.step_slugs(root, ref) if steps else None
+    held = ruled_store.ruling_names(root, ref, rulings) if rulings else None
     return held_steps or None, held or None
 
 
@@ -542,7 +534,7 @@ def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
         if held_steps is not None:  # a step file is read by its exact name
             for name in steps:
                 if name not in held_steps:
-                    return ("Step:", name, "the step folder of " + ref, held_steps), False
+                    return ("Step:", name, "the record of steps on " + ref, held_steps), False
         if held_rulings is not None:  # a ruling id matches in any case, as the brief printer matches it
             folded = {h.lower() for h in held_rulings}
             for name in rulings:

@@ -41,7 +41,7 @@ starts that one cat-file --batch, and none for no names. Neither batch has a tim
 step_records starts two: one ls-tree, then one cat-file --batch (none when the folder holds no step). open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
-rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch, file_stems one ls-tree, step_files_at one ls-tree and one cat-file --batch, and ruling_file_count
+rev-parse, to tell a missing ref from a lost commit or tree. step_blob starts one cat-file --batch, step_slugs one ls-tree, ruling_names up to two (and two read_store reads for an alias), step_files_at one ls-tree and one cat-file --batch, and ruling_file_count
 one ls-tree. step_folder reads one env value. folder_step_files starts
 no process: it lists its folder once and reads each `*.json` file in it. has_step starts none: one stat. record_refs and store_ref read the repo's layout extras file and
 start no git, so a call here with no ref reads that file first; record_lines and has_ruling start no process themselves (their caller's run starts the one git grep or git cat-file); step_path, step_slug and ruling_path read
@@ -922,14 +922,35 @@ def ruling_file_count(repo_dir, ref):
     return sum(name.endswith(b".json") for name in listing.split(b"\0")) if code == 0 else 0
 
 
-def file_stems(repo_dir, ref, folder):
-    """The names, less `.json`, of the JSON files the store folder `folder` lists at `ref`, read or not; None when git
-    fails or the ref is missing. One ls-tree."""
+def _file_stems(repo_dir, ref, folder):
+    """The names, less `.json`, of the JSON files `folder` lists at `ref`, read or not; None when git fails or the ref
+    is missing. One ls-tree."""
     code, listing = _git(repo_dir, ["ls-tree", "-z", "--name-only", ref, folder])
     if code != 0:
         return None
     return {posixpath.basename(n)[:-len(".json")] for n in listing.decode("utf-8", "replace").split("\0")
             if n.endswith(".json")}
+
+
+def step_slugs(repo_dir, ref):
+    """The slugs with a step file at `ref`, or None when they cannot be read. A file that cannot be parsed counts."""
+    return _file_stems(repo_dir, ref, STEP_DIR)
+
+
+def ruling_names(repo_dir, ref, wanted):
+    """The ids of the rulings at `ref` and on MAIN_REF, or None when `ref` cannot be read. A file that cannot be parsed
+    counts by its name. Aliases are read too, only when a name of `wanted` is no file's name, ignoring case."""
+    held = _file_stems(repo_dir, ref, STORE_DIR)
+    if held is None:
+        return None
+    held |= _file_stems(repo_dir, MAIN_REF, STORE_DIR) or set()
+    if not {w.lower() for w in wanted} <= {h.lower() for h in held}:
+        for at in (ref, MAIN_REF):
+            for entry in read_store(repo_dir, at)[0]:
+                aliases = entry.get("aliases")
+                listed = aliases if isinstance(aliases, list) else []
+                held |= {n for n in [entry.get("id")] + listed if isinstance(n, str) and n}
+    return held
 
 
 def record_refs(repo_dir):
