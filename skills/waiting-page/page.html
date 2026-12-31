@@ -7621,11 +7621,19 @@ function readAt() {
   return `<details class="readat"><summary>${hosted ? "Open items read" : "Read"} ${at ? esc(fmt(at.toISOString())) : "at a time not known"}${bad ? ' <span class="rg unk" role="img" aria-label="one part not read"></span>' : ""}</summary><ul>${rows.join("")}</ul></details>`;
 }
 
-const headHtml = () => {
-  const built = when(B && B.builtAt), tree = liveGot && liveGot.tree;
-  const moved = hosted && tree && typeof B?.stepsTree === "string" && B.stepsTree !== tree;
-  return readAt() + (moved ? `<p class="asof unk">${RING} Steps changed since ${built ? esc(fmt(built.toISOString())) : "the status file's build"}: Open items is older than the step files.</p>` : "");
-};
+/* The line under the read time: is Open items as new as the step files? It needs the step tree of the file and of the live read, so
+   it says nothing before that read answers. */
+function stepsLine() {
+  if (!hosted || !liveGot) return "";
+  const unk = (text) => `<p class="asof unk">${RING} ${text}</p>`;
+  const unknown = (why) => unk(`It is not known if this list is current, because ${why}.`);
+  if (typeof B?.stepsTree !== "string") return unknown("the status file does not say which step files it was built from");
+  if (!liveGot.tree) return unknown("the live read did not say which step files there are now");
+  if (B.stepsTree === liveGot.tree) return '<p class="asof">No step file has changed since.</p>';
+  const built = when(B.builtAt);
+  return unk(`Steps changed since ${built ? esc(fmt(built.toISOString())) : "the status file's build"}: Open items is older than the step files.`);
+}
+const headHtml = () => readAt() + stepsLine();
 
 /* ---------- sessions: each state file's row, this repo's counted and listed, other repos' in one fold ---------- */
 const SILENT_MS = 2 * 36e5, OLD_MS = 24 * 36e5, BLOCKED_OLD_MS = 7 * 24 * 36e5;
