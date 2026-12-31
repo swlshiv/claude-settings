@@ -315,13 +315,17 @@ def fill_brief(payload, spawn_tools) -> None:
             sys.path.append(scripts)
         import brief_from_step
         cwd, prompt = payload.get("cwd"), tool_input["prompt"]
+        # Before checkout_repo, which can start git: a brief with neither line starts no process.
+        if brief_from_step.step_and_pr(prompt) == (None, None):
+            return
         root, named = _repo_root(cwd), ""
         if tool == CREATE_SESSION_TOOL:
             named = lane_source_repo(tool_input)
             # The records are read in this checkout, so a start on another repo has none to read here.
             if named and (checkout_repo(cwd) or "").lower() != named.lower():
                 root = None
-        added, errors = brief_from_step.start_fill(prompt, agent, root, named, hang=silence_window())
+        added, errors = brief_from_step.start_fill(prompt, agent, root, named, hang=silence_window(),
+                                                   lane=is_lane_create_session(tool, tool_input))
         for error in errors:
             print("brief fill: " + error, file=sys.stderr)
         if not added:
