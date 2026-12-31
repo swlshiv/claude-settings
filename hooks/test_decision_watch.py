@@ -847,14 +847,14 @@ def case_invoke_model_argv():
 
 
 def _pointer_with_decision_watch_row(model, effort):
-    """A rules pointer's folder whose model record holds the row `key` (the decision watch row unless a case names another) at `model`
+    """A rules pointer's folder whose model record holds the decision watch row at `model`
     and `effort`, written by the caller."""
     root = tempfile.mkdtemp(dir=_test_temp.run_folder())
     record = os.path.join(root, "docs", "decisions", "agent-model-cap.md")
     os.makedirs(os.path.dirname(record))
     with open(record, "w", encoding="utf-8") as handle:
         handle.write("| Point | Model | Effort |\n|---|---|---|\n"
-                     "| %s | %s | %s |\n" % (key, model, effort))
+                     "| decision watch (`hooks/decision_watch.py`) | %s | %s |\n" % (model, effort))
     return root
 
 
