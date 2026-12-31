@@ -1296,6 +1296,23 @@ class Ios(unittest.TestCase):
             self.edit(repo, self.IPHONE, old, new)
         return repo
 
+    # A repo's own targets that run its UI tests or take its pictures, in the shapes of degen, mailaudit and home.
+    OWN_TARGETS = {
+        "native-ui": "SIM_TEST ?= $(HOME)/.claude/bin/sim-test\nPY ?= python3\nUI_BASE ?= origin/main\n"
+                     "native-ui: native-ui-run\nnative-ui-run:\n\tscripts/native_ui_run.sh $(UI_BASE) $(SIM_TEST) $(PY)\n",
+        "ui-a": "UI_TEST ?= sim-test\nui-a: project\n"
+                "\tcd $(NATIVE) && $(UI_TEST) -project $(APP).xcodeproj -scheme $(APP)\n",
+        "screen-check": "SCREEN_CHECK ?= $(HOME)/.claude/bin/screen-check\nscreen-check:\n\t$(SCREEN_CHECK) --theme light\n",
+        "native-echo": "native-echo:\n\techo \"next: sim-test\"\n",
+    }
+    UI_SCRIPT = '#!/bin/sh\n"$2" -project native/Tally.xcodeproj -scheme Tally\n'
+
+    def own_target(self, name):
+        """The starter whose iphone.yml runs `make <name>`, with that target of OWN_TARGETS in its Makefile."""
+        repo = self.route((self.SLOW_RUN, "        run: make %s\n" % name))
+        repo.write("scripts/native_ui_run.sh", self.UI_SCRIPT)
+        return self.edit(repo, "Makefile", "phone:\n", self.OWN_TARGETS[name] + "\nphone:\n")
+
     def route_line(self, repo):
         """The `github route` line. It changes neither the group's verdict nor the exit code."""
         line = self.line(repo, "github route")
@@ -1321,11 +1338,17 @@ class Ios(unittest.TestCase):
                 (self.SLOW_RUN, "        run: |\n          echo \"/* # //\"\n          make native-check\n"),)),
             ("a lone quote in a step name", (("      - name: Every check, UI tests included\n",
                                               "      - name: Don't skip a check\n"),)),
+            ("make screen-check", ((self.SLOW_RUN, "        run: make screen-check\n"),)),
+            ("a needed job that runs on each start", (("jobs:\n", "jobs:\n  gate:\n    runs-on: ubuntu-latest\n"
+                "    steps:\n      - run: echo go\n"), (self.STARTED, self.STARTED + "    needs: gate\n"))),
         )
+        passes = "github route: pass - %s: job iphone" % self.IPHONE
         for case, swaps in cases:
             with self.subTest(case=case):
-                self.assertEqual(self.route_line(self.route(*swaps)),
-                                 "github route: pass - %s: job iphone" % self.IPHONE)
+                self.assertEqual(self.route_line(self.route(*swaps)), passes)
+        for name in ("native-ui", "ui-a", "screen-check"):
+            with self.subTest(case="the repo's own target " + name):
+                self.assertEqual(self.route_line(self.own_target(name)), passes)
 
     def test_a_job_that_is_not_the_github_route_is_an_uncounted_warning(self):
         other_label = (self.STARTED, "    if: github.event.label.name == 'ui-tests'\n")
@@ -1355,11 +1378,24 @@ class Ios(unittest.TestCase):
             ("the target in printed text", ((self.SLOW_RUN, "        run: echo \"next: make native-check\"\n"),)),
             ("the target in a step name only", ((self.SLOW_RUN, "        run: make kit-test\n"),
                 ("name: Every check, UI tests included", "name: make native-check"))),
+            ("a tool only looked up", ((self.SLOW_RUN, "        run: command -v sim-test\n"),)),
+            ("a tool only asked for help", ((self.SLOW_RUN, "        run: sim-test --help\n"),)),
+            ("a needed job that no label or hand start runs", (
+                ("jobs:\n", "jobs:\n  gate:\n    if: github.event_name == 'push'\n    runs-on: ubuntu-latest\n"
+                             "    steps:\n      - run: echo go\n  middle:\n    needs: gate\n    runs-on: ubuntu-latest\n"
+                             "    steps:\n      - run: echo go\n"),
+                (self.STARTED, self.STARTED + "    needs: middle\n"))),
         )
+        # These trees also hold a `slow tests` gap, so only their route line is read.
+        slow_too = ("starts on a push only", "starts on each pull request")
         for case, swaps in cases:
             with self.subTest(case=case):
-                line = self.route_line(self.route(*swaps))
+                repo = self.route(*swaps)
+                line = self.line(repo, "github route") if case in slow_too else self.route_line(repo)
                 self.assertTrue(line.startswith("github route: warning - "), line)
+        with self.subTest(case="a target of the repo that only names a tool"):
+            line = self.route_line(self.own_target("native-echo"))
+            self.assertTrue(line.startswith("github route: warning - "), line)
         with self.subTest(case="no such workflow"):
             line = self.route_line(self.ios_flow_only())
             self.assertTrue(line.startswith("github route: warning - "), line)
