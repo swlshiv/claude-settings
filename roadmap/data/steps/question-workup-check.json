@@ -1,0 +1,12 @@
+{
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "blockedBy": [],
+  "status": "todo",
+  "updatedAt": "2026-12-30T20:03:13-06:00",
+  "id": "question-workup-check",
+  "title": "A check that a question was worked through before he sees it",
+  "why": "Ruling own-question-process-done-ahead is rule text only; nothing reads it.",
+  "source": "Triage, pull request 6143, Dec 30",
+  "note": "Candidate check in the question judge or form guard: a behaviour question carries a Based on (measured) line, and a refuter or consultant read the card before it was written."
+}
