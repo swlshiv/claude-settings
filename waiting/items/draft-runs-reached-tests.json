@@ -12,15 +12,25 @@
       },
       "replied": "2026-12-30T18:01:00-06:00",
       "reply": "Numbers now exist, and they change my pick back to a. On 36 real queue breaks, a and e each show the same 17. With a, the new jobs end in 4.5 minutes, and in 10.3 for the slowest fifth of drafts. With e it is 11.4, and 34 for the slowest fifth, against a draft wait of 22 today. b adds the guard and browser tests and shows 28. The limit: six days of breaks, so a long test could still catch something later."
+    },
+    {
+      "answer": {
+        "at": "2026-12-31T01:10:53.534Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "no this doesn't sound right send some rfefuters "
+      },
+      "replied": "2026-12-30T19:25:50-06:00",
+      "reply": "You were right: something should come out, from drafts, not the merge queue. I was wrong that nothing runs three times: every push to a draft runs its tests again. Two repeats can come out of drafts. First, an edited test runs twice on one draft, and 128 of the last 400 merges edited such a test. Second, a new push can run only the tests that the new change reaches (saving unmeasured). The merge queue keeps its run: usually about 7 other merges land in between, and a skip there could put a red test on main. Not building e is also fair: the queue catches all that e would, and e only shows the red sooner. If you pick e, both removals are built with it."
     }
   ],
   "home": "step draft-runs-reached-tests",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-31T01:10:53.534Z",
+    "at": "2026-12-31T02:22:38.962Z",
     "choice": "none",
     "commentOnly": true,
-    "note": "no this doesn't sound right send some rfefuters "
+    "note": "ok so now walk me through the options agian? close this card and open a new one\nwith corrected otpotions?"
   },
   "n": 1456,
   "options": [
@@ -72,12 +82,12 @@
   ],
   "port": false,
   "rank": 16,
-  "rankAt": "2026-12-30T19:25:50-06:00",
+  "rankAt": "2026-12-30T20:24:00-06:00",
   "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
   "recommended": "a",
   "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
-  "replied": "2026-12-30T19:25:50-06:00",
-  "reply": "You were right: something should come out, from drafts, not the merge queue. I was wrong that nothing runs three times: every push to a draft runs its tests again. Two repeats can come out of drafts. First, an edited test runs twice on one draft, and 128 of the last 400 merges edited such a test. Second, a new push can run only the tests that the new change reaches (saving unmeasured). The merge queue keeps its run: usually about 7 other merges land in between, and a skip there could put a red test on main. Not building e is also fair: the queue catches all that e would, and e only shows the red sooner. If you pick e, both removals are built with it.",
+  "replied": "2026-12-30T20:24:00-06:00",
+  "reply": "Yes. This card gets replaced by short yes/no cards. An agent is checking their figures first, because the numbers here disagree with each other. The walk-through comes with the new cards.",
   "repo": "swlshiv/claude-settings",
   "short": "Drafts run reached tests?",
   "shown": [
