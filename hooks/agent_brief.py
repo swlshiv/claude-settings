@@ -201,7 +201,8 @@ def principle_line():
 STEP_BRIEF_LINE = ("- If your task has a `Step: <slug>` line and holds no `## Rulings` part, first run "
                    "`~/.claude/bin/brief <slug> --role %s` and follow the rulings it prints. If the command fails, "
                    "say so in your report.")
-BLIND_SKIP = " A blind designer does not run it."  # a blind brief holds nothing extra (decision blind-briefs-use-a-template)
+BLIND_ROLES = ("designer", "reviewer", "design-reviewer")  # the roles a brief may spawn blind
+BLIND_SKIP = " A blind %s does not run it."  # a blind brief holds nothing extra (decision blind-briefs-use-a-template)
 
 
 def step_brief_line(agent_type, cwd):
@@ -218,7 +219,7 @@ def step_brief_line(agent_type, cwd):
         from git_reads import ref_from_files  # noqa: E402  the one reader of a ref from files
         if ref_from_files(cwd, "refs/remotes/" + brief_from_step.default_ref(cwd)) is None:
             return None
-        return STEP_BRIEF_LINE % role + (BLIND_SKIP if role == "designer" else "")
+        return STEP_BRIEF_LINE % role + (BLIND_SKIP % role if role in BLIND_ROLES else "")
     except Exception as e:  # the rest of the brief still goes out
         print(f"agent_brief: step brief line not built: {e}", file=sys.stderr)
         return None
