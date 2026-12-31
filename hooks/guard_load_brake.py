@@ -144,7 +144,7 @@ def read_load_per_cpu():
 
 # THE WINDOWS CPU READ (decision machine-load-brake, "How it reads"). Windows has no load average, so its CPU reading is the run queue
 # per CPU: the mean count of runnable threads over WIN_RUNQ_SAMPLES reads WIN_RUNQ_GAP_S apart, divided by the CPU count. One read is
-# one NtQuerySystemInformation call through ctypes in this process (no child process, no file). Only wait_for_cpu takes it, and only
+# one NtQuerySystemInformation call through ctypes in this process (no child process, no file). Only wait_for_cpu and the send-to-GitHub reads take it, and only
 # where the platform has a CPU row; the per-call brake never samples or sleeps.
 WIN_RUNQ_SAMPLES = 5
 WIN_RUNQ_GAP_S = 0.2   # time-pinned-ok: only how far apart the run-queue reads are; it bounds and refuses nothing

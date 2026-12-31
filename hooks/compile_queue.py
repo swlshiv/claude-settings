@@ -1692,6 +1692,8 @@ def test_file_run(cmd):
     args = script_args(words)
     if not args:
         return None
+    while args[1:] and args[0] in ("-u", "-B"):
+        args = args[1:]
     if args[0] == "-m" and args[1:2] in (["unittest"], ["pytest"]):
         import guard_stream  # the one home of how a test runner names its files
         found = {path for path, _, _ in guard_stream._suite_runs(words, 0, guard_core.basename(words[0]), args[1] + ".py")
@@ -1700,8 +1702,6 @@ def test_file_run(cmd):
     if guard_core.basename(words[0]).startswith("node"):
         while args[1:] and args[0].startswith("--test-") and "=" in args[0]:
             args = args[1:]
-    while args[1:] and args[0] in ("-u", "-B"):
-        args = args[1:]
     name, rest = args[0], args[1:]
     if name.startswith("-"):
         return None
@@ -1826,7 +1826,6 @@ def draft_run_takes(root, path):
     selector = load_selector(root)
     if not edited:
         return (path != selector.GUARD_FUZZ_SUITE and reached_by_change(root, selector, path) and selector.is_test(path)  # that leg runs changed modules only
-               
                 and selector.linux_command(path, root_npm=True)[0] is not None)
     heavy = selector.reason(path, selector.HEAVY)
     if not selector.is_test(path) or selector.reason(path, selector.NEEDS_SETUP) or (heavy and path not in selector.PLAIN_HEAVY):

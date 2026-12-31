@@ -10789,7 +10789,8 @@ def load_stand_in(case, per_cpu=None, limit=None, reads=None, memory_critical=Fa
         if reads is not None:
             reads.append("mode")
         return guard_load_brake.MODE_NORMAL
-    stand_ins = [("read_load_per_cpu", read), ("brake_mode", mode), ("_read_memory_critical", lambda: memory_critical)]
+    stand_ins = [("read_load_per_cpu", read), ("_cpu_reader", lambda platform: read),  # _cpu_reader: Windows reads its run queue
+                 ("brake_mode", mode), ("_read_memory_critical", lambda: memory_critical)]
     if limit is not None:
         stand_ins.append(("cpu_limit", lambda platform=None, mode=None: limit))
     for name, stand_in in stand_ins:

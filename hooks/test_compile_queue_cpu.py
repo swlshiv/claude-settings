@@ -1078,6 +1078,7 @@ class BusySendsToGithubTest(CompileCpuCase):
                           ("-k", [sys.executable, DRAFT_PY, "-k", "one"]),
                           ("quiet", [sys.executable, DRAFT_PY, "-q", "-f", "-b"]),
                           ("an interpreter flag", [sys.executable, "-u", DRAFT_PY]),
+                          ("a flag before -m", [sys.executable, "-u", "-m", "unittest", DRAFT_PY]),
                           ("unittest on the module", [sys.executable, "-m", "unittest", "hooks.test_lease.SomeClass"]),
                           ("pytest on one case", [sys.executable, "-m", "pytest", DRAFT_PY + "::SomeClass"])):
             with self.subTest(form=form):
