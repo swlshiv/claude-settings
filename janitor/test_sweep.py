@@ -3017,7 +3017,9 @@ def sweep_over_fixture(fx, session_end, before=None):
         seen["temp"] += 1
         return 0
 
-    args = argparse.Namespace(confirm=True, attended=False, session_end=session_end)
+    # No file is at settings_path, so the state-ref pass reads no mail repo address from it.
+    args = argparse.Namespace(confirm=True, attended=False, session_end=session_end,
+                              settings_path=os.path.join(fx["base"], "no-settings.json"))
     log = os.path.join(fx["base"], "restore.log")
     env = {"HOME": fx["base"], "USERPROFILE": fx["base"],
            "JANITOR_RUN_LOG": os.path.join(fx["base"], "run.log")}
