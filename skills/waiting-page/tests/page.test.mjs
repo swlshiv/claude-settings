@@ -23374,7 +23374,7 @@ for (const [when, start] of [
 // ---------------------------------------------------------------- fixed bars after a scroll in a Home Screen web app
 // On iOS in a Home Screen web app, WebKit can leave fixed bars mid-screen after a scroll, with the visual viewport off the layout one.
 // The page answers by scrolling 1px down and back. A desktop browser never gets into that state, so the visual viewport is faked.
-// __vv holds what the fake reads: how far it is off the top, how much shorter than the window it is, and its zoom.
+// __vv holds what the fake reads: how far it is off the top, how much shorter than the window it is, its zoom, and whether a nudge fails to mend it.
 const fakeViewport = () => {
   window.__vv = { offsetTop: 0, short: 0, scale: 1 };
   const vv = new EventTarget();
@@ -23384,17 +23384,21 @@ const fakeViewport = () => {
   const scrollBy = window.scrollBy.bind(window);
   // The nudge puts the fake viewport right, as it does the real one, so the scroll events the nudge itself raises find nothing to mend.
   window.scrollBy = (...a) => {
-    if (a[0] === 0 && Math.abs(a[1]) === 1) { window.__nudges.push(a[1]); if (a[1] === -1) Object.assign(window.__vv, { offsetTop: 0, short: 0 }); }
+    if (a[0] === 0 && Math.abs(a[1]) === 1) { window.__nudges.push(a[1]); if (a[1] === -1 && !window.__vv.stuck) Object.assign(window.__vv, { offsetTop: 0, short: 0 }); }
     scrollBy(...a);
   };
 };
 const VIEWPORT_CHANGES = {
   "a scroll": () => window.dispatchEvent(new Event("scroll")),
   "a resize": () => window.dispatchEvent(new Event("resize")),
-  "a focus change": () => { const b = document.getElementById("tabQ"); b.focus(); b.blur(); },
+  "a focus gain": () => document.getElementById("tabQ").focus(),
+  "a focus loss": () => document.activeElement.blur(),
 };
+// What a change needs on the page first, while the viewport is still normal.
+const VIEWPORT_SETUPS = { "a focus loss": () => document.getElementById("tabQ").focus() };
 // The nudges one change leads to, once the page's own wait has run out on the fake clock.
 async function nudgesAfter(page, change, state) {
+  if (VIEWPORT_SETUPS[change]) await page.evaluate(VIEWPORT_SETUPS[change]);
   await page.clock.runFor(1000);
   await page.evaluate((s) => { Object.assign(window.__vv, { offsetTop: 0, short: 0, scale: 1 }, s); window.__nudges.length = 0; }, state);
   await page.evaluate(VIEWPORT_CHANGES[change]);
@@ -23413,6 +23417,14 @@ for (const change of Object.keys(VIEWPORT_CHANGES)) {
     }
   });
 }
+
+test("fixed bars: a viewport the nudge cannot mend is nudged once, and left alone on later scrolls", async (t) => {
+  const page = await openViewport(t); if (!page) return;
+  assert.deepEqual(await nudgesAfter(page, "a scroll", { offsetTop: 40, stuck: true }), [1, -1], "the viewport stays off after the nudge, and the page did not nudge exactly once");
+  for (const change of ["a scroll", "a scroll"]) {
+    assert.deepEqual(await nudgesAfter(page, change, { offsetTop: 40, stuck: true }), [], "a later scroll nudged again a viewport the first nudge could not mend");
+  }
+});
 
 test("fixed bars: the page does not scroll with a field in focus, when zoomed, or with the viewport normal", async (t) => {
   const off = { offsetTop: 40, short: 60 };
