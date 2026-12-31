@@ -45,7 +45,7 @@ Lane picks the owner may reverse:
 
 ## The opening change
 
-Made on the owner's word, typed 19:11 CST Dec 30 2026: "Make the full opening" (the grant above, 13:48 CST Dec 26).
+Made on the owner's grant, typed 19:11 CST Dec 30 2026: "Make the full opening" (the grant above, 13:48 CST Dec 26).
 
 - Guard rule `agent-no-mcp-tools` refuses nothing at the PreToolUse guard. An agent's MCP call is judged there by `agent-mcp-kind`, `agent-no-remote-tools`, `agent-answer-write` and each tool's own rules.
 - The MCP part of each agent file's `disallowedTools` is the three patterns above.
@@ -78,7 +78,7 @@ Made on the owner's word, typed 19:11 CST Dec 30 2026: "Make the full opening" (
 
 - Rule `agent-no-remote-tools` (hooks/guard.py, rule 8b) refuses a call with a non-empty `agent_id` that names one of the 20 names in `REMOTE_OUTWARD_TOOLS` (hooks/shared_names.py). Those tools start, message, tag or archive sessions, set scheduled tasks, or attach repos and computers. The server has 32 tools (measured 2026-11-07 15:42 CST). Any non-empty `agent_id` counts, in any shape.
 - The guard hook's PreToolUse matcher in settings.json lists tools by exact name only, with no regex. The matcher's alternative `mcp__(?!ccd_session__start_session$).*` made the desktop app show the start-session approval card, even in Bypass mode (owner test, 18:30 CST Dec 3, 2026: with that alternative removed and nothing else changed, a Bypass session started a side session with no card). The matcher names each MCP tool that a guard rule judges by exact name, and the test `GuardCodeNamesListed` in `lint/test_settings_matcher.py` pins that every MCP name the guard code writes is in it. The matcher never lists `mcp__ccd_session__start_session`.
-- Rule `agent-no-mcp-tools` is the PermissionRequest hook in `settings.json`, matcher `mcp__.*`, which runs `hooks/rm_prompt_answer.py` at each MCP permission prompt. An agent's prompt (non-empty `agent_id`) gets a deny with the rule's reason text (`AGENT_NO_MCP_REASON`, `hooks/guard_rule9.py`), whatever the server, unless an override for the rule lifts it. A main session's prompt (empty `agent_id`), an override lift, and bad input print nothing, so the normal prompt shows (in auto mode a readable request is refused: decision `auto-mode-owner-acts`). This regex matcher does not bring up the start-session card (owner test, 19:19 CST Dec 3, 2026). Source: owner ask fb-1920-1 (19:20 CST Dec 3, 2026).
+- Rule `agent-no-mcp-tools` is the PermissionRequest hook in `settings.json`, matcher `mcp__.*`, which runs `hooks/rm_prompt_answer.py` at each MCP permission prompt. An agent's prompt (non-empty `agent_id`) gets a deny with the rule's reason text (`AGENT_NO_MCP_REASON`, `hooks/guard_rule9.py`), whatever the server, unless an override for the rule lifts it. A main session's prompt (empty `agent_id`), an override lift, and bad input print nothing, so the normal prompt shows (in auto mode a readable request is refused: decision `auto-mode-owner-acts`). This regex matcher does not show the start-session card (owner test, 19:19 CST Dec 3, 2026). Source: owner ask fb-1920-1 (19:20 CST Dec 3, 2026).
 - The guard stops a mistake, not an attacker (`guard-guards-mistakes-only`). The mistake is an agent that misreads its brief. That is why the guard exists (`building-guard-needs-mistake-or-grant`).
 
 ## Cost
@@ -89,7 +89,7 @@ Made on the owner's word, typed 19:11 CST Dec 30 2026: "Make the full opening" (
 - The session's own call to a newly matched tool, the terminal run tool apart, writes no file and starts no further process (`amk_cost_case`).
 - One `rm_prompt_answer.py` process start per MCP permission prompt, in every session, from the PermissionRequest entry; class `PermissionRequestMatchers` in `lint/test_settings_matcher.py` pins that entry. The hook reads the override file, if any, and writes no file, since an agent's call cannot spend a one-act override. A refused prompt appends no guard log line.
 - An allowed agent MCP call reads no settings.json and writes no file; the cost case `agent_mcp_cost_case` pins it (tests/guard/s43811-agent-no-mcp-tools.py).
-- Rule `agent-answer-write` reads the repo's registry only on an agent's write to an `answers` collection: no process, no write when allowed, one guard log line when refused.
+- Rule `agent-answer-write` reads the repo's registry only on an agent's write to an `answers` collection: it starts no process, an allowed call writes nothing, and a refusal appends to the guard log.
 
 ## Gaps
 

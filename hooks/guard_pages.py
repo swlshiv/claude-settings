@@ -33,7 +33,7 @@ PAGE_CALL_UNREAD = (
     "an object. If the method only reads, use db_get, db_list or db_query. (decision page-call-one-form)")
 
 AGENT_ANSWER_REASON = (
-    "An agent never writes the `answers` collection of a waiting page: a row there reads as the owner's own answer. "
+    "An agent never writes the `answers` collection of a page: a row there reads as the owner's own answer. "
     "Put the write you need in your report, and the session that spawned you decides. "
     "(decision agent-no-remote-tools, an agent writes no answer)")
 
