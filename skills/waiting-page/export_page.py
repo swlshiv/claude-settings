@@ -301,7 +301,7 @@ SECRET_SHAPES = (
     # The value is captured in a lookahead, so a match ends at the separator and a later password word on the same line
     # (`password:!0};pwd=hunter2`) is a match of its own. found.end(2) is the end of the value.
     # The lookbehind takes `_` too, so a name starts at its run's first character and a long run is read once.
-    ("password", re.compile(r"(?<![A-Za-z0-9_])([A-Za-z0-9_]*(?:password|passwd|pwd))[ \t]*[=:][ \t]*(?=(\S+))", re.I)),
+    ("password", re.compile(r"(?<![A-Za-z0-9_])([A-Za-z0-9_]*(?:password|passwd|pwd|_pass))[ \t]*[=:][ \t]*(?=(\S+))", re.I)),
     # The lookbehind starts the local part at its run's first character only: a start at each character re-reads a long run.
     ("email", re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")),
     # Bare "Bearer <token>" or "Basic <credential>" with no header name: 20 or more token characters, so prose such as
