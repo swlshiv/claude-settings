@@ -31,4 +31,4 @@ Ruling `own-record-writes-and-long-jobs-leave-triage`, owner, 2026-12-31 02:13 C
 
 ## Cost
 
-No new process: `guard.py` already runs on each shell call. A background call that is no lone `mail wait` adds two local git reads (checkout top, tracking ref). Only a session that the tracking ref names as holder reads origin, at most 4 more git starts. No file is written. The case `triage-bg-job: the cost` in `tests/guard/s44600-lease-background-job.py` proves that a non-holder reads no network.
+The rule runs inside the guard hook of the shell call, so it adds no process of its own (unmeasured). A session that the tracking ref does not name as holder reads no network, pinned by the case `tbj_cost_case` of `hooks/test_guard.py`. The git reads of the holder are unmeasured. The rule writes nothing to disk (unmeasured).

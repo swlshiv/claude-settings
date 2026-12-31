@@ -3,7 +3,7 @@
 
 ROWS = [
     ("triage-bg-job: the refusal is off, so the holder's background job runs",
-     'refuse(call.tool, "deny", "triage-bg-job", TRIAGE_BG_REASON, matched)',
+     'refuse(call.tool, "deny", "triage-bg-job", TRIAGE_BG_REASON, matched)',  # glossary-ok: the code's own decision word
      "pass",
      "guard", "the triage holder's background job is refused"),
     ("triage-bg-job: an agent's own call is judged too, so the agent route is shut",
