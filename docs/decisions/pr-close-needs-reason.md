@@ -13,7 +13,7 @@ A comment list that cannot be read, a pull request number that cannot be read, o
 
 It covers `gh pr close`, `gh issue close` on a pull request, the REST and GraphQL forms of `gh api`, and the GitHub connector's two close tools. The merge tool posts its own line before it closes.
 
-**A branch delete is a close.** GitHub closes an open pull request when its head or base branch is deleted. So a push that deletes a branch of a GitHub repo, and a `gh api` DELETE of its ref, need the reason line of each open pull request on that branch. A delete has no `--comment`, so the line must already be a comment. A variable branch, a delete that `xargs` runs, an unread remote and a failed list read refuse. Only a github.com remote, an ssh alias with `github` in it, or the cloud proxy is judged. A GraphQL `deleteRef` is always refused (step `pr-close-branch-delete`).
+**A branch delete is a close.** GitHub closes an open pull request when its head or base branch is deleted. So a push that deletes a branch of a GitHub repo, and a `gh api` DELETE of its ref, need the reason line of each open pull request on that branch. A delete has no `--comment`, so the line must already be a comment. The guard refuses on a variable branch, a delete that `xargs` runs, an unread remote or a failed list read. Only a github.com remote, an ssh alias with `github` in it, or the cloud proxy is judged. A GraphQL `deleteRef` is always refused (step `pr-close-branch-delete`).
 
 **Picked by the lane, with no new verb.** A plan proposed `merge N --close`. A refuter showed that the guard alone reaches the same outcome, with one reader of the forms and no second close route.
 

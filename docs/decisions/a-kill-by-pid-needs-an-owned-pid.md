@@ -25,7 +25,7 @@ Why: an agent must not stop another agent's server or the owner's editor by pid,
 
 ## Limits
 
-- For `kill`, `$!`, `$PID`, `%1` and `$(...)` cannot be read, so they pass. The remedy asks for `$!`. For `pkill -P` only `$$` and `$!` pass.
+- In a `kill`, the guard cannot read `$!`, `$PID`, `%1` or `$(...)`, so they pass. The remedy asks for `$!`. For `pkill -P` only `$$` and `$!` pass.
 - Reproduced on main, 2026-11-25: a Python heredoc whose triple-single-quoted string holds an apostrophe and a line that starts with `pkill` is refused, nested or bare. The triple-double-quoted variant and the variant with no apostrophe are allowed. The first sighting was at 19:53 CST, in another session. Note `kill-heredoc-false-alarm`.
 - A `pgrep` or `pidof` lister through a longer pipe (`pgrep x | sort | xargs kill`), process substitution, and pids stored first (`pids=$(pgrep x); kill $pids`) pass.
 - A process that reparented to init reads as foreign, unless its cwd is inside one of this session's agent worktrees. In a main-session call, it is also owned when its environment holds this session's tag, and so is a tagged job whose parent is an orphan stub (PPID 1). A forked shell stub carries no tag (the tool's shell sets it after exec), so the untagged stub itself reads foreign. Stop it through the harness.

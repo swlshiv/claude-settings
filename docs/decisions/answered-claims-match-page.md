@@ -35,7 +35,7 @@ owner never gave. Risk kind: incident.
   - A sentence that ends in `?`. Closing `*`, `_`, `)`, quotes or spaces after the mark do not change this.
   - Text in a fenced block, and text in an inline code span, except a span that holds only an item number.
   - The word as a list name: after `the`, `a`, `each`, `every` or `any` ("from the answered list"), or before
-    `list`, `tab`, `section`, `column`, `queue` and like names. After `all`, only before a noun such as `items`
+    `list`, `tab`, `section`, `column`, `queue` and like names. After `all`, the word is a list name only before a noun such as `items`
     ("all answered items"). "Items 874 and 875 are all answered" is a claim.
   - The word as a condition: after `until`, `unless`, `if`, `when`, `pending`, `awaiting`, `wait for` and like
     words in the same clause ("wait until item 874 is answered").

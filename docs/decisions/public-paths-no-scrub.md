@@ -10,7 +10,7 @@ Owner, 2026-12-03, 17:04 CST, on a proposed scrub: "like this is a cry wolf scen
 
 Owner, 2026-12-03, 17:23 CST: "i dont feel keen on wanting a scrub there's too much best practices that occur earlier to make one in my view"
 
-Owner, 2026-12-05, 21:47 CST, waiting-page item 991 ("none of these"), on whether names of work tools and work items that the old ledger sheets on this public repo carry should be removed or kept: "I'm pretty sure I literally have a ruling on file describing my stance on what actually is considered private or not, and this is not at all a concern of my privacy standards"
+Owner, 2026-12-05, 21:47 CST, waiting-page item 991 ("none of these"), on whether to remove or keep the names of work tools and work items that the old ledger sheets on this public repo carry: "I'm pretty sure I literally have a ruling on file describing my stance on what actually is considered private or not, and this is not at all a concern of my privacy standards"
 
 Owner, 2026-12-16, 21:47 CST, on whether to remove the unredacted group plans (an employer name and link, client names, billing figures) from the branches that still hold them, after a redacted copy reached the record branch: he picked "b: leave them" and wrote "this is fine dismiss it".
 
@@ -35,13 +35,13 @@ The stance has one home, the `privacy-stance` line in `lint/layout.json`. Sessio
 
 ## The check
 
-It looks for a statement that calls one of the fine things private, or holds work back for it, and for privacy work that nobody asked for. The one home of the rule is `hooks/privacy_stance.py`. Each finding carries this record's slug.
+It looks for two things. One is a statement that calls one of the fine things private, or holds work back for it. The other is privacy work that nobody asked for. The one home of the rule is `hooks/privacy_stance.py`. Each finding carries this record's slug.
 
 | Where | What happens | Cost |
 |---|---|---|
 | A reply (`hooks/reply_judge.py`) | A note at the session's next prompt. It asks for a visible correction line, and for the held work to go on. It never refuses (decision `reply-judge-never-refuses`). | No new model call, process or file. A reply with a privacy word carries a longer prompt. |
 | A question box or a waiting-page item (`hooks/call_judge.py`) | A refusal. | No new model call. The same longer prompt. |
-| An agent brief or a Workflow script (`hooks/call_judge.py`) | A refusal before the agent starts. | One model call, only when a sentence with a privacy word makes a flat claim, or it or a neighbour holds a hold word such as "not" or "replace". This check makes none for any other brief. Each Workflow call starts the hook once. How often a brief matches is unmeasured. |
+| An agent brief or a Workflow script (`hooks/call_judge.py`) | A refusal before the agent starts. | One model call, only when a sentence with a privacy word makes a flat claim, or when that sentence or a neighbour sentence holds a hold word such as "not" or "replace". This check makes none for any other brief. Each Workflow call starts the hook once. How often a brief matches is unmeasured. |
 
 An override lifts each refusal, except on an Explore whose model is neither Sonnet nor Opus (decision `agent-model-cap`). A model error lets a reply or a brief through. A question is then refused as unchecked, as before (decision `question-form`).
 

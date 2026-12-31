@@ -94,8 +94,8 @@ The owner's grant (owner, 2026-12-27 19:01 CST), exact words: "let me know if an
   row then takes its slot, and the other rows keep their order (owner, 2026-11-06 16:47 CST, item
   313 a). The owner on item 311 (15:51 CST): the rule was "applied too strictly and is taking me away from the
   outcome I want".
-- `ux-order-holds-still` also lets the rows that close its gap and the rows that make room where
-  it lands shift, in their order (item 313 a). A count badge or section header that the sink
+- `ux-order-holds-still` also lets two sets of rows shift, in their order: the rows that close its
+  gap, and the rows that make room where it lands (item 313 a). A count badge or section header that the sink
   shifts may shift too (owner, 2026-11-06 17:19 CST, item 318 a).
 - Not rules: behaviour defaults (dropped); spend shows cost, work-screen head, real photos only and
   phone-first (per repo); letter case (Vercel).

@@ -9,7 +9,7 @@ Read this when the writer role moves to a new session, when an ask arrives, when
 The receiver of an answer is the roadmap step in its item's `home`, and the address is that step's `lane` (roadmap `SKILL.md`, "Lane and grants"). Two readers print these lines. A write through `store_write.py` prints them for the items it touched, after the write lands. It reads the steps from the same store commit, so it needs no env. At each wake the writer runs `--unread` with the env `ROADMAP_STEPS_FOLDER` for every open item (SKILL.md, "Read the answers").
 
 - `notify-step-lane <addr> (item <n>, <id>, step <step>)`: an unread answer. Send it before the close batch when `--unread` prints it. A write prints it after the write lands: send it, then record the send by the update in "Record with no close batch" below. A mail is recorded only once taken ("The id" below).
-- `answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item with no recorded send to the step's lane now. A write that closes an item with no recorded send prints it. A retried lane has a new address, so it is named again.
+- `answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item with no recorded send to the step's current lane. A write that closes an item with no recorded send prints it. A retried lane has a new address, so it is named again.
 - `unknown:` on a step file: fetch the record branch or fix the file, then run `--unread` again. Write no `woke` while it prints. A write that prints `unknown:` has still landed, and nothing is undone.
 - `note:` from a write: its commit holds no step file, so no step lane was checked.
 - Send: `mail send --to cloud/<addr> --kind inform --body-file <file>`, where `<addr>` is the step's `session_<id>` ("Message another session" holds the mailbox rules). The body holds the page URL, the item id and the act, never the answer text. Send one message per lane and item.
@@ -68,7 +68,7 @@ The Mac and Windows round trips passed (2026-11-12); the 20-message trial (build
 
 Decision `session-messages` (messages between sessions) sets this.
 
-- Cloud to cloud: `mail send --to cloud/<session_id>` to the `session_` holder that the target's lease names, or `send_message` to it when `mail send` exits other than 0: `lease show <hat>` for a standing session, `lease show step-<step id>` for a lane, with `--repo-dir` for another repo. A lane brief stays on `send_message`.
+- Cloud to cloud: `mail send --to cloud/<session_id>` to the `session_` holder that the target's lease names, or `send_message` to it when `mail send` exits other than 0. To read the lease, run `lease show <hat>` for a standing session, or `lease show step-<step id>` for a lane, with `--repo-dir` for another repo. A lane brief stays on `send_message`.
 - Local: `SendMessage` to the name `ListAgents` gives.
 - To or from the owner's computer, use the git mailbox. Cloud `send_message` to the owner's computer is refused.
 - To a role or a roadmap step of a repo, not to one session: `mail send --to repo/<owner>-<repo>/<coordinator|triage|consultant|step-<slug>>`, or the last part alone for the repo of your checkout. Whoever holds that lease reads it, a later holder too. An address no session reads is refused (decision `session-messages`, "Mail to a role").

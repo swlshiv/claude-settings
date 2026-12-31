@@ -390,6 +390,10 @@ def chat_pair(first, second):
 
 
 OPTION_VARIANTS = [
+    ("a first Gain of two sentences is judged when a second Gain follows", None,
+     chat_pair("Gain: the change lands today. It lands first. Gain: fine. Lose: nobody reads it first." + tcj.SOURCE_TAIL,
+               GAIN_LOSE_B),
+     (FORM_RULE, "gain")),
     ("an option's how with two sentences", page_pair({"how": "The coordinator merges each batch. The runner waits."}),
      chat_pair("The coordinator merges each batch. The runner waits. " + GAIN_LOSE_A, GAIN_LOSE_B), (FORM_RULE, "how")),
     ("an option's gain with two sentences", page_pair({"gain": "The change lands today. It lands first."}),

@@ -32,7 +32,7 @@ names the device trial and says a feel on a real device is the owner's to judge.
 - A device-trial line starts `**Device check.**` (the marker keeps its name), then `simulator` or `device`,
   then an ISO time with a zone. Any other form is not valid. A session adds it after the fix has landed.
 - The debt check fails a PR that deletes a feel debt, renames it out of the debt folder, or edits out its
-  `**Feel.**` line. It fails unless origin/main's text holds a valid device-trial line. Its fix PR keeps the
+  `**Feel.**` line. The check fails that PR unless origin/main's text holds a valid device-trial line. Its fix PR keeps the
   file.
 
 Upkeep list (`skills/roadmap/build.py`):

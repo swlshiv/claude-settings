@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -1158,7 +1159,8 @@ class CpuWaitHarness(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def wait_run(self, load_at, platform="darwin", caller="lint", after=None, cap=None, pid=None, ppid=None, win_row=WIN_BUSY_LIMIT,
-                 host=None, poll=None, limit_s=None, via_queue=False, stand_in=None, memory=None, swap=None):
+                 host=None, poll=None, limit_s=None, via_queue=False, stand_in=None, memory=None, swap=None,
+                 compressed=None):
         """Runs wait_for_cpu as `caller` with no lift argument, so the wait's own lift is what a case tests. `load_at(s)` is the
         5-minute load per CPU at fake second s, or, on platform "win32", the runnable threads per CPU at fake second s. `after(n)` runs
         inside the fake sleep after its n-th poll, so a case can type a grant while the wait waits. `cap` parks the wait: the fake
@@ -1169,6 +1171,8 @@ class CpuWaitHarness(unittest.TestCase):
         value patched into sys.platform (win32 on a win32 run), so a case runs on any host. `poll` and `limit_s` go to the wait.
         `memory(s)` is the brake's critical-pressure reading at fake second s (False when left out, so no case reads this Mac's).
         `swap()` is the brake's swap-used read in GB (None, unread, when left out).
+        `compressed(s)` is the compressor's share of physical memory in percent at fake second s (None, unread, when left out);
+        "host" leaves the brake's own reader in place, for a case that fakes the OS under it.
         `via_queue` runs the compile queue's own wait (hooks/compile_queue.py wait_for_cpu) with `limit_s` as its wait_s, and
         `stand_in` sets the queue's COMPILE_QUEUE_LOAD_PER_CPU. The limits give win32 the Busy row `win_row` (None: no win32 row).
         -> Run."""
@@ -1213,6 +1217,9 @@ class CpuWaitHarness(unittest.TestCase):
         patches = [mock.patch.object(time, "monotonic", lambda: clock[0]), mock.patch.object(time, "time", lambda: clock[0]),
                    mock.patch.object(guard_load_brake, "_read_memory_critical", read_critical),
                    mock.patch.object(guard_load_brake, "_read_swap_used_gb", swap or (lambda: None), create=True)]
+        if compressed != "host":
+            patches.append(mock.patch.object(guard_load_brake, "_read_compressed_share",
+                                             lambda: None if compressed is None else compressed(clock[0]), create=True))
         if pid is not None:
             patches += [mock.patch.object(os, "getpid", lambda: pid), mock.patch.object(os, "getppid", lambda: ppid)]
         if platform == WIN32:
@@ -1492,6 +1499,117 @@ class MemoryWaitTest(CpuWaitHarness):
                 self.assertNotIn("swap", " ".join(self.guard_log()), "%s: the row names a swap figure that was never read" % form)
 
 
+class FakeMach:
+    """The OS calls under the brake's compressed-memory reader: a host of 100000 pages of this process's page size, `pages` of
+    them held by the compressor. host_statistics64 writes compressor_page_count at its place in vm_statistics64 (byte 128).
+    Any other sysctl name, vm.compressor_bytes_used included, fails."""
+
+    TOTAL_PAGES = 100000
+
+    def __init__(self, pages):
+        import ctypes
+        import mmap
+        page, memsize = mmap.PAGESIZE, mmap.PAGESIZE * self.TOTAL_PAGES
+
+        def target(pointer):
+            found = getattr(pointer, "_obj", None)
+            return found if found is not None else getattr(pointer, "contents", pointer)
+
+        def write(pointer, value, size, offset=0):
+            ctypes.memmove(ctypes.addressof(target(pointer)) + offset, value.to_bytes(size, sys.byteorder), size)
+
+        def host_statistics64(host, flavor, info, count):
+            write(info, pages, 4, 128)
+            return 0
+
+        def host_page_size(host, out):
+            write(out, page, 4)
+            return 0
+
+        def sysctlbyname(name, oldp, oldlenp, newp, newlen):
+            value = {b"hw.memsize": memsize, b"hw.pagesize": page}.get(name)
+            if value is None:
+                return -1
+            write(oldp, value, min(8, ctypes.sizeof(target(oldp))))
+            return 0
+
+        def mach_host_self():
+            return 1
+
+        self.libc = types.SimpleNamespace(mach_host_self=mach_host_self, host_statistics64=host_statistics64,
+                                          host_page_size=host_page_size, sysctlbyname=sysctlbyname)
+
+
+class CompressedMemoryWaitTest(CpuWaitHarness):
+    """The wait also holds while the compressor holds 40% of physical memory or more (owner, 01:02 CST Dec 31 2026, "ok let's do
+    40%"; decision machine-load-brake). `compressed` is that share at each fake second, with a quiet CPU and no critical pressure."""
+
+    def test_the_wait_holds_at_40_percent_and_ends_on_the_first_reading_below(self):
+        run = self.wait_run(lambda s: 0.5, compressed=lambda s: 40.0 if s < 60 else 39.9, cap=40)
+        self.assertTrue(run.sleeps, "the wait returned at once with compressed memory at 40% and 0.5 per CPU: it must hold")
+        self.assertTrue(run.returned and 60 <= run.end <= 120, "the wait did not end on the first reading of 39.9%%: returned %s "
+                        "at fake second %s" % (run.returned, run.end))
+        line = run.said[0]
+        self.assertIn("compressed memory", line, "the line does not say compressed memory holds it: %s" % line)
+        self.assertNotIn("critical", line, "the line blames critical pressure, which is not the cause: %s" % line)
+        self.assertIn("override load-brake", line, "the line names no override: %s" % line)
+
+    def test_a_capped_wait_names_compressed_memory_in_its_timeout(self):
+        run = self.wait_run(lambda s: 0.5, compressed=lambda s: 45.0, limit_s=120, cap=40)
+        self.assertTrue(run.timed_out, "the capped wait did not time out with compressed memory at 45%%: returned %s" % run.returned)
+        self.assertIn("compressed memory", run.why, "the timeout does not name compressed memory: %s" % run.why)
+
+    def test_the_line_is_the_owner_row_of_limits_json(self):
+        import limits
+        real = limits.limit
+
+        def row(row_id, *args, **kwargs):
+            return 30 if row_id == "memory-compressed-hold" else real(row_id, *args, **kwargs)
+
+        with mock.patch.object(limits, "limit", row):
+            run = self.wait_run(lambda s: 0.5, compressed=lambda s: 35.0, cap=3)
+        self.assertTrue(run.sleeps, "with row memory-compressed-hold at 30 the wait did not hold at 35%: the row is not read")
+
+    def test_a_brake_mode_does_not_move_the_memory_line(self):
+        import guard_load_brake
+        with mock.patch.object(guard_load_brake, "brake_mode", lambda now=None: "turbo"):
+            run = self.wait_run(lambda s: 0.5, compressed=lambda s: 40.0, cap=3)
+        self.assertTrue(run.sleeps, "in turbo mode the wait did not hold with compressed memory at 40%")
+
+    def test_the_brake_reads_compressor_pages_over_memsize_with_no_child_and_no_file(self):
+        import ctypes
+        for pages, held in ((40000, True), (39999, False)):
+            with self.subTest(pages=pages):
+                started, before = [], self.config_files()
+                real_popen = subprocess.Popen
+
+                def counting_popen(*args, **more):
+                    started.append(args)
+                    return real_popen(*args, **more)
+
+                fake = FakeMach(pages)
+                with mock.patch.object(ctypes, "CDLL", lambda *args, **kwargs: fake.libc), \
+                        mock.patch.object(subprocess, "Popen", counting_popen):
+                    run = self.wait_run(lambda s: 0.5, compressed="host", host="darwin", cap=3)
+                self.assertEqual(bool(run.sleeps), held, "%d compressor pages of 100000: held is %s, want %s"
+                                 % (pages, bool(run.sleeps), held))
+                self.assertEqual(started, [], "the compressed-memory read started a child: %s" % started)
+                made = {os.path.basename(path) for path in self.config_files() - before}
+                self.assertLessEqual(made, {"guard.log"}, "the compressed-memory read wrote a file: %s" % sorted(made))
+
+    def test_load_hit_refuses_a_workflow_on_the_reading_read_load_takes(self):
+        import guard_load_brake
+        with mock.patch.object(sys, "platform", "darwin"), \
+                mock.patch.object(guard_load_brake, "_read_compressed_share", lambda: 45.0, create=True), \
+                mock.patch.object(guard_load_brake, "_read_memory", lambda: 40.0), \
+                mock.patch.object(guard_load_brake, "_read_memory_critical", lambda: False), \
+                mock.patch.object(guard_load_brake, "read_load_per_cpu", lambda: 0.5), \
+                mock.patch.object(guard_load_brake, "read_drive", lambda *args, **kwargs: (500.0, 926.0)):
+            reason, _ = guard_load_brake.load_hit("Workflow", {})
+        self.assertIn("compressed memory", reason,
+                      "a Workflow start with compressed memory at 45%% is not refused for it: %r" % reason)
+
+
 class CompileQueueWin32WaitTest(CpuWaitHarness):
     """The compile queue's CPU wait on Windows (hooks/compile_queue.py wait_for_cpu). The queue passes no reader on a real read, so
     the brake's default reader reads the load per CPU over the win32 Busy row. Each case runs through the harness, so it has its own
@@ -1669,6 +1787,13 @@ class OverrideLiftTest(CpuWaitHarness):
         self.assertGreaterEqual(len(run.sleeps), 2, "the wait did not hold at critical pressure, so no override was judged")
         self.assert_scoped_once(sink, "override load-brake on a memory wait")
         self.assertTrue(run.returned, "the owner's override load-brake did not lift a memory wait")
+
+    def test_the_owners_override_lifts_a_compressed_memory_wait(self):
+        sink = []
+        run = self.wait_run(lambda s: 0.5, compressed=lambda s: 45.0, cap=40, after=self.typing_at(2, "override load-brake", sink))
+        self.assertGreaterEqual(len(run.sleeps), 2, "the wait did not hold with compressed memory at 45%, so no override was judged")
+        self.assert_scoped_once(sink, "override load-brake on a compressed-memory wait")
+        self.assertTrue(run.returned, "the owner's override load-brake did not lift a compressed-memory wait")
 
     def test_the_owners_typed_source_lifts_the_wait(self):
         """The owner's typed words carry OWNER_SOURCE and still lift the wait: the non-owner refusal must not catch them."""

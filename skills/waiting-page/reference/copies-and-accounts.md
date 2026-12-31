@@ -42,9 +42,9 @@ never runs it. There is one path: the record branch's own worktree. Never write 
    that the copy is unproven. Where it finds a transcript, it refuses `--fetched` for this export.
 4. Read the verdict line. The script commits and you push. A run in the worktree commits what is uncommitted in the
    copy folder and no other path, prints `committed <hash>`, and never pushes. A checkout that fails the record branch check, such
-   as one behind the branch for this folder, writes and commits nothing (`unknown`). One that passes it on a lane
-   branch, on a detached HEAD that lacks the record branch tip, or with a copy folder that is the checkout root, is
-   written and not committed. `--no-commit` writes the copy and makes no commit.
+   as one behind the branch for this folder, writes and commits nothing (`unknown`). In a checkout that passes it, the copy is
+   written and not committed in three cases: the checkout is on a lane branch, it is on a detached HEAD that lacks the
+   record branch tip, or the copy folder is the checkout root. `--no-commit` writes the copy and makes no commit.
    - `same`: stop. There is nothing to push only when no `committed` line was printed: push whenever `committed` is
      printed. A run that writes nothing but finds the copy uncommitted, as an earlier
      run left it, says `changed <n>`.

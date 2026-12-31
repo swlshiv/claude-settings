@@ -117,7 +117,7 @@ review log. Run in order, in `<checkout>`:
 - `sessions`: `list_sessions`, every page, each row copied as it comes with only these fields.
   `status_bucket` is the bucket list_sessions returns (`SESSION_STATUS_BUCKET_WORKING`, `_BLOCKED`, `_REVIEW_READY`, `_COMPLETED`, `_FAILED`);
   it is optional, and a row without it reads as not completed. `title` is list_sessions' session title, copied as it comes; it
-  is optional. The open pull list heads a session's group with it, less its status code and repo mark. A missing or bad
+  is optional. The open pull list uses it as the heading of a session's group, without the title's status code and repo mark. A missing or bad
   `title` leaves the group named by a branch. The upkeep list reads the rows for steps
   in progress and for lanes to archive. The build also reads the live `step-<slug>` leases on origin (`read_step_leases`): each
   marks its step live in `liveSteps` and `sessionSteps`, never in `liveRows`. A failed lease read adds nothing and `leaseWhy`
@@ -135,9 +135,7 @@ review log. Run in order, in `<checkout>`:
   pull. The Status tab then lists red pulls first, shows each pull's act, owner and age, and heads the list with a count
   for each owner and the time the acts were read. A pull with no row reads `act unknown`, never blank. A `ledger` that is
   missing, has no `rows` list, or whose `readAt` is not an ISO time, is over `STALE_LIVE_MINUTES` old or is in the future
-  makes every act read `act unknown`, and the list head says why once; no other key of the file changes that. A draft
-  whose act is `lane round 1` reads `no live lane` (owner coordinator, never red) when the `sessions` list is read and no
-  live lane holds its branch, and `lane unknown` (owner unknown) when there is no `sessions` list, the repo's GitHub name cannot be read, a session row was skipped, or the draft has no `branch`. The build bakes the reason as the list-head key `laneWhy`, which the page shows in the span's title and the Lane holds line. The key is optional:
+  makes every act read `act unknown`, and the list head says why once; no other key of the file changes that. A draft whose act is `lane round 1` reads `no live lane` (owner coordinator, never red) when the `sessions` list is read and no live lane holds its branch. It reads `lane unknown` (owner unknown) when there is no `sessions` list, the repo's GitHub name cannot be read, a session row was skipped, or the draft has no `branch`. The build bakes the reason as the list-head key `laneWhy`, which the page shows in the span's title and the Lane holds line. The key is optional:
   a file without it still renders Live work, with every act unknown.
 - An entry with the wrong shape is counted on the page and in the upkeep list, never dropped. A
   `step` that names no open step goes in the upkeep list.
@@ -184,8 +182,7 @@ upkeep rows ignore it: the work is not on main.
 ## The red line
 
 build.py exits 1 when a `todo` step is named by an open pull request. A `ready` step reads as `todo`
-here and in the ready todo steps row. It prints
-`todo step with an open PR: <id> (#N)` for each pair, writes the page, then exits 1. A pull names a
+here and in the ready todo steps row. build.py prints `todo step with an open PR: <id> (#N)` for each pair, writes the page, then exits 1. A pull names a
 step when its branch is exactly the step id, or its title holds the id as a whole word, in any case. The
 fix is to set the step to `doing`, or to close the pull. With no usable `--live` read of `readAt` and
 `pulls` (the `sessions` list is not needed), the line reads
@@ -196,8 +193,7 @@ build.py also exits 1 on a stalled step. A `doing` or `active` step with no live
 stalled until it has a disposition (the same test as the in-progress upkeep row, so the two never
 disagree). It prints `stalled step: <id> (resume, pause or done)`, or `stalled step: <id> (done: landed in
 #N)` when a `Step:` trailer is on main or a `landedPulls` row proves it, writes the page, then exits 1. A landed feel-fix with no valid
-device trial is not stalled; the device row lists it. A step is live by its live step lease `step-<id>`, by `cs-step:<id>` on
-a live session of this repo, or an open pull whose branch is the id or `lane/<id>`. A session whose status
+device trial is not stalled; the device row lists it. A step is live when it has one of these: its live step lease `step-<id>`, `cs-step:<id>` on a live session of this repo, or an open pull whose branch is the id or `lane/<id>`. A session whose status
 bucket is completed or failed has ended and holds no step; an idle or review ready one still does. The tag value is
 read stripped, as idle_lanes reads it. A `cs-topic:` tag never keeps a step live. The page's stalled block lists the ids.
 Nothing writes session tags now. The tag read is parked (ruling `own-live-file-park-and-stop-line`), here and below.
@@ -212,8 +208,7 @@ unknown (<why>)`, and build.py exits 0; the page's stalled block then reads not 
 open item row with no `lane` key reads the items unknown, so a publisher that does not send `lane` never
 passes for zero stalled items.
 
-build.py also prints `ready not started: <id> (<age>h)` for each step with status `todo` or `ready`, or
-`blocked` with `wait.who` `session`, and phase `now`. The step needs no live lane (the same test as above), no open pull that names it (the pair line
+build.py also prints `ready not started: <id> (<age>h)` for each step that has phase `now` and one of these statuses: `todo`, `ready`, or `blocked` with `wait.who` `session`. The step needs no live lane (the same test as above), no open pull that names it (the pair line
 names the two), and no valid `paused` field. No open item homed on it may lack a lane. The age is whole hours from `updatedAt` to the live read, or `(age unknown)` when `updatedAt`
 is missing or has no zone. The same list rides in the build info (`window.ROADMAP_BUILD.ready`). No page draws it yet.
 One function, `next_act`, gives each ready step and each stalled step `id`, `act`, `owner` and `age`. A ready
@@ -234,8 +229,7 @@ Triage disposes each stalled step by writing, on the record branch, one of three
 `{"why": "<text>", "decides": "owner" | "coordinator" | "triage", "at": "<ISO time with a zone>", "by":
 "triage"}`.
 A valid `paused` field moves the step off the stalled list and into the page's Paused list. A wrong-shaped `paused` field keeps the
-step stalled and lists it as a bad pause. That means that a missing or empty `why`, a `decides` outside the set, an `at`
-with no zone, or a `by` other than `triage`. Resume is not stored: a live lane makes the step not stalled.
+step stalled and lists it as a bad pause. Wrong-shaped means a missing or empty `why`, a `decides` outside the set, an `at` with no zone, or a `by` other than `triage`. Resume is not stored: a live lane makes the step not stalled.
 
 ## Mockups
 
@@ -348,7 +342,7 @@ After each build the roadmap build script prints the upkeep list for the triage 
     has no bucket is never listed;
   - it has at least one `cs-step:` tag, and each step it names has landed. A step has landed when a
     `Step:` trailer is on main, a `landedPulls` row proves it, or its status is `done`. A step off the record branch has landed only by its trailer.
-    A lane whose pull an open or merged pull replaced (a closed unmerged `landedPulls` row with `replacedBy`) is listed whatever its step status;
+    A lane is listed whatever its step status when an open or merged pull replaced the lane's pull (a closed unmerged `landedPulls` row with `replacedBy`);
   - no open pull holds it. A pull holds a lane when its `branch` is a step slug or `lane/<slug>`. A
     draft pull whose `head` sha is already in the default branch (`git merge-base --is-ancestor`)
     releases the lane. A ready pull always holds it. A failed git read reads as not landed;
@@ -395,12 +389,11 @@ After each build the roadmap build script prints the upkeep list for the triage 
 
   `merge --idle-lanes --live FILE` prints the same list: lane lines and hold lines, then
   a summary line that gives the held count when there are holds. A lane tagged `cs-archive-ready:<slug>` whose `roadmap/outbox/<slug>-handoff.md` is not on the record branch
-  ends with `HOLD: handoff <slug> is not on the record branch`. The summary then reads `N lanes to archive, M held`. N counts only the clear lanes. M counts the hold lines and the HOLD-flagged lanes. The held lanes count only in M. The page row lists every flagged lane, with no count of its own. An empty slug,
-  or one with `/` or `..`, or a handoff read that fails, reads the lane unknown. It exits 1, with no summary line, when every entry is unknown;
+  ends with `HOLD: handoff <slug> is not on the record branch`. The summary then reads `N lanes to archive, M held`. N counts only the clear lanes. M counts the hold lines and the HOLD-flagged lanes. The held lanes count only in M. The page row lists every flagged lane, with no count of its own. An empty slug, or one with `/` or `..`, or a handoff read that fails, makes the lane read unknown. It exits 1, with no summary line, when every entry is unknown;
 - `Step:` trailers that name no step;
 - `open step waits on a closed unmerged PR`: an open step whose title, why or note waits on PR #N. A wait is a phrase in `WAIT_ON_PULL_PHRASES` in `build.py`. The word `PR` may sit before `#N`. A `#N` followed by `closed` or `merged` is history, not a wait. The row lists the step when `landedPulls` has a row for #N with `merged` false. It skips #N when `landedPulls` has a `merged` true row for #N, or when #N is an open pull. It also skips #N when the head of its `merged` false row is on main (`head_on_main`, as for the landed rows). A PR closed before the 14-day `landedPulls` window is not seen. Each entry is `<step id> (#N)`. The row reads `unknown (the live file has no landedPulls list)` when the live file has no `landedPulls` key. A live read that is unknown, such as no `--live` file, makes the row unknown too. An empty `landedPulls` list reads none. The fix is to name the step slug it waits on in the step's `blockedBy` list (owner, 2026-11-10 13:10 CST);
 - `lane board` (ruling R54, step `coordinator-session-board`): each lane that needs an act, as `<session id> (<flag>; <step ids>; <PR #n or no PR>)`. A lane is a live session that some step names in its `lane` field; no session tag decides it, so a standing session is never a lane and never flagged. The flag reads the session's `status_bucket`: blocked is `waiting for action`, completed and review ready are `done`, failed is `failed`, and working is `silent` once its `updated_at` is more than `LANE_SILENT_MINUTES` old (60, an unmeasured guess). A recent working lane is not listed. A `done` lane that `lanes to archive` already names is left off. The PR is the lowest-numbered open pull on a head ref of one of the lane's steps. The row reads one `unknown (<why>)` entry when the live read is unknown, any bound row has no bucket name, or a working lane has no usable `updated_at`. Triage writes the list to the record branch and sends the coordinator each flagged line. It reads the live file's rows only: no process, file, log or timer. The live file's sessions rows do not carry `updated_at` yet. They will once step `make-live-copies-updated-at` lands, as list_sessions' own field, copied unchanged. Until then a row that needs it reads `unknown`.
-- `lanes to nudge` (ruling R56): each working lane whose step another open step's `blockedBy` names, or whose step has `express` true, and whose `updated_at` is at or before the live file's `lastReadAt` (the previous read's `readAt`): no report or message since then. Each entry is `<session id> (<step ids>; blocks <step> or express; <PR>)`. The coordinator sends each flagged lane one line and nothing is broadcast. A bound row with no bucket name that is waited on, or, with a waited-on working lane, a missing `lastReadAt` or `updated_at` reads one `unknown (<why>)` entry. `updated_at` is a proxy for a sent message and is unmeasured. The live file does not carry `lastReadAt` or the rows' `updated_at` yet. It will once step `make-live-copies-updated-at` lands. Until then a row that needs them reads `unknown`.
+- `lanes to nudge` (ruling R56): each working lane that passes two tests. First, another open step's `blockedBy` names its step, or its step has `express` true. Second, its `updated_at` is at or before the live file's `lastReadAt` (the previous read's `readAt`): no report or message since then. Each entry is `<session id> (<step ids>; blocks <step> or express; <PR>)`. The coordinator sends each flagged lane one line and nothing is broadcast. A bound row with no bucket name that is waited on, or, with a waited-on working lane, a missing `lastReadAt` or `updated_at` reads one `unknown (<why>)` entry. `updated_at` is a proxy for a sent message and is unmeasured. The live file does not carry `lastReadAt` or the rows' `updated_at` yet. It will once step `make-live-copies-updated-at` lands. Until then a row that needs them reads `unknown`.
 - `status drift`: a step whose hand status differs from the status the build derives. The build prints one line per step, `status drift: <id> (hand <x>, derived <y>)`, and lists the same entries as `<id> (hand <x>, derived <y>)` in this row. It never changes the exit code. Derived is `done` when a merged proof names the step. A merged proof is a `Step:` trailer on main, or a `landedPulls` row that is merged or whose head is on main. A `done` step is read too. Else derived is `doing` when an open pull's branch is the step id or `lane/<id>`. Else the hand status stands and nothing is flagged. A merged proof beats an open pull. Hand `active` agrees with derived `doing`. Any other difference is flagged: `blocked`, `folded`, `todo`, `ready` or `done` against derived `doing`, or any hand status but `done` against derived `done`. No session tag is a source, so a live `cs-step` session derives nothing. The row reads `unknown (<why>)`, as the sibling rows do, when the read is unknown: no `--live` file, a pulls list that is missing, stale or has skipped rows, skipped `landedPulls` rows, or main that cannot be read. A live file with no `landedPulls` list reads unknown only when the build finds no drift. An unknown pulls read derives no `doing`, but a merged proof from main still derives `done`, and its line still prints. Main unreadable prints no line. The row reads `0` only for a known-good read with no drift. Checks: `skills/roadmap/test_derived_status.py` (`DerivedStatus`), through `status_drift` in `build.py`;
 - `done without check`: a `done` step updated on or after the cutoff (`DONE_CHECK_SINCE`, in the build script) that names no Done check. It is also listed when its note, why and ask hold no `Done check green on main:` (any case) with a `#N`, `PR N`, URL or commit hash right after it. Triage's close writes that line, such as `Done check green on main: #1312.` The instruction is in the Triage bullet of the operating model (skill `project-ops`). A `done` step updated before the cutoff is not judged, because the Done check line had not shipped then.
 - `test spot check`: shown only in a checkout that holds `lint/spot_check_labelled.json`. It reads `roadmap/data/meta/test-spot-check.json` (the last-run file) on the record branch. It reads `due`, with the whole pack command (`git fetch origin main && python3 lint/spot_check_pack.py --since <commit> --head origin/main --out ...`), when the last run is over 7 days old, when a pack of it was not trusted, when the file holds fewer packs than the run wrote (both of those start at the commit the run started from), or when there is no file (the command then starts at the seed commit). A file that parses and lacks a field reads `unknown`, and so does a cut-off one, which prints the command from the seed commit. A row that read a whole file ends with the pack tally (`35 packs, 34 checked, 1 not checked`). Triage runs the weekly spot check (decision `test-spot-check`). A malformed meta file never stops the build.
