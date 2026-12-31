@@ -1,13 +1,18 @@
-"""The record of edited files on a step lease, and the notice the next editor gets (decision lease, "Edited files", card
-1414 pick g). It refuses nothing and asks nothing: its only output is additionalContext.
+"""The record of edited files on a step lease, the notice the next editor gets, and the step lease that code takes (decision
+lease, "Edited files" and "Code takes a step lease", card 1414 pick g). It refuses nothing and asks nothing: its only output
+is additionalContext.
 
 guard_handoff.audit_flag_clear_after_allow calls `after_allow(payload)` once judge() has let a call through, so a refused
 call is never recorded. What it does, by call:
   Edit, Write, MultiEdit, NotebookEdit  in a claude-settings checkout, the first edit of a file on a branch adds its path to
-      the session's step lease, then tells of each other holder whose step lease lists it, once per holder. A session with
-      no step lease is only told. An ignored file and a file outside a checkout are skipped.
-  git commit  the same for the files of `git diff --name-only HEAD` (shell edits), except while a merge is under way. It
-      also tries the network again after a failure.
+      the session's step lease, then tells of each other holder whose step lease lists it, once per holder. An ignored file
+      and a file outside a checkout are not listed.
+  git commit  the same for the files of `git diff --name-only HEAD` (shell edits). While a merge is under way it lists no
+      file. It also tries the network again after a failure.
+  a session's first edit, agent spawn or git commit, with no step lease and no role hat, takes its step lease (`by: code`).
+      The step is the one of the opening prompt's lane brief, else of the branch `lane/<step>`. With no step known it is
+      told the take command. An agent's call takes none. A step lease the session has held, by code or by a typed take, is
+      never taken again by code. A lease taken off a `lane/` branch records its branch at a later call on one.
   an agent's notice is owed to its parent, which gets it at its next edit, agent spawn, commit or push.
   a lane create_session  gets the live step leases, in every repo.
 
@@ -15,8 +20,8 @@ A file is listed anew after the session takes a lease, and after a merge run in 
 
 Cost: the module's state is one file per session, state/edit-lease/<session>.json, with a lock file beside it. A repeat edit
 reads it and the clone's drop mark, and starts no git. Whether a checkout is claude-settings is read from git's config file,
-with no git, so an edit in another repo starts none. A first edit of a file starts at most 17 git processes, one of them a
-push. No timer and no process left running. A read or push that fails allows the call, says "unknown" once, and no edit tries the network again
+with no git, so a call in another repo starts none. A first edit of a file on a held lease starts at most 17 git processes,
+one of them a push. The take by code adds the git of decision lease's cost line, once. No timer and no process left running. A read or push that fails allows the call, says "unknown" once, and no edit tries the network again
 before the next commit; a hung read ends by the hook read's silence window (hooks/lease.py `_read_git`).
 """
 # INSTALL_ID = "uninstalled"
@@ -41,7 +46,9 @@ FOLDER = "edit-lease"   # under the config folder's state/
 REMOTE = "origin"
 NEXT_ACTS = "stack on it, hand over, or go after it"
 FILES_SHOWN = 5   # files one notice names; its list ends with the total
+BRANCH_STEP = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")   # the <step> of a `lane/<step>` branch
 TAKES_LEASE = re.compile(r"""\blease(?:\.py)?["']?\s+(?:take|run)\b""")
+STEP_NAME = re.compile(r"(?<![\w./-])" + re.escape(shared_names.step_lease_name("")) + r"[A-Za-z0-9._-]+")
 
 
 def _lease():
@@ -62,8 +69,11 @@ def _state_path(session):
 
 def _load(path):
     """The session's state: the step lease it records on ("" for none), the files seen, the holders told, the lines owed
-    to the parent, and whether the network is off until the next commit."""
-    state = {"lease": "", "seen": [], "told": [], "owed": [], "down": False, "said": False}
+    to the parent, the checkouts and branches where the take by code was tried, the step leases it has held (a give back,
+    a lift or a merge ends one, and code never takes it again), the lease taken by code that still has no lane branch, and
+    whether the network is off until the next commit."""
+    state = {"lease": "", "seen": [], "told": [], "owed": [], "tried": [], "held": [], "nobranch": "", "down": False,
+             "said": False}
     try:
         with open(path, encoding="utf-8") as handle:
             saved = json.load(handle)
@@ -168,9 +178,47 @@ def _notices(records, holder, rels, told):
     return found
 
 
+def _brief(payload):
+    """(step, topic) that the opening prompt's lane brief names, ("", "") for none."""
+    transcript = payload.get("transcript_path")
+    if not isinstance(transcript, str) or not transcript:
+        return "", ""
+    import guard_handoff  # lazy: it imports this module. The one reader of a transcript's opening prompt
+    text = guard_handoff._first_user_text(transcript)
+    if text is None:
+        _say("Step lease: the opening prompt is unknown (the transcript could not be read), so the branch names the step.")
+        return "", ""
+    found = shared_names.LANE_BRIEF_LINE.match(shared_names.lane_brief_first_line({"prompt": text}))
+    return (found.group("step").lower(), found.group("topic") or "") if found else ("", "")
+
+
+def _take(root, holder, branch, lane_branch, step, topic, held):
+    """Take the step lease of a session that holds none, by code -> its name, "" when it takes none."""
+    lease = _lease()
+    hats = lease.records(root, REMOTE, lease.HATS)
+    if any(lease.live(record, hat) and record.fields.get("holder") == holder for hat, record in hats.items()):
+        return ""   # a coordinator, triage or consultant works on no one step
+    prefix = shared_names.lane_head_refs("")[1]
+    tail = branch[len(prefix):] if branch.startswith(prefix) else ""
+    step = step or (tail if BRANCH_STEP.fullmatch(tail) else "")
+    if not step:
+        _say("No step lease: no lane brief and no `lane/<step>` branch names your step. Take it: "
+             "`~/.claude/bin/lease take %s`." % shared_names.step_lease_name("<step>"))
+        return ""
+    name = shared_names.step_lease_name(step)
+    if name in held:
+        return ""   # the session ended that hold, or its owner or a merge did: not taken again
+    got = lease.take(root, REMOTE, name, holder, topic=topic, by_code=lane_branch)
+    if got.status != "taken":
+        return ""   # another session holds it
+    _say("Step lease %s: taken by code. A merge of this branch gives it back." % name)
+    return name
+
+
 def _touch(payload, path, holder, root, git, rels, check_ignored):
-    """Record the new ones of `rels` on the session's step lease, then tell of the other holders. Of two sessions that
-    edit one file at once, at least one reads the other's record, since each writes before it reads."""
+    """Record the new ones of `rels` on the session's step lease, taking one first when it holds none, then tell of the other
+    holders. Of two sessions that edit one file at once, at least one reads the other's record, since each writes before it
+    reads."""
     state = _load(path)
     if state["down"]:
         return
@@ -178,8 +226,13 @@ def _touch(payload, path, holder, root, git, rels, check_ignored):
     name = state["lease"]
     seen = set(state["seen"])
     mark = _drop_mark(root)
+    agent = bool(payload.get("agent_id"))
+    here = "|".join((root, branch, mark))
+    wants = not agent and not name and here not in state["tried"]
     new = [rel for rel in rels if _key(name, root, branch, rel, mark) not in seen]
-    if not new or not _records_here(root):
+    prefix_lane = shared_names.lane_head_refs("")[1]
+    owes = not agent and bool(name) and state["nobranch"] == name and branch.startswith(prefix_lane)
+    if not (new or wants or owes) or not _records_here(root):
         return
     if check_ignored:
         kept = []
@@ -188,24 +241,37 @@ def _touch(payload, path, holder, root, git, rels, check_ignored):
             if done is None or done.returncode != 0:
                 kept.append(rel)
         new = kept
-        if not new:
+        if not (new or wants or owes):
             return
     lease = _lease()
     prefix = shared_names.step_lease_name("")
     tree = session_home_place(root)[1]
     lane_branch = "" if tree and session_home_agent_tree(tree) else branch   # "" keeps the record's branch: line
+    owes = owes and bool(lane_branch)
+    took = tried = False
     try:
-        if name and not lease.add_files(root, REMOTE, name, holder, new, lane_branch):
+        if name and (new or owes) and not lease.add_files(root, REMOTE, name, holder, new, lane_branch):
             name = ""   # given back, or taken by another
         records = None
         if not name:
+            step, topic = ("", "") if agent else _brief(payload)
             records = lease.tips(root, REMOTE, prefix)
-            name = _own(records, holder, branch)
+            briefed = shared_names.step_lease_name(step)
+            if step and briefed in records and records[briefed].fields.get("holder") == holder:
+                name = briefed
+                if topic and not records[name].fields.get("topic"):
+                    lease.set_topic(root, REMOTE, name, holder, topic)
+            else:
+                name = _own(records, holder, branch)
+            if not name and not agent and here not in state["tried"]:
+                tried = True
+                name = _take(root, holder, branch, lane_branch, step, topic, state["held"])
+                took = bool(name)
             if name:
-                if not lease.add_files(root, REMOTE, name, holder, new, lane_branch):
-                    name = ""
                 records = None
-        if records is None:
+                if new and not lease.add_files(root, REMOTE, name, holder, new, lane_branch):
+                    name = ""
+        if records is None and new:
             records = lease.tips(root, REMOTE, prefix)
     except Exception as err:   # never a reason to stop an edit
         why = lease._line(err)
@@ -217,13 +283,22 @@ def _touch(payload, path, holder, root, git, rels, check_ignored):
             _say("Same-file check: unknown, a step lease could not be read or written (%s). The call goes on. No edit "
                  "tries again before the next git commit." % why)
         return
-    agent = bool(payload.get("agent_id"))
 
     def done(state):
         state["lease"], state["down"], state["said"] = name, False, False
+        if name and name not in state["held"]:
+            state["held"].append(name)
+        if took and not lane_branch.startswith(prefix_lane):
+            state["nobranch"] = name
+        elif lane_branch.startswith(prefix_lane) and (new or owes):
+            state["nobranch"] = ""
+        if tried and here not in state["tried"]:
+            state["tried"].append(here)
+        if took:   # files seen with no lease are listed again when next edited
+            state["seen"] = [key for key in state["seen"] if not key.startswith("|")]
         state["seen"] += [key for key in (_key(name, root, branch, rel, mark) for rel in new) if key not in state["seen"]]
         lines = []
-        for who, line in _notices(records, holder, new, state["told"]):
+        for who, line in _notices(records or {}, holder, new, state["told"]):
             state["told"].append(who)
             lines.append(line)
         if agent:
@@ -275,19 +350,27 @@ def _shell(payload, path, holder, command, cwd):
     if not found:
         return
     root, git = found
-    if os.path.exists(os.path.join(git, "MERGE_HEAD")) or not _records_here(root):
-        return   # a merge commit would list what the other side brought
-    done = _git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD")   # no merge-base: never a parent's files
-    if done is None or done.returncode != 0:
+    if not _records_here(root):
         return
-    _touch(payload, path, holder, root, git, [rel for rel in done.stdout.split("\0") if rel.strip()],
-           check_ignored=False)
+    rels = []
+    if not os.path.exists(os.path.join(git, "MERGE_HEAD")):   # a merge commit would list what the other side brought
+        done = _git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD")   # no merge-base: never a parent's files
+        if done is not None and done.returncode == 0:
+            rels = [rel for rel in done.stdout.split("\0") if rel.strip()]
+    _touch(payload, path, holder, root, git, rels, check_ignored=False)
 
 
-def _took_lease(path):
-    """Forget the files seen with no step lease, so the next edit or commit records them on the one now taken."""
-    if any(key.startswith("|") for key in _load(path)["seen"]):
-        _update(path, lambda state: state.update(seen=[key for key in state["seen"] if not key.startswith("|")]))
+def _took_lease(path, command):
+    """For a take the session typed: keep the step leases it names as held, and forget the files seen with no step lease,
+    so the next edit or commit records them on the one now taken."""
+    names = STEP_NAME.findall(command)
+    if not names and not any(key.startswith("|") for key in _load(path)["seen"]):
+        return
+
+    def change(state):
+        state["seen"] = [key for key in state["seen"] if not key.startswith("|")]
+        state["held"] += [name for name in dict.fromkeys(names) if name not in state["held"]]
+    _update(path, change)
 
 
 def _lane_start(tool_input, cwd):
@@ -331,7 +414,10 @@ def after_allow(payload) -> None:
         _edit(payload, path, holder, tool_input, cwd)
     elif tool in SPAWN_TOOLS:
         _deliver(payload, path)
+        found = _checkout(cwd)
+        if found:
+            _touch(payload, path, holder, found[0], found[1], [], check_ignored=False)
     else:
         _shell(payload, path, holder, command, cwd)
         if takes:   # last: a commit in the same call runs before the lease is held
-            _took_lease(path)
+            _took_lease(path, command)

@@ -23,6 +23,7 @@ take    one force-with-lease push that names the sha it expects (empty when the 
         A take of a hat (`coordinator`, `triage`, `consultant`) that ends `taken` or `own` also prints the paths of the hat's
         role text (the operating model's bullet for it) and its brief template, then the bullet itself, so the session that took the hat reads it. It reads one
         file and starts no process. A read that fails prints no bullet and the take still exits 0.
+        A take of a hat that ends `taken` or `own` also gives back the holder's `by: code` step leases, one line each.
         A take of `coordinator` or `triage` then prints one delegate-first line (`DELEGATE_FIRST`).
         A take of a step lease (`step-<slug>`) that ends `taken` or `own` then prints one line per other live step lease (`step_list`): slug,
         topic, holder, age. `bin/lane-start` prints the same lines. It holds nothing back: a listing that fails prints one `unknown` line and
@@ -53,7 +54,8 @@ Time: a read has no total time. Each of its git calls stops only on a hang, in a
 Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
 seen before in this process; tips() starts the same, one `ls-remote`, one `fetch` and one `log` for all the leases under its prefix together.
 records() starts one `ls-remote`, then a `fetch` and a `log` for each name it is given that the remote holds. add_files() is a read and a push,
-again when the ref moved, three times at most. A take of a step lease then adds one tips() read over the step leases.
+again when the ref moved, three times at most. A take of a step lease then adds one tips() read over the step leases. A take of a hat lists them in its own `ls-remote`, so it adds only
+that read's `fetch` and `log`, and only when there is a step lease.
 A sha seen before costs the `ls-remote` alone. A commit never changes, so the sha-to-record cache is safe. The
 ref's own sha is never cached. The fetch is a dry run (`--dry-run --porcelain`): it brings the objects and prints the tip it got, and writes no ref,
 no remote-tracking ref and no FETCH_HEAD, so two reads never share a ref lock. The `log` reads the records at those shas, so a record
@@ -184,17 +186,21 @@ def _git(repo, args, timeout=None, input=None):
     return done.returncode, done.stdout.strip(), done.stderr.strip()
 
 
-def _tip(repo, remote, name):
-    """The ref's sha on the remote, or '' when the ref is absent. A failed read is Unknown."""
+def _tip(repo, remote, name, also=None):
+    """The ref's sha on the remote, or '' when the ref is absent. A failed read is Unknown. With `also`, (a name prefix, a dict), the
+    same `ls-remote` lists the leases under the prefix into the dict, {name: sha}."""
     ref = ref_of(name)
-    code, out, err = _git(repo, ["ls-remote", remote, ref])
+    code, out, err = _git(repo, ["ls-remote", remote, ref] + ([REF_PREFIX + also[0] + "*"] if also else []))
     if code:
         raise Unknown("cannot read %s on %s: %s" % (ref, remote, err or out))
+    tip = ""
     for line in out.splitlines():
         sha, _, found = line.partition("\t")
         if found == ref:  # ls-remote matches a pattern by its tail: only this exact ref counts
-            return sha
-    return ""
+            tip = sha
+        elif also and found.startswith(REF_PREFIX + also[0]):
+            also[1][found[len(REF_PREFIX):]] = sha
+    return tip
 
 
 def _parse(sha, message):
@@ -277,9 +283,9 @@ def _records_at(repo, remote, pattern, seen):
     return {name: (fetched[name][0], _records[top, fetched[name][0]]) for name in seen}
 
 
-def read(repo, remote, name):
+def read(repo, remote, name, also=None):
     """The lease's Record(sha, fields, released), or None when the ref is absent. Raises Unknown when the read fails or hangs."""
-    sha = _tip(repo, remote, name)
+    sha = _tip(repo, remote, name, also)
     if not sha:
         return None
     return record_of(repo, remote, name, sha)
@@ -299,11 +305,11 @@ def listed(repo, remote, prefix):
     return found
 
 
-def tips(repo, remote, prefix):
+def tips(repo, remote, prefix, seen=None):
     """{lease name: Record} of the live leases whose name starts with `prefix` (see `live`). Cost: one `ls-remote`, and when any record is new
     to this process one `fetch` and one `log` for all of them. Raises Unknown when the read fails, or when a lease under the
     prefix is an act's on another host, which cannot be told free."""
-    seen = listed(repo, remote, prefix)
+    seen = listed(repo, remote, prefix) if seen is None else seen  # `seen`: a listing another read's ls-remote made
     found = _records_at(repo, remote, prefix + "*", seen)
     records = {name: _parse(*got) for name, got in found.items()}
     return {name: record for name, record in records.items() if live(record, name)}
@@ -465,31 +471,49 @@ def _taken_message(repo, remote, name, holder, roster, pid=None, child=None, top
     return "\n".join(lines)
 
 
-def take(repo, remote, name, holder, roster=None, pid=None, topic=None):
+def _lane_branch(branch):
+    """True for `lane/<...>`, the one kind of branch a `by: code` record names."""
+    return bool(branch) and branch.startswith(shared_names.lane_head_refs("")[1])
+
+
+def take(repo, remote, name, holder, roster=None, pid=None, topic=None, by_code=None, also=None):
     """Take the lease. -> Taken(status, holder, output, sha, topic): `taken`, `own` (the holder took it before; nothing pushed), `held` (another holder's live lease)
     or `other-topic` (the holder's own live lease records a topic other than `topic`; nothing pushed, and `topic` in the result is the recorded one).
     `topic` is what the holder holds the lease for, one line capped like the roster. A take with none, or onto a record with none, never reads `other-topic`.
     `pid` makes it an act's lease: the record names the pid and this host, and it reads free once that pid is dead (see `live`). With no pid it never expires:
     a plain take by the holder of a live act lease replaces that record with a standing one, so the lease outlives its act.
+    `by_code` is the lane branch of a take that the edit record makes itself (decision lease, "Code takes a step lease"), "" for none:
+    the record gets `by: code`, and the branch when it is a `lane/` one, and it never takes over a live lease. A plain take with no `by_code` clears that mark from
+    the holder's own lease (`own`, one push), and replaces another holder's lease that carries it.
+    `also` is `_tip`'s: the take's own read lists other leases too.
     The push names the sha it read, so of two takes at once one loses and reads held. Raises Unknown."""
     if not holder:
         raise Unknown("no holder id: the caller has no session id")
     topic = _line(topic) if topic else ""
     for _ in range(3):
-        record = read(repo, remote, name)
-        if record is not None and live(record, name):
+        record = read(repo, remote, name, also)
+        by_hand = by_code is None and pid is None   # a take that the session or its lane typed
+        replaces = by_hand and record is not None and record.fields.get("by") == "code" and record.fields.get("holder") != holder
+        if record is not None and live(record, name) and not replaces:
             who = record.fields.get("holder", "unknown")
             held_for = record.fields.get("topic", "")
             if who == holder and topic and held_for and topic != held_for:
                 return Taken("other-topic", who, "", topic=held_for)
             makes_standing = who == holder and pid is None and ("pid" in record.fields or "child" in record.fields)
+            if who == holder and by_hand and record.fields.get("by") == "code":
+                if _rewrite(repo, remote, name, holder, lambda fields: _with_topic(
+                        {key: value for key, value in fields.items() if key != "by"}, topic)):
+                    return Taken("own", who, "")
+                continue
             if not makes_standing:
                 return Taken("own" if who == holder else "held", who, "")
         kept = topic  # the holder's act lease made standing keeps its recorded topic
-        if not kept and record is not None and live(record, name):
+        if not kept and record is not None and live(record, name) and not replaces:
             kept = record.fields.get("topic", "")
         message = _taken_message(repo, remote, name, holder, roster, pid, topic=kept)
-        if record is not None and live(record, name):  # the act lease made standing keeps what add_files wrote
+        if by_code is not None:
+            message = "\n".join([message, "by: code"] + (["branch: " + _line(by_code)] if _lane_branch(by_code) else []))
+        if record is not None and live(record, name) and not replaces:  # the act lease made standing keeps what add_files wrote
             message = "\n".join([message] + ["%s: %s" % (key, record.fields[key]) for key in FILE_KEYS if key in record.fields])
         code, out, sent = _push_record(repo, remote, name, record.sha if record else "", message)
         if not code:
@@ -516,34 +540,55 @@ def put(repo, remote, name, expected, message):
     raise Refused("the remote refused the push that writes lease %s: %s" % (name, out))
 
 
-def _rewrite_files(repo, remote, name, holder, change, branch=None):
-    """Set the `files:` line of lease NAME to `change(its list)`, when it is live and `holder` holds it, and `branch:` and `touched:`
-    when `branch` is given. Every other line stays; a change that alters nothing pushes nothing. -> True when the line stands, False when
-    the caller does not hold the lease (nothing is written). A ref that moved is read and changed again, three tries at most. Raises as
-    `put` does."""
+def _rewrite(repo, remote, name, holder, change):
+    """Write `change(fields)` as the record of lease NAME, when it is live and `holder` holds it. A change that alters nothing pushes
+    nothing. -> True when the record stands, False when the caller does not hold the lease (nothing is written). A ref that moved is read
+    and changed again, three tries at most. Raises as `put` does."""
     for _ in range(3):
         record = read(repo, remote, name)
         if not holder or record is None or not live(record, name) or record.fields.get("holder") != holder:
             return False
-        fields = dict(record.fields)
+        fields = change(dict(record.fields))
+        if fields == record.fields:
+            return True
+        message = "\n".join(["lease " + name] + ["%s: %s" % item for item in fields.items()])
+        if put(repo, remote, name, record.sha, message) is not None:
+            return True
+    raise Unknown("lease %s kept changing while it was written" % name)
+
+
+def _with_topic(fields, topic):
+    """`fields`, with the topic `topic` when they record none."""
+    if topic and not fields.get("topic"):
+        fields["topic"] = _line(topic)
+    return fields
+
+
+def set_topic(repo, remote, name, holder, topic):
+    """Give the holder's lease the topic `topic` when it records none, as _rewrite does."""
+    return _rewrite(repo, remote, name, holder, lambda fields: _with_topic(fields, topic))
+
+
+def _rewrite_files(repo, remote, name, holder, change, branch=None):
+    """Set the `files:` line of lease NAME to `change(its list)`, and `branch:` and `touched:` when `branch` is given. A `by: code`
+    record takes a `lane/` branch only. Every other line stays. -> as _rewrite does."""
+    def files(fields):
         try:
             held = json.loads(fields.get("files", "[]"))
         except ValueError:
             held = None
         if not isinstance(held, list):  # never overwrite a line that cannot be read
             raise Unknown("the files: line of lease %s is not a JSON list" % name)
-        files = change(held)
-        if branch is None and files == held:
-            return True
-        fields["files"] = json.dumps(files)  # one line, and not through _line: never cut
+        changed = change(held)
+        if branch is None and changed == held:
+            return fields
+        fields["files"] = json.dumps(changed)  # one line, and not through _line: never cut
         if branch is not None:
-            if branch:
+            if branch and (fields.get("by") != "code" or _lane_branch(branch)):
                 fields["branch"] = _line(branch)
             fields["touched"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        message = "\n".join(["lease " + name] + ["%s: %s" % item for item in fields.items()])
-        if put(repo, remote, name, record.sha, message) is not None:
-            return True
-    raise Unknown("lease %s kept changing while its files were written" % name)
+        return fields
+    return _rewrite(repo, remote, name, holder, files)
 
 
 def add_files(repo, remote, name, holder, paths, branch=None):
@@ -576,7 +621,8 @@ def _mark_dropped(repo):
 
 def after_merge(repo, remote, holder, branch, merged):
     """`holder`'s step leases once a pull request of `branch` merged; `merged()` gives the paths it brought (decision lease, "A merge
-    updates the step lease"). The paths leave each `files:` line. A lease that code took (`by: code`) for `branch` is given back. No
+    updates the step lease"). The paths leave each `files:` line. A lease that code took (`by: code`) for `branch` is given back; one
+    with no `branch:` line counts as taken for `lane/<step>`. No
     other holder's lease is written. -> [(name, why)] of each lease not updated. Raises Unknown when the step leases cannot be read."""
     if not holder:
         return []
@@ -585,7 +631,8 @@ def after_merge(repo, remote, holder, branch, merged):
     paths, failed = None, []  # `merged` is read once, and only when a lease needs it
     for name, record in mine:
         try:
-            if record.fields.get("by") == "code" and record.fields.get("branch") == branch:
+            lane = record.fields.get("branch") or shared_names.lane_head_refs("")[1] + name[len(shared_names.step_lease_name("")):]
+            if record.fields.get("by") == "code" and lane == branch:
                 if release(repo, remote, name, record.sha):
                     _mark_dropped(repo)
                 else:
@@ -617,15 +664,28 @@ def branch_line(repo, remote, name):
     return "this checkout is on no lane branch: run `git switch -c lane/%s` (`git switch lane/%s` when it exists)" % (slug, slug)
 
 
-def step_list(repo, remote, own=None):
-    """One line per live step lease other than `own`: slug, topic, holder, age. [] when there is none. A read that fails gives one
-    `unknown` line and never raises: the list only tells, so it must not change the caller's result."""
+def step_list(repo, remote, own=None, taker=None, listing=True, seen=None):
+    """One line per live step lease other than `own`: slug, topic, holder, age. [] when there is none. With `taker`, the holder that has
+    just taken `own`, each of its other leases that code took (`by: code`) is given back from the same read, and its line says so: a
+    session that takes a step or a role hat by hand works on that one. With no `listing`, only the give back lines. A read or give back that fails gives one `unknown` line and never raises: the
+    list only tells, so it must not change the caller's result. `seen` is a listing of the step leases already made."""
     prefix = shared_names.step_lease_name("")
     try:
         import mail  # lazy: only a listing needs the one home of an age's text
         now, lines = time.time(), []
-        for name, record in sorted(tips(repo, remote, prefix).items()):
+        for name, record in sorted(tips(repo, remote, prefix, seen).items()):
             if name == own:
+                continue
+            if taker and record.fields.get("holder") == taker and record.fields.get("by") == "code":
+                try:
+                    if release(repo, remote, name, record.sha):
+                        _mark_dropped(repo)
+                        lines.append("lease %s: given back (code took it; you now hold %s)" % (name, own))
+                        continue
+                except Unknown as err:
+                    lines.append("lease %s: unknown, the give back failed (%s)" % (name, _line(err)))
+                    continue
+            if not listing:
                 continue
             try:
                 sent = calendar.timegm(time.strptime(record.fields.get("taken", ""), "%Y-%m-%dT%H:%M:%SZ"))
@@ -923,7 +983,9 @@ def main(argv=None):
                 print(got.output, file=sys.stderr)
             print("lease %s: %s" % (args.name, got.status))
             return 1 if got.status == "not-holder" else 0
-        got = _then_refresh(take, args.repo_dir, args.remote, args.name, holder, args.roster, topic=args.topic)
+        steps = {}  # a hat take lists the step leases in its own read, for the give back below
+        also = (shared_names.step_lease_name(""), steps) if args.name in HATS else None
+        got = _then_refresh(take, args.repo_dir, args.remote, args.name, holder, args.roster, topic=args.topic, also=also)
         if got.output:
             print(got.output, file=sys.stderr)
         if got.status == "held":
@@ -938,10 +1000,12 @@ def main(argv=None):
         mail_lines = ["mail to this role: `~/.claude/bin/mail read`"] if reads_mail(args.name) else []
         others = []
         if args.name.startswith(shared_names.step_lease_name("")):
-            others = step_list(args.repo_dir, args.remote, args.name)
+            others = step_list(args.repo_dir, args.remote, args.name, taker=holder)
             on_no_lane = branch_line(args.repo_dir, args.remote, args.name)
             if on_no_lane:  # advice, not a result of the take, so stdout keeps to the take's own lines
                 print(on_no_lane, file=sys.stderr)
+        elif args.name in HATS:
+            others = step_list(args.repo_dir, args.remote, args.name, taker=holder, listing=False, seen=steps)
         for line in _role_lines(args.name) + mail_lines + (_bullet(*paths[:2]) if paths else []) + others:
             encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
             print(line.encode(encoding, "replace").decode(encoding))
