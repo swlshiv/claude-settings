@@ -84,8 +84,9 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 # cloud 4.0, owner 15:50 CST Dec 23 2026; decision machine-load-brake). The one home of the CPU limits and of what each caller does
 # when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
-# CPU. The reading is the 5-minute load average per CPU on darwin and in cloud (the 1-minute value is a burst, not a load) and the run
-# queue per CPU on win32 (read_run_queue_per_cpu). Over is at or above the limit. A
+# CPU. The reading is the 5-minute load average per CPU on darwin and in cloud, and the run queue per CPU on win32
+# (read_run_queue_per_cpu). The compile queue's start hold (StartHold) also judges the 1-minute value on darwin, while the last build
+# start is too young for the 5-minute one to show it. Over is at or above the limit. A
 # caller names itself, and the table holds its word for an over CPU: the callers act on that word and keep no copy of the limits.
 # The table lists the exceptions only. A caller it does not list gets CPU_DEFAULT_ACTION, so a new caller that starts heavy work
 # waits for the load to fall, never runs unbraked.
@@ -121,6 +122,15 @@ def _cloud_cpus():
     except (OSError, ValueError, ZeroDivisionError):
         return cpus
     return min(cpus, share) if share > 0 else cpus
+
+
+def read_new_load_per_cpu():
+    """The 1-minute load average per CPU, which shows a new build sooner than the 5-minute one, or None where it cannot be read. Read
+    by the start hold (StartHold) alone, on a Mac."""
+    try:
+        return os.getloadavg()[0] / (os.cpu_count() or 1)
+    except (AttributeError, OSError):
+        return None
 
 
 def read_load_per_cpu():
@@ -224,11 +234,11 @@ def _cpu_reader(platform):
     return read
 
 
-def _cpu_text(per_cpu, platform):
-    """What a CPU reading says in a waiting line: the run queue per CPU on Windows, the 5-minute load per CPU elsewhere."""
+def _cpu_text(per_cpu, platform, span="5-minute"):
+    """What a CPU reading says in a waiting line: the run queue per CPU on Windows, the load per CPU of `span` elsewhere."""
     if _is_windows(platform):
         return "%.2f runnable threads per CPU, mean of %d reads %.1f s apart" % (per_cpu, WIN_RUNQ_SAMPLES, WIN_RUNQ_GAP_S)
-    return "5-minute load %.2f per CPU" % per_cpu
+    return "%s load %.2f per CPU" % (span, per_cpu)
 
 
 def _cpu_row(base, platform):
@@ -417,6 +427,68 @@ class MemoryHold:
             return True, True
         _tell(self.say, text + MEMORY_END_TEXT, MODE_NORMAL, False, True)
         return True, True
+
+
+# THE START HOLD (owner, 16:52 CST Dec 30 2026, "a, Yes", card 1463; decision machine-load-brake). A build that has just started is
+# not yet in the load average, so the next one would read a free CPU. The numbers are the windows of the kernel's own averages.
+LOAD_SHOWS_ROW, LOAD_SETTLES_ROW = "load-shows-seconds", "load-settles-seconds"
+
+
+class StartHold:
+    """The hold on the next build's start (compile_queue.acquire, and compile_queue.nested_start for a simulator build). `last` is
+    the record of the last build start: `began` (epoch seconds as text), `prog`, `pid` and `start`. While it is younger than
+    LOAD_SHOWS_ROW, its process lives and it does not only wait for a simulator, the next build waits. Until it is LOAD_SETTLES_ROW old
+    the larger of the 1-minute and 5-minute loads is judged by the Busy row, after that the 5-minute load. A reading, a limit or a
+    `began` that cannot be read holds nothing. `alive(last)` and `waits(pid)` are the queue's own reads."""
+
+    def __init__(self, caller, alive, waits, read=None, read_new=None, say=_say_stderr, lift=None):
+        self.caller, self.alive, self.waits, self.say = caller, alive, waits, say
+        self.read = read or read_load_per_cpu
+        self.read_new = read_new or read_new_load_per_cpu
+        self.lift = lift or _owner_lift
+        self.start = self.said = None
+        self.build = self.why = ""  # the build waited for, and the words that say why
+        self.mode, self.cpu = MODE_NORMAL, False
+
+    def stops(self, last):
+        """True when `last` holds the next build now. It says nothing and asks for no grant."""
+        try:
+            began = float(last["began"])
+            age = time.time() - began
+            shows, settles = float(limits.limit(LOAD_SHOWS_ROW)), float(limits.limit(LOAD_SETTLES_ROW))
+            per_cpu, span = self.read(), "5-minute"
+            new = self.read_new() if age < settles else None
+            if age < 0 or per_cpu is None or (age < settles and new is None):
+                return False
+            self.build = "the build %s (pid %s)" % (last.get("prog") or "-", last.get("pid"))
+            ago = "%s started %.0f s ago" % (self.build, age)
+            if age < shows and self.alive(last) and not self.waits(last.get("pid")):
+                self.why, self.mode, self.cpu = ago + " and its load does not show yet", MODE_NORMAL, False
+                return True
+            if new is not None and new > per_cpu:
+                per_cpu, span = new, "1-minute"
+            verdict = judge_cpu(per_cpu, self.caller, "darwin")
+            if verdict["action"] != "wait":
+                return False
+            self.mode, self.cpu = verdict["mode"], True
+            self.why = "%s, and the CPU is over the load brake's limit (%s%s)" % (
+                ago, _cpu_text(per_cpu, "darwin", span), mode_note(self.mode))
+            return True
+        except Exception:  # the brake's rule: a reading that fails holds nothing
+            return False
+
+    def tell(self):
+        """One line at the hold's start and one every CPU_SAY_EVERY_S, each with its guard.log row (_tell)."""
+        now = time.monotonic()
+        if self.said is None:
+            self.start = self.said = now
+            text = "waiting: %s, %s waits for it" % (self.why, self.caller)
+        elif now - self.said >= CPU_SAY_EVERY_S:
+            self.said = now
+            text = "still waiting: %s, %s has waited %.0f s so far" % (self.why, self.caller, now - self.start)
+        else:
+            return
+        _tell(self.say, text, self.mode, self.cpu, False)
 
 
 def _owner_lift():
