@@ -1,0 +1,11 @@
+{
+ "id": "own-workflow-use-approved-no-ultracode",
+ "at": "2026-12-31T00:55:00-06:00",
+ "title": "Workflow use is approved without ultracode",
+ "ruling": "Owner: using the Workflow tool is approved when ultracode is off. It is not a go to build the delegation lane's fan-out line.",
+ "quote": "i mean whats better? i totally approve of workflow usage without ultracode being on",
+ "source": "typed in the delegation lane's chat 00:55 CST Dec 31 (session_01CTP6d4BPmKCNYvPn8SboCH), relayed to triage 00:56",
+ "status": "open",
+ "supersedes": [],
+ "step": "workflow-needs-owner-opt-in"
+}
