@@ -1,0 +1,13 @@
+{
+  "id": "ios-install-lines-stale",
+  "title": "Install after a merge needs no grant: fix the two stale lines",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "now",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "A lane asked the owner whether to install on the phone; the Dec 23 ruling already says a deploy needs no grant.",
+  "source": "Refuter, 05:25 CST Dec 31 2026",
+  "note": "docs/decisions/ios-mac-install-first.md line 9 and skills/ios-apps/SKILL.md line 227 say the timing waits on the owner. Rewrite both.",
+  "updatedAt": "2026-12-31T11:26:17+00:00"
+}
