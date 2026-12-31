@@ -8,6 +8,7 @@ const FRESH_MS = 20_000 // under one beat, so a lone session checks on each beat
 const TIMEOUT_MS = 30_000
 const TIP_KEY = 'mailtip' // { tip, at }: the mailbox's tip as last read by any session
 const ALERT_AFTER_MS = 5 * 60_000 // one lost network call is no failed doorbell; `mail wait` retries its start this long
+const RUN_GAP_MS = 3 * BEAT_MS // failed checks further apart than this (a working turn, a sleep) are not one run
 // The alert of decision judge-fail-alert. A copy of hooks/decision_watch.py doorbell_alert: a mod cannot import Python, and
 // the alert must show when Python or bin/mail is what failed. git-mail.test.mjs keeps the two equal.
 const ALERT = why => 'Mail doorbell failed: ' + why.replace(/\s+/g, ' ').trim().replace(/\.+$/, '') + '. No new mail wakes this session. ' +
@@ -26,6 +27,7 @@ let staleId = '' // after /clear: the id the host may still answer until the new
 let fault = '' // why the check that runs now failed
 let answered = false // bin/mail answered in the check that runs now
 let failingSince = null // when the current run of failed checks began
+let failedLast = 0 // when the last failed check ran
 let alerted = false // that run already has its alert
 
 export function register(on) {
@@ -98,7 +100,10 @@ async function check($) {
       if (ended || working) return
       const text = ['git-mail: new git mail for this session. Run its read command, and take it before you act on it.', ...found.lines].join('\n')
       const sent = await $.prompt.submit({ text }) // a plugin's prompt, never the person's words
-      if (sent && sent.drop) return note($, 'mail prompt dropped: ' + clean(sent.drop))
+      if (sent && sent.drop) {
+        fault = 'mail prompt dropped: ' + clean(sent.drop)
+        return note($, fault)
+      }
       await mail($, ['mark', '--session', id, ...found.keys])
     }
     if (mine === turns) tip = found.tip || ''
@@ -119,7 +124,8 @@ async function judge($) {
     return
   }
   const now = await $.clock.now()
-  if (failingSince === null) failingSince = now
+  if (failingSince === null || now - failedLast > RUN_GAP_MS) failingSince = now
+  failedLast = now
   if (alerted || ended || now - failingSince < ALERT_AFTER_MS) return
   alerted = true
   const text = ALERT(fault)
@@ -149,8 +155,9 @@ async function mail($, args) {
       note($, why)
       if (r.exitCode === 2) break
     } catch (err) {
-      why = 'mail did not run: ' + clean(err && err.message)
-      note($, why)
+      const missing = 'mail did not run: ' + clean(err && err.message)
+      why = why || missing // a missing second interpreter does not hide the first one's cause
+      note($, missing)
     }
   }
   fault = why

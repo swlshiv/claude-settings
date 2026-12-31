@@ -115,7 +115,10 @@ const sharedAlert = why => {
   try { return run('python3') } catch { return run('python') }
 }
 const BROKEN = () => ({ exitCode: 2, stdout: '', stderr: 'mail unknown: x' })
-const minutes = async (h, n) => { h.now = NOW + n * 60_000; await tickBeat(h) }
+// Every beat up to minute n, as an idle session makes them.
+const minutes = async (h, n) => {
+  do { h.now = Math.min(h.now + BEAT_MS, NOW + n * 60_000); await tickBeat(h) } while (h.now < NOW + n * 60_000)
+}
 
 await test('mail: a doorbell that fails for 5 minutes puts the shared alert on screen and in one prompt, once per run of failures', async () => {
   let python = BROKEN
@@ -134,6 +137,20 @@ await test('mail: a doorbell that fails for 5 minutes puts the shared alert on s
   await minutes(h, 13)
   await minutes(h, 18)
   same(h.screen.length, 2, 'a new run of failures after a good check alerts again')
+})
+
+await test('mail: two lone faults with a long gap between them, a working turn or a sleep, are no failed doorbell', async () => {
+  const h = await mailHost({ python: BROKEN })
+  await tickBeat(h)
+  h.now = NOW + 60 * 60_000
+  await tickBeat(h)
+  same([h.screen.length, h.submits.length], [0, 0], 'quiet')
+})
+
+await test('mail: a crash keeps its cause in the alert when the other interpreter is missing', async () => {
+  const h = await mailHost({ python: argv => { if (argv[0] === 'python') throw new Error('not found'); return { exitCode: 1, stdout: '', stderr: 'Traceback\nKeyError: x' } } })
+  await minutes(h, 6)
+  same(h.screen, [sharedAlert('mail unknown: KeyError: x')], 'the cause')
 })
 
 await test('mail: a check that throws, with a prompt the host cannot take, still shows the alert', async () => {
