@@ -639,8 +639,11 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
 
 
 def busy_reading(caller) -> str:
-    """"" unless the table says `ci` for `caller` at this load, else the clause that names the reading. One load read and one mode-file
-    open. An unread load and a platform with no row give ""."""
+    """Why this caller's work goes to GitHub, else "": memory holds (read_memory_hold, as the ready rows read it), or the table says
+    `ci` for `caller` at this load. One memory read, one load read and one mode-file open. An unread value holds nothing."""
+    memory = _held_by(read_memory_hold)
+    if memory:
+        return memory
     per_cpu = _cpu_reader(None)()  # the wait's own read: the load average, or on Windows the run queue
     judged = judge_cpu(per_cpu, caller)
     if judged["action"] != "ci":

@@ -9,7 +9,7 @@ Owner, 01:04 CST Dec 23, 2026 (ruling `own-cloud-lint-goes-to-ci`), typed in the
 A cloud session never runs or waits on `merge <pr> --lane-lint` where CI can prove the head. It reads its pull request's CI run.
 
 - CI can prove the head when `merge.requiredChecks` is `"first-proof"` or a list that holds `all-jobs-passed`. It can also prove the head when the value is the default `"protection"` and a workflow of the checkout defines that job (`hooks/ci_wake.py` `job_defined`).
-- A computer whose CPU is over the brake's limit stops there too (owner, 00:41 CST Dec 31 2026, ruling `own-busy-load-sends-work-to-github`; decision `machine-load-brake`). The owner's `override load-brake` runs the lint here.
+- A computer whose CPU is over the brake's limit, or whose memory holds, stops there too (owner, 00:41 CST Dec 31 2026, ruling `own-busy-load-sends-work-to-github`; decision `machine-load-brake`). The owner's `override load-brake` runs the lint here.
 - There `merge --lane-lint` stops after its first disk read: no CPU wait, worktree, lint or comment, and a non-zero exit. This covers a ref target, a mutation test diff, `--touched-tests` and `--lint-unknown-ok` (`merge/merge_lane_lint.py` `refuse_cloud_lint`).
 - Under `"none"`, or with no such job, the cloud session lints, since the lint is the only proof there.
 - A config or workflow read that fails is unknown: no lint runs and no pass is claimed.
