@@ -1,0 +1,1 @@
+- kept-pick-squeezed-to-dot: On desktop, after words are sent, the waiting line on a kept card squeezes "A stands." to a single dot, so the reader loses the confirmation that the pick stayed; old defect, and PR 6152 adds a new way to reach it. Seen: 2026-12-30 x1

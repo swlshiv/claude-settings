@@ -11,6 +11,7 @@ Shared savings covers the owner's core idea: one shared home for each job, and a
 - record: search-claim-matches-search
 - record: where-else-judge-prints-places
 - record: case-new-searched
+- record: code-holds-at-size
 
 ## Rulings
 
