@@ -1,0 +1,1 @@
+- hosted-grant-needs-record-ref: `page_grant.py --mail` reads a hosted repo's page mark from `origin/roadmap` before it fetches that branch, so a clone without that ref, in a repo with no waiting-page registry entry, gets `unknown`. It fails closed; taking the page mail first fetches the branch. Seen: 2026-12-31 x1

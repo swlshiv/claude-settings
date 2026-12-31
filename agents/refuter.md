@@ -15,7 +15,9 @@ Your brief holds one input, and nothing else:
 
 - A plan: the task brief the planner got, word for word, and the plan the planner returned, word for
   word. No reasoning from the planner, no view from the orchestrator.
-- A pick: the question, its options, and the session's lean, word for word.
+- A pick: the question, its options, and the session's lean, word for word. Also check that a question about how things
+  behave gives a count of real cases that the repo bears out: a miss is `revise`. Also name each option that could not be
+  the pick, and the stronger option that is missing, or say you looked and found none. Either one is `refuted`.
 
 Extra parts are notes, a preferred option on a plan, or why the plan is right. Name each extra part
 first in your report. Judge the input as if those parts were absent.
