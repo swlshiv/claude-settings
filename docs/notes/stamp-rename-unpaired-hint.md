@@ -1,0 +1,1 @@
+- stamp-rename-unpaired-hint: actions/stamp/stamp.mjs refuses a shortened numbered record that git does not pair, and says to restore the old name or claim a new number; the working fix is to shorten the name in a pull request with few edits and edit in another.

@@ -658,6 +658,13 @@ test("--check refuses a renamed numbered record, and names the old key and the n
         branch: (d) => { git(d, "mv", "docs/decisions/D1_one.md", "docs/decisions/D1_uno.md"); write(d, "docs/decisions/D1_uno.md", '---\nid: D1\nslug: uno\ngloss: "one"\ndate: 2026-01-01\n---\n\nBody.\n'); },
         oldKey: '"one"', newKey: '"uno"',
       },
+      {
+        // The old file name is 32 characters, so it is not long and may not be shortened.
+        name: "name of 32", config: frontmatterConfig,
+        base: (d) => write(d, `docs/decisions/${"a".repeat(32)}.md`, `---\nid: D-001\nslug: ${"a".repeat(32)}\ntitle: A\ndate: 2026-01-01\n---\n\nBody.\n`),
+        branch: (d) => { git(d, "mv", `docs/decisions/${"a".repeat(32)}.md`, "docs/decisions/short.md"); write(d, "docs/decisions/short.md", "---\nid: D-001\nslug: short\ntitle: A\ndate: 2026-01-01\n---\n\nBody.\n"); },
+        oldKey: `"${"a".repeat(32)}"`, newKey: '"short"',
+      },
     ];
     for (const sh of shapes) {
       const dir = join(root, sh.name.replace(/[^a-z]+/g, "-"));
@@ -673,6 +680,71 @@ test("--check refuses a renamed numbered record, and names the old key and the n
       assert.equal(problems.length, 1, `${sh.name}: ${problems.join(" | ")}`);
       assert.equal(renamed(problems[0]) && problems[0].includes(sh.oldKey) && problems[0].includes(sh.newKey), true, `${sh.name}: ${problems[0]}`);
     }
+  }));
+
+// A record's name is counted as lint/compliance_probes.py `slugs` counts it: the file name without ".md", so a
+// D<n>_ prefix counts. `nameLen` below is that count, and 32 is the most a short name holds.
+const NAMED_SHAPES = [
+  { name: "frontmatter", config: frontmatterConfig, id: (n) => `D-00${n}`, prefix: () => "", titleField: "title" },
+  { name: "frontmatter+filename", config: filenameConfig, id: (n) => `D${n}`, prefix: (n) => `D${n}_`, titleField: "gloss" },
+];
+const BODY = "The first line of the ruling.\nThe second line of the ruling.\nThe third line of the ruling.\nThe fourth line of the ruling.\n";
+const OTHER_BODY = "Nothing here matches.\nAnother subject entirely, written fresh.\nNo sentence is shared with the old file.\n".repeat(3);
+
+function namedRecord(shape, n, nameLen, letter, body = BODY) {
+  const slug = letter.repeat(nameLen - shape.prefix(n).length);
+  return {
+    rel: `docs/decisions/${shape.prefix(n)}${slug}.md`,
+    text: `---\nid: ${shape.id(n)}\nslug: ${slug}\n${shape.titleField}: "one"\ndate: 2026-01-01\n---\n\n${body}`,
+  };
+}
+
+// For each shape: main holds D1 under a name of `oldLen`. A branch adds D<number> under a name of `newLen`, and
+// deletes the old file unless `keepOld`. `judge` gets the problems of --check and the new record's path.
+function eachRenameShape(root, { oldLen, newLen, number = 1, keepOld = false, body = BODY }, judge) {
+  for (const shape of NAMED_SHAPES) {
+    const dir = join(root, shape.name.replace(/[^a-z]+/g, "-"));
+    mkdirSync(dir);
+    initRepo(dir);
+    const old = namedRecord(shape, 1, oldLen, "a");
+    const next = namedRecord(shape, number, newLen, "b", body);
+    write(dir, old.rel, old.text);
+    commit(dir, "main");
+    git(dir, "checkout", "-q", "-b", "wt/lane");
+    if (!keepOld) git(dir, "rm", "-q", old.rel);
+    write(dir, next.rel, next.text);
+    commit(dir, "a branch renames a numbered record");
+    judge(check(dir, shape.config(), LOCAL), next.rel, shape.name);
+  }
+}
+
+const refusedAsNumbered = (problems, rel, shape) =>
+  assert.equal(problems.some((p) => p.startsWith(rel) && /was renamed on a branch|is numbered \S+ on a branch/.test(p)), true,
+    `${shape}: no number refusal for ${rel}: ${problems.join(" | ") || "no problem at all"}`);
+
+test("--check passes a numbered record renamed from over 32 characters to 32, in both frontmatter shapes", () =>
+  withTempDir((root) => {
+    eachRenameShape(root, { oldLen: 33, newLen: 32 }, (problems, rel, shape) => assert.deepEqual(problems, [], shape));
+  }));
+
+test("--check refuses a long numbered record's rename to a name still over 32 characters", () =>
+  withTempDir((root) => {
+    eachRenameShape(root, { oldLen: 40, newLen: 33 }, refusedAsNumbered);
+  }));
+
+test("--check refuses a short new name under another number than the long record's", () =>
+  withTempDir((root) => {
+    eachRenameShape(root, { oldLen: 33, newLen: 20, number: 2 }, refusedAsNumbered);
+  }));
+
+test("--check refuses a short copy of a long numbered record while the old file stays", () =>
+  withTempDir((root) => {
+    eachRenameShape(root, { oldLen: 33, newLen: 20, keepOld: true }, refusedAsNumbered);
+  }));
+
+test("--check refuses a long record deleted and an unrelated short one added under its number", () =>
+  withTempDir((root) => {
+    eachRenameShape(root, { oldLen: 33, newLen: 20, body: OTHER_BODY }, refusedAsNumbered);
   }));
 
 test("--check passes a branch that removes a numbered record, in both frontmatter shapes", () =>
