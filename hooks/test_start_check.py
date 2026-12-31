@@ -46,6 +46,7 @@ import guard  # noqa: E402  the one home of the load reading, the cloud check an
 import precompact_handoff  # noqa: E402  the one home of the handoff and re-read flag paths
 import start_check  # noqa: E402  the one home of the remedy text the flag emits (hooks/start_check.py)
 import shared_names  # noqa: E402  the one home of the repo name and the lane switch line
+import limits  # noqa: E402  the one reader of the hook cap (hooks/limits.json)
 import override  # noqa: E402  the one reader of a model name in an owner turn (model_mentions, latest_owner_text)
 import test_guard_inject as inject_cases  # noqa: E402  the one home of the step store and the gh stub of the brief fill
 import test_ruled_store as ruled_fixture  # noqa: E402  the git fixture helpers, the one home (lint/test_ruled_store.py)
@@ -1299,14 +1300,14 @@ FILL_PARTS = (inject_cases.STEP_TITLE, inject_cases.STEP_WHY, inject_cases.STEP_
 CHANGED_FILE = "skills/project-ops/scripts/brief_from_step.py"
 
 
-def fill_session(prompt, running=SONNET, named=ABSENT, record_branch=True, owner_session=False):
+def fill_session(prompt, running=SONNET, named=ABSENT, record_branch=True, owner_session=False, rulings=None):
     """A case whose cwd is a repo that holds the step store on its record branch, and a session on model `running` whose
     SessionStart has run. A started session's caller holds the start call with `prompt`. Returns (case, transcript)."""
     case = new_case()
     repo = ruled_fixture.init_repo(os.path.join(case, "cwd"))
     ruled_fixture.git(repo, "remote", "add", "origin", "https://github.com/example/repo.git")
     if record_branch:
-        inject_cases.step_store(types.SimpleNamespace(repo=repo, folder=case))
+        inject_cases.step_store(types.SimpleNamespace(repo=repo, folder=case), rulings)
     if owner_session:
         transcript = owner_session_transcript(case)
         run_hook(case, payload_text(case, model=running, transcript=transcript), {"reading": NORMAL})
@@ -1375,6 +1376,23 @@ class FirstPromptFill(unittest.TestCase):
                 later = fill_prompt_run(case, transcript, FILL_TYPED)
                 assert_silent(self, later, "the second prompt of " + where)
 
+    def test_a_lifted_block_fills_the_first_delivered_prompt_only(self):
+        # A blocked session keeps its state file, so the file alone does not say that no prompt was delivered yet.
+        for where, lift in (("a timed override after a block", None), ("a one-act override on the first prompt", "once")):
+            with self.subTest(where):
+                case, transcript = fill_session(FILL_TYPED, OPUS)
+                if lift:
+                    write_owner_override(case, lift)
+                else:
+                    assert_blocked(self, fill_prompt_run(case, transcript, FILL_TYPED), "scope: " + where)
+                    write_owner_override(case, "timed")
+                text = self.filled(fill_prompt_run(case, transcript, FILL_TYPED), where + ", the first delivered prompt")
+                self.assertIn(inject_cases.QUOTE_SLUG, text, "%s: the first delivered prompt was not filled" % where)
+                if lift:
+                    write_owner_override(case, "timed")
+                later = fill_prompt_run(case, transcript, FILL_TYPED)
+                assert_silent(self, later, where + ", the second delivered prompt")
+
     def test_a_blocked_first_prompt_and_an_owner_session_get_no_fill(self):
         self.scope_fill()
         case, transcript = fill_session(FILL_TYPED, OPUS)
@@ -1404,6 +1422,31 @@ class FirstPromptFill(unittest.TestCase):
         whole = typed + "\n\n" + text
         case, transcript = fill_session(whole)
         assert_silent(self, fill_prompt_run(case, transcript, whole), "a prompt that was filled already")
+
+    def test_a_fill_over_the_hook_cap_is_cut_and_names_where_the_rest_is(self):
+        cap = limits.field_cap("additionalContext")
+        self.assertTrue(cap, "scope: hooks/limits.json names no cap for additionalContext")
+        rulings = {"r-%02d" % n: ruled_fixture.entry("r-%02d" % n, step=inject_cases.STEP_SLUG,
+                                                     quote="Owner: rule %02d %s" % (n, "keep the rows. " * 40))
+                   for n in range(30)}
+        self.assertGreater(sum(len(r["quote"]) for r in rulings.values()), cap, "scope: the rulings fit under the cap")
+        prompt = ROLE_PROMPT + "\n" + FILL_TYPED
+        case, transcript = fill_session(prompt, rulings=rulings)
+        text = self.filled(fill_prompt_run(case, transcript, prompt), "a step whose rulings pass the cap")
+        self.assertLessEqual(len(text), cap, "the added text is over the hook cap")
+        self.assertIn("lease take coordinator", text, "the cut lost the role line")
+        self.assertIn("~/.claude/bin/brief %s --role lane" % inject_cases.STEP_SLUG, text,
+                      "the cut text does not say which command prints the rest")
+
+    def test_a_started_lane_is_never_told_to_push_nothing(self):
+        case, transcript = fill_session(FILL_TYPED)
+        plain = self.filled(fill_prompt_run(case, transcript, FILL_TYPED), "scope: a started session that is no lane")
+        self.assertRegex(plain, inject_cases.NO_PUSH, "scope: a session with no Push line gets no push note")
+        prompt = shared_names.lane_brief_line(inject_cases.STEP_SLUG, "feed") + "\n" + FILL_TYPED
+        case, transcript = fill_session(prompt)
+        text = self.filled(fill_prompt_run(case, transcript, prompt), "a started lane")
+        self.assertIn(inject_cases.QUOTE_NOTE, text, "scope: the lane's prompt was not filled")
+        self.assertNotRegex(text, inject_cases.NO_PUSH, "a started lane was told to push nothing")
 
     def test_a_failed_read_never_blocks_and_says_unknown_or_nothing(self):
         self.scope_fill()
