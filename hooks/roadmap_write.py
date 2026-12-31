@@ -33,8 +33,8 @@ import mail  # noqa: E402  commit_tree: a commit from a temp index, no working t
 import ruled_store  # noqa: E402  the one home of a ruling entry's shape
 import store_write  # noqa: E402  write_store, the fetch, build and push loop, and the lease check
 
-STEPS = "roadmap/data/steps/"
-RULINGS = "roadmap/rulings/"
+STEPS = ruled_store.STEP_DIR
+RULINGS = ruled_store.STORE_DIR
 BUILD = "roadmap/build.py"  # the record branch's own build script, which holds its note cap
 SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 FIELDS = ("status", "lane", "wait", "phase", "note", "blockedBy")
