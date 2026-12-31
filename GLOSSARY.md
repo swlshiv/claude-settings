@@ -84,6 +84,7 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | test-author | An agent that remolds the case that covers the behaviour, or writes a new one only when none does, and shows it red on the old code, before a builder changes product code. | `agents/test-author.md` | — |
 | reviewer | An agent that judges the work of a builder against its brief and the governing decisions. A reviewer never edits. | `agents/reviewer.md` | — |
 | session | A top-level Claude Code conversation. | `rule:roles-pick-mode-from-request` | `bridge session` |
+| session state | The record a session saves to git at turn start and at turn end: its id, repo, title, code, state, why, since and at. It sits in the session's own ref, `refs/heads/state/<session id>`, in the mailbox repo. The page reads every such ref. | `docs/decisions/session-state-ref.md` | `state file` |
 | agent | Anything the Agent tool or a workflow starts. Claude Code's own names `SubagentStop`, `SubagentStart` and `subagent_type` stay as the platform spells them. | `rule:roles-one-role-per-agent` | `subagent`, `sub-agent`, `worker (this sense)`, `helper (this sense)` |
 | Explore | Claude Code's built-in read-only search agent. It runs its row, or the `Explore that audits or judges meaning` row with an audit marker. | `docs/decisions/agent-model-cap.md` | — |
 | Plan | Claude Code's built-in read-only planning agent. It runs its row. | `docs/decisions/agent-model-cap.md` | — |
