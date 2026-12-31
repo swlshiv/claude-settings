@@ -804,7 +804,7 @@ div.msgtext { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; ju
 .dsh-head .btn { min-height: 40px; }
 .dsh-head .btn { border-color: color-mix(in srgb, var(--on-hdr) 50%, transparent); }
 .dsh-head .btn:focus-visible { outline-color: var(--on-hdr); }
-.dsh-head .btn.quiet { color: var(--on-hdr); }
+.dsh-head .btn:is(.quiet, .alt) { color: var(--on-hdr); }
 .dsh-body { position: relative; min-height: 0; overflow: auto; display: grid; justify-items: center; align-content: start; margin: 10px clamp(8px, 2vw, 20px) calc(10px + env(safe-area-inset-bottom, 0px)); }
 .dsh-body .dfitwrap { width: min(100%, 780px); }
 .dsh-body .dfitwrap.off { display: none; }
@@ -1748,7 +1748,7 @@ button.afile[aria-busy="true"] { cursor: progress; }
   <div class="kfield"><label for="keyInput" id="keyLabel">Device key</label>
     <div class="krow"><input id="keyInput" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="keyIntro keyWhy"><button class="btn fixw" type="submit" id="keySave"><span id="keySaveLbl">Save key</span><span class="sz" aria-hidden="true">Checking…</span></button></div>
     <p id="keyWhy" role="status"></p></div>
-  <button class="btn quiet kclose" type="button" id="keyClose">Close</button>
+  <button class="btn alt kclose" type="button" id="keyClose">Close</button>
 </form></section>
 <p class="sr" id="keySays" role="status"></p>
 
@@ -1771,7 +1771,7 @@ button.afile[aria-busy="true"] { cursor: progress; }
 <div class="bar" id="bar">
   <button class="fab" type="button" id="askFab" aria-expanded="false" aria-controls="askSheet"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3h11A1.5 1.5 0 0 1 17 4.5v8a1.5 1.5 0 0 1-1.5 1.5H8l-4 3v-3h0.5A1.5 1.5 0 0 1 3 12.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span>Ask <span class="fab-t" id="askFabAbout"></span></span><span class="fab-w" id="askFabWait" hidden></span></button>
   <div class="asksheet" id="askSheet" role="dialog" aria-label="Ask" hidden>
-    <div class="sh-h"><h2>Ask</h2><p class="sh-undo" id="askSentUndo" hidden><span class="g done" id="askSentMark" aria-hidden="true"></span><span class="w" id="askSentWords" role="status"></span><button class="btn alt" type="button" id="askSentUndoBtn"></button></p><button class="btn quiet" type="button" id="askClose">Close</button></div>
+    <div class="sh-h"><h2>Ask</h2><p class="sh-undo" id="askSentUndo" hidden><span class="g done" id="askSentMark" aria-hidden="true"></span><span class="w" id="askSentWords" role="status"></span><button class="btn alt" type="button" id="askSentUndoBtn"></button></p><button class="btn alt" type="button" id="askClose">Close</button></div>
     <form class="askform" id="askForm"><div class="askflow">
       <div class="askfields" id="askFields">
       <fieldset class="askabout" id="askAbout" hidden><legend>About</legend>
@@ -1804,7 +1804,7 @@ button.afile[aria-busy="true"] { cursor: progress; }
     <button class="btn quiet" type="button" id="dPrev" aria-label="Previous design"><span class="lg">Prev</span><span class="sm" aria-hidden="true">&#8249;</span></button><button class="btn quiet" type="button" id="dNext" aria-label="Next design"><span class="lg">Next</span><span class="sm" aria-hidden="true">&#8250;</span></button>
     <button class="btn quiet" type="button" id="dBack"></button>
     <button class="btn quiet" type="button" id="dFull" aria-label="Open full size"><span class="lg">Open full size</span><span class="sm" aria-hidden="true">&#10530;</span></button>
-    <button class="btn" type="button" id="dClose" aria-label="Close"><span class="lg">Close</span><span class="sm" aria-hidden="true">&#10005;</span></button>
+    <button class="btn alt" type="button" id="dClose" aria-label="Close"><span class="lg">Close</span><span class="sm" aria-hidden="true">&#10005;</span></button>
   </div></div>
   <div class="dsh-body" id="dStage"><p class="dcap" id="dCap"></p><div class="wipeline" id="dLine" hidden><span class="wtag wa" id="dTagA"></span><span class="wtag wb" id="dTagB"></span><div class="dsep" id="dSep" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Wipe line" aria-valuemin="0" aria-valuemax="100"><b aria-hidden="true">&#8596;</b></div></div></div>
   <div class="dsh-foot" id="dFoot" hidden><p id="dHint"></p><button class="btn alt" type="button" id="dWipe"></button><button class="btn alt" type="button" id="dWhole"></button></div>
@@ -5130,7 +5130,7 @@ function sentBlock(p, i) {
     h("p", { class: "sent-line" }, h("b", {}, one ? one[0] + " " : said), one ? one[1] + " " : null, h("span", { id: "sentStatus" + sfx }, p.status),
       blk ? h("span", {}, " " + blk + " blocking " + (blk === 1 ? "item" : "items") + " can move again once read.") : null),
     one ? null : h("ul", { class: "sent-list" }, named.map((w) => { const rc = rcOf(w.it); if (w.it.park) return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, ACT_NAME[w.act] || "Parked"), h("span", { class: "pkref" }, w.it.park.ref)); return h("li", { title: "Goes to " + w.it.owner }, h("span", { class: "no" }, "No. " + w.it.n), rc.read || rc.filed ? h("span", { class: "dstate on" }, rc.filed ? "Filed" : "Read") : null); })));
-  const row = h("div", { class: "row" }, back.length && undoLeft(p) > 0 ? h("button", { class: "btn alt undo", type: "button", id: "undoBtn" + sfx, onclick: () => undoSend(p) }, (closed ? "Undo (" : back.some((w) => !w.withdrawn) ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn quiet", type: "button", id: "sentClose" + sfx, onclick: () => closeSent(p) }, "Close"));
+  const row = h("div", { class: "row" }, back.length && undoLeft(p) > 0 ? h("button", { class: "btn alt undo", type: "button", id: "undoBtn" + sfx, onclick: () => undoSend(p) }, (closed ? "Undo (" : back.some((w) => !w.withdrawn) ? "Undo send (" : "Undo withdraw (") + undoLeft(p) + ")") : null, h("button", { class: "btn alt", type: "button", id: "sentClose" + sfx, onclick: () => closeSent(p) }, "Close"));
   const key = p.at + "|" + sent;
   // The stamp is not rebuilt while the key holds, so it does not settle again each second.
   if (p.el && p.el.firstElementChild.dataset.k === key) { p.el.firstElementChild.lastElementChild.replaceWith(what); p.el.lastElementChild.replaceWith(row); return p.el; }
