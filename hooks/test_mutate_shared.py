@@ -1424,7 +1424,8 @@ class SideThreadStopTests(unittest.TestCase):
 
         self.addCleanup(end_both)
         try:
-            code = run.wait(timeout=TIMEOUT_RUN_LIMIT)  # a cap for a stuck run; its child sleeps far past it
+            # A cap for a stuck run, wide enough for two Python starts on a loaded runner; its child sleeps far past it.
+            code = run.wait(timeout=TIMEOUT_RUN_LIMIT * 6)
         except subprocess.TimeoutExpired:
             code = None
         self.assertEqual(code, 128 + signal.SIGTERM, "the stop signal did not end the run (None: it hung)")
