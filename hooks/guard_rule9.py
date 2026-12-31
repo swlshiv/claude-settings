@@ -6,6 +6,11 @@ the Haiku floor and the owner's model hold,
 and the checks of a start's effort, repo tag, settings and title, and the reader that finds agent() calls in a Workflow script.
 Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
 here; guard.py's header lists the earlier ones.
+
+Rule index:
+
+  agent-no-mcp-tools   deny. The permission prompt of an agent's MCP call. hooks/rm_prompt_answer.py, the
+                       PermissionRequest entry, judges it; `record_mcp_refusal` here logs it. An override lifts it.
 """
 # INSTALL_ID = "uninstalled"
 
@@ -39,6 +44,11 @@ AGENT_NO_MCP_REASON = (
     "file's path in the brief of the next agent it sends. "
     "(decision agent-no-remote-tools, an agent's permission prompt is refused)"
 )
+
+
+def record_mcp_refusal(tool: str) -> None:
+    """Log the PermissionRequest refusal. The literal id here is what puts the rule on the list an override is read against."""
+    guard_core.record(tool, "deny", "agent-no-mcp-tools", tool)
 
 
 # Rule agent-browser-file-open: the one home of the built-in browser's names, in full because settings.json's guard matcher
