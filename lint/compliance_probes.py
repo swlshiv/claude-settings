@@ -39,8 +39,11 @@ then one verdict line. Exit 0: in shape, not rolled out, or n/a. Exit 1: a gap. 
 cannot run, so the group is unknown.
 
 `<group> <child root> --report-only` prints the same lines, then turns a gap or an unknown into one
-`::warning::` line of a CI run and exits 0. A usage error still exits 2. The claude-md-cites action
-runs `slugs` and `hookpaths` this way.
+`::warning::` line of a CI run and exits 0. A usage error still exits 2.
+
+`slugs|hookpaths <child root> --merge-gate` is the child CI run of the claude-md-cites action. It exits 1 on a
+long record or note name the change brings in (slugs) and on a relative hook path (hookpaths). Every other gap
+and every unknown is a warning, exit 0.
 
 layout: lint/layout.json through lint/layout.py, plus the child's extras file. It names each
   folder that is neither a layout kind nor an extra, and each core kind the child lacks. A child
@@ -128,7 +131,8 @@ slugs: each tracked record or note file in the child's own record and notes fold
   HEAD and did not hold in the commit that brought the first one-file note (first parent of origin/main, else of
   HEAD) is one item line. A moved or deleted line is none. No old notes file, or no note file ever, has none. A
   shallow clone, or a git read of that history that fails, is unknown. With no record file, no note file and no
-  item the group is n/a. A run that judges one change takes `--report-only`, so an old name fails no pull request.
+  item the group is n/a. A run that judges one change takes `--merge-gate` or `--report-only`, so an old name fails no
+  pull request.
 restates: a unit of the child's rule Markdown that copies the text of a claude-settings record (decision
   child-cites-not-copies). It reads the units of supersede's files, plus every docs/rules file, each
   rule_audit.RULE_FILES entry and the layout's rules folder, and the records of the decisions folder of this
@@ -9106,8 +9110,8 @@ def main_parent(argv):
     return code
 
 
-def report_only(group, root):
-    """Run `group` and never fail the caller: a gap or an unknown is one GitHub warning that says which, and exit 0."""
+def run_warned(group, root):
+    """(exit code, printed lines) of `group` on `root`, printed. A crash or CannotRun is unknown, exit code 2."""
     out = io.StringIO()
     try:
         with contextlib.redirect_stdout(out):
@@ -9120,10 +9124,56 @@ def report_only(group, root):
         code = 2
     text = out.getvalue()
     sys.stdout.write(text)
+    return code, text
+
+
+def command(level, title, text):
+    """Print one GitHub workflow command. It is one line: GitHub reads these three escapes back."""
+    data = text.rstrip("\n").replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print("::%s title=%s::%s" % (level, title, data))
+
+
+def report_only(group, root):
+    """Run `group` and never fail the caller: a gap or an unknown is one GitHub warning that says which, and exit 0."""
+    code, text = run_warned(group, root)
     if code:
-        # A workflow command is one line: GitHub reads these three escapes back.
-        data = text.rstrip("\n").replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-        print("::warning title=%s (report only)::%s" % (group, data))
+        command("warning", "%s (report only)" % group, text)
+    return 0
+
+
+def gate_slugs(root, code, text):
+    """The refusal text for a long name the change brings in, or "". An old long name that the change touches warns.
+    A git or layout read that fails gives "": the group's own lines already say unknown."""
+    try:
+        import check_record_slugs
+        new, touched = check_record_slugs.long_names(root)
+    except Exception:
+        return ""
+    if touched:
+        command("warning", "slugs", "shorten each old long name this change touches and re-point its cites: "
+                + ", ".join(touched))
+    if not new:
+        return ""
+    return "%s: a record name is %d characters or fewer; rename it and re-point its cites" % (", ".join(new), check_record_slugs.MAX)
+
+
+def gate_hookpaths(root, code, text):
+    """The refusal text for a gap (exit 1) of hookpaths, or "". An unknown (exit 2) is no gap."""
+    return text if code == 1 else ""
+
+
+MERGE_GATES = {"slugs": gate_slugs, "hookpaths": gate_hookpaths}
+
+
+def merge_gate(group, root):
+    """The child CI run of `group`: exit 1 only for what MERGE_GATES refuses. Every other gap or unknown is one warning."""
+    code, text = run_warned(group, root)
+    refused = MERGE_GATES[group](root, code, text)
+    if refused:
+        command("error", group, refused)
+        return 1
+    if code:
+        command("warning", "%s (report only)" % group, text)
     return 0
 
 
@@ -9955,18 +10005,16 @@ def main(argv):
         return main_strict(argv[1:])
     if argv and argv[0] == "parent":
         return main_parent(argv[1:])
-    warn_only = len(argv) == 3 and argv[2] == "--report-only"
-    if warn_only:
-        argv = argv[:2]
+    mode = argv.pop() if len(argv) == 3 and argv[2] in ("--report-only", "--merge-gate") else None
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
-    if len(argv) != 2 or argv[0] not in GROUPS or argv[1].startswith("-") or not os.path.isdir(argv[1]):
-        print("usage: compliance_probes.py {%s} <child root> [--report-only]\n"
+    if len(argv) != 2 or argv[0] not in (MERGE_GATES if mode == "--merge-gate" else GROUPS) or argv[1].startswith("-") or not os.path.isdir(argv[1]):
+        print("usage: compliance_probes.py {%s} <child root> [--report-only | --merge-gate]\n"
               "       compliance_probes.py strict <child root>\n"
               "       compliance_probes.py parent <claude-settings root>" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
-    if warn_only:
-        return report_only(argv[0], root)
+    if mode:
+        return (merge_gate if mode == "--merge-gate" else report_only)(argv[0], root)
     try:
         return GROUPS[argv[0]](root)
     except CannotRun as err:

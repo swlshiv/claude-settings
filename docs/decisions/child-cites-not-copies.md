@@ -12,7 +12,7 @@ Incident: on 2026-11-01, from 19:19 to 21:34 CST, the owner rewrote the merge gr
 
 ## The check
 
-Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs seven steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3), `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job), then `slugs` and `hookpaths` (steps 5 and 6, report-only), then `lint/added_files.py` (step 7, on `pull_request` runs; see "An added file with no test"). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
+Probe group `restates` in `lint/compliance_probes.py`: `python3 lint/compliance_probes.py restates <child root>`. Child CI runs it through the shared action `actions/claude-md-cites`, pinned like the other shared actions. The action runs seven steps, in order: `restates` (step 1), `aligned` (step 2, on `pull_request` runs), `facts` (step 3), `supersede` (step 4, on the caller's checkout; a probe exit 1 fails the job), then `slugs` and `hookpaths` (steps 5 and 6, see "The slug and hook path steps"), then `lint/added_files.py` (step 7, on `pull_request` runs; see "An added file with no test"). Step 4 is the probe of decision `compliance-defined`, where a claude-settings rule wins over a child repo's text.
 
 - It reads every rule file the child keeps: `CLAUDE.md` files, `.claude/**/*.md`, `docs/rules/**/*.md`, each shared rule file (`rule_audit.RULE_FILES`), the ci-hygiene skill files (`CI_SKILL_FILES`) and the layout's rules folder, in the same paragraph and list-item units as probe group `supersede`. It never reads a fenced code block. A rule file it cannot read, or a layout it cannot read, makes the group unknown (exit 2), never clear.
 - It reads the record text from the decisions folder of the claude-settings checkout it runs from, found through `lint/layout.py`. It keeps no copy (`building-allow-list-is-the-constant`).
@@ -58,13 +58,19 @@ Step 7, `python3 lint/added_files.py <root>`, is a check on the files a pull req
 - Cost: with no added file, it reads git and starts no picker. When a file is added, it makes a temporary clone that shares the checkout's objects, asks the `test-pick` row's report about the added files alone, which also replays the child's stored red runs, and removes the clone. It starts no timer and no long-lived process.
 - Measured time for one added file, on a loaded machine of 4 cores: 2 to 3 s on ios-adblock, 2 to 6 s on mailaudit, 2 to 10 s on home and 20 to 46 s on degen. Each time, `pick_check.py` also replays the child's stored red runs and planted defects.
 
-### Report-only steps
+### The slug and hook path steps
 
-Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's checkout with `--report-only`. They check no copied text. They share this action so that a child gets them with no new pin.
+Steps 5 and 6 run `compliance_probes.py slugs` and `hookpaths` on the caller's checkout with `--merge-gate`. They check no copied text. They share this action so that a child gets them with no new pin.
 
-- A gap or an unknown is one `::warning::` on the run that holds the probe's lines, and the step exits 0. So a gap or an unknown never fails a child's run. A hang does: the step runs under bin/hang-shell, which stops a process after 600 s of no output and no CPU and exits 124. The step has no continue-on-error, so the job goes red. An unknown says `unknown`, so it never reads as clear or as a gap. Decision `ci-unknown-is-red` covers lints, and these two steps are no gate.
+Owner, card 1493, 01:29 CST Dec 31 (ruling `own-long-names-and-hook-paths-refuse`, options a and b): an added long name and a relative hook path refuse a merge. On old names: "id prefer old ones are also corrected as they're touched upon and/or especially during. aocmpliance check run id imagine they'd get shrinked on the spot as part of full compliance?"
+
+- Step 5 fails on a record or note name over 32 characters that the change brings in: an added file, or a rename to another name. A move that keeps the name brings none. An old long name never fails it. A change that edits or moves an old long name gets a warning to shorten it.
+- Step 6 fails on a hook command of `.claude/settings.json` that runs a tracked script by a relative path.
+- Every other gap is one `::warning::` on the run that holds the probe's lines, late old-notes lines included. An unknown is a warning too, and says `unknown`, so it never reads as clear or as a gap. Decision `ci-unknown-is-red` covers lints, and these warnings are no gate.
+- A compliance check run shortens each old long name and re-points its cites (skill `compliance-check`).
+- A hang fails either step: it runs under bin/hang-shell, which stops a process after 600 s of no output and no CPU and exits 124.
 - They run last, so a failed earlier step skips them.
-- Cost: at least two python starts each per child CI run (unmeasured): the `shell:` wrapper's `python3 -I -c` and the `run:` line's `python3`. Each step's bin/hang-shell writes one temp log, removed unless a hang keeps it, and starts no timer or long-lived process.
+- Cost: at least two python starts each per child CI run (unmeasured): the `shell:` wrapper's `python3 -I -c` and the `run:` line's `python3`. Step 5 adds one `git diff`. Each step's bin/hang-shell writes one temp log, removed unless a hang keeps it, and starts no timer or long-lived process.
 
 ## Not mechanized
 

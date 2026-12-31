@@ -5,7 +5,12 @@ description: Use when the user asks how well a repo follows the global rules, or
 
 Audit the current repo (the child) against the global rules (the parent). Read and report. You write one file in the
 child, the scorecard of step 4. Commit it in a worktree of its own, on a new branch, and open a draft pull request. The
-strict command names the one other commit, for a private repo. Never fetch or run a `--fix` there, and edit nothing else.
+strict command names the one other commit, for a private repo. A long name is the other edit (below). Never fetch or
+run a `--fix` there, and edit nothing else.
+
+Long names (card 1493, 01:29 CST Dec 31): shorten each long name the `slugs` group lists, during the run. Give the file
+a slug of 32 characters or fewer (`git mv`), and re-point every cite of the old slug. `git grep -n <old slug>` must then
+print nothing. Commit it with the scorecard. A cite in another repo, or one you cannot edit, goes in the report.
 
 Most of claude-settings reaches a child with no act there. `arrives.md`, beside this file, says what does, and what a
 repo must hold for the rest. This check looks for the rest.
