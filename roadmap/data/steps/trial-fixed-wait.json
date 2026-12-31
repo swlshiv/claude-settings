@@ -1,0 +1,14 @@
+{
+ "id": "trial-fixed-wait",
+ "title": "Verdict on the compliance warning on fixed waits",
+ "status": "todo",
+ "repo": "swlshiv/claude-settings",
+ "phase": "now",
+ "owner": "triage",
+ "blockedBy": [],
+ "why": "A warning-only check has run its trial and nobody asked for a verdict.",
+ "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
+ "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
+ "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+ "updatedAt": "2026-12-31T00:47:00-06:00"
+}
