@@ -1,6 +1,6 @@
 # Concept: mods
 
-Built from commit dc0987feabe9a11907b61a4ec466c9e9a289a137
+Built from commit 87a1de142f4aa0970795e796917a0fd10d4cd718
 
 Mods covers the mods and plugins that change Claude's interface or behaviour. A record or ruling belongs here when its subject is a mod in `mods/` or a plugin: its limits, install route, model-call route, commands, and the deferred and declined list. A hook script is not on this page, even when a mod wraps it. Each ruling or record that governs a mod or plugin is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,7 +27,7 @@ Mods covers the mods and plugins that change Claude's interface or behaviour. A 
 <!-- concept-rulings:begin -->
 Built from store commit a3c2ce7cc1728689b9fabacfe70cd37e472d694d
 
-Built from records commit dc0987feabe9a11907b61a4ec466c9e9a289a137
+Built from records commit 87a1de142f4aa0970795e796917a0fd10d4cd718
 
 - owner, 2026-12-22T23:13:00-06:00: `"Delete it"` — store own-delete-decision-watch, step mods-earn-their-cost
 - owner, 2026-11-11T13:36:00-06:00: `"r41 yes on all; tell me how my mods and skills work ... are they even good to keep around anymore, are they under the right folders/locations; no transcript; i also frankly dont see some mods that i do see on local claude like the weather context thing"` — store r41, step decision-watch-finds-transcript
