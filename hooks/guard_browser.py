@@ -10,6 +10,7 @@ A script that spawns a Chrome or Chromium binary itself (`spawn`, `execFile`, Py
 `--headless`: a copied launcher without it opens a headed Chrome for Testing window.
 """
 import collections
+import itertools
 import os
 import re
 
@@ -421,15 +422,19 @@ _SELF_QUEUED = ("shoot", "check_designs.mjs")
 _CODE_FLAGS = ("-c", "-e", "--eval", "-p", "--print")
 _VALUE_FLAGS = ("-r", "--require", "--import", "--loader", "-W", "-X")
 _WRAPPERS = ("verdict", "caffeinate")
+# The most bytes of one script the reader takes: a bundled tool of many MB cost 48 s a call. A file over it starts nothing.
+_READ_CAP = 1_000_000
+_PW_SHOTS = ("screenshot", "pdf")   # Playwright CLI commands that run a browser to their end, on any engine
+_SYNTAX_FLAG = re.compile(r"-[a-zA-Z]*n[a-zA-Z]*")   # a shell's `-n`, alone or bundled: it reads the script and runs nothing
 _FUNCTION = re.compile(r"^\s*(?:function\s+)?[\w-]+\s*\(\s*\)\s*")
 _JS_IMPORT = re.compile(r"""(?:\bfrom|\bimport|\bimport\s*\(|\brequire\s*\()\s*(['"])((?:\.{1,2})?/[^'"\n]*)\1""")
 _PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]|import[ \t]+([\w.]+(?:[ \t]*,[ \t]*[\w.]+)*))", re.M)
 
 
 def _read(path: str):
-    """The text of a regular file, else None: a file that cannot be read says nothing."""
+    """The text of a regular file of `_READ_CAP` bytes at most, else None: a file that is not read says nothing."""
     try:
-        if not os.path.isfile(path):
+        if not os.path.isfile(path) or os.path.getsize(path) > _READ_CAP:
             return None
         with open(path, encoding="utf-8", errors="replace") as handle:
             return handle.read()
@@ -444,10 +449,11 @@ def _launches(text: str, lang: str) -> bool:
     masked, plain = _mask(text, lang)
     if _LAUNCH.search(masked) or any(masked[f.start():f.start() + 7] == "require" for f in _REQUIRE_LAUNCH.finditer(plain)):
         return True
+    seen = set()   # one set for the file, so `_LOOKUPS` bounds its rescans however many spawns it holds
     for found in (_JS_SPAWN if lang == "js" else _PY_SPAWN).finditer(masked):
         inside = _call_inside(masked, found.end())
         low, high = _top_parts(masked, inside.start, inside.stop)[0]
-        if _names_chrome(masked, plain, low, high, lang) and not _OPENS_NO_BROWSER.search(plain[inside]):
+        if _names_chrome(masked, plain, low, high, lang, seen=seen) and not _OPENS_NO_BROWSER.search(plain[inside]):
             return True
     return False
 
@@ -473,7 +479,7 @@ def _imports(text: str, lang: str, folder: str):
                     break
 
 
-def _file_starts_browser(path: str, lang: str, cwd, hop: bool) -> bool:
+def _file_starts_browser(path: str, lang: str, cwd, exempt: bool, hop: bool) -> bool:
     """True when the script at `path` starts a browser, itself or (`hop`) through one literal import or source."""
     text = _read(path)
     if text is None:
@@ -481,7 +487,7 @@ def _file_starts_browser(path: str, lang: str, cwd, hop: bool) -> bool:
     if not lang:
         lang = _lang_of(path, text)
     if lang == "sh":
-        return bool(browser_run_hit(text, cwd, False, hop=hop, files=False))
+        return bool(browser_run_hit(text, cwd, exempt, hop=hop, files=False))
     if lang not in ("js", "py"):
         return False
     if _launches(text, lang):
@@ -489,9 +495,9 @@ def _file_starts_browser(path: str, lang: str, cwd, hop: bool) -> bool:
     if not hop:
         return False
     for at, target in _imports(text, lang, os.path.dirname(path)):
-        if _file_starts_browser(target, lang, cwd, False):
+        if _file_starts_browser(target, lang, cwd, exempt, False):
             masked, plain = _mask(text, lang)
-            if masked[at:at + 4] == plain[at:at + 4]:   # the import is live code, not text in a string or a comment
+            if masked[at:at + 4] == text[at:at + 4]:   # the import is live code, not text in a string or a comment
                 return True
     return False
 
@@ -502,6 +508,26 @@ def _run_index(tokens):
     while index is not None and basename(tokens[index]) in _WRAPPERS and index + 1 < len(tokens):
         index += 1
     return None if index is None else _program(tokens, index)
+
+
+def _playwright_shot(tokens) -> str:
+    """The Playwright CLI screenshot or pdf command of a segment, else ''."""
+    index = resolve_command(tokens) if tokens else None
+    if index is None:
+        return ""
+    word = basename(tokens[index])
+    if not (word in _RUNNERS or word.startswith("node") or _PYTHON.match(word) or _pw_name(word)):
+        return ""
+    rest = tokens[index:]
+    return next(("playwright " + after for token, after in zip(rest, rest[1:]) if _pw_name(token) and after in _PW_SHOTS), "")
+
+
+def _syntax_only(program: str, rest) -> bool:
+    """True when the interpreter only checks the script's syntax: `node --check`, `bash -n`."""
+    options = list(itertools.takewhile(lambda t: t.startswith("-"), rest))
+    if program in _SHELLS:
+        return any(_SYNTAX_FLAG.fullmatch(t) for t in options)
+    return program in ("node", "nodejs") and ("--check" in options or "-c" in options)
 
 
 def browser_run_hit(command: str, cwd=None, exempt: bool = True, depth: int = 0, hop: bool = True, files: bool = True) -> str:
@@ -530,6 +556,9 @@ def browser_run_hit(command: str, cwd=None, exempt: bool = True, depth: int = 0,
         index = _run_index(tokens)
         if index is None:
             continue
+        shot = _playwright_shot(segment_tokens(segment) or [])
+        if shot:
+            return shot
         word = basename(tokens[index])
         program = word[:-4] if word.lower().endswith(".exe") else word
         rest = tokens[index + 1:]
@@ -541,6 +570,8 @@ def browser_run_hit(command: str, cwd=None, exempt: bool = True, depth: int = 0,
         if _BINARY.match(program.lower()):
             if any(t.startswith("--headless") for t in rest) and not any(t in ("--version", "--help") for t in rest):
                 return "headless " + program
+            continue
+        if _syntax_only(program, rest):
             continue
         if program in _SHELLS or program == "eval":
             inner = inline_script(tokens)
@@ -571,7 +602,7 @@ def browser_run_hit(command: str, cwd=None, exempt: bool = True, depth: int = 0,
         if not cwd or not (hop if sourced else files):
             continue
         path = os.path.join(cwd, os.path.expanduser(rest[at]))
-        if _file_starts_browser(path, lang, cwd, hop and not sourced):
+        if _file_starts_browser(path, lang, cwd, exempt, hop and not sourced):
             return "%s %s, which starts a browser" % (program, rest[at])
     return ""
 
