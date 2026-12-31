@@ -14,9 +14,9 @@ call is never recorded. What it does, by call:
 A file is listed anew after the session takes a lease, and after a merge run in this clone drops files (lease.drop_mark_path).
 
 Cost: the module's state is one file per session, state/edit-lease/<session>.json, with a lock file beside it. A repeat edit
-reads it and the clone's drop mark, and starts no git. A first edit of a file starts at most 18 git processes, one of them a
-push. In a checkout whose origin cannot be read, each edit starts one git to ask again. No timer and no process left
-running. A read or push that fails allows the call, says "unknown" once, and no edit tries the network again
+reads it and the clone's drop mark, and starts no git. Whether a checkout is claude-settings is read from git's config file,
+with no git, so an edit in another repo starts none. A first edit of a file starts at most 17 git processes, one of them a
+push. No timer and no process left running. A read or push that fails allows the call, says "unknown" once, and no edit tries the network again
 before the next commit; a hung read ends by the hook read's silence window (hooks/lease.py `_read_git`).
 """
 # INSTALL_ID = "uninstalled"
@@ -32,8 +32,8 @@ import file_lock
 import guard_core
 import guard_inject  # its no-process readers of a checkout (lint/search_claims.py _repo_of and _git_dir)
 import shared_names
-from git_reads import _git, checkout_repo, github_repo
-from guard_checkout import session_home_agent_tree, session_home_place, write_targets
+from git_reads import _git, checkout_repo, origin_slug
+from guard_checkout import _clone_origin, _git_common_dir, session_home_agent_tree, session_home_place, write_targets
 from guard_merge import LANE_MERGE_REPO
 from guard_rule9 import SPAWN_TOOLS
 
@@ -62,8 +62,8 @@ def _state_path(session):
 
 def _load(path):
     """The session's state: the step lease it records on ("" for none), the files seen, the holders told, the lines owed
-    to the parent, the repos judged, and whether the network is off until the next commit."""
-    state = {"lease": "", "seen": [], "told": [], "owed": [], "repos": {}, "down": False, "said": False}
+    to the parent, and whether the network is off until the next commit."""
+    state = {"lease": "", "seen": [], "told": [], "owed": [], "down": False, "said": False}
     try:
         with open(path, encoding="utf-8") as handle:
             saved = json.load(handle)
@@ -110,17 +110,11 @@ def _branch(git):
     return head[len(prefix):] if head.startswith(prefix) else ""
 
 
-def _records_here(path, root):
-    """True when `root` is a claude-settings checkout, the one repo whose edits are recorded. Judged once per root per
-    session. An origin read that failed is no verdict: it is not kept."""
-    known = _load(path)["repos"].get(root)
-    if known is None:
-        failed = []
-        known = (github_repo(root, failed=failed) or "").casefold() == LANE_MERGE_REPO.casefold()
-        if failed:
-            return False
-        _update(path, lambda state: state["repos"].update({root: known}))
-    return known
+def _records_here(root):
+    """True when `root` is a claude-settings checkout, the one repo whose edits are recorded. The origin is read from git's
+    config file at each ask, with no git, and no answer is kept: a read that failed is asked again at the next edit."""
+    slug = origin_slug(_clone_origin(_git_common_dir(root))) or ""
+    return slug.casefold() == LANE_MERGE_REPO.casefold()
 
 
 # ------------------------------------------------------------------ record and tell
@@ -185,7 +179,7 @@ def _touch(payload, path, holder, root, git, rels, check_ignored):
     seen = set(state["seen"])
     mark = _drop_mark(root)
     new = [rel for rel in rels if _key(name, root, branch, rel, mark) not in seen]
-    if not new or not _records_here(path, root):
+    if not new or not _records_here(root):
         return
     if check_ignored:
         kept = []
@@ -281,7 +275,7 @@ def _shell(payload, path, holder, command, cwd):
     if not found:
         return
     root, git = found
-    if os.path.exists(os.path.join(git, "MERGE_HEAD")) or not _records_here(path, root):
+    if os.path.exists(os.path.join(git, "MERGE_HEAD")) or not _records_here(root):
         return   # a merge commit would list what the other side brought
     done = _git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD")   # no merge-base: never a parent's files
     if done is None or done.returncode != 0:
