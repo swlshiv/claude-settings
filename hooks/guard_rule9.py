@@ -1,8 +1,9 @@
 """The guard's rule 9 family: the agent model floor, the lane-start field rules, and the agent-call script reader.
 
 guard.py is the only entry point, and it calls these checks in its fixed order. The family holds the spawn and
-session tool names, the Haiku floor, the owner's model hold, and the checks of a
-start's effort, repo tag, settings and title, and the reader that finds agent() calls in a Workflow script.
+session tool names,
+the Haiku floor and the owner's model hold,
+and the checks of a start's effort, repo tag, settings and title, and the reader that finds agent() calls in a Workflow script.
 Other files reach these names through `guard`. This module's own `Rule index:` section lists each rule added
 here; guard.py's header lists the earlier ones.
 """
