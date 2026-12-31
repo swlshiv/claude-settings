@@ -1,12 +1,16 @@
 # The iOS standard of claude-settings (skills/ios-apps). The same targets run in every iOS repo.
 # CI runs tokens-check, kit-test and app-build on each pull request. native-check runs them all,
 # plus the slow UI tests, once per batch on the Mac or a GitHub Mac. phone, then testflight if phone fails.
+# A pass of native-check posts the commit status `native-check` through native-check-post, also on PATH from
+# ~/.claude/bin. In GitHub Actions, make posts nothing: iphone.yml posts in its own step.
 # ios-ship and sim-test are claude-settings commands, on PATH from ~/.claude/bin.
 # compile-queue is a claude-settings command too: swift test and build-for-testing wait their turn in the one Mac-wide compile queue.
 # On a machine that has no compile-queue (a Linux CI runner) QUEUE is empty and each command runs as it is.
 APP := __APP__
 NATIVE := native
 QUEUE := $(shell command -v compile-queue >/dev/null 2>&1 && echo compile-queue run --)
+# The head before any check runs. The poster refuses a HEAD that moved during the run.
+NATIVE_HEAD := $(shell git rev-parse HEAD 2>/dev/null)
 
 .PHONY: tokens tokens-check kit-test project app-build ui-test native-check phone testflight
 
@@ -32,7 +36,11 @@ app-build: project
 ui-test: project
 	cd $(NATIVE) && sim-test -project $(APP).xcodeproj -scheme $(APP) -derivedDataPath build CODE_SIGNING_ALLOWED=NO
 
+# A refused post does not fail the checks: a new app may have uncommitted files or an unpushed commit. The poster
+# prints why, and a gate that reads the status stays shut.
 native-check: tokens-check kit-test app-build ui-test
+	@if [ "$$GITHUB_ACTIONS" != true ]; then native-check-post --sha $(NATIVE_HEAD) || \
+		echo "native-check: the checks passed, but no status was posted."; fi
 
 # Install a Release build on the phone from this Mac.
 phone:

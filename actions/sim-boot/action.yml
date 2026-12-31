@@ -2,8 +2,8 @@ name: Boot phone simulators
 description: >
   Creates and boots an iPhone Duo, an iPhone 18 Pro or both on a GitHub macOS runner, each on the newest available iOS
   runtime that lists it, and writes SIM_UDID_DUO and SIM_UDID_PRO to the job's environment. Later steps find sim-test,
-  screen-check, duo-fold and compile-queue on PATH and in ~/.claude/bin, and sim-test uses the booted device with no
-  lease. It refuses outside GitHub Actions: on the owner's Mac a simulator goes through sim-test. Cost per run: three
+  screen-check, duo-fold, compile-queue and native-check-post on PATH and in ~/.claude/bin, and sim-test uses the booted
+  device with no lease. It refuses outside GitHub Actions: on the owner's Mac a simulator goes through sim-test. Cost per run: three
   simctl reads, then a create, a boot and a bootstatus per device.
 inputs:
   devices:

@@ -1,6 +1,7 @@
 # The slow checks of the iOS standard (claude-settings skills/ios-apps) on a GitHub Mac: `make
 # native-check`, UI tests on an iPhone Duo included. It starts only by hand or when the label
-# `iphone-ci` is added. It is no required check and posts no `native-check` status.
+# `iphone-ci` is added. It is no required check. A pass posts the commit status `native-check` on
+# the head, as a pass on the Mac does (claude-settings decision iphone-runs-in-two-places).
 name: iphone
 on:
   pull_request:
@@ -24,10 +25,13 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'iphone-ci'
     # xcode-27: the preview image with the iOS 27 SDK and the iPhone Duo device type, which macos-26 lacks.
     runs-on: xcode-27
-    permissions: {contents: read}
+    permissions: {contents: read, statuses: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with: {persist-credentials: false}
+        # A labeled pull request checks out a merge commit unless told the head.
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Download hang-shell
         if: false
         uses: swlshiv/claude-settings/actions/push-skip@stable
@@ -38,6 +42,11 @@ jobs:
         with: {devices: duo}
       - name: Every check, UI tests included
         run: make native-check
+      - name: Post the native-check status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: native-check-post --sha "$HEAD_SHA"
       - name: Upload the test results
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
