@@ -70,7 +70,9 @@ mockup, at 15:14: "this is exactly what i was looking for, perfect. good job". H
 - Every open card with a reply from a session shows "That answers it", a card with no pick and a task card included
   (owner, 19:26 CST Dec 27, 2026, page item 1435, option a). It needs no done report, even with `waits` or a routed lane.
   The change view of a kept pick is the exception: it hides the press until he keeps the pick. This is the session's
-  reading of his 20:21 CST Dec 30, 2026 words above, not his own words, and it narrows the page item 1435 ruling.
+  reading of his 20:21 CST Dec 30, 2026 words above, not his own words, and it narrows the page item 1435 ruling. The
+  mockup he approved on Dec 13 draws only "Keep my pick" and "Send" there (docs/design/kept-pick-followup.html, commit
+  8567ca7182).
 - The press saves the close and sends no comment, so the writer files it at its next wake (owner, page item 1429, option a, "Yes, no turn", 15:55 CST Dec 27, 2026). The hosted page sends mail on this press, and no doorbell announces it (decision `session-messages`, "The doorbell: mail wait"). The writer files the close at its next turn from `mail read`.
 - The writer keeps `answers/<id>` until the item closes. No remedy deletes it when a newer reply lands.
 - A follow-up's later message makes an earlier reply no answer to it, so the item waits again.

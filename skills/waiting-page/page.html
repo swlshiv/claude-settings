@@ -3234,7 +3234,7 @@ async function closeKept(it) {
 }
 // `cls`: outlined on a card with its own Send, so the press does not read as the way to finish the answer.
 const closeBtn = (it, titled, cls) => h("button", { class: cls || "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": titled || "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it");
-// Every open card that carries a session's reply takes the press.
+// Every open card that carries a session's reply takes the press, except the change view of a kept pick, which shows it again once he keeps the pick.
 const closeRow = (it, titled, cls) => (replyOf(it) && !isRuling(it) ? h("div", { class: "keptend" }, closeBtn(it, titled, cls)) : null);
 // The kept card that is back: what is open, a Reply that asks again, and the press that closes the question.
 function keptBackEls(it, rec) {
