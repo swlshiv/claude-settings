@@ -780,6 +780,11 @@ GREEN = [
     ("SESSION assignment", "SESSION=" + "hunter2"),
     ("name ending in PASS with no underscore", "BYPASS=" + "hunter2"),
     ("name that holds _PASS before its end", "TCG_PASSES=" + "hunter2"),
+    # Ordinary code whose name ends in _pass is not a credential: a boolean, a count or a comparison.
+    ("_pass flag set to True", "first_pass = True"),
+    ("_pass keyword argument set to False", "echo_pass=False)"),
+    ("_pass count with a colon", "num_pass: 12"),
+    ("_pass name in a comparison", "if all_pass == expected:"),
 ]
 
 # A 7-character value is under the shared 8-character floor on purpose, so each carrier passes.
