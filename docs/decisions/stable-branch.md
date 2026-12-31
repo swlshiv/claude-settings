@@ -14,7 +14,7 @@ Today differs from the design on one count. It is a gap being fixed, not the rul
 
 - Any green run on main moves stable: a push run or a schedule run. The move job reads both (`.github/workflows/stable.yml`, job `move`).
 
-A merge queue run follows the scope flags of its own diff, and the nightly run skips no job on a queue run's pass (owner, 2026-12-14 01:18 CST).
+A merge queue run follows the scope flags of its own diff. The nightly run does not skip any job because a queue run passed (owner, 2026-12-14 01:18 CST).
 
 Sessions and installers run from a branch named `stable` on origin. Restart plan entry R42 part 2 (the stable branch design) sets this. The owner approved that design 2026-11-12 09:48 CST, relayed by the coordinator at 09:50 CST.
 
@@ -25,7 +25,7 @@ How the move works now:
 - Trigger: `workflow_run` on the checks workflow's completion, for a run on main that ends in success. Two events count: `push` and `schedule` (the daily). A manual (`workflow_dispatch`) run moves nothing, since a manual run may not be the daily's head. Home of the move: `actions/stable-mover/run.sh`.
 - Move: fast-forward `stable` to that run's head sha. A move that is not a fast-forward is refused. The job never force-pushes.
 - A red, cancelled or unknown run leaves `stable` where it is.
-- A green push run covers the Linux fast jobs only (decision `push-skip-on-proven-tree`, which lets a push skip checks a passing PR run covered). So `stable` can sit on a commit whose Windows and mutation jobs have not run. The next daily covers them. The owner accepted this until the second half of ruling 70a lands (section "Owner ruling 70a").
+- A green push run covers the Linux fast jobs only (decision `push-skip-on-proven-tree`, which lets a push skip the checks that a passing PR run covered). So `stable` can sit on a commit whose Windows and mutation jobs have not run. The next daily covers them. The owner accepted this until the second half of ruling 70a lands (section "Owner ruling 70a").
 - Installers and the merge tool read `stable`. Their fallback is decision `stable-fallback-warn`: they fall back to main when stable is missing.
 
 Alternative not taken: a last job in the checks workflow, on push to main, in place of a separate workflow file. Refuter, 2026-11-11 22:58 CST, simpler route. The design names the `workflow_run` trigger.
@@ -39,9 +39,9 @@ The owner's purpose, 13:12 CST Nov 25: "Stable, is so that way every session doe
 Route B, widened 13:58 CST Nov 25 by the Sim Manager. This is the Sim Manager's decision, not an owner quote.
 
 - The merge tool keeps running from `stable`. The recovery switch `CLAUDE_SETTINGS_REF=main` stays. It makes installers read main, not `stable`.
-- The PR check runs stable's readers on each pull request's tree. It covers every main file the installed copy reads: `.github/stamp.json`, `.github/workflows`, and the parsed config. Job `checks` runs it in two steps: a fixture suite for the check, and the check itself, `lint/check_stable_readers.py`. It fails when a stable reader refuses the tree, or reads it differently from the PR's own reader. It proves the text of no records page. Claude-settings tracks none (ruling 111c, the generated pages leave main, Dec 4, 2026). It also runs the stable copy's `lint/hook_catalog.py --records-only --check` on the tree (`catalog_finding`).
+- The PR check runs stable's readers on each pull request's tree. It covers every main file the installed copy reads: `.github/stamp.json`, `.github/workflows`, and the parsed config. Job `checks` runs it in two steps: a fixture suite for the check, and the check itself, `lint/check_stable_readers.py`. It fails when a stable reader refuses the tree, or reads it differently from the PR's own reader. It does not prove the text of any records page. Claude-settings tracks none (ruling 111c, the generated pages leave main, Dec 4, 2026). It also runs the stable copy's `lint/hook_catalog.py --records-only --check` on the tree (`catalog_finding`).
 - A PR that changes no data file gets each difference waived, with one printed line per key. The data files are `.github/stamp.json`, `.github/workflows` and, in a repo that tracks it, `docs/records.md`, compared with the base ref. If the PR changes any of them, no difference is waived. A refusal is never waived.
-- A PR head config value the stable tool cannot read is refused: `head_config_refusal` in `merge/merge.py`, under decision `config-lands-after-its-reader`. It runs in the lane lint, the ready path and confirm, before any claim or push. It does not run under `--fast-checks`.
+- A PR head config value that the stable tool cannot read is refused: `head_config_refusal` in `merge/merge.py`, under decision `config-lands-after-its-reader`. It runs in the lane lint, the ready path and confirm, before any claim or push. It does not run under `--fast-checks`.
 - One reader for the guard and the tool. This replaces the split at `hooks/guard_merge.py` lines 195-215.
 - Cost accepted: format changes wait for stable. Lag shortens through CI cuts and runner capacity.
 

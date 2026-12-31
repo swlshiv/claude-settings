@@ -2,12 +2,12 @@
 
 ## The ruling
 
-A session record whose folder is gone stands in no tree, for a removal that the dirty, locked and unmerged keeps also guard (owner, 20:53 CST Nov 24 2026). The orphan reap and the trash sweep also read it as absent, each after its own dirty and process checks (see the 21:19 CST ruling below). The case it covers is a live session whose worktree was deleted under it. A folder moved or renamed inside a parent that stays reads gone too. Whether a live session always keeps a process in its tree is unmeasured.
+A session record whose folder is gone stands in no tree. This applies to a removal that the keeps for dirty, locked and unmerged trees also guard (owner, 20:53 CST Nov 24 2026). The orphan reap and the trash sweep also read it as absent, each after its own dirty and process checks (see the 21:19 CST ruling below). The case it covers is a live session whose worktree was deleted under it. A folder that is moved or renamed while its parent stays also reads gone. Whether a live session always keeps a process in its tree is unmeasured.
 
 Owner rulings, 2026-11-24:
 
 - 20:53 CST, on "a session record whose folder is gone counts as not in this worktree": "i'm a fan of this but think an opus agent needs to plan it and u need to aggregate all the work sim manager gives to you on this worktree concept".
-- 21:19 CST, on the orphan-process reap and the trash sweep: "the notion had been that if a sessino loses its worktree bc its told to commit everything beforehand nothing's rly lost, it just needs to know it needs to make a new worktree and reach main. and with that implemented it should basically be B or C right". Read as: the two acts read a gone record as absent only after their own dirty and process checks. The ruling tied that to the commit-first notice being built ("with that implemented"). The notice is not built: the resume notice in `hooks/session_start.sh` says only to make a new worktree, not to commit first. The owner's 2026-11-25 answers and the consultant's reading below answer that gap.
+- 21:19 CST, on the orphan-process reap and the trash sweep: "the notion had been that if a sessino loses its worktree bc its told to commit everything beforehand nothing's rly lost, it just needs to know it needs to make a new worktree and reach main. and with that implemented it should basically be B or C right". Read as: the two acts read a gone record as absent only after their own dirty and process checks. The ruling tied that to the commit-first notice being built ("with that implemented"). The notice is not built. The resume notice in `hooks/session_start.sh` says only to make a new worktree. It does not say to commit first. The owner's 2026-11-25 answers and the consultant's reading below answer that gap.
 
 Owner answers, 2026-11-25:
 
@@ -21,7 +21,7 @@ Consultant's reading, 2026-11-25 (not his words; the owner may reverse it):
 Consultant's picks from round 1 review, not owner rulings:
 
 - Missing parent. A folder reads gone only when its leaf is absent and its parent exists and is a folder (the folder test, `_folder_is_gone` in `hooks/git_reads.py`). A missing parent reads unknown: a moved or renamed parent, or an unmounted disk. Every other error reads unknown too, and so does an unreadable target.
-- Process check. A live process with its cwd in the tree refuses the guard's `git worktree remove` whatever the record read says, an unreadable record included (the process read `_process_stands_in` in `hooks/guard_core.py`, which reads the sweep's `processes_in`). The sweep keeps such a tree too, except a finished agent's marked processes, which the marker rule stops first (see "A finished agent's tree" in `when-a-worktree-may-be-removed`).
+- Process check. A live process with its cwd in the tree makes the guard refuse `git worktree remove`. This is so whatever the record read says, also for an unreadable record (the process read `_process_stands_in` in `hooks/guard_core.py`, which reads the sweep's `processes_in`). The sweep keeps such a tree too. The exception is a finished agent's marked processes, which the marker rule stops first (see "A finished agent's tree" in `when-a-worktree-may-be-removed`).
 
 Consultant's picks of 03:08 and 07:20 CST Nov 25 2026, not owner rulings, undoable:
 
@@ -37,8 +37,8 @@ The answer is off by default: `worktree_live_session(target, absent_is_out=False
 
 - `decide_worktree` in `janitor/sweep.py`. Its callers: the sweep's per-tree judge in `sweep_repo` (every sweep run, the session-end agent rule included), `decide_agent_end_worktree` (agent-end reap), and `remove_held_tree` in `merge/merge.py` (the merge tool's removal of the tree that holds the merged branch).
 - `worktree_remove_subject` in `hooks/guard_core.py`, which decides `git worktree remove`. It keeps dirty and locked trees before its live read. A process in the tree refuses whatever the record read says.
-- `decide_listener` in `janitor/sweep.py`, the orphaned TCP listener reap, which stops the listener. It keeps the checkout on any uncommitted line (untracked files included), on a process inside other than the listener and its own descendants, and on an unknown read. Only then does the record read as absent.
-- `trash_verdict` in `janitor/sweep.py`, read before `reap_trash` deletes a folder. It keeps the folder on tracked uncommitted work or a nested repo, on a process inside, and on an unknown read. Only then does the record read as absent.
+- `decide_listener` in `janitor/sweep.py`, the orphaned TCP listener reap, which stops the listener. It keeps the checkout on any uncommitted line (untracked files included), on a process inside other than the listener and its own descendants, and on an unknown read. Only after these checks pass does the record read as absent.
+- `trash_verdict` in `janitor/sweep.py`, read before `reap_trash` deletes a folder. It keeps the folder on tracked uncommitted work or a nested repo, on a process inside, and on an unknown read. Only after these checks pass does the record read as absent.
 
 These callers stay on the default. A session record whose folder is gone still keeps the target there:
 
@@ -55,7 +55,7 @@ These callers stay on the default. A session record whose folder is gone still k
 
 ## Known effect
 
-From the code, not measured: a record whose leaf was moved or renamed while its parent stays reads gone. An opted-in verdict then acts on a clean target with no process inside it: a tree removal, a listener stop, or a trash delete. The branch cut's default read answers None for that record, so the branch stays, with the reason `checked-out: session read again`.
+From the code, not measured: when a record's leaf was moved or renamed while its parent stays, the record reads gone. An opted-in verdict then acts on a clean target with no process inside it: a tree removal, a listener stop, or a trash delete. The branch cut's default read answers None for that record, so the branch stays, with the reason `checked-out: session read again`.
 
 ## What still guards a target with a stale record
 

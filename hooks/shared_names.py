@@ -102,6 +102,9 @@ AGENT_READ_NAMES = (
     "outlook_email_search", "outlook_calendar_search", "chat_message_search", "sharepoint_search",
     "sharepoint_folder_search", "find_meeting_availability", "outlook_find_available_time", "docs", "whoami",
     "inspect", "find", "screenshot")
+# A short name with the shape of a read that returns a usable credential, refused on any server.
+AGENT_REFUSED_READS = (
+    "get_connection_string", "get_realtime_secret", "get_secret_scanning_alert", "list_secret_scanning_alerts")
 # The acts an agent may make, by server. A tool that raises a card or waits on the person is never listed.
 _BROWSER_ACTS = (
     "browser_batch", "computer", "find", "form_input", "get_page_text", "javascript_tool", "navigate",
@@ -114,7 +117,7 @@ _VISUALIZE_ACTS = ("show_widget", "read_me")
 AGENT_ACTS = {
     "Claude_Browser": _BROWSER_ACTS,
     "remote-devices__Claude_Browser": _BROWSER_ACTS,
-    "Claude_Code_iOS_Simulator": ("control", "build"),
+    "Claude_Code_iOS_Simulator": ("control",),
     "terminal": ("run_in_terminal", "open_terminal_tab", "read_terminal", "list_terminal_tabs"),
     "computer-use": (
         "app_ax_find", "app_batch", "app_bring_to_current_space", "app_click", "app_drag", "app_focus", "app_key",
@@ -155,8 +158,8 @@ AGENT_ONLY_MATCHED_TOOLS = tuple("mcp__" + name for name in (
     "scheduled-tasks__delete_scheduled_task", "scheduled-tasks__run_scheduled_task",
     "claude-artifacts__delete_artifact", "claude-artifacts__delete_asset",
     "github__add_reply_to_pull_request_comment", "github__resolve_review_thread", "Cloudflare__execute",
-    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "ccd_settings__set_setting", "ccd_sidebar__delete_group",
-    "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
+    "f2eb6b00-115a-49e6-91f2-5615732d2b3d__execute", "57f4a2ec-9bbf-45cf-a0da-f5b6e6ef52d2__execute",
+    "ccd_settings__set_setting", "ccd_sidebar__delete_group", "ccd_sidebar__delete_section", "ccd_host__clean_up_worktrees", "ccd_host__discard_kept_worktree",
     "ccd_host__sync_with_base_branch", "terminal__stop_terminal_tab"))
 
 # A simulator's UDID. hooks/sim_boot_record.py finds it in a command, and rule one-driver asks for it whole.
@@ -421,6 +424,12 @@ LANE_MODEL = "sonnet"
 # The first non-blank line of a brief, after its Grant line, starts `Lane brief: <step>. Topic: <topic>.`
 LANE_BRIEF_MARKER = "Lane brief:"
 LANE_SOURCE_HOST = "https://github.com/"
+# How the first line of each standing role's own brief template opens (skills/project-ops/templates/brief-<role>.md:
+# coordinator, triage, consultant, arbiter), and the first line of a start that is no lane, which needs the Push line
+# (rule lane-start-no-brief-line).
+STANDING_ROLE_BRIEF_LINES = ("Coordinator brief:", "Triage brief:", "Consultant brief:", "Arbiter brief:")
+NOT_A_LANE_MARKER = "Not a lane:"
+NOT_A_LANE_PUSH_LINE = "Push to: none"
 # The brief line as the guard reads it: a markdown lead (a heading, bold, a quote) may open it, and the marker has no case.
 # The one home of both patterns; guard_merge keeps them under its older names.
 MARKDOWN_LEAD = r"[#*_>\s]*"
@@ -438,15 +447,24 @@ BRIEF_FIELDS = ("Task", "Files", "Rulings", "Failure classes", "Done-check", "Re
 
 def lane_brief_first_line(tool_input: dict[str, Any], field: str = "prompt") -> str:
     """The first non-blank line of the call's `field` text (`prompt` for a start, `message` for a send), stripped, after
-    any Grant line, when it opens the Lane brief marker (LANE_BRIEF_MARKER_LINE); else "". Only that one line is read: a
+    any Grant lines, when it opens the Lane brief marker (LANE_BRIEF_MARKER_LINE); else "". Only that one line is read: a
     marker on a later line, past a preamble line or inside a code fence reads as no brief line. Never raises."""
-    text = tool_input.get(field) if isinstance(tool_input, dict) else None
+    line = line_after_grants(tool_input.get(field) if isinstance(tool_input, dict) else None)
+    return line if LANE_BRIEF_MARKER_LINE.match(line) else ""
+
+
+# A span that quotes another's text on one line: the owner's words in quotes, or inline code.
+QUOTED_SPAN = re.compile(r'"[^"]*"|\u201c[^\u201d]*\u201d|`[^`]*`')
+
+
+def line_after_grants(text: object) -> str:
+    """The first non-blank line of `text`, stripped, after any Grant lines; "" when there is none or `text` is no text."""
     if not isinstance(text, str):
         return ""
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if lines and lines[0].startswith(LANE_GRANT_MARKER):
-        lines = lines[1:]
-    return lines[0] if lines and LANE_BRIEF_MARKER_LINE.match(lines[0]) else ""
+    for line in (line.strip() for line in text.splitlines()):
+        if line and not line.startswith(LANE_GRANT_MARKER):
+            return line
+    return ""
 
 
 def lane_brief_step(tool_input: dict[str, Any]) -> str:
@@ -472,6 +490,11 @@ def is_lane_create_session(tool: str, tool_input: dict[str, Any]) -> bool:
     prompt = tool_input.get("prompt") if isinstance(tool_input, dict) else None
     if tool != CREATE_SESSION_TOOL or not isinstance(prompt, str):
         return False
+    return holds_lane_brief_line(prompt)
+
+
+def holds_lane_brief_line(prompt: str) -> bool:
+    """True when any line of `prompt` opens the Lane brief marker (LANE_BRIEF_MARKER_LINE), whatever started the session."""
     return any(LANE_BRIEF_MARKER_LINE.match(line.strip()) for line in prompt.splitlines())
 
 
@@ -528,7 +551,7 @@ def lane_switch_line(slug: str) -> str:
     return ("Before any other act, call the EnterWorktree tool with `name` set to `%s` and no `path` (when it answers that the session is already "
             "in a worktree, go on). Then run `git switch -c lane/%s` (`git switch lane/%s` when that branch already exists), "
             "then run `git branch --show-current` so its output is in the session: this lane's checkout must sit on that branch, which proves the lane "
-            "to the merge guard." % (slug, slug, slug))
+            "to the merge guard. This switch wins over the branch this session was assigned." % (slug, slug, slug))
 
 
 def lane_lease_line(lease_name: str, topic: str) -> str:

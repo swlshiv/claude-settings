@@ -12,8 +12,8 @@ Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in 
 - An agent's simulator input with no `device` or `udid`, or with one that is no UDID (a device name, `booted`), is refused: it names the UDID. The session's own call passes.
 - A hold ends on an event, never on time (decision `time-limits-end-hangs-only`: a number the repo picks for itself is not a fixed limit). A hold records the session, the `agent_id`, the wall-clock time it was taken and the payload's `transcript_path`. A holder's further input writes nothing.
 - A hold ends at its agent's SubagentStop. A stop that the guard refuses keeps the hold.
-- The main loop's Stop drops that session's main-loop holds, a blocked Stop's next run too. Its agents' holds stay. It runs inside `hooks/stall_watch.py --stop`, and a fault there changes no output.
-- At a conflict only, a hold is dead, and the caller takes the target, when one of these is sure. Anything that cannot be read keeps the hold.
+- The main loop's Stop drops that session's main-loop holds, and so does the next run of a blocked Stop. Its agents' holds stay. It runs inside `hooks/stall_watch.py --stop`, and a fault there changes no output.
+- A hold can be dead only at a conflict. It is dead, and the caller takes the target, when one of these is sure. Anything that cannot be read keeps the hold.
   - An agent's hold: the last record of its transcript is the harness's interrupt note (`override.INTERRUPT_NOTE`), as after `TaskStop` or Esc, or a terminal API error: `isApiErrorMessage` true and `error` `rate_limit` or `authentication_failed` (`TERMINAL_API_ERRORS`). Both the Agent and the Workflow transcript places are read.
   - A holder of another session: no session record has its id, or each record with it reads confirmed not live. A sessions folder that cannot be listed, or a record file that cannot be read or parsed, keeps the hold.
   - Any holder: every live record of its session started after the hold was taken, so the hold belongs to an earlier process (app restart or resume).

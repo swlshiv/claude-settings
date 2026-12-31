@@ -101,7 +101,7 @@ def _printed_line():
     pointer = getattr(importlib.import_module("local_time"), "NOW_CENTRAL_POINTER", None)
     if not isinstance(pointer, str):
         raise AssertionError("local_time has no NOW_CENTRAL_POINTER string, so the printed line is not pinned")
-    return TIME_LINE.rstrip("\n") + pointer + "\n"
+    return TIME_LINE.rstrip("\n") + pointer + importlib.import_module("local_time").WRITING_POINTER + "\n"
 
 
 def case_module_exists():

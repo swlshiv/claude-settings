@@ -26,7 +26,7 @@ The tree is the top level of the payload's `cwd`, else of `--tree`. With neither
 ## The commands
 
 - `start` runs the foreground steps, starts the background steps in one detached runner, and always exits 0. It names each failed step. It reads stdin to its end, so a caller outside a Claude hook passes `</dev/null`.
-- `run --wait` runs every step to its end, waits for a runner that already works, and exits non-zero when a step fails.
+- `run --wait` runs every step to its end, waits for a runner that is already at work, and exits non-zero when a step fails.
 - `create` answers a `WorktreeCreate` hook. With `--base head`, it cuts the branch from HEAD of the payload's checkout; without it, from origin's default branch. It makes `<main>/.claude/worktrees/<name>` on branch `worktree-<name>` with `--no-track`. Under the add lock, it first claims a finished agent's tree that the agent-end reap would remove, and moves that tree to the new path (decision `worktree-reuse`). With no claim, it adds a tree. It reuses a tree or a branch that is there. It copies each file that `.worktreeinclude` lists and git ignores, because a `WorktreeCreate` hook turns off Claude Code's own copy. It skips a listed file at or under a step's `clone` folder. Then it does what `start` does. Stdout holds the path and nothing else. A failed step never fails the creation. The claim and `git worktree add` run under the add lock. It appends one line to the clone's `session-setup/create.log` (decision `worktree-reuse`).
 - `report [--tree PATH]` prints the clone's create log per kind: the calls, and the total and mean files for `fresh` and `reused`. With no log it says so. It exits 0.
 
@@ -39,7 +39,7 @@ The tree is the top level of the payload's `cwd`, else of `--tree`. With neither
 - `clone`: a folder to copy from the main checkout in place of the run, copy-on-write only. It needs `input` equal in both trees, a matching `done` in main and no started marker there. The copy goes to a temporary folder in the tree's git dir, `session-setup/<slug>.clone`, then one rename. A rename across volumes falls back to the run. The command removes what is left there at the step's next run, and deletes no folder in the tree.
 - `background`: true puts the step in the detached runner.
 
-An unknown field, a wrong type or unreadable JSON runs no step and says so. A `clone` folder that is a link refuses the step (decision `guard-linked-node-modules`). A `clone` folder with no `done` file and no started marker is a person's own install: it counts as complete, with no line printed. `done` and `clone` must be paths that git ignores: a step that is owed, or that would count a person's own install, is refused, and writes nothing in the tree, when git does not ignore one or tracks it. A `done` equal to `input` makes the steps file invalid, and so do two steps of one kind that name one `clone` folder.
+An unknown field, a wrong type or unreadable JSON runs no step and says so. A `clone` folder that is a link refuses the step (decision `guard-linked-node-modules`). A `clone` folder with no `done` file and no started marker is a person's own install: it counts as complete, with no line printed. `done` and `clone` must be paths that git ignores. When git does not ignore one of them, or tracks it, a step that is owed, or that would count a person's own install, is refused. That step writes nothing in the tree. A `done` equal to `input` makes the steps file invalid, and so do two steps of one kind that name one `clone` folder.
 
 ## A killed run
 

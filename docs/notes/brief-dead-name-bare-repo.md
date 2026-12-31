@@ -1,0 +1,1 @@
+- brief-dead-name-bare-repo: brief-dead-name can still refuse a real step of another repo that the brief names only by its bare name, since `_mentions_another_repo` in hooks/guard_brief.py reads paths, GitHub URLs and `owner/name` words. Unmeasured. Seen: 2026-12-31 x1

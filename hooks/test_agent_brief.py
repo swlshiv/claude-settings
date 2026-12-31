@@ -204,11 +204,12 @@ READER_HABITS = {HABIT_EVERY: True, HABIT_WRITERS: False, HABIT_READERS: True, H
 PUSH_KEY = "Push only with"
 TRAILER_KEY = "End each commit message with"
 RECORD_KEY = "Name no record path"
-LINE_LIMIT = 22  # a brief stays under this many lines
+LINE_LIMIT = 23  # a brief stays under this many lines; one of them shows the writing rule
 FOLDER_KEY = "mkdir -p"  # the stable fragment of the scratchpad folder line; its own cases pin it
 PRINCIPLE_ID = "outcomes-decision-is-argument"  # the anchor whose sentences every brief reiterates
 PRINCIPLE_LEAD = "- Principle (rule:%s): " % PRINCIPLE_ID
 PRINCIPLE_GLOSS = "a decision is an argument, not law"  # the fallback text when the home cannot be read
+WRITING_KEY = "rule:output-write-in-ste"  # the writing rule line; its own case is writing_line_check
 TIME_KEY = "Local time: "  # the start of the time line local_time prints; the line-set and cut cases skip it, its own cases pin it
 INJECT_ERROR = (  # runs the hook with json.loads and json.dumps raising, to force an internal error
     "import json, runpy, sys\n"
@@ -547,6 +548,7 @@ def line_set_check(expected, staged=False, code_read=None, role=None, habit=None
         rules = [line for line in rules if TIME_KEY not in line]  # its own cases: the local time line
         rules = [line for line in rules if FOLDER_KEY not in line]  # its own cases: the scratchpad folder line
         rules = [line for line in rules if PRINCIPLE_ID not in line]  # its own cases: the principle line
+        rules = [line for line in rules if WRITING_KEY not in line]  # its own case: the writing rule line
         rules = [line for line in rules if CODE_READ_KEY not in line]  # its own check: code_read_problem
         noted = rendered_rules()  # the note rules have their own cases below, so a line that holds one is left out here
         rules = [line for line in rules if not any(rule in line for rule in noted)]
@@ -2029,6 +2031,40 @@ def principle_home_check(home_text, ending, stage=""):
 OTHER_ANCHOR = "- An earlier rule.<!-- rule:outcomes-judge-by-outcome -->\n"
 CHANGED_PRINCIPLE = "A changed sentence with {braces} in it."  # braces: home text must stay out of format()
 add("principles: every type gets the one principle line, as CLAUDE.md holds it", "custom", fn=principle_real_home_check)
+def writing_line_check():
+    """Every type gets the writing rule line, with the sentence this checkout's CLAUDE.md holds now (decision
+    restated-text-follows-home)."""
+    sys.path.append(LINT_DIR)
+    import rule_audit  # noqa: E402  the one reader of anchored sentences (lint/rule_audit.py)
+    with open(os.path.join(os.path.dirname(LINT_DIR), "CLAUDE.md"), encoding="utf-8") as fh:
+        prose = rule_audit.anchor_sentences(fh.read(), None)["output-write-in-ste"]
+    want = "- Writing rule (%s): %s" % (WRITING_KEY, prose.removeprefix("- "))
+    for agent_type in TYPES + ["Plan", MISSING]:
+        text, problem = context_for(payload(agent_type), {"CLAUDE_CONFIG_DIR": repo_tree()})
+        if problem:
+            return problem
+        if text.split("\n").count(want) != 1:
+            return "agent type %r: no one line is %r" % (agent_type, want[:120])
+    return None
+
+
+add("writing rule: every type gets the rule's live sentence", "custom", fn=writing_line_check)
+
+
+def writing_cost_check():
+    """The writing line reads CLAUDE.md once and starts no process (decision restated-text-follows-home)."""
+    code = ("import subprocess, sys; sys.path[:0] = [%r, %r]; import guard_pointer, rule_audit\n"
+            "seen, real = [], rule_audit.read\n"
+            "def read(path): seen.append(path); return real(path)\n"
+            "def no(*a, **k): raise AssertionError('a process started')\n"
+            "rule_audit.read, subprocess.Popen = read, no\n"
+            "guard_pointer.writing_line('test')\n"
+            "print(len(seen), seen[0].endswith('CLAUDE.md'))") % (os.path.dirname(os.path.abspath(__file__)), LINT_DIR)
+    done = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True)
+    return None if done.stdout.strip() == "1 True" else "want one CLAUDE.md read: %r %r" % (done.stdout, done.stderr[-300:])
+
+
+add("writing rule: its line costs one CLAUDE.md read and no process", "custom", fn=writing_cost_check)
 LONG_PRINCIPLE = CHANGED_PRINCIPLE + " word" * 60  # past anchor_sentences' default word limit
 add("principles: a changed home text changes the printed line, however long", "custom", fn=principle_home_check(
     principle_home(LONG_PRINCIPLE), LONG_PRINCIPLE))

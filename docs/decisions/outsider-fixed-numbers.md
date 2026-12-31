@@ -94,16 +94,16 @@ number set in code outside the home. The lint flags a fixed number. The glossary
   - `outside-measured`: the source holds a sample count written `n = N` and a date written YYYY-MM-DD.
 - The reader, `hooks/limits.py`, standard library only. `rows()` returns the validated rows. `limit(id)`
   returns the value. An unknown id raises `KeyError`. A row with no imposer, source or date raises
-  `LimitsError`, as does an owner row without `owner_picked`, and as does a duplicate id.
+  `LimitsError`. So does an owner row without `owner_picked`. So does a duplicate id.
   It also refuses a row with no `source_kind`, an unknown kind, or a source that lacks its kind's evidence
   (`hooks/limits.py` `KIND_EVIDENCE`). It still refuses a row whose source or imposer names a self-pick
   (`NAMES_SELF_PICK`), as the backstop for a wording the kind check cannot see.
 - The table: `docs/catalog.md` gets an "Outsider fixed numbers" section, rendered by `lint/hook_catalog.py`
   from the rows.
 - The lint: `lint/find_time_pinned.py` gets the category `fixed-number`. Under `--check --base REF` it reads
-  added lines of non-test `.py` files and `bin/` Python scripts. It flags a number bound to a name of any case that a time or size word
-  matches (plain, `self.x`, local, or a function default), including a literal default in an env read and both
-  arms of a conditional. It also flags a call with `timeout=<number>`, or with `timeout=<name>` where the module binds that name to a number and no inner scope shadows it, and a bare number given to `.wait(`,
+  added lines of non-test `.py` files and `bin/` Python scripts. It flags a number bound to a name that a time or size word
+  matches, in any letter case. The name may be plain, `self.x`, local, or a function default. This includes a literal default in an env read and both
+  arms of a conditional. It also flags a call with `timeout=<number>`. It flags a call with `timeout=<name>` where the module binds that name to a number and no inner scope shadows it. It flags a bare number given to `.wait(`,
   `.settimeout(` or `sleep(`. It passes a line that calls `limits.limit("<id>")` or holds the
   keep marker. A full-tree `--check` does not fail on it. YAML and JSON timeouts and shell constants are out
   of step one.
@@ -142,7 +142,7 @@ The eight calls, as the code has them:
 
 The three: `local_time`'s model ask and override ask (`hooks/call_judge.py`, `_ask_verdict`, 20 s) and its scope read (`opus_scope`, 8 s). They pass no `log_as`, so they write no judge-call line. The typed-prompt hook (`local_time` on UserPromptSubmit) takes 600 s: owner, page save, 20:12 CST Dec 7 2026, typed "i think i told windows alrdy to raise it to 600s for now" (row `local-time-hook-timeout`). Triage read his save as settling question Q122 (60 s or 600 s) at 600 s; the page item invites him to say so if he meant 60 s.
 
-A call's time left is `limits.judge_seconds_left` (`hooks/limits.py`): the row less one full hang stop, less the seconds since the hook's `started` reading, never below 0. One full hang stop is `git_reads.ready_start_needs`: the silence window (row `hook-read-silence-seconds`, 60 s), then `bin/verdict`'s tick (a quarter of the window) and its TERM grace (5 s), so 80 s today. The tick and the grace are values in the code that the owner never named. No margin is stored. Before any time has passed, a call may wait 520 s. `started` is read at the top of each hook's `main()`, so the time before `main()` runs (interpreter start and module imports) is in no row (note `pre-main-time-uncounted`). A row or a reserve that cannot be worked out leaves 0: no `bin/verdict`, one that will not load, or the hang stop turned off by a 0 in row `hook-read-silence-seconds`. `VERDICT_HANG_SECONDS=0` does not turn it off here while that row can be read. The call then ends as a timeout. The question and past-ruling calls refuse as Unvetted, and the repeat check prints its note.
+A call's time left is `limits.judge_seconds_left` (`hooks/limits.py`): the row less one full hang stop, less the seconds since the hook's `started` reading, never below 0. One full hang stop is `git_reads.ready_start_needs`: the silence window (row `hook-read-silence-seconds`, 60 s), then `bin/verdict`'s tick (a quarter of the window) and its TERM grace (5 s), so 80 s today. The tick and the grace are values in the code that the owner never named. No margin is stored. Before any time has passed, a call may wait 520 s. `started` is read at the top of each hook's `main()`, so the time before `main()` runs (interpreter start and module imports) is in no row (note `pre-main-time-uncounted`). If a row or a reserve cannot be worked out, the time left is 0. This happens when there is no `bin/verdict`, when it will not load, or when a 0 in row `hook-read-silence-seconds` turns off the hang stop. `VERDICT_HANG_SECONDS=0` does not turn it off here while that row can be read. The call then ends as a timeout. The question and past-ruling calls refuse as Unvetted, and the repeat check prints its note.
 
 Pick 92b (the Sim Manager's pick, not an owner ruling): a flat 600 s. No limit goes above the row, because the app's
 hook docs name no maximum above 600 s, so a higher value is unmeasured.
@@ -153,7 +153,7 @@ The room kept after a call is one hang stop. The work it holds, unmeasured:
 - After the past-ruling vetter's call: also the later Stop checks' git reads. A read with no limit of its own takes the silence window, so several slow reads can pass the room (note `judge-margin-epoch-reads`).
 - After the repeat check's call: also the Stop's git prefetch for one repo root, at most 50 s (`hooks/ruling_home.py`, `GIT_TIMEOUT` and `SLOW_BATCH_TIMEOUT_CAP`). A second root is not covered (note `repeat-margin-second-root`).
 
-A judge that the app cuts first lets its act go on (decision `guard-hooks-fail-closed`). When the room holds, the judge's own
+When the app cuts a judge before it answers, the judge's act goes on (decision `guard-hooks-fail-closed`). When the room holds, the judge's own
 answer prints before the app's cut: an Unvetted refusal from the past-ruling, question or page-item call, and the repeat
 check's note. The SendMessage wording call fails open.
 
@@ -185,7 +185,7 @@ Each of these waits for its own record or for the owner:
 
 - Pacing waits that never end a run. The scope test points at them, but step one does not sort them.
 - Whether a cited self-set size limit gets a row in `hooks/limits.json`, and how `lint/find_time_pinned.py` passes its line. Not decided here.
-- What "the changes to numbers" in the 11:15 CST words dates from. The citation test needs that date, and the owner has not named it.
+- The date of "the changes to numbers" in the 11:15 CST words. The citation test needs that date, and the owner has not named it.
 - Whether the count ban reaches an owner-picked count, such as the `review-rounds` row (3 rounds, 2026-12-02 12:59 CST).
   This record reads the ban as reaching only a count we set. The owner has not confirmed that reading.
 - Safety margins under an outsider number, such as the guard's ready budget under the 600 s Bash call limit (the compile queue's old 540 s default is gone, decision `machine-load-brake`). The guard's ready budget is one. It derives from the `command-hook-timeout` row less the `ready-hook-cleanup` row (ruling 59a, "approved", owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists). The judges keep no margin row: ruling `own-seven-margins-not-eligible` removed them (section Judge limits). Other margins still wait.

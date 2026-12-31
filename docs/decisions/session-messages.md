@@ -86,7 +86,7 @@ Do-not-wake mark. At a usage limit or a safe stop the git-mail mod wakes no sess
 
 Addresses. A cloud session has its `cloud/<id>` address, and its seen file and waiter lock are the ones `mail wait` uses. A local session's address is found by its id under every repo of this computer, so a session idle in a folder with no repo still hears, and it adds the shared repo address. In a repo, both add the role addresses the session holds and, while it holds `lease/triage`, the page address. The shared repo address takes a quiet baseline: what is open there at the first check wakes nobody. Open mail on the other addresses wakes at the first check. Code: `peek` in `hooks/mail.py`. Test: `hooks/test_mail_wait.py`, class `Peek`.
 
-Mod cost: no process of its own. A check is one python start and one `git ls-remote`; a moved tip adds one fetch and one grep, locally one `ls-tree`, in a repo one local `git for-each-ref` for the triage lease and one for each role or step with open mail (cost: see "Mail to a role"), and a wake adds what `mail wait`'s wake adds and one `mail mark`. The mod keeps one store key, `mailtip` `{tip, at}`: a session that already dealt with that tip starts nothing while another session read it under 20 s ago. So a quiet mailbox costs each idle session at most one check per beat. No file is written by a check on a quiet mailbox. A wake is at most about 60 s late. Measured on a Mac, 2026-12-26 (not pinned): a check of an unmoved mailbox took 0.19 s of CPU and 0.56 to 0.64 s of wall time, 3 runs. It saves one hand restart, and the model turn that does it, for each delivery, and the empty wake every 110 minutes. Tests: `hooks/test_mail_wait.py`, class `Peek`; `mods/git-mail/git-mail.test.mjs`.
+Mod cost: no process of its own. A check is one python start and one `git ls-remote`; a moved tip adds one fetch and two greps, locally one `ls-tree`, in a repo one local `git for-each-ref` for the triage lease and one for each role or step with open mail (cost: see "Mail to a role"), and a wake adds what `mail wait`'s wake adds and one `mail mark`. The mod keeps one store key, `mailtip` `{tip, at}`: a session that already dealt with that tip starts nothing while another session read it under 20 s ago. So a quiet mailbox costs each idle session at most one check per beat. No file is written by a check on a quiet mailbox. A wake is at most about 60 s late. Measured on a Mac, 2026-12-26 (not pinned): a check of an unmoved mailbox took 0.19 s of CPU and 0.56 to 0.64 s of wall time, 3 runs. It saves one hand restart, and the model turn that does it, for each delivery, and the empty wake every 110 minutes. Tests: `hooks/test_mail_wait.py`, class `Peek`; `mods/git-mail/git-mail.test.mjs`.
 Unmeasured: why the mod did not wake an idle cloud session after an hour, and how long one can still be woken; its check on Windows; whether the sent prompt also runs the turn-start mail line.
 
 Ruling: owner, 2026-11-12 14:17 CST, "I'm okay with A for Q1"; plan R57 (the mail doorbell is a background mail-wait) in plans/restart-plan.md on origin/restart-plan. Wake routes (a) `send_message` doorbell and the trusted-device route are rejected (owner, 14:14 CST); (b) and (c) are not built.
@@ -113,7 +113,7 @@ Cost, measured. Interval 30 s, chosen from a measured `ls-remote`: 316 to 404 ms
 
 Doorbell cost: processes 1; interval 30 s; reads per hour 120; files written 2 (lock, seen file)
 
-Cost, beyond that line. In `hooks/test_mail_wait.py`, each read is one short git process (`ls-remote`). In `hooks/test_mail_wait.py`, a moved sha adds one `fetch` and one `grep`, and writes only the existing cache. In the same test file, a wake adds one `git show` for the subject and one `git log` for the age lookup. A wake also rewrites the seen file, and a poll with no new message writes no file of the waiter's own that outlasts its git call. Each git start of send, read, take and wait runs under the hang stop (decision `hang-stop`), and a turn start does not. The hang stop makes 3 files by `tempfile.TemporaryFile` for each such start, checked by `hooks/test_mail.py`. With several new messages in one poll, it adds one `git show` for each message named, at most 5 in all, in place of that one. The `git show` is the read `mail read` uses, which the owner's fence allows. The waiter keeps no log and starts no second long-lived process. With the default limit, an idle session with no mail wakes once per 110 min, about 0.55 a hour (unmeasured: derived from the limit). Test: hooks/test_mail_wait.py, case "the decision states the measured doorbell cost". It reads the cost line and compares each number to a simulated hour.
+Cost, beyond that line. In `hooks/test_mail_wait.py`, each read is one short git process (`ls-remote`). In `hooks/test_mail_wait.py`, a moved sha adds one `fetch` and two `grep`s (the second finds the session's own untaken requests), and writes only the existing cache. In the same test file, a wake adds one `git show` for the subject and one `git log` for the age lookup. A wake also rewrites the seen file, and a poll with no new message writes no file of the waiter's own that outlasts its git call. Each git start of send, read, take and wait runs under the hang stop (decision `hang-stop`), and a turn start does not. The hang stop makes 3 files by `tempfile.TemporaryFile` for each such start, checked by `hooks/test_mail.py`. With several new messages in one poll, it adds one `git show` for each message named, at most 5 in all, in place of that one. The `git show` is the read `mail read` uses, which the owner's fence allows. The waiter keeps no log and starts no second long-lived process. With the default limit, an idle session with no mail wakes once per 110 min, about 0.55 a hour (unmeasured: derived from the limit). Test: hooks/test_mail_wait.py, case "the decision states the measured doorbell cost". It reads the cost line and compares each number to a simulated hour.
 
 Saves, for the sessions that run it: an idle session otherwise never reads mail until a person types. A message to any session now wakes it, with no device-specific route.
 
@@ -186,8 +186,28 @@ Unmeasured: whether the Mac build has the same values; whether a scheduled-task 
   `try` by one, so the peer guard's 30 s same-text check does not drop it. The mailbox does not pass
   through that check. `mail take` moves a message once. A second take is refused, so the receiver acts on
   an id once.
-- The reply is the ack. An `inform` needs no reply. No separate ack message, because each message
-  spends the peer guard and the desktop cap.
+- The reply is the ack. An `inform` needs no reply, unless its taker acts on it (a card, a step, a
+  pull request): then the taker sends one reply after the act, saying what became of it. No separate ack
+  message, because each message spends the peer guard and the desktop cap. `mail send --kind inform` and
+  `mail take` of another session's inform each print one line saying so. It is a printed reminder: nothing
+  refuses a silent taker.
+- **An owed answer.** Ruling `own-request-mail-answered` (owner, page item 1484, Yes, 23:00 CST Dec 30, 2026, relayed by
+  triage with his words: "let me know if there's more nuance to this than just this but yes sounds far better than no"): a
+  check stops the taker once and names each mail request it took and did not answer. A reply that says "not done yet,
+  waiting on X" counts. An inform is not held. `mail take` of another session's request prints the owed line, and the
+  report guard (`mail_answer_problem`) reads it: the turn's takes, less the ids a sent `mail send --re <id>` names. A
+  correction rewrite is not checked, so each request stops its taker once. Cost: two passes over the transcript records inside
+  the Stop guard that already runs, with no process and no file, as
+  `lint/test_report_guard.py::MailRequestNeedsAnswer::test_the_check_starts_no_process` pins.
+- **An untaken request.** Ruling: owner, page item 1484, 23:07 CST Dec 30, 2026, relayed by triage: "yes that should be
+  built right after by the sesison that builds the first part that's just as important (or in one fell swoop if better)".
+  The sender is told once when its request is still open 30 minutes after the send (measured 2026-12-30 over 791
+  requests: median take 0.7 min, p90 19.8 min). Its own `mail wait` and `mail peek` tell it; no other reader, process or
+  file. The ids told sit in the waiter's seen file under `<own address>/untaken`. A session with no live waiter and no
+  git-mail mod is not told. A mailbox read adds one grep, and one log per open request of the session's own.
+  `mail wait` reads once more when a request falls due. `mail peek` keeps no time between beats, so while a sent request is
+  under 30 minutes old each beat does a fetch and the greps (at most 60 beats a request; 9 in 10 are taken within 20).
+  A local session in a folder with no repo origin is not told. `hooks/test_mail_wait.py::Untaken` pins the waiter's cost.
 - Fit the caps: one request and one reply per exchange. The desktop cap counts `SendMessage` sends to
   sessions on the same computer since the owner last typed. Past 10 such sends, a session routes the rest
   through its parent or a record, never through a peer loop. Cloud `send_message` is not counted (section on item 153). Never use
@@ -273,7 +293,7 @@ Design:
   after the push succeeds, and a session acts only then. In a take race, the loser finds the open path
   gone and exits 1 with "taken by another". It does not act. A second take is refused the same way. A take whose read-back fails (the open file stays in the new tree, or the done file is missing) prints "mail unknown: message file missing from the commit" and exits 1. A
   request gets a reply file: `mail send --kind reply --re <id>`, sent to its Reply-to. An inform closes by
-  the take alone.
+  the take alone; a taker who acts on it still replies.
 - Read. `mail read` lists the open messages under the session's own folders. `mail read [--addr <addr>] <id>`
   prints one message with its body. Without `--addr`, every folder of the session is read. Exit codes
   for all `mail` commands: 0 ok; 1 not sent, not taken, or "mail unknown"; 2 bad use, `MAILBOX_REPO`

@@ -22,7 +22,7 @@ Home: hooks/reply_judge.py
 ## Design
 
 - The judge reads each `Next` and `Unstarted:` line and judges each item on its own. It flags a session that ends its turn with work it could start now and no real wait. It also flags a wait that names nothing. The wording is `INSTRUCTIONS_NEW`.
-- The words replaced the log-only word list `keep-going-next-lines` in `lint/report_guard.py`, which could not tell a real stall from a real wait. It answered waiting-page item 1046 (option b, Dec 7, read Next lines with future verbs); the Dec 21 words replace that pick.
+- The words replaced the log-only word list `keep-going-next-lines` in `lint/report_guard.py`, which could not tell a real stall from a real wait. That word list answered waiting-page item 1046 (option b, Dec 7, read Next lines with future verbs). The Dec 21 words replace that pick.
 - A model reads meaning, so it judges "I start it next turn" against "waits for PR #N" where a word list cannot.
 - One model call per Stop, the call the judge already makes. No new process, file or timer.
 - The judge never refuses (decision `reply-judge-never-refuses`). Waiting-page item 1045 (when a check refuses) asked about a refusing check. None is built. Item 1047 (a typed override lifts a refusal) applies only if one is built.
@@ -38,10 +38,10 @@ A finding wakes only when all of these hold (`wake_hold` in `hooks/reply_judge.p
 
 - The report names an unstarted item or a next step, so a bare "Waiting." never wakes.
 - The Stop input's `session_crons` is there and empty.
-- No prompt reached the transcript after the hook started, a task notice and another hook's refusal aside. A notice of queued cloud messages counts as a prompt.
+- No prompt reached the transcript after the hook started, except a task notice or another hook's refusal. A notice of queued cloud messages counts as a prompt.
 - No wake has landed since the last prompt that a person or a peer session sent. A task notice, a fired check-in, an app event or reminder, a compaction summary and another hook's refusal are not such a prompt. With no such prompt in the transcript, the session gets one wake in all.
 
-A running job or `mail wait` holds nothing. On Dec 26 2026 the owner asked why no hook fired on a triage session's unstarted items (step `keep-going-hook-did-not-fire`). Every cloud session with a mailbox keeps `mail wait` running, so the old hold on any background task stopped every cloud wake. At that session's two Stops, a running export, a queued task notice and another hook's refusal also held. A session with no sent prompt, such as a cloud session that another session started and no one typed into, could never wake. The session's pick after a refuter, Dec 26 2026.
+A running job or `mail wait` holds nothing. On Dec 26 2026 the owner asked why no hook fired on a triage session's unstarted items (step `keep-going-hook-did-not-fire`). Every cloud session with a mailbox keeps `mail wait` running, so the old hold on any background task stopped every cloud wake. At that session's two Stops, a running export, a queued task notice and another hook's refusal also held the wake. A session with no sent prompt, such as a cloud session that another session started and no one typed into, could never wake. The session's pick after a refuter, Dec 26 2026.
 
 Limits:
 

@@ -1,0 +1,1 @@
+- kept-task-card-shows-old-note: a kept task that waits on a PR (the path PR 6152 adds, so main has none to read): press Change, turn Mark done off, type words, press Send. The record holds the words, but the card shows only the old note. Same symptom as change-overwrites-typed-note, on the sent-answer path. Seen: 2026-12-30 x1

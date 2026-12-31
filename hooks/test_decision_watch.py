@@ -912,9 +912,15 @@ def _invoke_model_argv_body():
         "--tools", "",
         "--safe-mode",
         "--permission-mode", "plan",
+        "--append-system-prompt", dw.reason_rule(),  # the writing rule for the judge's own words
     ]
     print("invoke_model argv: %r" % argv)
     check("invoke_model_argv: matches the expected restricted command line", argv[1:] == expected, argv)
+    system = argv[argv.index("--append-system-prompt") + 1] if "--append-system-prompt" in argv[:-1] else ""
+    with open(os.path.join(os.path.dirname(HERE), "CLAUDE.md"), encoding="utf-8") as handle:
+        sentence = next(ln for ln in handle if "<!-- rule:output-write-in-ste -->" in ln).split("<!--")[0].removeprefix("- ")
+    check("invoke_model_argv: the judge's system prompt holds the writing rule's live sentence",
+          " ".join(sentence.split()) in system and "Never judge the text under review by it." in system, system)
 
     judge_cwd = kwargs.get("cwd")
     check("invoke_model_argv: cwd is set", bool(judge_cwd), judge_cwd)

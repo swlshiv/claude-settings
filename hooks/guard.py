@@ -502,7 +502,8 @@ Other tools, in `judge` order:
                        A `create_session` call that is a lane start, from a session, is judged by every lane-start rule
                        at once, in this order: lane-one-topic, brief-ids-in-roster, agent-model-floor,
                        lane-effort-pin, lane-start-settings, then lane-step-dup
-                       part one (`lane_start_hits`). The open-pull-request part of lane-step-dup stays a rule of its own.
+                       part one, then lane-start-merge-away (`lane_start_hits`). A start that is no lane is judged here by
+                       lane-start-no-brief-line and lane-start-merge-away (hooks/guard_lane_start.py). The open-pull-request part of lane-step-dup stays a rule of its own.
                        It is refused once, under the first broken rule's name. With two or more broken, the reason
                        opens with `N lane-start rules broken:` and lists each as `<rule>: <remedy>`, each remedy
                        unchanged; with one, the reason is that rule's own. An override names one rule: it lifts
@@ -630,7 +631,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_run_cancel", "guard_pr_close", "guard_amend", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_builder_js_merge", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_pick_cite", "guard_send_verdict", "guard_agent_tree_scratch", "guard_waiting_raw", "guard_zsh_var", "guard_inject", "guard_gh_token_print", "guard_builder_js_merge", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout", "guard_edit_lease",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake", "guard_agent_spawn", "guard_brief", "guard_throwaway", "guard_review_policy", "guard_lane_start",
@@ -994,6 +995,8 @@ while True:
             drive_form_cwd,  # noqa: F401  re-export: tests read guard.drive_form_cwd
             write_targets,
         )
+        _loading = "guard_edit_lease"
+        import guard_edit_lease  # noqa: F401  guard_handoff runs it on the allow path
         _loading = "guard_handoff"
         import guard_handoff  # noqa: F401  its names come in by the from-import below
         from guard_handoff import (
@@ -2352,9 +2355,10 @@ def judge(payload) -> None:
     # sent, which rule agent-mcp-kind judges.
     if tool == TERMINAL_RUN_TOOL and isinstance(tool_input.get("command"), str):
         own = tool_input.get("cwd")
+        tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
         if isinstance(own, str) and own:
             cwd = os.path.join(cwd, os.path.expanduser(own))
-        tool, tool_input = "Bash", {"command": tool_input["command"], "run_in_background": True}
+            tool_input["cwd"] = own  # rule agent-mcp-kind asks whether the call named a folder
         payload = dict(payload, tool_name=tool, sent_tool=sent_tool, tool_input=tool_input, cwd=cwd)
     # Read and Grep: no rule judges them, so the guard leaves at once and spends no git call.
     # worktree-home never judged them, the settings deny list owns the env files (Read and Edit of
@@ -2451,14 +2455,15 @@ def judge(payload) -> None:
     if archived:
         refuse(tool, "deny", "lane-closes-after-records", archived[1], archived[0])
 
-    # A lane start (a create_session with a Lane brief line, made by a session) is judged by every lane-start rule at once and
-    # refused once, with each broken rule listed (lane_start_hits, refuse_lane_start). An agent's lane start is refused
-    # by agent-no-remote-tools (8b) after the two brief rules, as every agent's create_session is.
-    lane_start = is_lane_create_session(tool, tool_input) and not (payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS)
-    if lane_start:
+    # A session's create_session is judged by the lane-start rules at once and refused once, with each broken rule listed
+    # (lane_start_hits, refuse_lane_start). A lane start (a Lane brief line) is judged by all of them, another start by the
+    # two prompt rules alone. An agent's create_session is refused by agent-no-remote-tools (8b) after the two brief rules.
+    session_start = not (payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS)
+    lane_start = session_start and is_lane_create_session(tool, tool_input)
+    if session_start:
         refuse_lane_start(tool, lane_start_hits(tool, tool_input, cwd, trust_transcript if isinstance(trust_transcript, str) else "",
                                                 session_id=str(payload.get("session_id") or "")))
-    else:
+    if not lane_start:
         # A lane brief for a topic the target lane does not hold (rule lane-one-topic).
         briefed = brief_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd=cwd)
         if briefed:

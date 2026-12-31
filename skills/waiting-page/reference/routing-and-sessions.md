@@ -9,7 +9,7 @@ Read this when the writer role moves to a new session, when an ask arrives, when
 The receiver of an answer is the roadmap step in its item's `home`, and the address is that step's `lane` (roadmap `SKILL.md`, "Lane and grants"). Two readers print these lines. A write through `store_write.py` prints them for the items it touched, after the write lands. It reads the steps from the same store commit, so it needs no env. At each wake the writer runs `--unread` with the env `ROADMAP_STEPS_FOLDER` for every open item (SKILL.md, "Read the answers").
 
 - `notify-step-lane <addr> (item <n>, <id>, step <step>)`: an unread answer. Send it before the close batch when `--unread` prints it. A write prints it after the write lands: send it, then record the send by the update in "Record with no close batch" below. A mail is recorded only once taken ("The id" below).
-- `answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item with no recorded send to the step's lane now. A write that closes an item with no recorded send prints it. A retried lane has a new address, so it is named again.
+- `answer-undelivered <id> (item <n>, step <step>, lane <addr>)`: a closed item with no recorded send to the step's current lane. A write that closes an item with no recorded send prints it. A retried lane has a new address, so it is named again.
 - `unknown:` on a step file: fetch the record branch or fix the file, then run `--unread` again. Write no `woke` while it prints. A write that prints `unknown:` has still landed, and nothing is undone.
 - `note:` from a write: its commit holds no step file, so no step lane was checked.
 - Send: `mail send --to cloud/<addr> --kind inform --body-file <file>`, where `<addr>` is the step's `session_<id>` ("Message another session" holds the mailbox rules). The body holds the page URL, the item id and the act, never the answer text. Send one message per lane and item.
@@ -68,7 +68,7 @@ The Mac and Windows round trips passed (2026-11-12); the 20-message trial (build
 
 Decision `session-messages` (messages between sessions) sets this.
 
-- Cloud to cloud: `mail send --to cloud/<session_id>` to the `session_` holder that the target's lease names, or `send_message` to it when `mail send` exits other than 0: `lease show <hat>` for a standing session, `lease show step-<step id>` for a lane, with `--repo-dir` for another repo. A lane brief stays on `send_message`.
+- Cloud to cloud: `mail send --to cloud/<session_id>` to the `session_` holder that the target's lease names, or `send_message` to it when `mail send` exits other than 0. To read the lease, run `lease show <hat>` for a standing session, or `lease show step-<step id>` for a lane, with `--repo-dir` for another repo. A lane brief stays on `send_message`.
 - Local: `SendMessage` to the name `ListAgents` gives.
 - To or from the owner's computer, use the git mailbox. Cloud `send_message` to the owner's computer is refused.
 - To a role or a roadmap step of a repo, not to one session: `mail send --to repo/<owner>-<repo>/<coordinator|triage|consultant|step-<slug>>`, or the last part alone for the repo of your checkout. Whoever holds that lease reads it, a later holder too. An address no session reads is refused (decision `session-messages`, "Mail to a role").
@@ -77,7 +77,7 @@ Decision `session-messages` (messages between sessions) sets this.
 - A message starts with this line: `Msg <id> from <addr> to <addr> kind request|inform|reply re <id or -> try <n>`. The next line is `Reply-to: <addr>`, then a blank line and the body. `<id>` is 12 lowercase hex characters. `re` names the message it answers, or `-`.
 - At turn start, each open message gets one `mail:` line with its `mail read` and `mail take` commands. Act on a message only after `mail take` exits 0. `mail unknown: <reason>` means the check failed (for example `timeout` or `auth`). It never means no mail.
 - Exit codes: 0 ok; 1 not sent, not taken, "taken by another", or "mail unknown"; 2 bad use, `MAILBOX_REPO` not set, or the platform held.
-- The reply is the ack. An `inform` needs no reply. Send no separate ack: each local `SendMessage` spends the peer guard and the desktop cap.
+- The reply is the ack. An `inform` needs no reply, unless its taker acts on it: then the taker sends one reply after the act (decision `session-messages`). Send no separate ack: each local `SendMessage` spends the peer guard and the desktop cap.
 - One `request` and one `reply` per exchange.
 - A push race keeps the id and raises `try` by one, inside one `mail send`. A new `mail send` is a new id. A `SendMessage` resend keeps the request id and raises `try` by one, so the peer guard's 30 s same-text check does not drop it. A second `mail take` is refused, so the receiver acts on an id once.
 - The 10-send cap (the desktop cap) refuses the 11th `SendMessage` to a Claude Desktop session on this computer since the owner last typed. Cloud `send_message` arrives as a task notification and is not counted (measured 2026-11-06, Claude Code 2.1.319; decision `session-messages`, item 153 section). Past 10, route the rest through the parent or a record, never a peer loop. Never use a scheduled task to reset the chain: that bypasses the peer guard.

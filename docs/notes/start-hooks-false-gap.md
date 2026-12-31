@@ -1,0 +1,1 @@
+- start-hooks-false-gap: the `start-hooks` warning (lint/compliance_probes.py) reads two plain notice lines as setup: `SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"`, and a bare `git branch --show-current`. Seen: 2026-12-31 x1

@@ -1,0 +1,1 @@
+- card-bar-skips-waiting-words: on the head of PR 6152 (the card fix, head a1b935ea), the bar does not count or send a typed reply on a waiting card that is answered by its wait. `pendingAdds` in `skills/waiting-page/page.html` leaves that item out. The card keeps its own Reply and Send reply, so the words stay. Read on that head only. Seen: 2026-12-30 x1

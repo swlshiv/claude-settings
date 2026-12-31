@@ -360,8 +360,8 @@ class T(unittest.TestCase):
         lines = done.stdout.splitlines()
         self.assertTrue(lines and lines[0].startswith("Local time: "),
                         "UserPromptSubmit: no Local time line on stdout, got %r" % done.stdout[-200:])
-        self.assertTrue(lines[0].endswith(pointer),
-                        "UserPromptSubmit: the Local time line does not end with NOW_CENTRAL_POINTER")
+        self.assertTrue(lines[0].endswith(pointer + local_time_module().WRITING_POINTER),
+                        "UserPromptSubmit: the Local time line does not end with NOW_CENTRAL_POINTER and the writing pointer")
 
     def test_hook_agent_line_ends_with_the_pointer(self):
         pointer = self.pointer()

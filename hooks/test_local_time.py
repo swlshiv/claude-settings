@@ -131,7 +131,8 @@ except Exception as e:
 # The printed line ends with the pointer the hook emits, exactly: the constant itself, never a copy of it
 # (building-allow-list-is-the-constant). Without the constant nothing matches, so no printed line passes.
 POINTER = getattr(LT, "NOW_CENTRAL_POINTER", None)
-LINE_PRINTED = (re.compile(LINE_FULL.pattern + re.escape(POINTER)) if isinstance(POINTER, str)
+WRITING = getattr(LT, "WRITING_POINTER", "")
+LINE_PRINTED = (re.compile(LINE_FULL.pattern + re.escape(POINTER) + "(?:%s)?" % re.escape(WRITING)) if isinstance(POINTER, str)
                 else re.compile(r"(?!)"))
 
 
@@ -281,6 +282,8 @@ def case_cli_hook_shape():
     check("CLI as UserPromptSubmit hook: one Central line on stdout",
           len(lines) == 1 and LINE_PRINTED.fullmatch(lines[0]) is not None,
           "stdout=%r" % proc.stdout[-200:])
+    check("CLI as UserPromptSubmit hook: the line names the writing rule",
+          bool(lines) and "rule:output-write-in-ste" in lines[0], "stdout=%r" % proc.stdout[-200:])
     check("CLI as UserPromptSubmit hook: no traceback", "Traceback" not in proc.stderr,
           "stderr=%r" % proc.stderr[-300:])
 
@@ -309,6 +312,9 @@ def case_cli_agent(flag="--agent"):
           isinstance(ctx, str) and ctx.startswith("Local time: "), "got %r" % (ctx,))
     check("CLI %s: additionalContext is one Central line" % flag,
           isinstance(ctx, str) and LINE_PRINTED.fullmatch(ctx) is not None, "got %r" % (ctx,))
+    # A SubagentStart brief shows the rule's live sentence from hooks/agent_brief.py, so this line carries no pointer.
+    check("CLI %s: the line carries no writing pointer" % flag,
+          isinstance(ctx, str) and "output-write-in-ste" not in ctx, "got %r" % (ctx,))
 
 
 # Runs the real script as __main__ with the tz database blocked. Only the shape is checked here:

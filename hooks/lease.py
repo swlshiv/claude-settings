@@ -557,6 +557,23 @@ def drop_files(repo, remote, name, holder, paths):
     return _rewrite_files(repo, remote, name, holder, lambda held: [path for path in held if path not in gone])
 
 
+def drop_mark_path(repo):
+    """The file in the clone's common git folder that changes when after_merge drops files or gives a lease back, so the edit
+    record (hooks/guard_edit_lease.py) lists a file anew. None when the folder cannot be found. No process."""
+    import guard_inject  # lazy: its no-process readers of a checkout
+    claims = guard_inject._search_claims()
+    git = claims._git_dir(claims._repo_of(repo))
+    return os.path.join(git, "lease-files-dropped") if git else None
+
+
+def _mark_dropped(repo):
+    try:
+        with open(drop_mark_path(repo), "w", encoding="utf-8") as handle:
+            handle.write(str(time.time_ns()))
+    except (OSError, TypeError):
+        pass  # only the edit record's cache goes stale
+
+
 def after_merge(repo, remote, holder, branch, merged):
     """`holder`'s step leases once a pull request of `branch` merged; `merged()` gives the paths it brought (decision lease, "A merge
     updates the step lease"). The paths leave each `files:` line. A lease that code took (`by: code`) for `branch` is given back. No
@@ -569,14 +586,35 @@ def after_merge(repo, remote, holder, branch, merged):
     for name, record in mine:
         try:
             if record.fields.get("by") == "code" and record.fields.get("branch") == branch:
-                if not release(repo, remote, name, record.sha):
+                if release(repo, remote, name, record.sha):
+                    _mark_dropped(repo)
+                else:
                     failed.append((name, "it changed during this run"))
             elif "files" in record.fields:
                 paths = merged() if paths is None else paths
                 drop_files(repo, remote, name, holder, paths)
+                _mark_dropped(repo)
         except Exception as err:
             failed.append((name, " ".join(str(err).split())))
     return failed
+
+
+def branch_line(repo, remote, name):
+    """The one line a take of the step lease `name` prints when the checkout is on no lane branch, else None. A lane branch
+    is `lane/<x>`, the slug of this step, or the slug of another live step lease, since one lane may take several. Never
+    raises: the line only tells."""
+    slug = name[len(shared_names.step_lease_name("")):]
+    try:
+        _, branch, _ = _git(repo, ["symbolic-ref", "--short", "-q", "HEAD"])
+        if branch.startswith("lane/") or branch in shared_names.lane_head_refs(slug):
+            return None
+        if branch and "/" not in branch:
+            other = shared_names.step_lease_name(branch)
+            if other in tips(repo, remote, other):
+                return None
+    except Exception:
+        return None
+    return "this checkout is on no lane branch: run `git switch -c lane/%s` (`git switch lane/%s` when it exists)" % (slug, slug)
 
 
 def step_list(repo, remote, own=None):
@@ -901,6 +939,9 @@ def main(argv=None):
         others = []
         if args.name.startswith(shared_names.step_lease_name("")):
             others = step_list(args.repo_dir, args.remote, args.name)
+            on_no_lane = branch_line(args.repo_dir, args.remote, args.name)
+            if on_no_lane:  # advice, not a result of the take, so stdout keeps to the take's own lines
+                print(on_no_lane, file=sys.stderr)
         for line in _role_lines(args.name) + mail_lines + (_bullet(*paths[:2]) if paths else []) + others:
             encoding = sys.stdout.encoding or "utf-8"  # a console that cannot show a character must not fail a take that landed
             print(line.encode(encoding, "replace").decode(encoding))

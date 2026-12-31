@@ -442,6 +442,79 @@ CASES.append({"name": "rm-prompt: an agent's Bash prompt in bypass mode is allow
               "block": ()})
 
 
+# THE TYPED RULE OVERRIDE AND THE LOG LINE (decision agent-no-remote-tools, section Cost). Each scenario runs the hook in one
+# config folder: `call` is one run of the hook on the case's payload, and `config` holds its guard.log.
+def type_override(prompt):
+    """Type `prompt` for SESSION at SYNTH_NOW through hooks/override.py's own grant. `defer` False is the keyword route a typed length
+    takes after the plain ask, so no case calls a model."""
+    import override
+    override.grant(SESSION, prompt, datetime.fromisoformat(SYNTH_NOW), defer=False)
+
+
+def log_rows(config):
+    path = os.path.join(config, "guard.log")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as handle:
+        return [line.split("\t") for line in handle.read().splitlines()]
+
+
+def restamp_log(config):
+    """Set each guard.log line's time to SYNTH_NOW: the hook stamps the real clock, and a one-act grant reads only lines near its own."""
+    rows = log_rows(config)
+    with open(os.path.join(config, "guard.log"), "w", encoding="utf-8") as handle:
+        handle.writelines("\t".join([SYNTH_NOW] + row[1:]) + "\n" for row in rows)
+
+
+def lifted(result):
+    """The run printed nothing and ended well, so the normal prompt shows."""
+    return result.returncode == 0 and not result.stdout.strip()
+
+
+def denied(result):
+    return result.returncode == 0 and check_refusal(result.stdout)[0]
+
+
+def one_act_override(config, call):
+    if not denied(call()):
+        return False, "setup: the first call was not refused"
+    restamp_log(config)
+    type_override("override agent-no-mcp-tools")
+    if not lifted(call()):
+        return False, "the typed override did not lift the next refusal"
+    if [MCP_TOOL, "override", "agent-no-mcp-tools"] not in [row[1:4] for row in log_rows(config)]:
+        return False, "the lift appended no override line naming agent-no-mcp-tools"
+    if not denied(call()):
+        return False, "the one-act override lifted a second refusal"
+    return True, "one refusal lifted, the next refused"
+
+
+def timed_override_in_advance(config, call):
+    if log_rows(config):
+        return False, "setup: guard.log already holds a line"
+    type_override("override agent-no-mcp-tools 15m")
+    if not lifted(call()):
+        return False, "the override typed before any refusal did not lift the call"
+    return True, "granted with no refusal logged"
+
+
+def one_log_line(config, call):
+    if not denied(call()):
+        return False, "setup: the call was not refused"
+    rows = [row[1:] for row in log_rows(config) if "agent-no-mcp-tools" in row]
+    if rows != [[MCP_TOOL, "deny", "agent-no-mcp-tools", MCP_TOOL, SESSION]]:
+        return False, "expected one deny line naming agent-no-mcp-tools, got %r" % rows
+    return True, "one deny line"
+
+
+for _name, _scenario in (
+        ("rm-prompt: a typed override agent-no-mcp-tools lifts one refusal and the next is refused", one_act_override),
+        ("rm-prompt: override agent-no-mcp-tools 15m is granted with no refusal logged yet", timed_override_in_advance),
+        ("rm-prompt: a refused agent prompt appends one guard.log line naming agent-no-mcp-tools", one_log_line)):
+    CASES.append({"name": _name, "kind": "scenario", "stdin": mcp_payload(MCP_TOOL, MCP_INPUT), "real_home": False,
+                  "grants": (), "scenario": _scenario})
+
+
 def grant_override(session, minutes):
     """Type `override 15m` for `session` through hooks/override.py's own grant, at SYNTH_NOW plus `minutes`. The module that reads
     the state file writes it, so this file holds no copy of the format. The file lands in the config folder isolated_config set."""
@@ -449,8 +522,8 @@ def grant_override(session, minutes):
     override.grant(session, "override 15m", datetime.fromisoformat(SYNTH_NOW) + timedelta(minutes=minutes))
 
 
-def run(stdin_text, real_home=False, grants=(), block=()):
-    """Return (rc, stdout, stderr) for one run of the hook, or None when the hook file is absent. The run reads a fresh config folder
+def run(stdin_text, real_home=False, grants=(), block=(), scenario=None):
+    """Return (rc, stdout, stderr) for one run of the hook (with `scenario`, what scenario(config, call) returns), or None when the hook file is absent. The run reads a fresh config folder
     under this run's folder, never the real ~/.claude, with the `grants` typed into it. The caller's session variables are stripped
     and the clock is LOCAL_TIME_NOW. The module names in `block` are refused at import (BLOCK_BOOT)."""
     if not os.path.exists(HOOK):
@@ -466,7 +539,12 @@ def run(stdin_text, real_home=False, grants=(), block=()):
             env.pop(name, None)
         env["LOCAL_TIME_NOW"] = SYNTH_NOW
         argv = ([sys.executable, "-c", BLOCK_BOOT, HOOK] + list(block)) if block else [sys.executable, HOOK]
-        result = subprocess.run(argv, input=stdin_text, capture_output=True, text=True, timeout=30, env=env)
+
+        def call():
+            return subprocess.run(argv, input=stdin_text, capture_output=True, text=True, timeout=30, env=env)
+        if scenario:
+            return scenario(config, call)
+        result = call()
     return result.returncode, result.stdout, result.stderr
 
 
@@ -511,9 +589,11 @@ def last_error(err):
 
 
 def check(case):
-    got = run(case["stdin"], case.get("real_home", False), case.get("grants", ()), case.get("block", ()))
+    got = run(case["stdin"], case.get("real_home", False), case.get("grants", ()), case.get("block", ()), case.get("scenario"))
     if got is None:
         return False, "the hook file is missing: %s" % HOOK
+    if case["kind"] == "scenario":
+        return got
     rc, out, err = got
     if case.get("block") and not any(ln.startswith("BLOCK-HELD ") for ln in err.splitlines()):
         # The scope comes first: a run whose import was never refused says nothing about the hook's answer.

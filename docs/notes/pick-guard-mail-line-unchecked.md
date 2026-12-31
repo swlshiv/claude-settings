@@ -1,0 +1,1 @@
+- pick-guard-mail-line-unchecked: Unchecked. The finding says the pick guard's refusal prints the mail command. On main, the refusal in `hooks/guard_pick_cite.py` (line 151) is `REASON` plus `CITE` and prints no mail command. The finding names another session's work, not seen on main, so it is not confirmed here. Seen: 2026-12-30 x1

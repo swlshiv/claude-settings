@@ -9,7 +9,7 @@
 A Linux job earns a container when one of two legs holds. Measure the leg on that job.
 
 - **L1, service:** the job's suite needs a running service, such as a database or a browser grid. Use `services:`. No time test applies.
-- **L2, time:** the step "Initialize containers" (the image pull plus start) costs less than the CI steps it removes, and those steps cannot be cached, or still cost more than the pull after caching. Those steps are measured on the best route without a container: a setup action plus a cache, such as `actions/playwright-setup`. Measuring method, from the plan the refuter upheld (not from the owner): count 10 or more runs, and count the skipped runs too. Time both routes back to back under the same machine load (step 1 of the CI hygiene skill).
+- **L2, time:** the step "Initialize containers" (the image pull plus start) costs less than the CI steps it removes, and those steps either cannot be cached or still cost more than the pull after caching. Those steps are measured on the best route without a container: a setup action plus a cache, such as `actions/playwright-setup`. Measuring method, from the plan the refuter upheld (not from the owner): count 10 or more runs, and count the skipped runs too. Time both routes back to back under the same machine load (step 1 of the CI hygiene skill).
 
 The test is a before-and-after measure, not a fixed limit. It sets no time target (decision `ci-speed-no-time-targets`, which sets no CI time targets).
 

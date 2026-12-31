@@ -842,6 +842,15 @@ JUDGE_ALERT_ASK = ("The owner asked to be told of this in the reply to him. One 
                    "and the session that started it tells the owner.")  # what the context line asks of Claude (decision judge-fail-alert)
 
 
+DOORBELL_ALERT_HEAD = "Mail doorbell failed"  # the lead of the same alert for a mail doorbell (hooks/mail.py wait, mods/git-mail)
+
+
+def doorbell_alert(why):
+    """The alert line for a failed mail doorbell: `why`, what it costs, then the judge alert's own ask. mods/git-mail copies
+    this text, because it must show when Python is what failed; its test keeps the copy equal."""
+    return "%s: %s. No new mail wakes this session. %s" % (DOORBELL_ALERT_HEAD, " ".join(why.split()).rstrip("."), JUDGE_ALERT_ASK)
+
+
 def _label_event(log_as):
     """The hook event a call's `log_as` label names: Stop, UserPromptSubmit, or else a tool name, which means PreToolUse."""
     if not log_as:
@@ -956,6 +965,18 @@ def judge_row(key):
     return guard_agent_spawn.judge_model_effort(key)
 
 
+def reason_rule():
+    """The writing rule for the words a judge writes itself, or None when its reader does not load. It binds the judge's own
+    text only: the owner rules out any grade of the text under review (decision restated-text-follows-home)."""
+    try:
+        from guard_pointer import writing_line  # noqa: E402  the one reader of a rule's live sentence
+        return ("Write any sentence of your own answer by this rule. It governs only your own words. "
+                "Never judge the text under review by it. " + writing_line("decision_watch"))
+    except Exception as e:  # the judge call still runs
+        print("decision_watch: writing rule not read: %s" % e, file=sys.stderr)
+        return None
+
+
 def invoke_model(prompt, model=None, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort=_FROM_ROW, log_as=None, row=None, whole=False):
     """Run the judgment prompt through `claude -p`, isolated. Return (verdict_dict, error).
 
@@ -1045,6 +1066,7 @@ def _run_attempt(prompt, model, timeout, shape, effort, keys, key, whole=False):
     except TokenUnreadable as exc:
         return None, "%s could not be read" % exc.label, False
     scrub = _scrubber(env, keys)
+    rule = reason_rule()
     try:
         run = _nowindow.run(
             [
@@ -1055,7 +1077,7 @@ def _run_attempt(prompt, model, timeout, shape, effort, keys, key, whole=False):
                 "--tools", "",
                 "--safe-mode",
                 "--permission-mode", "plan",
-            ],
+            ] + (["--append-system-prompt", rule] if rule else []),
             input=prompt.encode("utf-8", "replace"), capture_output=True,  # bytes: text mode turns LF into CRLF on Windows
             timeout=timeout, cwd=root, env=env,
             **({"tree": True} if _nowindow is not subprocess else {}),  # a timed-out judge's whole child tree ends, so the hook can print the alert

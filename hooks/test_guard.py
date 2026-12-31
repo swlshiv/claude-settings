@@ -265,6 +265,7 @@ FAMILIES = {
     "mask-script": "mask_script lexemes",
     "simulator": "the simulator boot and hold rules",
     "rm-var": "every case named rm-var, wherever it sits",
+    "edit-lease": "the record of edited files on a step lease and the notice the next editor gets; it refuses nothing, and most of its cases are in hooks/test_guard_edit_lease.py",
     "session-log": "the session id column of guard.log",
     "fail-closed": "a missing sibling module refuses the call, and never allows it",
     "reload-stamp": "a hook file broken, missing or mis-stamped: the guard waits and reloads, then refuses, never allows",
@@ -296,6 +297,7 @@ FAMILIES = {
     "ci-wait-cap": "the CI-wait cap: a send_later whose message says it waits on CI (the word CI or checks, PR run or PR runs, workflow run or workflow runs, check run, pipeline, or GitHub Actions) is refused past the cap in cap_minutes(), by delay_minutes (a number or a digit string) or an at time (with or without an offset); a call that is not about CI, a CI call at the cap, and a copy whose data file moves the limit are judged against that cap",
     "workflow-args": "a Workflow call whose args is, or holds as an array or object value, a placeholder (an all-caps word with an underscore, or __X__) is refused, naming it and the fix; an absent, empty or real args passes, and so does a short all-caps word or a sentence with an env var name",
     "sections": "the section files: a set the loader refuses (no section file, two files with one number, a name whose number disagrees with its header, a log check appended after the LOG_CHECKS_EXTRA join) stops a run before any case",
+    "triage-bg-job": "a background shell call of the lease/triage holder's main loop is refused; a lone mail wait, an agent's call, a foreground call, the terminal tool, a session with no lease and a lease that cannot be read pass",
     "fg-bash-while-bg": "a foreground Bash call that can run long (a test, lint, merge, build or install, or a time limit over 60000 ms) is refused while this session's background command or agent runs; the run_in_background form, a quick read and a call with no background work pass",
     "review-log": "a PR comment whose first line is the review marker: refused when merge/merge.py parse_review refuses its body (review-log-form), and when a 40-hex sha on its Head or Fix check line does not resolve in the call's checkout (review-log-sha); the add and update comment tools, a body with no marker, and a check that cannot run pass",
     "family-hit": "a rule family module's hit(call) and shell_hit(call), in _FAMILY_MODULES order: judge calls hit after its own rules and before each tool's own tail rules, and judge_shell calls shell_hit after its own rules and before settle_ask; a Read, a Grep or a SubagentStop calls neither; a module with neither passes; an earlier refusal stands; a refusal by hit is the hook's deny; a raise in hit fails open with one guard-crash line",
@@ -957,6 +959,10 @@ def chained_ask(name, command, **kw):
     carries = (ALONE,) + ((more,) if isinstance(more, str) else tuple(more))
     sh(name, command, "deny", CHAIN_ASK, carries=carries, **kw)
 
+
+# The first lines of a create_session that is no lane and no standing role (rule lane-start-no-brief-line): the not-a-lane
+# line and the `Push to: none` line it needs.
+NOT_A_LANE = "Not a lane: a side session.\nPush to: none"
 
 # The cases after the helpers above are section files in tests/guard/. A section file's first line is
 # `# section <n>`, where n orders them. n need not be a FAMILY line: a section with no FAMILY statement, such as s00442, keeps the module's default family, misc.

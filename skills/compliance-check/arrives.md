@@ -26,6 +26,7 @@ session first reads a notice that says so, unless the environment has a `~/.clau
 | Shared CI checks | `uses: swlshiv/claude-settings/actions/<name>@stable` in a workflow | the check does not run there, and nothing says so |
 | New shared checks on a child's rule text | none more: they are steps of `actions/claude-md-cites`, so a repo that calls it gets each new one | as above |
 | Folder layout | `"rolled-out": true` in `.claude/layout-extras.json` | each tool reads the old folders |
+| Setup of a worktree or a cloud clone | hooks that call `session-setup create` and `session-setup start`, with the steps in `.session-setup.json` (decision `worktree-setup-is-per-repo`) | no setup runs. A hook of the repo's own that sets up reads as a `start-hooks` warning until a record names it |
 | Merge settings | the `merge` block of `.github/stamp.json` | the merge tool uses its defaults, and refuses where it must know more |
 
 ## By a tool of ours, when a session runs it

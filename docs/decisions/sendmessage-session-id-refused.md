@@ -5,7 +5,7 @@
 Rule `sendmessage-session-id` in `hooks/guard.py` refuses a `SendMessage` call whose `to` is a string that starts `session_`. Layer: the lane that built it, brief from its coordinator, 2026-11-08 CST.
 
 - The mistake (incident, lane `lane-model-sonnet`, 2026-11-08 about 12:39 CST): the lane called `SendMessage` with `to` set to a `session_...` id. Auto mode refused the call. `SendMessage` addresses an agent by name, and a `session_...` id is not an agent name.
-- The harm: the hand-off could go missing, so the receiving session never hears it and the sender may believe it did. Whether `SendMessage` would deliver to such an id is unmeasured. The tool's own text says a bare name that matches one live agent or session delivers directly, even in the cloud.
+- The harm: the hand-off could go missing. Then the receiving session never hears it, and the sender may believe that the session did hear it. Whether `SendMessage` would deliver to such an id is unmeasured. The tool's own text says a bare name that matches one live agent or session delivers directly, even in the cloud.
 - A hit: `tool_name` is `SendMessage` and `to` is a string that starts `session_`. The match is on the start of the value, so a name with `session_` mid-name passes.
 - Passes: an agent name, `@parent`, an empty, missing or non-string `to`, and the `mcp__claude-code-remote__send_message` tool, whatever its `session_id`.
 - Steer: the reason names `mcp__claude-code-remote__send_message` and its `session_id` argument, the sure route.

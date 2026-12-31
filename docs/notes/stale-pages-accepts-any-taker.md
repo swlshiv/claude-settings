@@ -1,0 +1,1 @@
+- stale-pages-accepts-any-taker: `stale_pages.py` accepts a close that names a delivered address when the mail is taken by anyone, including the closing session. Its check (near line 1759) uses `mail_state`, which reads only that the mail has a done record. It never compares the taker with `--delivered-to`. Read on main. Seen: 2026-12-30 x1
