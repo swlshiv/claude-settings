@@ -18877,7 +18877,8 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     views, repos, reposSeen: [], reposFail: "", reposHold: null,
     // GET /live, through the Worker's own route. .live: GitHub's GraphQL answer, or null for a Worker with no /live route yet.
     // .livePages: "<list>:<cursor>" -> the answer to that follow-up, or a status GitHub fails it with. .liveSeen lists each request.
-    live: null, livePages: {}, liveSeen: [] };
+    // .liveHold: a promise the reply to each unfollowed read waits for.
+    live: null, liveHold: null, livePages: {}, liveSeen: [] };
   // POST, GET and DELETE /file, through the Worker's own route. .files: commit id -> the file's bytes, as the mailbox repo holds them. .fileSeen lists
   // each request. files: { hold, fail, code } as stubDb's assets: with hold an upload waits for .releaseUploads(), and the first `fail` uploads are
   // refused, as GitHub down (code unavailable) or with the Worker's 413 (too_large). .fileHold: a promise each GET's reply waits for.
@@ -19112,6 +19113,7 @@ function hostStore({ view = viewOf(), mail = [], config = { addr: HOST_ADDR }, s
     const req = r.request(), headers = await req.allHeaders(), params = new URL(req.url()).searchParams;
     const seen = { method: req.method(), addr: params.get("addr"), list: params.get("list"), after: params.get("after"), key: headers.authorization, status: 404, done: false };
     store.liveSeen.push(seen);
+    if (!seen.list) await store.liveHold;
     const answer = seen.list ? store.livePages[seen.list + ":" + seen.after] ?? 500 : store.live;
     if (answer === null) await r.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not found"}' });
     // The sessions store's Worker side is not settled, so this read does not go through route().
@@ -20628,15 +20630,41 @@ test("contract: the page reads a step lease as live exactly when hooks/lease.py 
   assert.deepEqual(got, want, "the page's lease reader differs from lease.py, by record");
 });
 
-test("hosted page: a live step tree that differs from the file's says the steps changed since the file's build, and one that is the same or unrecorded does not", async (t) => {
-  for (const [name, stepsTree, changed] of [["another tree", "b".repeat(40), true], ["the same tree", "a".repeat(40), false], ["no tree recorded", undefined, false]]) {
-    const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree } } }); if (!page) return;
-    assert.ok(await hasText(page, "#sPanel", "Live merged teal"), `setup, ${name}: the live read is not drawn`);
-    const said = await textOf(page, "#sPanel");
-    if (changed) assert.match(said, /steps changed since [^.]*(Nov 1|2026-11-01)/i, `${name}: the page does not say the steps changed`);
-    else assert.doesNotMatch(said, /steps changed since/i, `${name}: the page says the steps changed`);
-    await page.close();
+test("hosted page: a live step tree that differs from the file's says the steps changed since the file's build, one that is the same says none changed, and a tree not to compare says it is not known", async (t) => {
+  const other = "b".repeat(40), same = "a".repeat(40);
+  const unknown = /not known\b[^.]*\bcurrent\b/i, noFileTree = /status file does not (say|name|record) which step files it was built from/i;
+  const lineUnder = (page) => page.locator(".sv-head > :not(details)").allTextContents().then((all) => all.map((x) => x.replace(/\s+/g, " ").trim()));
+  // wants and bars: what the one line under the read time must and must not say.
+  const rows = [
+    { name: "no tree in the status file", wants: [unknown, noFileTree] },
+    { name: "a live read with a stepsTree error", file: same, live: liveReply({ over: { stepsTree: null }, errors: [{ path: ["repository", "stepsTree"], message: "no" }] }), wants: [unknown, /live/i], bars: [noFileTree] },
+    { name: "a live read with no tree", file: same, live: liveReply({ over: { stepsTree: null } }), wants: [unknown, /live/i], bars: [noFileTree] },
+    { name: "a failed live read", file: same, live: 500, wants: [unknown, /live/i], bars: [noFileTree] },
+    { name: "the same tree", file: same, wants: [/No step file has changed since\./], bars: [unknown] },
+    { name: "another tree", file: other, wants: [/steps changed since [^.]*(Nov 1|2026-11-01)[^.]*: Open items is older than the step files\./i], bars: [unknown] },
+  ];
+  for (const { name, file, live = liveReply(), wants, bars = [] } of rows) {
+    await t.test(name, async (t) => {
+      const { page } = await openLive(t, { file: { ...HOSTED_STEPS, build: { ...HOSTED_BUILD, stepsTree: file } }, live }); if (!page) return;
+      if (live !== 500) assert.ok(await hasText(page, "#sPanel", "Live merged teal"), `setup, ${name}: the live read is not drawn`);
+      const lines = await lineUnder(page);
+      assert.equal(lines.length, 1, `${name}: not one line under the read time: ${JSON.stringify(lines)}`);
+      for (const want of wants) assert.match(lines[0], want, `${name}: the line does not say ${want}`);
+      for (const bar of bars) assert.doesNotMatch(lines[0], bar, `${name}: the line says ${bar}`);
+      if (name !== "another tree") assert.doesNotMatch(await textOf(page, "#sPanel"), /steps changed since/i, `${name}: the page says the steps changed`);
+    });
   }
+  await t.test("before the live read answers", async (t) => {
+    let release;
+    const store = hostStore({ view: viewOf({ items: [DECISION] }) });
+    Object.assign(store, { status: { ...HOSTED_STEPS, build: HOSTED_BUILD }, live: liveReply(), liveHold: new Promise((r) => { release = r; }), livePages: { "sessions:null": sessionsReply(null) } });
+    const page = await openHost(t, store); if (!page) return;
+    assert.ok(await askStatus(page, store, 1), "the Status tab sent no GET /status");
+    assert.ok(await store.until(() => store.liveSeen.some((x) => !x.list)), "setup: the Status tab sent no GET /live");
+    assert.equal(await page.locator(".sv-head details.readat").count(), 1, "setup: the read time is not drawn");
+    assert.deepEqual(await lineUnder(page), [], "a line stands under the read time before the live read has answered");
+    release();
+  });
 });
 
 // ---------------------------------------------------------------- the hosted page: session files (list=sessions)
