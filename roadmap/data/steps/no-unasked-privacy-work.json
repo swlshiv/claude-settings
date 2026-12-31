@@ -1,14 +1,14 @@
 {
  "id": "no-unasked-privacy-work",
  "title": "No session raises privacy work the owner did not ask for",
- "status": "todo",
+ "status": "done",
  "repo": "swlshiv/claude-settings",
  "phase": "next",
  "owner": "triage",
  "blockedBy": [],
  "why": "A banchi session called a local log a privacy gap unasked, and the owner objected.",
  "source": "Owner, 17:43 and 18:05 CST Dec 30, relayed by banchi session 8b8a90a6 (mail 038022d9ff40).",
- "note": "Page cards 1476 (rule and check) and 1477 (narrow the warning) ask him. Nothing built. Done check: the line is on main, then mail repo/swlshiv-banchi. Dec 30 19:10: card 1477 a (narrow the public-repo warning to home address, email, phone; reword agents/designer.md and ci-hygiene to secrets). Card 1476 b, rule only, and probe whether an existing judge covers it. Follow-up after pull request 6139 (lane, mail 22e4de564ee8): cut \"Do not write one in an item\" in skills/waiting-page/reference/copies-and-accounts.md; add to the privacy-stance line (lint/layout.json) and decision public-paths-no-scrub the exception CLAUDE.md states (secrets, and the address, email or phone warning). Card 1476 c (20:21 CST Dec 30): add the judge sentence in hooks/privacy_stance.py, the shared helper. Ruling own-unasked-privacy-rule-and-judges. Held review nits of PR 6150 (mail 6c15c4285d55): the refusal texts in hooks/call_judge.py still name only 'something private'; a brief with no privacy word ('mask the user name in the log') reaches no judge (in the decision's Known limits).",
+ "note": "Page cards 1476 (rule and check) and 1477 (narrow the warning) ask him. Nothing built. Done check: the line is on main, then mail repo/swlshiv-banchi. Dec 30 19:10: card 1477 a (narrow the public-repo warning to home address, email, phone; reword agents/designer.md and ci-hygiene to secrets). Card 1476 b, rule only, and probe whether an existing judge covers it. Follow-up after pull request 6139 (lane, mail 22e4de564ee8): cut \"Do not write one in an item\" in skills/waiting-page/reference/copies-and-accounts.md; add to the privacy-stance line (lint/layout.json) and decision public-paths-no-scrub the exception CLAUDE.md states (secrets, and the address, email or phone warning). Card 1476 c (20:21 CST Dec 30): add the judge sentence in hooks/privacy_stance.py, the shared helper. Ruling own-unasked-privacy-rule-and-judges. Held review nits of PR 6150 (mail 6c15c4285d55): the refusal texts in hooks/call_judge.py still name only 'something private'; a brief with no privacy word ('mask the user name in the log') reaches no judge (in the decision's Known limits). 6139 and 6150 are on main (8ea0ce17ca). Done check green on main: #6150.",
  "order": 2310,
- "updatedAt": "2026-12-30T20:50:00-06:00"
+ "updatedAt": "2026-12-30T22:00:00-06:00"
 }
