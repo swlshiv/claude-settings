@@ -1986,13 +1986,16 @@ def audit_payload(c, path, prompt, role="Explore", tool="Agent"):
 
 def filled_brief(c, hook, sent):
     """Problems with a hook that must send the spawn out with the printed brief: the input the spawn runs with is `sent`
-    with that brief as its prompt, and the window files on disk when the guard left are the ones that brief names."""
+    with that brief as its prompt, and the window files on disk when the guard left are the ones that brief names. The
+    facts file the brief names is on disk when the guard leaves."""
     if denied(hook):
         return ["the Audit: spawn was denied: %r" % hook.get("permissionDecisionReason", "")[:160]]
     ran = hook.get("updatedInput") or sent
     left = windows(c)
+    facts_left = os.path.isfile(os.path.join(c.config, "state", "handoff", SESSION + ".facts"))   # before printed_brief writes one
     brief = printed_brief(c)
     problems = expect("Window files: %s" % window(c, 1) in brief, "setup: the printed brief names no window file")
+    problems += expect(facts_left, "the spawn left no facts file on disk")
     problems += expect(str(ran.get("prompt", "")).strip() == brief.strip(),
                        "the spawn goes out with %r, not the printed brief" % str(ran.get("prompt", ""))[:120])
     problems += expect(dict(ran, prompt="") == dict(sent, prompt=""), "a field besides the prompt changed: %r" % ran)

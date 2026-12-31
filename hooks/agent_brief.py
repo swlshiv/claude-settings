@@ -169,33 +169,25 @@ PRINCIPLE_GLOSS = "a decision is an argument, not law"  # printed when the ancho
 
 
 def principle_line():
-    """The principle line, its sentences read from the CLAUDE.md beside the hook's own lint/ folder or, when that one
-    lacks the anchor (an `@` pointer in a copy install, no file in a cloud generation), from the repo CLAUDE.md that the
-    config dir's pointer names. The gloss when neither has it. Never raises."""
-    prose, failed = "", []
+    """The principle line, its sentences read from their home (guard_pointer.home_sentence). The gloss when the home
+    or its reader cannot be read. Never raises."""
     try:
-        from guard_core import lint_dir  # noqa: E402  the one home of where lint/ is
-        sys.path.append(lint_dir())
-        import rule_audit  # noqa: E402  the one reader of anchored sentences
-        from guard_pointer import pointer_checkout  # noqa: E402  the one reader of the pointer line
-
-        for home in (lambda: rule_audit.ROOT, pointer_checkout):  # the pointer is read only on a miss
-            try:
-                root = home()
-                if not root:  # no readable pointer; "" would read the cwd's CLAUDE.md
-                    continue
-                text = rule_audit.read(os.path.join(root, "CLAUDE.md"))
-                prose = rule_audit.anchor_sentences(text, None).get(PRINCIPLE_ID, "").removeprefix("- ")
-            except Exception as e:  # the next home may still hold it
-                failed.append(str(e))
-            if prose:
-                break
+        from guard_pointer import home_sentence  # noqa: E402  the one reader of a rule's live sentence
+        prose = home_sentence(PRINCIPLE_ID, PRINCIPLE_GLOSS, "agent_brief")
     except Exception as e:  # the rest of the brief still goes out
-        failed.append(str(e))
-    if not prose:
-        print("agent_brief: principle not read: %s" % ("; ".join(failed) or "no home holds the anchor"), file=sys.stderr)
+        print("agent_brief: principle not read: %s" % e, file=sys.stderr)
         prose = PRINCIPLE_GLOSS
     return "- Principle (rule:%s): %s" % (PRINCIPLE_ID, prose)
+
+
+def writing_line():
+    """The writing rule line, for every agent type, or None when its reader does not load. Never raises."""
+    try:
+        from guard_pointer import writing_line as line_of  # noqa: E402  the one reader of a rule's live sentence
+        return "- " + line_of("agent_brief")
+    except Exception as e:
+        print("agent_brief: writing rule not read: %s" % e, file=sys.stderr)
+        return None
 
 
 STEP_BRIEF_LINE = ("- If your task has a `Step: <slug>` line and holds no `## Rulings` part, first run "
@@ -259,6 +251,9 @@ def build(agent_type, form=None, notes=(), when=None, folder=None, step_line=Non
     if step_line:  # in the head, so a cut takes notes and never this line
         head += "\n" + step_line
     head += "\n" + principle_line()  # after format(): the home text may hold braces
+    writing = writing_line()
+    if writing:  # in the head, so a cut takes notes and never this line
+        head += "\n" + writing
     items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
     # a form may hold braces, so it stays out of format()
     cite = ("- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form) if form else ""

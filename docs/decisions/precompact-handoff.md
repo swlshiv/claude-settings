@@ -131,6 +131,14 @@ Owner, 2026-10-13 11:20 CDT: the reorient and re-read hooks live in claude-setti
 
 Reason for items 8 and 9: after /clear or a fork a session started blind. After compaction a session could work a turn before it read its handoff. The guard refuses that work at each call it judges. The Stop refusal catches a turn that ends unread. Reason for item 10: a compaction summary and an old handoff hold beliefs with no source.
 
+24. **The audit reads a facts file of what is true now** (`hooks/handoff_facts.py`; roadmap step `handoff-stale-guard`; owner, page item 1471, options b and e, 18:07 CST Dec 30, 2026). Mistake: a handoff keeps a state that has moved, such as a draft PR or an open card. `--audit-brief` writes `state/handoff/<session>.facts` in its own process, and the brief's `Facts:` line names it. The module holds the line formats.
+    - It holds each PR the handoff names (`#N`, `owner/repo#N`, a PR URL) or the session opened, each page item the handoff names, each job still running (Monitors and local workflows too), and each branch the handoff names. A card is `answered` when its item is closed, or its answer is no park or comment, asks nothing back (`stale_pages.asks_back`) and is not older than the item's `added`. A bare `#N` on a line that names another repo by an `owner/repo` pair or a URL is never read as this repo's; unless the session opened it here, it reads `UNKNOWN`. A 404 reads `not open` only when the repo itself was read. A failed read is `UNKNOWN`. Cards come only from a fetch of the record branch made now, never an older copy.
+    - The brief and prompt step 3 rank it above the handoff and the compaction summary. A contradicted line goes under STALE with the true value. Its token is a run of the wrong words, never a bare id, because a STALE id is free to drop (rule 4).
+    - A session with no handoff gets no facts file.
+    - SessionEnd with reason `clear` removes it, and the reorient sweep removes one older than `STALE_AGE`.
+    - **Cost, for each audit brief printed.** At most one file written. `gh`: at most one open-PR list read per repo with more than one named PR, then at most one read for each PR not in the list, up to `PROOF_MAX_IDS` per repo; past that, a PR absent from a whole list reads `not open`. `git`: when a page item is named, at most one fetch, one `grep` and one `log`; when a branch is named, at most one `ls-remote`. No model call.
+    - The spawn fill (`audit_brief_fill`) writes the facts file too, so the brief it sends is the printed one. It costs the same reads again at the one owed `Audit:` spawn of a compaction.
+
 A handoff is a short-term note. It is never a ruling's only home (`memory-never-rulings-only-home`).
 
 ## Every handoff and compaction check
