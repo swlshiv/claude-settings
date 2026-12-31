@@ -5619,6 +5619,23 @@ class DataFileReads(Fixture):
                 at = end + 1 + size + 1
         return batch_answer(change)
 
+    def test_a_blob_read_stopped_as_hung_fails_the_build_and_writes_no_page(self):
+        # PR 6234 F2: a stopped read answers no file, which is not a record branch with no steps.
+        self.out.write_text("the last page", encoding="utf-8")
+        nowindow = build.ruled_store._nowindow
+        refused, stub = fixture.git_start_stub(lambda argv: "cat-file" in argv and "--batch" in argv,
+                                               lambda argv: nowindow.ChildHung(argv, 1))
+        self.on_main()
+        with mock.patch.object(nowindow, "run", stub):
+            try:
+                code, out = run_build("--repo", str(self.repo), "--out", str(self.out))
+            except nowindow.ChildHung as hung:
+                code, out = "raised", str(hung)
+        self.assertTrue(refused, "scope: the build started no cat-file --batch read")
+        self.assertEqual(self.out.read_text(encoding="utf-8"), "the last page",
+                         "a stopped read wrote over the page:\n" + out)
+        self.assertNotIn(code, (0, None), "a stopped read did not fail the build:\n" + out)
+
     def test_one_blob_read_with_no_timeout_reads_every_data_file(self):
         # A time cap on this read would answer nothing for a slow git, and the build would write a page with no steps.
         source = self.ref_source()

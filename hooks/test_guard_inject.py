@@ -2106,6 +2106,73 @@ def fill_of_a_step_or_ruling_the_shared_home_may_hold_passes():
     return problems
 
 
+def stopped_reads_pre(repo, words, log):
+    """Driver code: each git start in `repo` whose argv holds every word of `words` ends as the hang stop ends it
+    (_nowindow.ChildHung, decision hang-stop), with no wait, and is appended to `log`. Every other start runs."""
+    return ("import os, sys\nsys.path.insert(0, %r)\nimport _nowindow\n_real = _nowindow.run\n"
+            "def _run(*a, **k):\n"
+            "    argv = [str(x) for x in a[0]] if a else []\n"
+            "    if '-C' in argv and os.path.realpath(argv[argv.index('-C') + 1]) == %r and all(w in argv for w in %r):\n"
+            "        with open(%r, 'a') as out:\n"
+            "            out.write(' '.join(argv) + '\\n')\n"
+            "        raise _nowindow.ChildHung(argv, 1)\n"
+            "    return _real(*a, **k)\n"
+            "_nowindow.run = _run"
+            % (os.path.abspath(HERE), os.path.realpath(repo), list(words), log))
+
+
+def desktop_start(c, prompt, pre=""):
+    """What the session-board mod reads for a desktop start of `prompt` in this case's repo: "" when it passes."""
+    code = ("import sys\nsys.path.insert(0, %r)\n%s\nimport guard_lane_start\n"
+            "guard_lane_start.desktop_start_check(%r, None, 'mcp__ccd_session__start_session', %r, %r)"
+            % (os.path.abspath(HERE), pre, SESSION, prompt, c.repo))
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=c.child_env(), cwd=c.repo,
+                          timeout=120)
+    return done.stdout if done.returncode == 0 else "exit %d: %s" % (done.returncode, done.stderr[-300:])
+
+
+@case
+def fill_of_a_real_name_passes_when_a_record_read_is_stopped_as_hung():
+    """PR 6234 F1. A git read the hang stop ended answers nothing, which is not "not there": a start that names a real
+    decision, rule or ruling that only main holds, or a ruling by its alias, passes on each path of the check."""
+    problems = []
+    rulings = {"r-named": fixture.entry("r-named", aliases=["r-alias"])}
+    main = {"docs/decisions/main-only-decision.md": "# Main only\n",
+            "CLAUDE.md": "- Keep it.<!-- rule:main-only-rule -->\n",
+            ".claude/rules/feed.md": "- Keep it.<!-- rule:main-folder-rule -->\n"}
+    main.update(fixture.ruling_files({"r-on-main": fixture.entry("r-on-main")}))
+    for name, words in (("main-only-decision", ("cat-file", "-e")),
+                        ("main-only-rule", ("cat-file", "--batch")),
+                        ("main-folder-rule", ("ls-tree", "-r")),
+                        ("r-on-main", ("ls-tree", fixture.ruled_store.MAIN_REF)),
+                        ("r-alias", ("cat-file", "--batch"))):
+        for tool in ("Agent", "create_session", "desktop"):
+            with Case() as c:
+                fill_case(c, rulings)
+                record_origin(c)
+                shared_records(c)
+                fixture.point_ref(c.repo, fixture.MAIN_REF, main, c.folder)
+                log = os.path.join(c.folder, "stopped.txt")
+                pre = stopped_reads_pre(c.repo, words, log)
+                typed = "Ruling: %s\nDo the pruning task." % name
+                where = "%s, %s, %s stopped" % (tool, name, " ".join(words))
+                if tool == "desktop":
+                    out = desktop_start(c, typed, pre)
+                    problems += expect(out == "", "%s: want no refusal and no note, got %r" % (where, out[:300]))
+                else:
+                    hook, _, _ = guard_run(c, start_call(c, tool, typed), pre)
+                    problems += passed_problems(hook, where)
+                problems += expect(os.path.exists(log), "%s: setup: no read was stopped" % where)
+    with Case() as c:  # control: the desktop driver does refuse a dead name
+        fill_case(c)
+        record_origin(c)
+        shared_records(c)
+        out = desktop_start(c, "Ruling: r-slugg\nDo the pruning task.")
+        problems += expect(out.startswith("deny") and "r-slugg" in out,
+                           "control: the desktop start did not refuse a dead id: %r" % out[:300])
+    return problems
+
+
 @case
 def fill_of_a_name_the_fetch_brings_passes():
     """D3. A step or a ruling that only the origin's record branch holds yet: the start passes, after one fetch. In a
