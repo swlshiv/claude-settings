@@ -212,8 +212,8 @@ unknown (<why>)`, and build.py exits 0; the page's stalled block then reads not 
 open item row with no `lane` key reads the items unknown, so a publisher that does not send `lane` never
 passes for zero stalled items.
 
-build.py also prints `ready not started: <id> (<age>h)` for each step with status `todo` or `ready` and
-phase `now`. The step needs no live lane (the same test as above), no open pull that names it (the pair line
+build.py also prints `ready not started: <id> (<age>h)` for each step with status `todo` or `ready`, or
+`blocked` with `wait.who` `session`, and phase `now`. The step needs no live lane (the same test as above), no open pull that names it (the pair line
 names the two), and no valid `paused` field. No open item homed on it may lack a lane. The age is whole hours from `updatedAt` to the live read, or `(age unknown)` when `updatedAt`
 is missing or has no zone. The same list rides in the build info (`window.ROADMAP_BUILD.ready`). No page draws it yet.
 One function, `next_act`, gives each ready step and each stalled step `id`, `act`, `owner` and `age`. A ready
@@ -221,7 +221,7 @@ step's act is `start lane`. The owner is the step's `owner` field, else `coordin
 A ready step more than `READY_AGE_LIMIT_HOURS` (24, unmeasured) old prints
 `ready over limit: <id> (start lane; owner <owner>; age <N>h)`, and build.py exits 1, as on a stalled step. A step
 with no age is never over. A `todo` or `ready` step that has landed on main (a `Step:` trailer or a `landedPulls` row) is not listed: it has
-no lane to start, and the landed upkeep rows name it. A `todo` or `ready` step with a missing or wrongly cased phase
+no lane to start, and the landed upkeep rows name it. A `blocked` step that waits on a session stays listed. A `todo` or `ready` step with a missing or wrongly cased phase
 prints `ready not started: unknown (<id> has no usable phase)` and is not listed. Every build prints
 `ready not started count: <N>`, zero included, or `ready not started count: unknown (<why>)` when a phase is unusable.
 With no usable live read, or main unread (no step can be shown landed), the list and the count each read
