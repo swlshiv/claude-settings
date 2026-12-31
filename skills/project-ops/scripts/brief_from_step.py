@@ -160,12 +160,9 @@ def rulings_block(slug, step, repo, ref, typed=""):
 
 
 def _typed_already(entry, typed):
-    """True when `typed` already holds the entry's whole ruling line, or names its id. The quote alone does not count:
-    a short one, such as "approved", sits in almost any brief."""
-    if ruling_line(entry)[2:] in typed:
-        return True
-    name = str(entry.get("id") or "")
-    return bool(name) and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(name), typed) is not None
+    """True when `typed` already holds the entry's whole ruling line. Neither the quote nor the id counts: a short quote,
+    such as "approved", sits in almost any brief, and a ruling can share its step's slug, which the `Step:` line holds."""
+    return ruling_line(entry)[2:] in typed
 
 
 def files_block(step):
@@ -639,7 +636,10 @@ def start_fill(typed, agent, root, repo_name="", hang=None, lane=False):
                 raise
     if named and root:
         records += step_parts(typed, named, root, ref)
-    if number:
+    if number and not root and not repo_name:
+        # With neither, gh would read the repo of the hook process's own folder, which can be another one.
+        records += ["Pull request #%d" % number, "Changed files: unknown (no repo to read the pull request of)"]
+    elif number:
         found, errors = pr_parts(typed, number, root, repo_name, ref, bool(named), hang)
         records += found
     notes = []
