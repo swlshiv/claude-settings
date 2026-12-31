@@ -1541,8 +1541,15 @@ body.sheet-open { overflow: hidden; }
 .rs-reply { white-space: pre-line; }
 .rs-who { font-size: 13.5px; color: var(--muted); white-space: normal; }
 .rs-who.await { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
-.rs-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.rs-acts .rs-where { margin-inline-end: auto; font-size: 14px; color: var(--muted); }
+/* The pick names its card, so the way to the card sits with it. The link keeps its 44px target. */
+.rs-you.pick { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.rs-you.pick p { margin: 0; }
+.rs-you.pick .linkbtn { margin-block: -8px; margin-inline-end: -4px; white-space: nowrap; }
+/* Where the answer went: a line of words above the buttons. */
+.rs-where { margin: 0; font-size: 14px; color: var(--muted); }
+/* The same three buttons in every row: the next act at the left, Close at the right edge. */
+.rs-acts { display: flex; align-items: center; gap: 8px; }
+.rs-acts .shut { margin-inline-start: auto; }
 .rs-body .replyform, .rs-body .replyform textarea { scroll-margin-top: 64px; }
 .rs-line:empty { display: none; }
 .nudge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink); }
@@ -1553,7 +1560,6 @@ body.sheet-open { overflow: hidden; }
   .rs-when { grid-column: 2; grid-row: 2; }
   .rs-chev { grid-column: 3; grid-row: 1; }
   .rs-body { padding-inline-start: 16px; }
-  .rs-acts:has(.rs-where) .rs-where { flex-basis: 100%; }
 }
 @media (forced-colors: active) { .rstrip { border-color: CanvasText; } }
 .askc.rline.ropen .ahead .fno { font: 600 13.5px var(--mono); color: var(--acc); }
@@ -3655,6 +3661,22 @@ const cards = {}, heights = {};
 // A drop waits for the scroll to go idle: a rail jump is a smooth scroll to a fixed target, and a shift mid-flight would move it.
 let lastScroll = 0;
 addEventListener("scroll", () => { lastScroll = performance.now(); }, { passive: true });
+// In an iOS Home Screen web app, WebKit can leave the fixed bars mid-screen, with the visual viewport off the layout one. A 1px scroll down
+// and back redraws them. It runs once per disagreement: the scroll events it raises find `nudged` set, so a viewport it cannot mend is left alone.
+let nudged = false, nudgeTimer = 0;
+function nudgeViewport() {
+  const vv = window.visualViewport, a = document.activeElement;
+  if (!vv || Math.abs(vv.scale - 1) > 0.01 || (a && a.matches("input, textarea, select, [contenteditable]"))) return;
+  const off = vv.offsetTop > 0.5 || innerHeight - vv.height > 1;
+  // The check queued here sees whether the nudge mended it, whether or not a scroll event follows.
+  if (off && !nudged) { window.scrollBy(0, 1); window.scrollBy(0, -1); queueNudge(); }
+  nudged = off;
+}
+const queueNudge = () => { clearTimeout(nudgeTimer); nudgeTimer = setTimeout(nudgeViewport, 150); };
+addEventListener("scroll", queueNudge, { passive: true });
+addEventListener("resize", queueNudge);
+addEventListener("focusin", queueNudge);
+addEventListener("focusout", queueNudge);
 function releaseHeld(el) {
   if (!el.isConnected || !el.style.minHeight) { heldWatch.unobserve(el); return; }
   if (performance.now() - lastScroll < 150) { setTimeout(() => releaseHeld(el), 160); return; }
@@ -4412,7 +4434,7 @@ function paintStripLines(sp = lineSpec()) {
 function replyRow(r, named) {
   const { key, it, t, l } = r, open = !!strip.open[key], by = replyFrom(r), reply = it ? replyOf(it) : askReply(l), g = strip.gone[r.coll][r.id];
   const unsent = unsentWords(r), pick = it ? pickLine(it) : "", home = it && typeof it.home === "string" && it.home.trim() ? it.home : "";
-  // A kept pick's card is back in its tier, so its row leads there and its two other presses stand back.
+  // A kept pick's card is back in its tier, so its row leads there.
   const kept = !!it && !!keptOf(it);
   // Before the filing receipt a kept pick is only on its way: the row says what the card says.
   const onWay = kept && !filedFor(it, keptOf(it));
@@ -4442,7 +4464,8 @@ function replyRow(r, named) {
           : [named ? h("span", { class: "by" }, by + ": ") : null, shortReply(reply)])),
       h("span", { class: "rs-when" }, r.at ? span(Date.now() - r.at) + " ago" : ""), h("span", { class: "rs-chev", "aria-hidden": "true" })),
     open ? h("div", { class: "rs-body" },
-      pick ? h("p", { class: "rs-you" }, pick) : null,
+      !pick ? null : !kept ? h("p", { class: "rs-you" }, pick)
+        : h("div", { class: "rs-you pick" }, h("p", {}, pick), h("button", { class: "linkbtn", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card")),
       it ? (words.last ? h("p", { class: "rs-you" }, wroteWho(words.last.at, words.who), words.last.text) : null)
         : h("p", { class: "rs-you" }, h("span", { class: "rs-who" }, "You asked" + (fmt(l.at) ? ", " + fmt(l.at) : "")), askName(l)),
       h("p", { class: "rs-reply" }, h("span", { class: "rs-who" }, by + (r.at ? ", " + fmt(it ? it.replied : l.answered) : "")), reply),
@@ -4450,11 +4473,12 @@ function replyRow(r, named) {
       h("div", { class: "rs-line", "data-end": "@" + key, "data-uid": "rsundo-" + key }),
       err ? h("p", { class: "status", role: "status" }, "Not sent (" + err + "). Press Reply to see your words.")
         : it && state.notice[it.id] && !stripBox(key).err ? h("p", { class: "status", role: "status" }, state.notice[it.id]) : null,
-      boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" }, off ? h("span", { class: "rs-where" }, "Cannot be sent.") : onWay ? (moved() ? null : h("span", { class: "rs-where" }, "Goes to " + ownerName(it) + " to act on now.")) : home ? h("span", { class: "rs-where" }, "Filed in ", homeTag(home)) : null,
+      boxOpen || !(off || (onWay && !moved()) || (!onWay && home)) ? null
+        : h("p", { class: "rs-where" }, off ? "Cannot be sent." : onWay ? "Goes to " + ownerName(it) + " to act on now." : ["Filed in ", homeTag(home)]),
+      boxOpen ? replyForm(markTyped(stripTarget(r))) : h("div", { class: "rs-acts" },
         h("button", { class: "btn alt", type: "button", id: "rsreply-" + key, disabled: off, onclick: () => openStripBox(r) }, "Reply"),
-        kept ? h("button", { class: "btn alt", type: "button", id: "rsgo-" + key, onclick: () => jump("item-" + it.id) }, "Go to its card") : null,
         h("button", { class: "btn quiet", type: "button", id: "rsu-" + key, onclick: unread }, "Mark unread"),
-        h("button", { class: kept ? "btn quiet" : "btn", type: "button", id: "rsx-" + key, onclick: close }, "Close")),
+        h("button", { class: "btn alt shut", type: "button", id: "rsx-" + key, onclick: close }, "Close")),
       g && g.state === "fail" ? markRowLine(g) : null) : null);
 }
 // The strip is out of view while its foot is above the header's, or its tab is hidden.
@@ -5497,7 +5521,7 @@ function replyForm(t) {
   ta.value = t.state().text;
   const form = h("form", { class: "askform replyform", id: p + "f-" + k, onsubmit: (e) => e.preventDefault() }, h("label", { for: p + "t-" + k }, "Your reply"), ta,
     h("div", { class: "askrow" }, h("p", { class: "askhint", id: p + "h-" + k, "aria-live": "polite" }), h("span", { class: "slot" }),
-      h("button", { class: "btn quiet rx", type: "button", id: p + "x-" + k, onclick: () => t.close() }, "Close"),
+      h("button", { class: "btn alt rx", type: "button", id: p + "x-" + k, onclick: () => t.close() }, "Close"),
       h("button", { class: "btn askgo", type: "button", id: p + "s-" + k, onclick: () => t.send() }, "Send reply")));
   form.tgt = t;
   return form;
