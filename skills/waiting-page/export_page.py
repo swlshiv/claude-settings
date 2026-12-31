@@ -64,7 +64,7 @@ path of the checkout. --all makes at most one commit. --no-commit writes the cop
 is written and not committed.
 It commits only on the record branch or on a detached HEAD that holds its tip, never on a lane branch, and never when
 a copy folder is the checkout root. It prints `committed <hash>`, or `not committed: <why>` and exits 3 with the copy
-written: before the verdict in a single export; under --all after the last artifact line, but before the waiting page's
+written: before the verdict in a single export; under --all after the last artifact line, but before the page's
 line when its copy did not change. A run whose picture check did
 not run because node is missing commits nothing, under --all for no artifact, and exits 2.
 
@@ -993,7 +993,7 @@ def export_all(root, fetched, worktree, allow_empty, account=None, commit=True):
         raise Stop("unknown - --account %r matches no link of any registry entry, so nothing was exported" % account, UNKNOWN)
     worst, held_any, unchecked = 0, False, False
     exported, viewed, fetches = [], [], set()
-    late = []  # the waiting page's `same` lines: its verdict is known only after the commit (status_verdict)
+    late = []  # the page copy's `same` lines: that verdict is known only after the commit (status_verdict)
 
     def say(name, unknown, verdict, held):
         if unknown:  # before the verdict, so the verdict stays the last line of the artifact
