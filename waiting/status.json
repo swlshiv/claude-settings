@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T06:58:18+00:00",
+    "builtAt": "2026-12-31T07:23:15+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -836,12 +836,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "be211c16a9"
+        "read": "d376fa52aa"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "aa8acfcc02"
+        "read": "593e2d2fe8"
       },
       {
         "home": null,
@@ -871,7 +871,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "be211c16a9"
+        "read": "d376fa52aa"
       },
       {
         "home": null,
@@ -892,7 +892,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "0e1d40514434f82b03c7283e3add2cc11f09e09c"
+    "stepsTree": "0ff7ec493755cadafe2465bba0c59ddafaf619a9"
   },
   "meta": {
     "advisor": {
@@ -10688,14 +10688,15 @@
     "delegation-after-fixes": {
       "blockedBy": [],
       "id": "delegation-after-fixes",
+      "lane": "session_01CTP6d4BPmKCNYvPn8SboCH",
       "note": "Waits on his card.",
       "owner": "triage",
       "phase": "now",
       "repo": "swlshiv/claude-settings",
       "source": "delegation lane report, 2026-12-30 23:15 CST; debt delegation-prose-only",
-      "status": "todo",
+      "status": "doing",
       "title": "What else makes a session hand work to subagents",
-      "updatedAt": "2026-12-30T23:17:55-06:00",
+      "updatedAt": "2026-12-31T01:10:00-06:00",
       "why": "No general check fits the cost limits; the blockers from the incident are fixed."
     },
     "delete-dead-plans": {
@@ -42735,6 +42736,20 @@
       "updatedAt": "2026-12-31T00:47:00-06:00",
       "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
+    "trial-warn-two-refuse": {
+      "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+      "blockedBy": [],
+      "id": "trial-warn-two-refuse",
+      "note": "Waits on his card. If he ticks long names, build the added-names form only (lint/check_record_slugs.py added() and too_long()), never a plain removal of --report-only: degen holds one old long name. Hook paths need --report-only removed. Update docs/decisions/child-cites-not-copies.md; long names also close debt child-long-slugs.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "Mac session mail 464ef3a892ab, 01:18 CST Dec 31; refuter pass 01:20",
+      "status": "todo",
+      "title": "Verdict on refusing long record names and relative hook paths",
+      "updatedAt": "2026-12-31T01:22:00-06:00",
+      "why": "Two warning-only child checks have run their trial and nobody asked for a verdict."
+    },
     "trust-card-guard": {
       "note": "Placed ahead of c52 and every other open step: owner ask, Oct 31 14:12 CDT. Lane started Oct 31 14:52 CDT (coordinator); it merges main after batch 37, which also edits hooks/guard.py. Fix: the guard refuses mcp__claude-code-remote__confirm_repository_trust and mcp__claude-code-remote__request_computer_folder in any session tagged cs-build:<tier>. A PC bridge that needs the card is its own untagged session. The rule's record names the incident and the landing date (rule building-guard-needs-incident). Done check: test-author cases go red on main and green on the fix, for both tools, in a tagged and an untagged session. Needs no answer. Files: hooks/guard*.py, hooks/test_guard.py, the settings matcher. Done: #897 in batch 39 #916, main d657e1da (coordinator, Oct 31 20:01 CDT).",
       "order": 103.0,
@@ -44450,14 +44465,14 @@
       "blockedBy": [],
       "id": "workflow-needs-owner-opt-in",
       "lane": "",
-      "note": "Fix: a PreToolUse rule in hooks/guard.py refuses the Workflow tool in a session whose transcript has no owner opt-in: the keyword ultracode, the system note that confirms it, or the owner's own words asking for a workflow. Text from agents or peer sessions does not count. Done when: red-first tests show a refusal with no opt-in, and a pass after an owner \"use a workflow\" line.",
+      "note": "Fix: a PreToolUse rule in hooks/guard.py refuses the Workflow tool in a session whose transcript has no owner opt-in: the keyword ultracode, the system note that confirms it, or the owner's own words asking for a workflow. Text from agents or peer sessions does not count. Done when: red-first tests show a refusal with no opt-in, and a pass after an owner \"use a workflow\" line. Ruling own-workflow-use-approved-no-ultracode (00:55 CST Dec 31, relayed): Workflow use is approved without ultracode, so a refusal for no opt-in would go against it. Ask him whether to fold this step before building.",
       "owner": "triage",
       "phase": "next",
       "repo": "shivinate7/claude-settings",
       "source": "coordinator 10:11 CST Nov 13",
       "status": "todo",
       "title": "The Workflow tool runs only after the owner opts in",
-      "updatedAt": "2026-11-13T10:16:44-06:00",
+      "updatedAt": "2026-12-31T01:01:00-06:00",
       "why": "Lane archive-flow (session_013NEJKzCV3NzW5wxzNQ6fWU) launched a Workflow run at 09:18 CST Nov 13 with no owner opt-in and stopped it before any push (coordinator 10:11 CST). hooks/guard.py checks Workflow args and load, but nothing checks for opt-in. A Workflow run can spawn dozens of agents."
     },
     "workflow-writers-need-worktree": {
