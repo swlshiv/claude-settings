@@ -1,6 +1,6 @@
 # Plan: the hosted Status tab reads live work
 
-Status: parts 1 and 2 are built; part 1's `/live` route needs a Worker deploy (`skills/waiting-page/host/README.md` names the live files). Part 3: its records and the page's session readers are built; the writer, the sweep and the Worker's `list=sessions` are not. Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
+Status: parts 1 and 2 are built; part 1's `/live` route needs a Worker deploy (`skills/waiting-page/host/README.md` names the live files). Part 3: its records are built; the page's session reader reads a file tree, not refs (step 6 changes it); the writer, the sweep and the Worker's `list=sessions` are not built. Step: `status-tab-stale-on-step-write`. Base: origin/main a361f7a0ca, origin/roadmap 0979cbf757.
 
 Refuter: refuter, 2026-12-30, revise (run a49581ac769f85256), on an earlier draft.
 
