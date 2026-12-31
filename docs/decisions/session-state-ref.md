@@ -70,6 +70,6 @@ Only the owner's typed prompt or a Stop with no `!!` or `??` clears `waiting`.
 
 ## Risks
 
-- The titles and repo names of sessions in private repos go into the mailbox repo and onto the page. The page-move decision's risk line says so (`docs/decisions/page-moves-off-claude-artifacts.md`).
-- A new cloud lane has no mailbox in its first moments, so its first save can fail. The Stop save repairs it. A session that never saves shows only in the page's "reported no state" count, and only when a lease or a pull names it.
+- The titles and repo names of sessions in private repos go into the mailbox repo and onto the page. A page read key reads them too. The page-move decision's risk line says so (`docs/decisions/page-moves-off-claude-artifacts.md`).
+- A new cloud lane has no mailbox in its first moments, so its first save can fail. The Stop save repairs it. A session that never saves shows only in the page's "no saved state" count, and only when a lease or a pull names it.
 - If no local session starts for weeks, refs pile up. The page reads at most 2,000 refs, then says "not read".
