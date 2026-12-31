@@ -40,12 +40,18 @@ Part 1, the brief tool `brief_from_step` (on main, `skills/project-ops/scripts/b
 
 The lines below are the build design's reading of it, not his words:
 
-- A start is never refused because a brief was typed by hand, is short, or names no step. A missing part is noted inside a brief that has a `Step:` or `PR:` line (`Step: none` too). A brief with no such line gets nothing added.
+- A start is never refused because a brief was typed by hand, is short, or names no step, except the two lane-start refusals below. A missing part is noted inside a brief that has a `Step:` or `PR:` line (`Step: none` too). A brief with no such line gets nothing added.
 - Where a start cannot be changed, such as an agent inside a workflow, the new agent is told to fetch the parts.
 - The refusals that are live on a brief stay, such as the one on destructive git.
 - Built for Agent, Task, create_session and lane starts: `fill_brief` in `hooks/guard_inject.py`, cases `fill_*` in `hooks/test_guard_inject.py`. A typed brief with a `Step:` or `PR:` line gets the parts it lacks. The fill runs after the rules judge the call, so a call that an override lets through gets no fill. A fill that a brief check would refuse gives way to a note that names the `bin/brief` command, and one that would change a marker is dropped. A cloud session gets no role lines. `Grant:` lines are left out. A `PR:` line names no tests.
 - Cost: it runs only on a start, and starts no new process without a `Step:` or `PR:` line (`hooks/test_guard_inject.py::fill_starts_no_process_for_a_brief_with_no_step_or_pr`). Builder's measure, unpinned, Dec 30, 2026, one run each on a loaded Mac: a `Step:` line took 4 git processes and 1.6 to 4.6 s; a `PR:` line took 6 processes and 0.87 s, with a fake `gh`.
 - Not built: the fill of a desktop session's first message, and the refusal of a step or ruling that does not exist. Design: `plans/brief-fill-2026-12-30.md` on the record branch.
+
+**Lane starts: two refusals.** Relayed by mail 4fd8542dedc4, from the lanes-merge-own session. That session wrote to the owner: "keep card 1474 option d, but refuse two things on a lane start: (1) no `Lane brief:` line, (2) a sentence that hands the lane's merge to another session. The cost is that a start missing either one gets refused and retyped."
+
+owner, 2026-12-30 23:01 CST: a lane start is refused when it has no `Lane brief:` line, or when a sentence in it hands the lane's merge to another session. He typed, quoting that cost: "which is correct/fine."
+
+This narrows option d for those two cases only. Every other start keeps option d's rule. Not built yet.
 
 Part 2, the brief check `brief_rulings`, is not on main. PR 3262 built it and was closed unmerged.
 
