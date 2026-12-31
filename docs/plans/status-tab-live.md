@@ -44,33 +44,75 @@ Branch `lane/status-file-build`. No deploy.
 
 ## Part 3: sessions and threads
 
-Owner, 2026-12-30 17:06 CST, to this session's line that sessions may stay unknown because each account sees only its own: "well that's gotta be thought about and part of the fix, no?" So the tab shows live sessions from every account.
+Owner, 2026-12-30 17:06 CST: session state is part of the fix, so the tab shows live sessions from every account.
 
-Refuter: refuter, 2026-12-30, revise (run a75b05b01c9bb6cda). It read the plan agent's draft, not this text; its changes are in this text.
+Changed after the refuter's review (run a75b05b01c9bb6cda, which read an earlier draft), and by triage's reading of the owner's ruling of 2026-12-30 22:48 CST. No refuter has read this text yet. It needs one before the build.
 
-**Choice.** Each session saves one small state file to git when its state changes, and `/live` reads them all. The writer (below) needs the owner's yes first: it is an exception to rule `outcomes-mechanize-rules`, since it runs on a change and not on an ask.
+**Choice.** Each session saves a small state record to git at turn start and at turn end. `/live` reads every record. The design is in decision `session-state-ref`: the ref, the record, the states, the expiry, the limits and the cost. Its ruling is there too.
 
-**Why not ask the sessions when the tab opens.** An idle cloud session's container is reclaimed, and its `mail wait` ends at the background time limit (measured 2026-12-30: stopped after 30 minutes). So a session that waits for the owner's answer, the row that matters most, could not reply. Leases and mail show activity, never "asking". A lister per account misses local sessions and freezes when he leaves the account. Session-board tracks these states already, on one computer only, and the owner said on Dec 27 that it is stretched past its intent (decision `session-messages`).
+**Why not ask the sessions when the tab opens.** An idle cloud session's container is reclaimed, and its `mail wait` ends at the background time limit (measured 2026-12-30: stopped after 30 minutes). So a session that waits for the owner's answer, the row that matters most, could not reply. Leases and mail show activity, never "asking". A lister per account misses local sessions and freezes when he leaves the account. Session-board tracks these states already, on one computer only. On 2026-12-27 the owner said it is stretched past its intent (decision `session-messages`).
 
-**State file.** Branch `sessions` of `swlshiv/session-mailbox`, `s/<session id>.json`: `id`, `hostId`, `host`, `repo`, `title`, `code`, `state`, `why`, `since`, `at`. The step and the pull are not in it: the page joins them by session id from the lease and the pull body.
+**Probes, before the build.** The builder runs each probe and records its result in decision `session-state-ref`. A failed probe 1 or 2 stops the cloud half.
 
-**States**, the first row that fits wins:
+1. From a cloud session with the mailbox attached, push a new `refs/heads/state/probe-…`, then push again on top of it. A local session deletes it.
+2. In a cloud container, does a detached push finish after the turn ends? If not, the Stop save runs inline, with a bound.
+3. Does `StopFailure` fire at a usage limit? The docs list `rate_limit` but no usage value. Does `Interrupt` fire in the desktop app and in the cloud?
+4. What is `CLAUDE_CODE_ENTRYPOINT` in a cloud session, and in a judge's `claude -p` child? The child may inherit the session id and overwrite its parent's state.
+5. Does the GraphQL refs query return messages with the mail App's token on this private repo, and at what CPU cost? The Worker's median is 1.9 ms, but four measured minutes held a request over the 10 ms limit.
+6. Does the mail cache survive when a cloud container is reclaimed? The design works either way. This probe only sets how often the fetch runs.
+7. On `UserPromptSubmit`, which input tells a typed prompt from a mail wake or a notice? The build reuses the feedback capture's test in `hooks/local_time.py`. This probe checks that the test tells them apart.
 
-1. A Stop with code `!!` or `??`: blocked ("asking in its chat"), also while an agent runs, since `bz` never hides a question.
-2. A question box or a permission prompt in mid-turn: blocked. The next tool result or prompt sets working again.
-3. `StopFailure`: failed, with its reason.
-4. A prompt, or a Stop with an agent or workflow still open: working.
-5. A Stop with `rev`: in review; `fin`: done; any other: stopped, with the code in words. `Interrupt`: stopped. A local `SessionEnd`: done, unless blocked.
+A question box makes no save in this design, so its event is not probed.
 
-**A dead session leaves the list**, worked out by the page as it draws: working with no write for 2 hours reads "no word since <time>" and leaves the count. Any state but blocked with no write for 24 hours goes to a closed fold. A blocked row stays in view with its age. The next writer drops files older than 7 days once the branch holds over 200.
+**Build, in order.** Each PR goes on its own green run and its own review.
 
-**Worker** (part 1's deploy): `/live` also reads the `sessions` branch, in a second GitHub call with the mail App's token, which already reads that repo through GraphQL (`queryRepo`). The body passes on unread. A missing branch is a state, not a failure. Red: a mailbox error leaves the other lists intact.
+1. **Records.** Done in this change: decision `session-state-ref`, this part, the glossary row "session state", and the risk line in `docs/decisions/page-moves-off-claude-artifacts.md`.
+2. **Tests first, red,** under decision `test-practices`. The test cases are below.
+3. **Writer.** New `hooks/session_state.py`. It writes only on a change, and never replaces a newer record.
+   - Callers: `hooks/local_time.py` at turn start; `hooks/stall_watch.py` `stop()` at each Stop, before its skip of `other_checks()` when `stop_hook_active` is true; new `settings.json` entries for `StopFailure` and `Interrupt`. No save runs at `SessionEnd`.
+   - The hook stamps `at`, then calls `_nowindow.spawn_detached`, so no prompt or stop waits for it.
+   - `hooks/mail.py` `push` takes a ref, with `REF` as the default. The retry loop in `bin/mail` does not move: each session writes only its own ref, so there is no shared race.
+   - Skip agents (`agent_id`), headless `claude -p` runs and an unset `MAILBOX_REPO`.
+   - No save at `mail wait`. A new cloud lane's first save can fail. The Stop save repairs it.
+4. **Sweep.** In `janitor/sweep.py`, full run of the daily janitor run. Not in `hooks/daily_note.py`. Never in the cloud.
+5. **Worker.** `skills/waiting-page/host/core.mjs`, `core.test.mjs`, `host/README.md`. `list=sessions[&after=]` sends one GraphQL query to `MAILBOX_REPO` with the mail App's token: `sessions: refs(refPrefix:"refs/heads/state/", first:100, after:…)`, with `pageInfo`, `name` and the commit `message`. The body passes on unread through `passOn`. Cost: one subrequest per page of 100, plus one token request when cold. `LIVE_LISTS` (`core.mjs` line 846) has no `sessions` today, so the page gets 400 and says "Sessions not read". This step needs the owner's deploy.
+6. **Page.** `skills/waiting-page/page.html`, `page.test.mjs`. `sessionRows` reads refs, and `liveSessions` follows every page through `liveList`. `leaseOf` reads the `local:` line, since the desktop app's session id differs from the CLI's uuid (`hooks/own_session.py` `local_session_id`). The page's `BLOCKED_OLD_MS` (line 7579) is 7 days. It becomes the waiting fold. The page's state name `blocked` becomes `waiting`. Re-point `sessionsReply` in the tests, the one helper that knows the shape. Run skill `design-review`: a verdict at each size and theme.
+7. **Merge and deploy.** Each PR on its own green run and review. The owner runs the deploy. After it, compare the tab with the live refs, and read Cloudflare's CPU figure for that minute.
 
-**Page**: the thread list and counts from the files of this repo; other repos in one fold. A failed read says "Sessions not read", never zero. One line counts sessions that a live lease or an open pull names but that have no file.
+**Test cases.**
 
-**Writer** (branch `lane/session-state-file`, waits for his yes): `hooks/session_state.py`, called by hooks that already run. The push runs detached, so no prompt or stop waits for it. It writes only on a change, never replaces a newer file, and skips agents and headless runs. `mail wait` writes the state again at its start, because a new cloud lane gets the mailbox only during its first turn. The retry loop that `bin/mail` holds twice moves into `hooks/mail.py` first, so that no third copy is made. Red: each state above; a dead remote adds no wait; a lost race lands; the `mail` branch never moves; and a count of process starts and commits for one turn.
+- Writer:
+  - Each state in decision `session-state-ref`, one case per row. Include a Stop with `!!` or `??` while an agent runs.
+  - A Stop with `!!` or `??` while the last state is `waiting` writes nothing.
+  - A turn start with the last state `waiting` and no typed prompt writes nothing. A typed prompt writes `working`.
+  - A Stop with `stop_hook_active` true writes the final state.
+  - A Stop that `stall_watch` blocks writes nothing.
+  - A late `working` push after `waiting` leaves `waiting`: the rejected push drops the save when the remote `at` is newer.
+  - A lost local ref rebuilds on the remote tip.
+  - A dead remote adds no wait to the hook.
+  - An agent, a headless run and an unset `MAILBOX_REPO` write nothing.
+  - A working directory in no checkout writes `repo` as `no-checkout`.
+  - `refs/heads/mail` never moves.
+  - The process starts and commits of one turn equal the count the test sets, and a tool call adds none.
+- Sweep:
+  - A `waiting` ref 29 days old stays. One 31 days old goes.
+  - A stopped ref 8 days old goes.
+  - A ref that moved after the read stays.
+  - The cloud never sweeps.
+- Worker:
+  - No key gets 401.
+  - The query goes to the mailbox repo with the mail token.
+  - The cursor is passed.
+  - The body is unread.
+  - A non-200 answer gets 502, with no token in the text.
+  - Plain `/live` is unchanged.
+- Page, on a synthetic clock (`test-practices` P5):
+  - A `waiting` row 8 days old sits in its own named fold, with a count.
+  - A silent `working` row reads "no word since" after 2 hours, and leaves the count.
+  - 101 refs are all read. A failed second page reads "not read".
+  - A desktop lease joins through `local:`.
 
-**Unknown until measured:** whether `StopFailure` fires at a subscription limit; whether a detached push finishes in a cloud container after the turn ends; which event a question box fires. The builder measures each first. An idle session whose account dies shows its last state until the 24 hours pass. Another Stop hook that blocks can show "stopped" while the turn goes on, until its next stop.
+**Unknown until probed:** probes 2 and 3. The limits of the design are in decision `session-state-ref`.
 
 ## Order
 
