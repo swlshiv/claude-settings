@@ -192,6 +192,7 @@ def _message_entry(n, rec, text, images=0):
     """The entry of a message that reached the session: a user record's text, or a queued prompt. It is USER only for
     what the owner typed; every doubt goes to another kind."""
     import override   # the one test of what is the owner's own words
+    from shared_names import TASK_NOTIFICATION_TAG
     lib = override._transcript_module()
     attachment = rec.get("attachment") if isinstance(rec.get("attachment"), dict) else {}
     message = rec.get("message") if isinstance(rec.get("message"), dict) else {}
@@ -216,7 +217,7 @@ def _message_entry(n, rec, text, images=0):
         kind = "PEER" if head.startswith(_PEER_MARKS) else "NOTICE"
     elif owned is not None:
         kind = "USER"
-    elif origin == "task-notification" or "<task-notification>" in text:
+    elif origin == TASK_NOTIFICATION_TAG.strip("<>") or TASK_NOTIFICATION_TAG in text:
         kind = "NOTICE"
     elif any(mark in text for mark in _PEER_MARKS):
         kind = "PEER"
