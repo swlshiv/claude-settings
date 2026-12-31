@@ -1,0 +1,1 @@
+- red-run-skips-load-brake: `~/.claude/bin/red-run` run bare starts a test outside `compile-queue`, so a session that will not wait can skip the load brake; the round 1 reviewer of PR 6147 (the reader guard) did so on 2026-12-30, and a test-author on PR 6141 refused to. Seen: 2026-12-30 x1
