@@ -31,6 +31,7 @@ A capability has one home. Read this page before you build a helper, and remold 
 - taking, giving back and lifting a lease in git — `hooks/lease.py`
 - finding Python for a Windows launcher in `bin/`, past the WindowsApps alias — `bin/_py.cmd`
 - the list of files that make up the guard set, read by install.sh and the CI scope script — `hooks/guard-set.txt`
+- the patterns that read a pick's options, two readers that differ — `hooks/pick_options.py:section_offers_a_pick`
 - picking the suites that can catch a mistake in a file of a repository — `lint/shared_picker.py:Repo`
 
 ## Code files

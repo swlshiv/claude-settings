@@ -329,6 +329,9 @@ from shared_names import (  # noqa: E402  the one home of the machine tag names,
 from shared_names import MACHINE_TAGS, NOTICE_FRAMES, TASK_NOTIFICATION_TAG  # noqa: E402  the one home of the notice frames: the relay check derives its frames from the lists, and the turn start reads a queued notice by them
 
 import cut_list  # noqa: E402  the one home of a cut list's total line (hooks/cut_list.py)
+from pick_options import (  # noqa: E402,F401  the home of the report's pick reader (hooks/pick_options.py)
+    OPTION_BARE_RE, OPTION_INLINE_RE, OPTION_LINE_RE, OPTION_NUM_RE, OPTION_OR_RE, OPTION_TAG_RE, PICK_WORD_RE,
+    section_offers_a_pick)
 
 # guard.py owns the one shell parser this repo trusts: quote-aware segment splitting,
 # heredoc-body stripping, and `git_calls`, which resolves each `git` invocation past `sudo`
@@ -2404,22 +2407,6 @@ def unstarted_problem(text, spawned, earlier=()):
     return ""
 
 
-# decisions-reach-a-clickable-pick: "a pick with options" in the Input Needed item is either two or
-# more distinct option markers, or the phrase "A or B". A marker is a lettered or numbered item at
-# a line start (`A:`, `A)`, `A.`, `A (my pick):`, `1.`, `2)`), or an inline letter A to F followed by
-# `:`, `)` or a "(my pick)" / "(recommended)" tag. A lowercase `a)` line is a marker too: it is the chat form's
-# option line (option-keys-are-letters). Once a letter carries such a tag, another bare
-# capital letter A to F counts too, so "A (my pick) ... B ..." reads as two options. One marker alone
-# ("You picked A on Oct 26") is a quoted answer, never a pick.
-OPTION_LINE_RE = re.compile(r"^\s*(?:[-*+]\s+)?(?:\*\*)?([A-F](?=[:).]|\s*\()|[a-f](?=\)))", re.M)
-OPTION_INLINE_RE = re.compile(r"(?<![\w'(])([A-F])(?::|\))")
-OPTION_TAG_RE = re.compile(r"(?<![\w'])([A-F])\s*\((?i:my pick|recommended|pick)\)")
-OPTION_BARE_RE = re.compile(r"(?<![\w'(])([A-F])(?![\w'.])")
-OPTION_OR_RE = re.compile(r"(?<![\w'])[A-F] or [A-F](?![\w'])")
-# Numbered items are often separate asks, and "A or B" is often plain text, so both count only
-# with pick context: a tag, a lettered marker, or one of these words in the same item.
-OPTION_NUM_RE = re.compile(r"(?:^|(?<=\s))(?:[-*+]\s+)?(\d{1,2})[.)](?=\s)", re.M)
-PICK_WORD_RE = re.compile(r"\b(?:pick|options?|ways?|choose|recommended)\b", re.I)
 ASK_TOOL = "AskUserQuestion"
 
 OWNER_REFUSAL = owner_line(
@@ -2495,23 +2482,6 @@ def input_needed_section(text):
 
 def offers_a_pick(text):
     return section_offers_a_pick(input_needed_section(text))
-
-
-def section_offers_a_pick(section):
-    if not section.strip():
-        return False
-    letters = {x.upper() for x in OPTION_LINE_RE.findall(section)} | set(OPTION_INLINE_RE.findall(section))
-    tagged = set(OPTION_TAG_RE.findall(section))
-    letters |= tagged
-    if tagged:
-        letters |= set(OPTION_BARE_RE.findall(section))
-    if len(letters) >= 2:
-        return True
-    numbers = set(OPTION_NUM_RE.findall(section))
-    context = bool(tagged or letters or PICK_WORD_RE.search(section))
-    if OPTION_OR_RE.search(section) and (context or numbers):
-        return True
-    return len(numbers) >= 2 and context
 
 
 def asks_a_question(text):
