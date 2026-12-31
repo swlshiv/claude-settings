@@ -1,0 +1,13 @@
+{
+  "id": "compliance-proofs-fit-child-audit",
+  "title": "Compliance scorecard proofs pass a child repo's docs audit",
+  "status": "todo",
+  "repo": "swlshiv/claude-settings",
+  "phase": "next",
+  "owner": "triage",
+  "blockedBy": [],
+  "why": "The skill asks for path:line proofs and banchi's docs audit refuses them, so a rerun cites a search command and strict no longer checks the quotes.",
+  "source": "CI speed lane, 07:10 CST Dec 31; banchi #1509",
+  "note": "Skill compliance-check against banchi's docs audit: 19 line-number cites failed.",
+  "updatedAt": "2026-12-31T13:11:31+00:00"
+}
