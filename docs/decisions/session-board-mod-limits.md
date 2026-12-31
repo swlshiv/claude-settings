@@ -32,8 +32,8 @@ Privacy:
 - The mod stores no prompt text, no file content, and no folder path. The files-touched figure is a count.
 - The recent list holds the tool name, plus a file name for file tools only. A Bash command and an MCP
   tool give the tool name only.
-- A name that looks secret shows as "(secret file)". The rule copies the plain-diff secret filter
-  (`plain-diff-mod-limits`).
+- A name that looks secret shows as "(secret file)". The rule copies the base-name rules of the
+  plain-diff secret filter (`plain-diff-mod-limits`), so `.kube/config` shows as `config`.
 - The mod shows no cost figure. The figure from `$.session.usage()` was unreliable.
 
 Safety of the session: every host call sits in a try and a failure logs one line prefixed
