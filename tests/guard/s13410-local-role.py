@@ -153,6 +153,11 @@ LT_GIVEN = lt_lease_clone("given", holder=LT_SID, given=True)
 LT_MISSING = lt_lease_clone("missing", missing=True)
 LT_HELD_CLOUD = lt_lease_clone("held-cloud", holder=LT_CLOUD_HOLDER)
 LT_AGENT_WT = os.path.join(LT_HELD_SELF, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
+# The holder that is a lane wearing the hat: on its lane/ branch, or holding a step lease on the default branch.
+LT_HAT_LANE = lt_lease_clone("held-lane", holder=LT_SID, branch="lane/a-step")
+LT_HAT_STEP = lt_lease_clone("held-step", holder=LT_SID, also=(("step-a-step", None),))
+LT_HAT_LANE_CLOUD = lt_lease_clone("held-lane-cloud", holder=LT_CLOUD_HOLDER, branch="lane/a-step")
+LT_HAT_STEP_CLOUD = lt_lease_clone("held-step-cloud", holder=LT_CLOUD_HOLDER, also=(("step-a-step", None),))
 
 
 # CONTROLS, green on the old code. Each is a refusal the old guard already gives, which the build must keep.
@@ -215,7 +220,7 @@ FOLDER_NAME = "$X"                              # the fragment an unreadable fol
 FOLDER_LACKS = ("does not prove it is triage",)  # the triage proof's words, which that refusal never carries
 LT_FOLDER_ENV = {"CLAUDE_CODE_SESSION_ID": LT_SID, "W": None, "X": None}
 CLOUD_FOLDER_ENV = dict(ROLE_ENV, W=None, X=None)
-ASSIGN_LEASE = "W=" + slash(LT_HELD_SELF) + "; " + VCS + " -C $W push origin HEAD:roadmap"
+ASSIGN_LEASE = "W=" + slash(LT_HAT_STEP) + "; " + VCS + " -C $W push origin HEAD:roadmap"
 ASSIGN_PUSHFEAT = "W=" + slash(PUSHFEAT) + "; " + VCS + " -C $W push origin HEAD:roadmap"
 
 # RED. Cause: `$W` stays literal, so the folder is no checkout, its repo is unknown, and the local role is not proved.
@@ -223,7 +228,7 @@ add("local-tier folder: a triage session's push through an assigned folder is al
     tool="Bash", command=ASSIGN_LEASE, cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV, config=LT_EMPTY, silent=True)
 # CONTROL, green on the old code: the same push through the literal folder.
 add("local-tier folder: a triage session's push through the literal folder is allowed", "allow",
-    tool="Bash", command=VCS + " -C " + slash(LT_HELD_SELF) + " push origin HEAD:roadmap", cwd=NOGIT, session=LT_SID,
+    tool="Bash", command=VCS + " -C " + slash(LT_HAT_STEP) + " push origin HEAD:roadmap", cwd=NOGIT, session=LT_SID,
     env=LT_FOLDER_ENV, config=LT_EMPTY, silent=True)
 # RED. Cause: `$X` is never assigned, so the folder is unreadable. The old reason names the triage proof, which this session holds.
 add("local-tier folder: a triage session's push through an unassigned folder is refused, naming the folder", "deny",
@@ -241,74 +246,74 @@ for _text, _label in (
         silent=True)
 # RED. A `W=` named only in quotes or in a comment is text, not an assignment: `$W` is unassigned and the folder is named.
 add("local-tier folder: a W= named only in quotes is no assignment, so the folder is refused, naming $W", "deny",
-    rule=RECORD_RULE, tool="Bash", command='echo "W=' + slash(LT_HELD_SELF) + '"; ' + VCS + " -C $W push origin HEAD:roadmap",
+    rule=RECORD_RULE, tool="Bash", command='echo "W=' + slash(LT_HAT_STEP) + '"; ' + VCS + " -C $W push origin HEAD:roadmap",
     cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV, config=LT_EMPTY, carries=("$W",), lacks=FOLDER_LACKS)
 add("local-tier folder: a W= named only in a comment is no assignment, so the folder is refused, naming $W", "deny",
-    rule=RECORD_RULE, tool="Bash", command="echo done # W=" + slash(LT_HELD_SELF) + "\n" + VCS + " -C $W push origin HEAD:roadmap",
+    rule=RECORD_RULE, tool="Bash", command="echo done # W=" + slash(LT_HAT_STEP) + "\n" + VCS + " -C $W push origin HEAD:roadmap",
     cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV, config=LT_EMPTY, carries=("$W",), lacks=FOLDER_LACKS)
 
 PUSH_TWICE = VCS + ' -C "$W" push origin roadmap'
 # RED. Cause: both pushes read the same text, so the old guard stops at the first and never reads the second `W=`. It judges the
-# second push at LT_HELD_SELF, a triage repo. The shell runs the second push at PUSHFEAT, which is not this session's repo.
+# second push at LT_HAT_STEP, a triage repo. The shell runs the second push at PUSHFEAT, which is not this session's repo.
 add("local-tier folder: a push after W is reassigned is judged at the new folder, so the second push is refused", "deny",
-    rule=RECORD_RULE, tool="Bash", command="W=" + slash(LT_HELD_SELF) + "; " + PUSH_TWICE + "; W=" + slash(PUSHFEAT) + "; " + PUSH_TWICE,
+    rule=RECORD_RULE, tool="Bash", command="W=" + slash(LT_HAT_STEP) + "; " + PUSH_TWICE + "; W=" + slash(PUSHFEAT) + "; " + PUSH_TWICE,
     cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV, config=LT_EMPTY)
 # CONTROL, green on the old code: the new folder alone is refused, so the refusal above belongs to the second push.
 add("local-tier folder: a triage session's push through the reassigned folder alone is refused", "deny", rule=RECORD_RULE,
     tool="Bash", command="W=" + slash(PUSHFEAT) + "; " + PUSH_TWICE, cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV,
     config=LT_EMPTY)
-# A `$(pwd)` or backtick folder names the shell's own folder, LT_HELD_SELF, a triage repo, so the push is allowed. The guard
+# A `$(pwd)` or backtick folder names the shell's own folder, LT_HAT_STEP, a triage repo, so the push is allowed. The guard
 # must run the substitution to find that folder. Read as text, the folder is no checkout, and the triage proof refuses.
 add("local-tier folder: a triage session's push through a $(pwd) folder is allowed", "allow",
-    tool="Bash", command=VCS + ' -C "$(pwd)" push origin HEAD:roadmap', cwd=LT_HELD_SELF, session=LT_SID,
+    tool="Bash", command=VCS + ' -C "$(pwd)" push origin HEAD:roadmap', cwd=LT_HAT_STEP, session=LT_SID,
     env=LT_FOLDER_ENV, config=LT_EMPTY, silent=True)
 add("local-tier folder: a triage session's push through a backtick pwd folder is allowed", "allow",
-    tool="Bash", command=VCS + " -C `pwd` push origin HEAD:roadmap", cwd=LT_HELD_SELF, session=LT_SID,
+    tool="Bash", command=VCS + " -C `pwd` push origin HEAD:roadmap", cwd=LT_HAT_STEP, session=LT_SID,
     env=LT_FOLDER_ENV, config=LT_EMPTY, silent=True)
 # RED. Cause: `cd "$W"` runs before `W=` and reads W unset, so the shell stays in the session's folder, PUSHFEAT, which is not
-# this triage session's repo. The old guard reads the later assignment into the cd and judges the push at LT_HELD_SELF.
+# this triage session's repo. The old guard reads the later assignment into the cd and judges the push at LT_HAT_STEP.
 add("local-tier folder: a cd to W before W is assigned does not reach the push, which is refused", "deny", rule=RECORD_RULE,
-    tool="Bash", command='cd "$W"; W=' + slash(LT_HELD_SELF) + "; " + LT_PUSH, cwd=PUSHFEAT, session=LT_SID, env=LT_FOLDER_ENV,
+    tool="Bash", command='cd "$W"; W=' + slash(LT_HAT_STEP) + "; " + LT_PUSH, cwd=PUSHFEAT, session=LT_SID, env=LT_FOLDER_ENV,
     config=LT_EMPTY)
-# CONTROL, green on the old code: an assignment before the cd reaches it, so the push runs at LT_HELD_SELF and is allowed.
+# CONTROL, green on the old code: an assignment before the cd reaches it, so the push runs at LT_HAT_STEP and is allowed.
 add("local-tier folder: a cd to W after W is assigned reaches the push, which is allowed", "allow", tool="Bash",
-    command="W=" + slash(LT_HELD_SELF) + '; cd "$W"; ' + LT_PUSH, cwd=PUSHFEAT, session=LT_SID, env=LT_FOLDER_ENV,
+    command="W=" + slash(LT_HAT_STEP) + '; cd "$W"; ' + LT_PUSH, cwd=PUSHFEAT, session=LT_SID, env=LT_FOLDER_ENV,
     config=LT_EMPTY, silent=True)
 # RED. Cause: a pipeline runs each element in its own shell, so the assignment before `|` never reaches the push after it.
-# The old guard reads that assignment as set and judges the push at LT_HELD_SELF.
+# The old guard reads that assignment as set and judges the push at LT_HAT_STEP.
 add("local-tier folder: an assignment before a pipe does not reach the push after it, so the folder is refused, naming $W",
-    "deny", rule=RECORD_RULE, tool="Bash", command="W=" + slash(LT_HELD_SELF) + " | " + VCS + ' -C "$W" push origin HEAD:roadmap',
+    "deny", rule=RECORD_RULE, tool="Bash", command="W=" + slash(LT_HAT_STEP) + " | " + VCS + ' -C "$W" push origin HEAD:roadmap',
     cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV, config=LT_EMPTY, carries=("$W",), lacks=FOLDER_LACKS)
 # CONTROL, green on the old code: a `|` inside quotes starts no pipe, so the W= after it is text and $W stays unassigned.
 add("local-tier folder: a pipe character inside quotes starts no pipe, so the W= after it is text and the folder is refused",
-    "deny", rule=RECORD_RULE, tool="Bash", command='echo "x | W=' + slash(LT_HELD_SELF) + '"; ' + VCS + ' -C "$W" push origin HEAD:roadmap',
+    "deny", rule=RECORD_RULE, tool="Bash", command='echo "x | W=' + slash(LT_HAT_STEP) + '"; ' + VCS + ' -C "$W" push origin HEAD:roadmap',
     cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV, config=LT_EMPTY, carries=("$W",), lacks=FOLDER_LACKS)
-# RED. Cause: the old guard does not read `W+=` as an assignment, so it keeps the value W had and judges the push at LT_HELD_SELF.
-# The shell appends, so the folder is LT_HELD_SELF/b, which is no checkout, and the push is refused.
+# RED. Cause: the old guard does not read `W+=` as an assignment, so it keeps the value W had and judges the push at LT_HAT_STEP.
+# The shell appends, so the folder is LT_HAT_STEP/b, which is no checkout, and the push is refused.
 add("local-tier folder: an append to W (W+=) changes the folder, so the push through it is refused", "deny", rule=RECORD_RULE,
-    tool="Bash", command="W=" + slash(LT_HELD_SELF) + "; W+=/b; " + VCS + ' -C "$W" push origin HEAD:roadmap',
+    tool="Bash", command="W=" + slash(LT_HAT_STEP) + "; W+=/b; " + VCS + ' -C "$W" push origin HEAD:roadmap',
     cwd=NOGIT, session=LT_SID, env=LT_FOLDER_ENV, config=LT_EMPTY)
 # RED. Cause: the lease is read at the folder the push acts in. An unassigned `$W` is no checkout, so the head reads no lease there
-# and refuses, naming $W. The mutant `if True` falls back to the session's own checkout, LT_HELD_SELF, which this local session's
+# and refuses, naming $W. The mutant `if True` falls back to the session's own checkout, LT_HAT_STEP, which this local session's
 # lease/triage covers, and allows the push. The same push at NOGIT, with no lease at cwd, is refused by the cases above.
 add("local-tier folder: a local session holding lease/triage on cwd is refused a push through an unassigned $W, naming $W", "deny",
-    rule=RECORD_RULE, tool="Bash", command=VCS + ' -C "$W" push origin roadmap', cwd=LT_HELD_SELF, session=LT_SID,
+    rule=RECORD_RULE, tool="Bash", command=VCS + ' -C "$W" push origin roadmap', cwd=LT_HAT_STEP, session=LT_SID,
     env=LT_FOLDER_ENV, config=LT_EMPTY, carries=("$W",), lacks=FOLDER_LACKS)
 
 # The folder cases below prove the push by the cloud lease the session holds (ruling 992a: a tag is no proof), so they name the
-# held checkout LT_HELD_CLOUD. The folder logic is the subject, not the proof. CONTROL, green on the old code and after: an assigned
+# held checkout LT_HAT_STEP_CLOUD. The folder logic is the subject, not the proof. CONTROL, green on the old code and after: an assigned
 # folder that the lease holder names is read, and the lease at that checkout proves the push.
 sh("roadmap-one-writer folder: a cloud lease holder's push through an assigned folder is allowed",
-   "W=" + slash(LT_HELD_CLOUD) + "; " + VCS + " -C $W push origin HEAD:roadmap", "allow", silent=True,
+   "W=" + slash(LT_HAT_STEP_CLOUD) + "; " + VCS + " -C $W push origin HEAD:roadmap", "allow", silent=True,
    transcript=role_path("no-record"), env=CLOUD_FOLDER_ENV, session=LT_CLOUD_HOLDER, cwd=PUSHFEAT)
 # RED. Cause: the folder refusal runs before the cloud proof, so an unreadable folder refuses a push that the lease covers.
 sh("roadmap-one-writer folder: a cloud lease holder's push through an unassigned folder is allowed",
    VCS + " -C $X push origin HEAD:roadmap", "allow", silent=True,
-   transcript=role_path("no-record"), env=CLOUD_FOLDER_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
+   transcript=role_path("no-record"), env=CLOUD_FOLDER_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HAT_STEP_CLOUD)
 # RED. Same cause, with the folder named by a command substitution. `$(pwd)` is the session's own folder, so the push is its own.
 sh("roadmap-one-writer folder: a cloud lease holder's push through a command-substitution folder is allowed",
    VCS + ' -C "$(pwd)" push origin HEAD:roadmap', "allow", silent=True,
-   transcript=role_path("no-record"), env=CLOUD_FOLDER_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
+   transcript=role_path("no-record"), env=CLOUD_FOLDER_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HAT_STEP_CLOUD)
 # RED. The same push from a coordinator, which holds no triage proof. The record rule
 # refuses every non-triage session, so the coordinator reaches it.
 sh("roadmap-one-writer folder: a cloud coordinator's push through an unassigned folder is refused, naming the folder",
@@ -339,9 +344,21 @@ sh("roadmap-one-writer folder: a cloud coordinator's push to lane/foo through an
 # The refusal cases below name `lease take` in their text: the remedy must carry it.
 
 # RED. Cause: the old guard reads no lease, so the holder's push with no role file is refused under roadmap-one-writer.
-add("triage-lease: a session that holds lease/triage pushes to roadmap with no role file, and is allowed", "allow",
-    tool="Bash", command=LT_PUSH, cwd=LT_HELD_SELF, session=LT_SID, env={"CLAUDE_CODE_SESSION_ID": LT_SID},
-    config=LT_EMPTY, silent=True)
+# Ruling own-record-writes-and-long-jobs-leave-triage (owner, 02:13 CST Dec 31, 2026): the holder's main session does not push by hand.
+# The refusal names the record writer and the agent route, so the lone triage session keeps a way for every write.
+add("triage-lease: the holder's own hand push to roadmap with no agent_id is refused, and names roadmap-write and an agent", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_HELD_SELF, session=LT_SID, env={"CLAUDE_CODE_SESSION_ID": LT_SID},
+    config=LT_EMPTY, carries=("roadmap-write", "start an agent"), lacks=LT_LACKS)
+# The record writer is one command: its push runs inside the script, so the guard sees no push.
+add("triage-lease: the holder runs the record writer, and is allowed", "allow", tool="Bash",
+    command="~/.claude/bin/roadmap-write close a-step --proof 'PR 1'", cwd=LT_HELD_SELF, session=LT_SID, config=LT_EMPTY, silent=True)
+add("triage-lease: the holder pushes an export's commits by the record writer, and is allowed", "allow", tool="Bash",
+    command="~/.claude/bin/roadmap-write push-export", cwd=LT_HELD_SELF, session=LT_SID, config=LT_EMPTY, silent=True)
+# A lane that wears the triage hat keeps its hand push, by its lane branch or by a step lease it holds.
+add("triage-lease: a lane on its lane/ branch that wears the triage hat pushes to roadmap, and is allowed", "allow",
+    tool="Bash", command=LT_PUSH, cwd=LT_HAT_LANE, session=LT_SID, config=LT_EMPTY, silent=True)
+add("triage-lease: a lane that holds a step lease and wears the triage hat pushes to roadmap from any branch, and is allowed",
+    "allow", tool="Bash", command=LT_PUSH, cwd=LT_HAT_STEP, session=LT_SID, config=LT_EMPTY, silent=True)
 # RED on the text. Cause: the verdict (deny, roadmap-one-writer) already holds on origin/main, but its remedy names no `lease take`
 # and no `lease show triage`, the two steps that send the session to the hat and to its holder.
 add("triage-lease: a push when another session holds lease/triage is refused, and the refusal names lease take and lease show", "deny",
@@ -376,11 +393,11 @@ add("triage-lease: an agent whose session is not the holder is refused a push to
 # RED. Cause: the old guard reads no lease for a cloud session with no triage tag, so its push is refused. The cloud holder's id
 # is the one lease.holder_id gives for its cloud id (LT_CLOUD_HOLDER); the hook payload's id is taken to equal it (unmeasured on cloud).
 sh("triage-lease: a cloud session that holds lease/triage with no triage tag pushes to roadmap, and is allowed", LT_PUSH, "allow",
-   silent=True, transcript=LANE_TRANSCRIPT, env=ROLE_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
+   silent=True, agent_id=LT_LEASE_AGENT, transcript=LANE_TRANSCRIPT, env=ROLE_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
 # RED, ruling 992a (00:53 CST Dec 6, the coordinator's word on the tag-after question): a set_session_tags call after the triage record
 # no longer voids a lease proof. Cause: _own_role_proved returns False at the tag-after check before it reads the lease, so the push is refused.
 sh("triage-lease: a cloud session that holds lease/triage, whose tags were set after its triage record, is allowed a push to roadmap",
-   LT_PUSH, "allow", silent=True, transcript=role_path("triage-then-tags"), env=ROLE_ENV,
+   LT_PUSH, "allow", silent=True, agent_id=LT_LEASE_AGENT, transcript=role_path("triage-then-tags"), env=ROLE_ENV,
    session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
 
 # RED, ruling 992a (22:16 CST, Dec 5, 2026): a cloud triage tag is no proof of the push. Cause: _own_role_proved's triage tag arm
@@ -390,7 +407,7 @@ sh("triage-lease: a cloud session tagged cs-build:triage, with no lease, is refu
 # RED, ruling 992a: a cloud session's lease is judged by its remote id (cse_<x> as session_<x>), not by the hook payload's id. Cause:
 # _own_role_proved compares the lease holder with the payload id, which differs here, so the push is refused.
 sh("triage-lease: a cloud session whose remote id holds lease/triage is allowed a push when the hook id differs (ruling 992a)", LT_PUSH,
-   "allow", silent=True, transcript=role_path("no-record"), env=ROLE_ENV, session=LT_SID, cwd=LT_HELD_CLOUD)
+   "allow", silent=True, agent_id=LT_LEASE_AGENT, transcript=role_path("no-record"), env=ROLE_ENV, session=LT_SID, cwd=LT_HELD_CLOUD)
 
 # =========================================================================== the role lease proves the cloud merge role (decision lease)
 #
@@ -674,10 +691,10 @@ def lt_cost_check():
         return SKIP, "git older than 2.41: the lease read's bound is stated for 2.41 or newer"
     local = {"CLAUDE_CODE_SESSION_ID": LT_SID}
     scenarios = (
-        ("no tag and no role file, local holder", LT_HELD_SELF, LT_SID, LT_EMPTY, local, None, LT_COST_BOUND),
-        ("no tag and no role file, cloud holder", LT_HELD_CLOUD, LT_CLOUD_HOLDER, LT_EMPTY, ROLE_ENV, LANE_TRANSCRIPT,
+        ("no tag and no role file, local holder", LT_HAT_LANE, LT_SID, LT_EMPTY, local, None, LT_COST_BOUND),
+        ("no tag and no role file, cloud holder", LT_HAT_LANE_CLOUD, LT_CLOUD_HOLDER, LT_EMPTY, ROLE_ENV, LANE_TRANSCRIPT,
          LT_COST_BOUND),
-        ("triage lease proves the push, its tag does not", LT_HELD_CLOUD, LT_CLOUD_HOLDER, LT_EMPTY, ROLE_ENV, TRIAGE_TRANSCRIPT,
+        ("triage lease proves the push, its tag does not", LT_HAT_LANE_CLOUD, LT_CLOUD_HOLDER, LT_EMPTY, ROLE_ENV, TRIAGE_TRANSCRIPT,
          LT_COST_BOUND),
     )
     return lt_cost_rows(tuple(row + (LT_PUSH,) for row in scenarios))
