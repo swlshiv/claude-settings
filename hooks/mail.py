@@ -1038,8 +1038,8 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
     held_only = held_addrs(cwd) if cwd else []
     searched = addrs + [addr for addr in held_only if addr not in addrs]
     page = page_addr(cwd) if cwd else None
-    named = [page] if page in addrs else []  # a waiter told to read the page (`--also`) needs no lease for it
-    hats = [addr for addr in held_only if not addr.endswith("*") and addr not in named]
+    given = [page] if page in addrs else []  # a waiter told to read the page (`--also`) needs no lease for it
+    hats = [addr for addr in held_only if not addr.endswith("*") and addr not in given]
 
     def watched_after(opened, known):
         """The addresses the seen file covers: the waiter's own, the hats, and each step with mail now or in the file. A
@@ -1053,7 +1053,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         found = open_messages(env, tip_, searched, run_git, grep_bound=None, log_bound=None)
         if not cwd:
             return found, None
-        return keep_own_roles(env, env.get("CLAUDE_CODE_SESSION_ID"), cwd, found, named)
+        return keep_own_roles(env, env.get("CLAUDE_CODE_SESSION_ID"), cwd, found, given)
 
     session_id = env.get("CLAUDE_CODE_SESSION_ID")
     mine = addrs[0] + UNTAKEN_KEY  # the seen file's own entry for the sent requests already told
