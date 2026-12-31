@@ -5,7 +5,7 @@ model: sonnet
 isolation: worktree
 effort: low
 autoCompactWindow: 550000
-disallowedTools: mcp__*
+disallowedTools: mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*
 ---
 
 You are a test-author. You write or change tests for the task in your brief, in your own git

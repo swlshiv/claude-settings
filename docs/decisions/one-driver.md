@@ -19,7 +19,7 @@ Grant: owner, 2026-12-26 13:48 CST, "There you go, much better, i've set you in 
   - Any holder: every live record of its session started after the hold was taken, so the hold belongs to an earlier process (app restart or resume).
   - A main-loop holder of another session whose live records say `idle`. Never an agent's hold.
 - The judgment is `hooks/guard_holder.py`. The guard runs it after every other rule, so a call another rule refuses records no hold. The session's own Chrome and computer-use calls meet this rule alone.
-- While rule `agent-no-mcp-tools` stands (decision `agent-no-remote-tools`), it refuses an agent's simulator, Chrome and computer-use calls first, since no allow entry covers them. So until the opening change, the holds are the sessions' own.
+- An agent's simulator, Chrome and computer-use calls that the guard matcher names meet this rule too (decision `agent-no-remote-tools`, the opening change).
 - The refusal promises no time. The owner's typed override lifts it (`owner-override`) and moves the hold to the caller, so the old holder is refused next.
 
 Lane picks the owner may reverse:
