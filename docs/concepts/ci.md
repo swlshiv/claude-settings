@@ -64,6 +64,7 @@ CI covers the CI jobs themselves: which jobs exist and where they run, what scop
 - record: dispatch-not-on-pr-head
 - record: run-cancel
 - record: copied-lists-fail
+- record: full-run-once
 
 ## Rulings
 
