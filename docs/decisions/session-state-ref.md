@@ -17,7 +17,7 @@ Ruled. Not built. The probes in the plan run first, and the build waits for thei
 
 ## Ref and record
 
-- One ref per session: `refs/heads/state/<session id>` in `swlshiv/session-mailbox`. The name has no day. A day in the name leaves one ref per active day. A cloud session cannot delete a ref, because the cloud git proxy refuses ref deletes (`hooks/lease.py`).
+- One ref per session: `refs/heads/state/<session id>` in `swlshiv/session-mailbox`. The name has no day. A day in the name leaves one ref per active day. A cloud session cannot delete a ref. The cloud git proxy refuses a ref delete (read `hooks/lease.py`).
 - The ref is a chain of commits. Each commit has an empty tree. Each commit's parent is the session's previous save. A push never forces.
 - Line 1 of a commit message is `state <id>`. Line 2 is JSON with `id`, `host`, `repo`, `title`, `code`, `state`, `why`, `since` and `at`.
 - `id` comes from `own_session.own_body_id()`. Without it, `id` is `local_` plus the CLI uuid.
@@ -58,7 +58,7 @@ Only the owner's typed prompt or a Stop with no `!!` or `??` clears `waiting`.
 
 ## Cost
 
-- Process starts per save: the test sets the count, and this record does not. The design count was five: one Python start, then `git log`, `commit-tree`, `push` and `update-ref`. The lease code also runs `mktree`, so the real count is higher. Unmeasured.
+- Process starts per save: unmeasured. The test sets the count. The save runs git commands and a Python script, and the lease code also runs `mktree` as a command.
 - Commits: one per save, on the session's own ref.
 - Files: none written on disk, except the local ref update. No log file.
 - How often: up to two saves per turn, one at turn start and one at each Stop. A save may write nothing (see States).
