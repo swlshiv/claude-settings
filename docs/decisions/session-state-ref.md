@@ -9,7 +9,7 @@ Plan: docs/plans/status-tab-live.md#part-3-sessions-and-threads (all)
 
 ## Status
 
-Ruled. Not built. The probes in the plan run first, and the build waits for their results.
+Ruled. Not built. The probes in the plan run first, and the build waits for their results. The plan, part 3, says what each failed probe drops.
 
 ## The ruling
 
@@ -22,21 +22,23 @@ Ruled. Not built. The probes in the plan run first, and the build waits for thei
 - Line 1 of a commit message is `state <id>`. Line 2 is JSON with `id`, `host`, `repo`, `title`, `code`, `state`, `why`, `since` and `at`.
 - `id` comes from `own_session.own_body_id()`. Without it, `id` is `local_` plus the CLI uuid.
 - `repo` comes from `mail.page_addr`. When the working directory is in no checkout, `repo` is `no-checkout`.
-- `since` is when the state began. `at` is when the record was last written. A `waiting` record is not written again, so its `at` is when the wait began.
-- A push that is rejected: fetch the ref once and compare `at`. If the remote `at` is newer, drop the save. Otherwise rebuild the commit on the remote tip and push once more. This covers a turn-start push that lands first, and a container that freezes after a push and before `update-ref`.
+- `since` is when the state began. `at` is when the record was last written. A Stop that keeps `waiting` writes again: it keeps `since`, and refreshes `at` and `why`.
+- `title` is the newest title in the transcript, from `title_status.newest_title`. `code` is `title_status.code_of(title)`. Both read `hooks/title_status.py` on origin/main 04e856b4bf.
+- With no local ref, the writer fetches the ref first. It applies the States rules to the tip its commit will sit on.
+- A push that is rejected: fetch the ref once and compare `at`. If the remote `at` is newer, drop the save. Otherwise apply the States rules to the remote tip again. If they still write, rebuild the commit on that tip and push once more. This covers a turn-start push that lands first, and a container that freezes after a push and before `update-ref`.
 
 ## States
 
-The first row that fits wins. Saves run at turn start (`hooks/local_time.py`) and at each Stop (`hooks/stall_watch.py`).
+The first row that fits wins. Saves run at turn start (`hooks/local_time.py`), at each Stop (`hooks/stall_watch.py`), and at `StopFailure` and `Interrupt` if those two events fire in the desktop app and in the cloud (plan, part 3, probe 3).
 
-1. A Stop with code `!!` or `??`: `waiting`, with the code in words in `why`. It also holds while an agent runs. When the last saved state is already `waiting`, the Stop saves nothing.
-2. `StopFailure`: `failed`, with its reason.
-3. A turn start, or a Stop with an agent or workflow still open: `working`. A turn start saves nothing when the last saved state is `waiting` and the owner did not type the prompt. A mail wake is not typed. The typed test is the feedback capture's test in `hooks/local_time.py`.
-4. A Stop with `rev`: `review`. With `fin`: `done`. With any other code: `stopped`, with the code in words. `Interrupt`: `stopped`.
+1. A Stop with code `!!` or `??`: `waiting`, with the code in words in `why`. It also holds while an agent runs. It always writes. When the last saved state is already `waiting`, it keeps `since` and refreshes `at` and `why`.
+2. `StopFailure`: `failed`, with its reason. When the last saved state is `waiting`, it saves nothing.
+3. A turn start, or a Stop with an agent or workflow still open: `working`. A turn start saves nothing when the last saved state is `waiting` and the owner did not type the prompt. A mail wake is not typed. The typed test is the feedback capture's test in `hooks/local_time.py`. If that test cannot tell a typed prompt from a mail wake (plan, part 3, probe 7), a prompt counts as untyped while the last saved state is `waiting`.
+4. A Stop with `rev`: `review`. With `fin`: `done`. With any other code: `stopped`, with the code in words. `Interrupt`: `stopped`. When the last saved state is `waiting`, `Interrupt` saves nothing.
 
 Codes `!!`, `??`, `rev` and `fin` come from decision `session-title-status`.
 
-A Stop that another Stop hook blocks saves nothing. The next Stop, which arrives with `stop_hook_active` true, saves the state the turn ended in. The save runs on that Stop too, before `stall_watch.py` skips its other checks.
+A Stop that `stall_watch.py` blocks saves nothing. The next Stop, which arrives with `stop_hook_active` true, saves the state the turn ended in. The save runs on that Stop too, before `stall_watch.py` skips its other checks.
 
 Only the owner's typed prompt or a Stop with no `!!` or `??` clears `waiting`.
 
@@ -47,10 +49,11 @@ Only the owner's typed prompt or a Stop with no `!!` or `??` clears `waiting`.
 - An archived session whose last state is `waiting` keeps a false `waiting` row until the 30 days expire.
 - A crash or a reclaimed container writes nothing. A real turn longer than 2 hours reads the same way. A heartbeat would fix it, but tracking that runs on a timer is barred (rule `outcomes-mechanize-rules`).
 - Another Stop hook can block after the save. The row then reads `stopped` until the next Stop.
+- If `StopFailure` or `Interrupt` does not fire in a session (plan, part 3, probe 3), that event's States row and settings entry are dropped. The 2-hour "no word since" covers it.
 
 ## Expiry and the page
 
-- A `waiting` row stays in view for up to 7 days. After 7 days the page puts it in its own fold: "N waiting on you for more than 7 days".
+- The page folds a `waiting` row on `since`. After 7 days the page puts it in its own fold: "N waiting on you for more than 7 days".
 - The sweep deletes a `waiting` ref 30 days after its last write, so after its `at`. The 30 days is triage's pick.
 - The sweep deletes any other ref with no write for 7 days.
 - A `working` row with no write for 2 hours reads "no word since <time>" and leaves the count. Any state but `waiting` with no write for 24 hours goes to the closed fold.
@@ -58,7 +61,7 @@ Only the owner's typed prompt or a Stop with no `!!` or `??` clears `waiting`.
 
 ## Cost
 
-- Process starts per save: unmeasured. The test sets the count. The save runs git commands and a Python script, and the lease code also runs `mktree` as a command.
+- Process starts per save: unmeasured until the writer PR. That PR's tests set the count for the normal save and for the rejected-push route. The PR writes both numbers into this section before it merges. The save runs git commands and a Python script, and the lease code also runs `mktree` as a command.
 - Commits: one per save, on the session's own ref.
 - Files: none written on disk, except the local ref update. No log file.
 - How often: up to two saves per turn, one at turn start and one at each Stop. A save may write nothing (see States).
