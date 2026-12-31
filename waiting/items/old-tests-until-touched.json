@@ -2,8 +2,9 @@
   "added": "2026-12-30T23:45:00-06:00",
   "alone": true,
   "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
+  "closed": "2026-12-31T06:57:00Z",
   "context": "Goal: your iPhone apps follow your own standard, so their automatic checks can be switched on.\nProblem (rule): the standard says to leave old tests alone, and you never said that.\nBased on (notes): that line arrived on Oct 26 with no words of yours or reason behind it.\nBased on (measured): on Dec 31, 1144 test files in your two apps use the old way, and none use the new way.\nDeparts from: main leaves old tests alone forever \u2014 each one gets updated when a change touches it, or all get redone now.\nWaiting on: your pick; the compliance session does the work.\nA test is a small program that checks your app still works.\nApple has an old way and a newer way to write one. Both work.\nRedoing a test changes nothing you see in the app.\nNew tests use the new way whichever you pick.",
-  "dismissed": "2026-12-31T06:41:18.107Z",
+  "dismissed": "2026-12-31T06:50:42.123Z",
   "earlier": [
     {
       "answer": {
@@ -34,15 +35,25 @@
       },
       "replied": "2026-12-31T00:15:00-06:00",
       "reply": "A test is a little robot that checks your app still works. Your apps have old-style robots that still work fine. The question: rebuild them all now, or update one only when you're fixing it anyway?"
+    },
+    {
+      "answer": {
+        "at": "2026-12-31T06:41:46.555Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "are the new robots good/better tho? is there more durability with them? i do agree though that it doesn't rly make sense to change them all en masse if it doesn't bring any benefit "
+      },
+      "replied": "2026-12-31T00:44:00-06:00",
+      "reply": "A bit better, not tougher. The new way says more clearly what broke, can run one check over many cases, and runs checks side by side. It catches the same bugs.\n\nThat is not worth rebuilding them all. Your view matches option a: tap a to settle it."
     }
   ],
   "home": "step rollout-compliance",
   "kind": "decision",
   "lastAnswer": {
-    "at": "2026-12-31T06:41:46.555Z",
-    "choice": "none",
+    "at": "2026-12-31T06:50:47Z",
+    "choice": "a",
     "commentOnly": true,
-    "note": "are the new robots good/better tho? is there more durability with them? i do agree though that it doesn't rly make sense to change them all en masse if it doesn't bring any benefit "
+    "note": "A"
   },
   "n": 1490,
   "options": [
@@ -70,8 +81,6 @@
   "rankWhy": "The size of two repos' compliance work depends on it.",
   "recommended": "a",
   "ref": "the iOS app standard, skill ios-apps; ios-adblock and degen compliance work",
-  "replied": "2026-12-31T00:44:00-06:00",
-  "reply": "A bit better, not tougher. The new way says more clearly what broke, can run one check over many cases, and runs checks side by side. It catches the same bugs.\n\nThat is not worth rebuilding them all. Your view matches option a: tap a to settle it.",
   "repo": "swlshiv/degen",
   "short": "old iPhone tests",
   "shown": [
@@ -86,7 +95,7 @@
       "label": "No, convert them now"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should we redo your apps' old tests now, or only when we're changing them anyway?",
   "why": "It is the small job, and your apps look the same either way."
 }

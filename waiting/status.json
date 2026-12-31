@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T06:45:43+00:00",
+    "builtAt": "2026-12-31T06:58:18+00:00",
     "landed": {
       "cloud-branch-delete": [
         "#5655"
@@ -836,12 +836,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "971b661ccd"
+        "read": "be211c16a9"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "0eb44f8805"
+        "read": "aa8acfcc02"
       },
       {
         "home": null,
@@ -871,7 +871,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "971b661ccd"
+        "read": "be211c16a9"
       },
       {
         "home": null,
@@ -892,7 +892,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "8bbf98e63d8a6366a39e083747d456720543dafe"
+    "stepsTree": "0e1d40514434f82b03c7283e3add2cc11f09e09c"
   },
   "meta": {
     "advisor": {
@@ -42622,6 +42622,118 @@
       "title": "The trial brief questions-reach-page cites triage by role and the roster, not a session id",
       "updatedAt": "2026-12-20T16:33:31-06:00",
       "why": "docs/plans/trial-briefs/questions-reach-page.md on main names the archived triage [ended:cs-triage:-claude-settings-(5)]; a lane that reads it writes to a session that no longer answers."
+    },
+    "trial-fixed-wait": {
+      "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+      "blockedBy": [],
+      "id": "trial-fixed-wait",
+      "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
+      "status": "todo",
+      "title": "Verdict on the compliance warning on fixed waits",
+      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "why": "A warning-only check has run its trial and nobody asked for a verdict."
+    },
+    "trial-presses-never-wait": {
+      "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+      "blockedBy": [],
+      "id": "trial-presses-never-wait",
+      "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
+      "status": "todo",
+      "title": "Verdict on the compliance warning on presses that never wait",
+      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "why": "A warning-only check has run its trial and nobody asked for a verdict."
+    },
+    "trial-reply-judge-teeth": {
+      "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+      "blockedBy": [],
+      "id": "trial-reply-judge-teeth",
+      "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
+      "status": "todo",
+      "title": "Verdict on whether the reply judge gets teeth (debt reply-judge-recheck-unfiled)",
+      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "why": "A warning-only check has run its trial and nobody asked for a verdict."
+    },
+    "trial-route-trips": {
+      "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+      "blockedBy": [],
+      "id": "trial-route-trips",
+      "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
+      "status": "todo",
+      "title": "Verdict on the compliance warning on route trips",
+      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "why": "A warning-only check has run its trial and nobody asked for a verdict."
+    },
+    "trial-save-tests": {
+      "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+      "blockedBy": [],
+      "id": "trial-save-tests",
+      "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
+      "status": "todo",
+      "title": "Verdict on the compliance warning on save tests",
+      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "why": "A warning-only check has run its trial and nobody asked for a verdict."
+    },
+    "trial-screen-requests": {
+      "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+      "blockedBy": [],
+      "id": "trial-screen-requests",
+      "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
+      "status": "todo",
+      "title": "Verdict on the compliance warning on screen requests",
+      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "why": "A warning-only check has run its trial and nobody asked for a verdict."
+    },
+    "trial-stale005": {
+      "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+      "blockedBy": [],
+      "id": "trial-stale005",
+      "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
+      "status": "todo",
+      "title": "Verdict on the STALE005 exit test (decision claims-carry-backing)",
+      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "why": "A warning-only check has run its trial and nobody asked for a verdict."
+    },
+    "trial-ui-wait": {
+      "ask": "Owner, relayed by the Mac lane 00:34 CST Dec 31: it seems ilek we've had long enough of a trial yet already? so what's the verdict?",
+      "blockedBy": [],
+      "id": "trial-ui-wait",
+      "note": "Waits on the owner's verdict. The Mac session is measuring and will bring him numbers.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "compliance lane, 2026-12-31 00:47 CST; owner relayed 00:34 CST",
+      "status": "todo",
+      "title": "Verdict on the compliance warning on screen-test waits",
+      "updatedAt": "2026-12-31T00:47:00-06:00",
+      "why": "A warning-only check has run its trial and nobody asked for a verdict."
     },
     "trust-card-guard": {
       "note": "Placed ahead of c52 and every other open step: owner ask, Oct 31 14:12 CDT. Lane started Oct 31 14:52 CDT (coordinator); it merges main after batch 37, which also edits hooks/guard.py. Fix: the guard refuses mcp__claude-code-remote__confirm_repository_trust and mcp__claude-code-remote__request_computer_folder in any session tagged cs-build:<tier>. A PC bridge that needs the card is its own untagged session. The rule's record names the incident and the landing date (rule building-guard-needs-incident). Done check: test-author cases go red on main and green on the fix, for both tools, in a tagged and an untagged session. Needs no answer. Files: hooks/guard*.py, hooks/test_guard.py, the settings matcher. Done: #897 in batch 39 #916, main d657e1da (coordinator, Oct 31 20:01 CDT).",
