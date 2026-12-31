@@ -401,7 +401,7 @@
       "source": "owner, 11:08 CST Dec 28 2026: \"yes go\" to pick A (the run queue per CPU on Windows, 4.0 is the Busy limit); it departs from ruling own-1093-win-cpu-wait-first (a 1 s busy share). Measured the same day: single reads 0.38 to 7.92 per CPU, median 1.62; 1-minute means 1.06 to 2.99 over 10 minutes, so the limits hold only on a real spike",
       "date": "2026-12-28",
       "source_kind": "owner-ruling",
-      "note": "The run queue per CPU (hooks/guard_load_brake.py read_run_queue_per_cpu: the mean of 5 reads of runnable threads 0.2 s apart, over the CPU count) at which the wait for the CPU reads the CPU as Busy (over). Over is at or above the limit. Only the wait reads it on Windows: the per-call brake judges no Windows CPU."
+      "note": "The run queue per CPU (hooks/guard_load_brake.py read_run_queue_per_cpu: the mean of 5 reads of runnable threads 0.2 s apart, over the CPU count) at which the wait for the CPU reads the CPU as Busy (over). Over is at or above the limit. On Windows the wait and the send-to-GitHub reads use it: the per-call brake judges no Windows CPU."
     },
     {
       "id": "load-per-cpu-full-win32",
@@ -413,7 +413,7 @@
       "source": "owner, 11:08 CST Dec 28 2026: \"yes go\" to pick A (the run queue per CPU on Windows, 8.0 is the Full limit); it departs from ruling own-1093-win-cpu-wait-first (a 1 s busy share). Measured the same day: single reads 0.38 to 7.92 per CPU, median 1.62; 1-minute means 1.06 to 2.99 over 10 minutes, so the limits hold only on a real spike",
       "date": "2026-12-28",
       "source_kind": "owner-ruling",
-      "note": "The run queue per CPU at which the Full limit is over, on Windows. Over is at or above the limit. Only the wait reads it on Windows."
+      "note": "The run queue per CPU at which the Full limit is over, on Windows. Over is at or above the limit. Only the wait reads it on Windows: no send-to-GitHub read uses a Full limit."
     },
     {
       "id": "load-per-cpu-light-factor-win32",

@@ -16,7 +16,7 @@ A cloud session never runs or waits on `merge <pr> --lane-lint` where CI can pro
 - A `hooks/mutate_*` diff goes to CI in the cloud: the full guard mutation test is the `checks-mutate-guard*` jobs of `.github/workflows/checks.yml`, which run under the scope flag `guard`. On a base with a merge queue only the queue run holds them; with no queue the ready run does (`pr_full` in `.github/scripts/ci-scope.sh`).
 - Known limit: `ready_batch_numbers` (`merge/merge.py`) takes a reviewed draft only with a lint PASS, so a cloud lane's draft joins no batch hint.
 
-Session pick after a refuter, not the owner's words: on a base with a merge queue a computer owes no routine full lane lint, since the PASS lifts no pending run there. The lint stays an optional tool. A `hooks/mutate_*` diff keeps it on a computer (page item 463 a, recorded in decision `lanes-run-no-full-ci-job`).
+Session pick after a refuter, not the owner's words: on a base with a merge queue a computer owes no routine full lane lint, since the PASS lifts no pending run there. The lint stays an optional tool. A `hooks/mutate_*` diff keeps it on a computer under the brake's limit (page item 463 a, recorded in decision `lanes-run-no-full-ci-job`).
 
 Check: `merge/test_merge_lane_mutate.py` class `CloudLaneLint`
 Kind: process
