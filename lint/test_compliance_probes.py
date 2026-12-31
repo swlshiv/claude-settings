@@ -2746,6 +2746,110 @@ class HookPaths(unittest.TestCase):
         self.assertTrue(rows, "probes.md has no table row that runs `compliance_probes.py hookpaths`")
 
 
+class StartHooks(unittest.TestCase):
+    """The start-hooks group: a tracked SessionStart hook of the child that sets up beside `session-setup` needs a
+    decision record that names its script (decision worktree-setup-is-per-repo). A warning group."""
+
+    SHARED = 'if [ -f ~/.claude/bin/session-setup ]; then ~/.claude/bin/session-setup start; fi'
+    RUN = 'bash "$CLAUDE_PROJECT_DIR/tools/start.sh"'
+    PY = 'python3 "$CLAUDE_PROJECT_DIR/tools/start.py"'
+
+    def run_on(self, *commands, files=None, event="SessionStart"):
+        repo = Repo(self)
+        for path, text in (files or {}).items():
+            repo.write(path, text)
+        repo.write(".claude/settings.json", HookPaths.settings({event: commands}))
+        return repo.run("start-hooks")
+
+    def check(self, want_code, want_head, *commands, **kwargs):
+        code, out = self.run_on(*commands, **kwargs)
+        self.assertEqual(code, want_code, out)
+        self.assertTrue(head(out).startswith("start-hooks: " + want_head), out)
+        return out
+
+    def test_a_setup_hook_with_no_record_is_red(self):
+        for command, files in (
+                ("npm ci", None),
+                (self.SHARED + "; pip install -r requirements.txt", None),
+                (self.RUN, {"tools/start.sh": "#!/bin/sh\nnpm ci\n"}),
+                (self.RUN, {"tools/start.sh": "#!/bin/sh\necho port > .launch\n"}),
+                (self.PY, {"tools/start.py": "import subprocess\nsubprocess.run(['npm', 'ci'])\n"}),
+                ('"$CLAUDE_PROJECT_DIR/tools/run-hook.sh" guard.sh',
+                 {"tools/run-hook.sh": "#!/bin/sh\necho\n", "tools/guard.sh": "#!/bin/sh\ngit config core.hooksPath h\n"})):
+            with self.subTest(command=command, files=files):
+                out = self.check(1, "out - 1 ", command, files=files)
+                self.assertIn(": gap - ", out)
+
+    def test_a_record_that_names_the_script_passes(self):
+        files = {"tools/start.sh": "#!/bin/sh\nnpm ci\n",
+                 "docs/decisions/start.md": "`tools/start.sh` installs what the two shared files cannot.\n"}
+        self.check(0, "in shape", self.RUN, files=files)
+
+    def test_a_note_is_no_record(self):
+        files = {"tools/start.sh": "#!/bin/sh\nnpm ci\n", "docs/notes/start.md": "start.sh\n"}
+        self.check(1, "out - ", self.RUN, files=files)
+
+    def test_a_notice_and_the_shared_command_pass(self):
+        for command, files in (
+                (self.SHARED, None),
+                ("echo 'run make -> setup'", None),
+                ("[ -d node_modules ] || echo 'no packages; run npm ci'", None),
+                ("git status --short >&2", None),
+                (self.RUN, {"tools/start.sh": "#!/bin/sh\n# npm ci is not run here\ncat <<'END'\nRun npm ci.\nEND\n"
+                                              "if [ -z \"${X:-}\" ]; then echo unset >&2; fi\nexit 0\n"}),
+                (self.PY, {"tools/start.py": '"""Runs no npm ci."""\nimport sys\nprint("run npm ci")\n'
+                                             "sys.exit(0)\n"})):
+            with self.subTest(command=command, files=files):
+                self.check(0, "in shape", command, files=files)
+
+    def test_another_event_is_not_read(self):
+        self.check(0, "in shape", "npm ci", event="Stop")
+
+    def test_a_script_it_cannot_judge_is_unknown(self):
+        self.check(2, "unknown - ", 'node "$CLAUDE_PROJECT_DIR/tools/start.mjs"', files={"tools/start.mjs": "x()\n"})
+        self.check(2, "unknown - ", 'bash "$CLAUDE_PROJECT_DIR/tools/gone.sh"')
+
+    def test_a_setup_call_behind_a_helper_or_a_path_open_is_red(self):
+        for text in ('import subprocess\n\n\ndef run(*a):\n    subprocess.run(a, check=True)\n\n\nrun("npm", "ci")\n',
+                     'from pathlib import Path\nwith Path(".launch").open("w") as f:\n    print(3000, file=f)\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.PY, files={"tools/start.py": text})
+
+    def test_more_plain_notices_pass(self):
+        for text in ('case "$1" in\n  startup|resume) echo hi ;;\n  *) echo no ;;\nesac\n',
+                     'input=$(cat)\necho "$input" | jq -r .source\n',
+                     "ls\nsed -n 1p notes.txt\n",
+                     "n=2\n(( n > 1 )) && echo many\n[[ b > a ]] && echo after\n",
+                     "git -C sub status\n"):
+            with self.subTest(text=text):
+                self.check(0, "in shape", self.RUN, files={"tools/start.sh": text})
+        read = 'import subprocess\nprint(subprocess.run(["git", "status"], capture_output=True, text=True).stdout)\n'
+        self.check(0, "in shape", self.PY, files={"tools/start.py": read})
+
+    def test_a_write_beside_those_shapes_is_red(self):
+        for text in ('case "$1" in startup) npm ci ;; esac\n', "sed -i s/a/b/ f\n", "git -C sub config a b\n",
+                     "(( 1 > 0 )) && echo x > f\n"):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.RUN, files={"tools/start.sh": text})
+
+    def test_setup_hidden_in_a_test_a_flag_a_subshell_or_an_open_is_red(self):
+        for text in ('[[ -n $(npm ci) ]] && echo ok\n', 'if [[ "$(npm install 2>&1)" == *ERR* ]]; then echo bad; fi\n',
+                     "sed -Ei s/a/b/ f\n", "sed -ni p f\n", 'case "$1" in a) echo a ;; esac\n(make)\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.RUN, files={"tools/start.sh": text})
+        for text in ('import codecs\ncodecs.open("notes", "w")\n', 'import gzip\ngzip.open("log.gz", "wt")\n'):
+            with self.subTest(text=text):
+                self.check(1, "out - ", self.PY, files={"tools/start.py": text})
+
+    def test_a_two_part_test_and_a_read_open_pass(self):
+        self.check(0, "in shape", self.RUN, files={"tools/start.sh": "[[ -d a || -d b ]] && echo found\n"})
+        self.check(0, "in shape", self.PY, files={"tools/start.py": 'from pathlib import Path\n'
+                                                  'print(open("a.txt").read(), Path("b").open("r").read())\n'})
+
+    def test_it_is_a_warning_group(self):
+        self.assertIn("start-hooks", load_probes().WARNING_GROUPS)
+
+
 class ReportOnly(unittest.TestCase):
     """`<group> <root> --report-only` prints the group's lines, turns a gap or an unknown into one warning, and exits 0."""
 
@@ -11437,8 +11541,8 @@ def job_routes(**changed):
 
 
 class FixedWait(StrictSteps, unittest.TestCase):
-    """The fixed-wait group: lint/find_time_pinned.py over the child's whole tree, graded on what its `--check` fails on.
-    One item per file."""
+    """The fixed-wait group: lint/find_time_pinned.py over the child's whole tree, graded on what its `--check` fails on,
+    on a `ui-wait` and on a `wait-cap` whose bound is its own written number. One item per file."""
 
     SLEEPS = "import time\n\n\ndef test_one():\n    time.sleep(6)\n    time.sleep(6)\n"
     ELAPSED = ("import time\n\n\ndef test_two():\n    start = time.monotonic()\n    work()\n"
@@ -11451,6 +11555,43 @@ class FixedWait(StrictSteps, unittest.TestCase):
     # A UI wait with its own number: `ui-wait` to the finder (owner, 16:20 CST Dec 27, 2026).
     UI = ("import XCTest\nlet app = XCUIApplication()\n"
           "wait(for: [a], timeout: 5)\nwait(for: [b], timeout: 5)\n")
+
+    # Wait-caps. A bound written in the file, as a number or a name bound to one, is a gap. A shared bound, defined
+    # elsewhere, a poll interval and a loop that ends on progress are none. Line 2 of each holds the first gap.
+    UPTIME = "ProcessInfo.processInfo.systemUptime - started"
+    REPEATS = ("let started = ProcessInfo.processInfo.systemUptime\n"
+               "repeat { step() } while !a && %(t)s < 60\n"
+               "let bound = 60.0\n"
+               "repeat { step() } while !b && %(t)s < bound\n"
+               "repeat { step() } while !c && %(t)s < UIWait.hang\n"
+               "repeat { Thread.sleep(forTimeInterval: 0.1) } while !d && %(t)s < UIWait.hang\n") % {"t": UPTIME}
+    DO_WHILES = ("const start = Date.now();\n"
+                 "do { step(); } while (!a() && Date.now() - start < 60000);\n"
+                 "const bound = 60 * 1000;\n"
+                 "do { step(); } while (!b() && Date.now() - start < bound);\n"
+                 "do { step(); } while (!c() && Date.now() - start < HANG);\n")
+    PY_CAPS = ("from shared import HANG\n"
+               "p.wait(timeout=5)\n"
+               "BOUND = 30\n"
+               "q.get(timeout=BOUND)\n"
+               "t.join(timeout=HANG)\n")
+    JS_CAPS = ('import { HANG } from "./shared";\n'
+               "await waitFor(ready, { timeout: 2000 });\n"
+               "const BOUND = 2000;\n"
+               "await waitFor(ready, { timeout: BOUND });\n"
+               "await waitFor(ready, { timeout: HANG });\n")
+    SWIFT_CAPS = ("import XCTest\n"
+                  "wait(for: [a], timeout: 5)\n"
+                  "let bound = 5.0\n"
+                  "wait(for: [b], timeout: bound)\n"
+                  "wait(for: [c], timeout: UIWait.hang)\n")
+    NO_CAP_OF_ITS_OWN = ("let started = ProcessInfo.processInfo.systemUptime\n"
+                         'let url = "http://x/*"\n'
+                         "// repeat { step() } while !a && %(t)s < 60\n"
+                         'let doc = """\nrepeat { step() } while !a && %(t)s < 60\n"""\n'
+                         'let lone = "don\'t"\n'
+                         "repeat { step() } while !done\n"
+                         "repeat { step() } while !b && %(t)s < UIWait.hang\n") % {"t": UPTIME}
 
     def tree(self, files):
         repo = Repo(self)
@@ -11487,8 +11628,14 @@ class FixedWait(StrictSteps, unittest.TestCase):
 
     def test_each_file_with_a_fixed_wait_is_one_gap_item(self):
         lines = self.graded({"t/test_a.py": self.SLEEPS, "t/test_b.py": self.ELAPSED, "t/test_kept.py": self.KEPT,
-                             "t/test_poll.py": self.POLL, "UITests/FlowTests.swift": self.UI}, 1, "out")
-        self.assertEqual(len(lines), 3, "want a line for each of the three files with a gap and no other: %r" % lines)
+                             "t/test_poll.py": self.POLL, "UITests/FlowTests.swift": self.UI,
+                             "Tests/RepeatTests.swift": self.REPEATS, "Tests/CapTests.swift": self.SWIFT_CAPS,
+                             "Tests/SharedTests.swift": self.NO_CAP_OF_ITS_OWN, "tests/loop.test.js": self.DO_WHILES,
+                             "tests/caps.test.js": self.JS_CAPS, "t/test_caps.py": self.PY_CAPS}, 1, "out")
+        self.assertEqual(len(lines), 8, "want a line for each of the eight files with a gap and no other: %r" % lines)
+        for path in ("Tests/RepeatTests.swift", "Tests/CapTests.swift", "tests/loop.test.js", "tests/caps.test.js",
+                     "t/test_caps.py"):
+            self.item(lines, path, "wait-cap", 2, 2)
         self.item(lines, "UITests/FlowTests.swift", "ui-wait", 2, 3)
         self.item(lines, "t/test_a.py", "sleep", 2, 5)
         self.item(lines, "t/test_b.py", "elapsed-assert", 1, 7)

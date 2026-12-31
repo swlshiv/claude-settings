@@ -1,0 +1,1 @@
+- mail-wait-poll-fault-quiet: after its start read, `mail wait` retries a failed poll with no line, so a mailbox that breaks mid-wait ends as exit 3, "ended, no mail", with no alert (decision judge-fail-alert, "The mail doorbell"). Seen: 2026-12-31 x1
