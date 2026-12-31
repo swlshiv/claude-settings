@@ -133,9 +133,9 @@ class Settle(test_build.UpkeepFixture):
 
     def pull(self, number, body, day=1, merged=True, base="main", title=None, branch=None, month=2):
         at = "2026-%02d-%02dT00:00:00Z" % (month, day)
-        return {"number": number, "title": title or "pull %d" % number, "body": body, "state": "closed",
-                "merged_at": at if merged else None, "updated_at": at, "base": {"ref": base},
-                "head": {"ref": branch or "lane/x%d" % number}}
+        row = self.rest_draft(number, branch or "lane/x%d" % number, title=title or "pull %d" % number, draft=False)
+        row.update(body=body, state="closed", merged_at=at if merged else None, updated_at=at, base={"ref": base})
+        return row
 
     def serve(self, *pulls, fail_page=None):
         """GitHub's closed-pulls list, newest update first, 100 a page."""
