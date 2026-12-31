@@ -2106,26 +2106,30 @@ def scan_python(text, folder=None):
             node = parents.get(id(node))
         return node if node is not None else tree
 
-    def own_number(expr, root, deadline, seen=()):
+    def own_number(expr, root, deadline, numbers, attrs, seen=()):
         """True when a loop's clock bound is a number the file writes. `deadline` says that expr is the reading the
-        compare runs up to, so `start + N` counts. A parameter is the caller's bound, so its default counts for none."""
+        compare runs up to, so `start + N` counts. `numbers` and `attrs` are number_scopes' answer for the loop: a
+        parameter counts when its default is a number, and `self.X` or `C.X` when the class binds X to one."""
         if fixed_value(expr):
             return not (isinstance(expr, ast.Constant) and expr.value == 0)
         if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
             tainted = scope_info(root, outers.get(id(root), frozenset()))[0]
-            return any(own_number(x, root, False, seen)
+            return any(own_number(x, root, False, numbers, attrs, seen)
                        and holds_clock(y, tainted if deadline else set())
                        for x, y in ((expr.left, expr.right), (expr.right, expr.left)))
-        args = getattr(root, "args", None)
-        if not isinstance(expr, ast.Name) or expr.id in seen or (args and any(
-                isinstance(a, ast.arg) and a.arg == expr.id for a in ast.walk(args))):
+        if attribute_text(expr) in attrs:
+            return True
+        if not isinstance(expr, ast.Name) or expr.id in seen:
             return False
+        args = getattr(root, "args", None)
+        if args and any(isinstance(a, ast.arg) and a.arg == expr.id for a in ast.walk(args)):
+            return expr.id in numbers
         for scope in (root, tree):
             values = [n.value for n in scope_nodes(scope) if isinstance(n, (ast.Assign, ast.AnnAssign)) and n.value
                       and any(isinstance(t, ast.Name) and t.id == expr.id
                               for t in (n.targets if isinstance(n, ast.Assign) else [n.target]))]
             if values:
-                return all(own_number(v, scope, deadline, seen + (expr.id,)) for v in values)
+                return all(own_number(v, scope, deadline, numbers, attrs, seen + (expr.id,)) for v in values)
         return False
 
     wanted = any(isinstance(n, ast.While) for n in order) or any(
@@ -2143,7 +2147,7 @@ def scan_python(text, folder=None):
                 continue
             sides = [term.left, term.comparators[0]]
             bounds = [side for side in sides if not holds_clock(side, set())]
-            if any(own_number(side, root, len(bounds) == 1 and holds_clock(side, tainted))
+            if any(own_number(side, root, len(bounds) == 1 and holds_clock(side, tainted), numbers, attrs)
                    for side in (bounds or sides)):
                 found_loops.add(node.lineno)
     decorator_calls = {id(d) for n in order
