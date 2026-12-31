@@ -401,6 +401,42 @@ class WaitControls(WaitCase):
         self.assertEqual(len(listed), 1, "control: the seeded message is not open at the session's address: %r" % listed)
 
 
+class DoorbellAlert(WaitCase):
+    """A waiter that cannot start says so with the shared alert of decision judge-fail-alert (step
+    failed-mail-doorbell-warns). A waiter that already runs is no failure."""
+
+    def assert_alert(self, code, text):
+        import decision_watch
+        self.assertEqual(code, 2, text)
+        self.assertIn("Mail doorbell failed: ", text)
+        self.assertIn(decision_watch.JUDGE_ALERT_ASK, text)
+
+    def test_a_mailbox_that_stays_unreadable_alerts(self):
+        store, machine = self.fixture()
+        self.assert_alert(*run_wait(machine.env, FakeTime(), Procs(), run_git=lambda *a, **k: FAILED_GIT))
+
+    def test_no_mailbox_set_alerts(self):
+        store, machine = self.fixture()
+        env = {key: value for key, value in machine.env.items() if key != "MAILBOX_REPO"}
+        self.assert_alert(*run_wait(env, FakeTime(), Procs()))
+
+    def test_a_lock_that_cannot_be_taken_alerts(self):
+        store, machine = self.fixture()
+        with mock.patch.object(os, "makedirs", side_effect=OSError("injected")):
+            self.assert_alert(*run_wait(machine.env, FakeTime(), Procs()))
+
+    def test_another_waiter_and_a_run_with_no_mail_stay_quiet(self):
+        store, machine = self.fixture()
+        write_lock(machine.cache, WAITER_PID, PROCESS_START, FAR)
+        code, text = run_wait(machine.env, FakeTime(end_at=0), Procs(), pid=SECOND_PID, max_seconds=90)
+        self.assertEqual(code, 2, text)
+        self.assertNotIn("Mail doorbell failed", text)
+        os.remove(lock_path(machine.cache))
+        code, text = run_wait(machine.env, FakeTime(), Procs(), max_seconds=90)
+        self.assertEqual(code, 3, text)
+        self.assertNotIn("Mail doorbell failed", text)
+
+
 class TwoWaiters(WaitCase):
     def test_second_waiter_exits_2_and_the_first_keeps_its_lock(self):
         store, machine = self.fixture()

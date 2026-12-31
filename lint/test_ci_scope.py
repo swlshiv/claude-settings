@@ -1023,6 +1023,9 @@ class Scope(FlagAsserts, unittest.TestCase):
                 self.assertEqual(run([p]).get("mods"), "true")
         self.assertEqual(run(["README.md", "mods/plain-diff/check.mjs"]).get("mods"), "true")
 
+    def test_the_alert_home_sets_the_mods_flag(self):  # mods/git-mail keeps a tested copy of its alert text
+        self.assertEqual(run(["hooks/decision_watch.py"]).get("mods"), "true")
+
     # A non-.md path under mods/ also sets `code`: the whole-tree readers (retired names, retired repo, glossary, hook catalog) run on
     # `code` or a doc flag, so a mods-only pull request must start them. A .md path under mods/ keeps `code` off.
     def test_a_mods_only_diff_sets_the_mod_jobs_code_and_no_other_flag(self):
