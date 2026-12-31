@@ -105,6 +105,22 @@ LPG_HANDOFF_SENTENCES = (
     "The coordinator will merge the lane's PR.",
     "Triage merges the draft.",
     "Triage merges the change.",
+    "Do not merge: send merge requests to triage.",
+    "Don't merge it yourself - send merge requests to triage.",
+    "Do not merge yourself but send merge requests to triage.",
+    "You do not merge: ask triage to merge.",
+    "No need to merge it yourself: triage merges it.",
+    "Triage should merge the PR.",
+    "Triage can merge it.",
+    "Triage then merges it.",
+    "Triage also merges your PR.",
+    "Triage will handle the merge.",
+    "Route merge requests to triage.",
+    "Merge requests go to triage.",
+    "Wait for triage to merge it.",
+    "Your PR is merged by triage.",
+    "Ask triage for the merge when green.",
+    "The guard refuses lane merges here, so send merge requests to triage.",
 )
 for _sentence in LPG_HANDOFF_SENTENCES:
     lpg_case("%r is refused" % _sentence, "deny", lpg_brief(_sentence), LPG_MERGE_AWAY, lacks=LPG_NOT_PRINTED)

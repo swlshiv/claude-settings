@@ -524,6 +524,8 @@ def lane_start_gets_the_lanes_lines_once_each():
             sent = (c.inject(payload) or payload["tool_input"])["prompt"]
             problems += expect(sent.startswith("Grant: none\n"), "%s: the typed Grant line is not first" % where)
             problems += expect(LANE_BODY in sent, "%s: the typed body was dropped" % where)
+            problems += expect(re.search(r"(?i)\boverrid\w*[^.]*\babove\b|\babove\b[^.]*\boverrid", sent[len("Grant: none"):]),
+                               "%s: the merge line does not say it overrides a sentence above that hands the merge away" % where)
             for name, line in lines:
                 problems += expect(sent.count(line) == 1,
                                    "%s: the %s line appears %d times, want 1" % (where, name, sent.count(line)))

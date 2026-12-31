@@ -170,6 +170,16 @@ def guard_case_tuple(name):
     return ast.literal_eval(found[0])
 
 
+def operating_model_fallback():
+    """The operating model's sentence on who merges when the merge tool refuses, wrapped over two lines as it stands there."""
+    path = os.path.join(REPO, "skills", "project-ops", "templates", "operating-model.md")
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    found = [at for at, line in enumerate(lines) if line.endswith("refuses its confirm, a local")]
+    assert len(found) == 1, "%s holds %d wrapped fallback sentences" % (path, len(found))
+    return "\n".join(lines[found[0]:found[0] + 2])
+
+
 def parsed_tree(path):
     """The ast of a source file."""
     with open(path, encoding="utf-8") as handle:
@@ -404,7 +414,8 @@ class LaneStartHelper(unittest.TestCase):
 
     def test_a_brief_that_only_speaks_of_a_merge_is_printed(self):
         for sentence in ("Mail triage once it merges.",
-                         "Tell the session to merge main first."):
+                         "Tell the session to merge main first.",
+                         operating_model_fallback()):
             with self.subTest(sentence):
                 self.assertIn(sentence, self.start("--repo", OWNER_REPO, brief_text=sentence + "\n")["prompt"])
 
