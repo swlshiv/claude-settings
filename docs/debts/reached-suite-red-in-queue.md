@@ -6,7 +6,7 @@
 - **Line and misses.** A 240 s line shows 16 of the 17 and a 300 s line shows 17. Without the slow merge-tool suites (seven under `merge/`, and `janitor/test_sweep.py`) it is 15.
 - **Replay.** The breaks are red queue runs whose pull request later merged with a changed head, each judged by hand. The picks are `.github/scripts/touched-tests.py` replayed on each red queue commit, and on 40 merged pull requests for cost. A file's time is the median of its Linux steps over 40 green queue runs: their sum is runner time, the longest is its longest piece. The new jobs end at the larger of the longest piece and a sixth of the total, on six jobs. That assumes perfect balance and no job set-up, so it is a floor. The guard suite, `merge/test_merge.py` and browser tests are left out.
 - **Where.** `.github/scripts/touched-tests.py`: `REACHED_SUITES` is the one list of reached suites that a draft run still runs.
-- **Decision.** `draft-until-reviewed`, the draft-PR decision: the draft run runs the tests a pull request edits, and a reached test waits for the merge queue (owner, about 15:20 CST Dec 13, 2026). A fix that adds a suite to the list costs draft-run time, so it is the owner's pick: page card 1481, step:draft-runs-reached-tests.
+- **Decision.** `draft-until-reviewed`, the draft-PR decision: the draft run runs the tests a pull request edits, and a reached test waits for the merge queue (owner, about 15:20 CST Dec 13, 2026; kept by ruling `own-draft-keeps-edited-tests`, Dec 24, made before the count above). A fix that adds a suite to the list costs draft-run time, so it is the owner's pick: page card 1481, step:draft-runs-reached-tests.
 - **Retire.** None yet. Closes when a draft run runs the tests that read a file the diff changes.
 
 Seen: 2026-12-30 x20
