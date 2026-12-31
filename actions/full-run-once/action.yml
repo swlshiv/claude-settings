@@ -8,7 +8,7 @@ description: >
   and skips on `skip == 'true'` the jobs its merge queue runs in place of a pull request.
 inputs:
   again:
-    description: '"true" runs the whole suite anyway.'
+    description: '"true" runs the whole suite anyway. A caller with an input that widens the run passes it here too.'
     required: false
     default: "false"
   workflow:

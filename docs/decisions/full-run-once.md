@@ -7,6 +7,7 @@ Owner, 2026-12-30 23:30 CST, typed in the banchi lead session and relayed by mai
 - The shared action `actions/full-run-once` answers `skip=true` to a run started by hand when a hand-started run already ran the heavy jobs green on the same files, or on the head that this commit only joins with the default branch.
 - The heavy jobs are those the merge queue runs in place of a pull request, read from the caller's workflow (`queue_proof_jobs`). No caller lists them.
 - A run on the default branch, a commit already in it, `again: true` and any failed read run in full.
+- The newest hand-started run that ran a heavy job decides: a red one ends the proof.
 - A head with no green full run still gets one by hand.
 
 ## Why in CI and not in the guard
@@ -27,7 +28,7 @@ One job step on a run by hand: a full checkout, one runs read, one jobs read per
 
 - Only the newest 100 green hand-started runs are read. An older proof is not seen, and the run goes on in full.
 - A join that conflicted is not a join: the run goes on in full.
-- A first full run on a join is not skipped, also when the merge queue will run the same suite.
+- A first full run on a join of an unproven head is not skipped, also when the merge queue will run the same suite.
 - A repo gets this only when its workflow calls the action. claude-settings does not: its run by hand holds macOS jobs that the queue does not run.
 - A skipped run shows a green `all-jobs-passed` on a commit whose files were not run when it is a join. Where main has no merge queue, the merge tool already takes a proof under clean merges of main.
 

@@ -93,8 +93,10 @@ class FullRunOnce(unittest.TestCase):
         return self.throwaway(parent, self.git("merge-tree", "--write-tree", parent, main))
 
     def ran(self, commit, jobs=None):
-        self.runs.append({"id": 1, "html_url": "https://example.invalid/1", "head_commit": {"tree_id": self.tree(commit)}})
-        self.jobs[1] = jobs or [job("scope"), job("heavy"), job("lint"), job("all-jobs-passed")]
+        """One completed run by hand, newer than the ones before it."""
+        n = len(self.runs) + 1
+        self.runs.insert(0, {"id": n, "html_url": "https://example.invalid/%d" % n, "head_commit": {"tree_id": self.tree(commit)}})
+        self.jobs[n] = jobs or [job("scope"), job("heavy"), job("lint"), job("all-jobs-passed")]
 
     def read(self, path, query, env):
         if self.broken:
@@ -102,7 +104,7 @@ class FullRunOnce(unittest.TestCase):
         if path.endswith("/jobs"):
             return {"jobs": self.jobs[int(path.split("/")[2])]}
         self.assertEqual("actions/workflows/checks.yml/runs", path)
-        self.assertEqual(("workflow_dispatch", "success"), (query["event"], query["status"]))
+        self.assertEqual(("workflow_dispatch", "completed"), (query["event"], query["status"]))
         return {"workflow_runs": self.runs}
 
     def decide(self, commit, **over):
@@ -167,6 +169,22 @@ class FullRunOnce(unittest.TestCase):
         self.assertTrue(self.decide(self.head)[0])
         self.jobs[1] = [job("heavy (1)"), job("heavy (2)", "failure")]
         self.assertFalse(self.decide(self.head)[0])
+
+    def test_a_newer_red_run_on_the_same_files_runs(self):
+        self.ran(self.head)
+        self.ran(self.head, [job("scope"), job("heavy", "failure")])
+        self.assertFalse(self.decide(self.head)[0])
+
+    def test_a_red_run_on_the_join_runs_though_its_parent_is_green(self):
+        self.ran(self.head)
+        join = self.joined(self.head, self.main)
+        self.ran(join, [job("scope"), job("heavy", "failure")])
+        self.assertFalse(self.decide(join)[0])
+
+    def test_a_newer_run_that_skipped_the_heavy_job_hides_no_proof(self):
+        self.ran(self.head)
+        self.ran(self.head, [job("scope"), job("heavy", "skipped")])
+        self.assertTrue(self.decide(self.head)[0])
 
     def test_a_failed_read_runs(self):
         self.ran(self.head)
