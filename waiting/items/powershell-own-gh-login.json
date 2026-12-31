@@ -2,6 +2,7 @@
   "added": "2026-12-28T05:35:00Z",
   "alone": true,
   "context": "Goal: each shell uses the right GitHub account without showing the token\nProblem (goal): your earlier yes gave up PowerShell's own login, so should I queue work to give it back?\nBased on (read): the debt record lists two ways back, a pick per call with a launcher or one login folder per account, and neither is built\nDeparts from: main has PowerShell use the active account \u2014 adds a login per session for PowerShell\nWaiting on: nothing stopped; a build session starts on your yes",
+  "dismissed": "2026-12-31T04:30:57.006Z",
   "home": "step powershell-own-gh-login",
   "kind": "decision",
   "lastAnswer": {

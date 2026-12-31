@@ -1,0 +1,9 @@
+{
+  "about": 1469,
+  "answered": "2026-12-31T04:31:00Z",
+  "at": "2026-12-31T04:30:40.410Z",
+  "id": "ask-myb2fxuii0",
+  "read": "2026-12-31T04:31:00Z",
+  "reply": "What this is for: the Status tab should list your Claude sessions and what each is doing: working, waiting on you, stopped or failed. Today it cannot see that across your accounts, so it shows only sessions that hold a step or an open pull request.\n\nHow c would work: each session keeps one small note in git. When it starts a turn the note says working. When it ends a turn the note says waiting on you, or done. The tab reads all the notes. So you would open it and see, for example, tools lane: waiting on you since 22:05; CI lane: working.\n\nWhy it needs your yes: your rule lets tracking run only when someone asks for the result. This would run by itself, so it is an exception to that rule.\n\nWhat it costs: two small saves to git per turn. Nothing on each tool call, and no program left running.\n\nWhat can go wrong: a session idle for longer than the days the tab shows drops off it. A session that dies in the middle of a turn would probably still read working until it ages out. It is not built yet, so its real cost is not measured.\n\nYour other choices: a saves on every change of state, which needs a check on every tool call and breaks your rule much harder. b saves nothing, and the tab keeps saying Sessions not read.\n\nI recommend c.",
+  "text": "i need more elaboration"
+}

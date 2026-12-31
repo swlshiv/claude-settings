@@ -1,5 +1,15 @@
 {
   "answers": {
+    "draft-runs-every-reached-test": {
+      "at": "2026-12-31T04:29:32.257Z",
+      "choice": "a",
+      "followup": true,
+      "item": "draft-runs-every-reached-test",
+      "label": "A: Yes",
+      "n": 1481,
+      "note": "how can i lock this answer in, verify it's working well fora couple of days vs deciding if it needs to be reverted?",
+      "optionId": "yes"
+    },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
       "choice": "none",
@@ -755,6 +765,7 @@
       "about": 1476,
       "answered": "2026-12-31T01:49:31Z",
       "at": "2026-12-31T01:48:29.664Z",
+      "dismissed": "2026-12-31T04:29:42.737Z",
       "id": "ask-myawndk0ob",
       "read": "2026-12-31T01:49:31Z",
       "reply": "C is two small changes.\n1. Every session reads one line at start: raise no privacy work you did not ask for. That line is already in a draft change.\n2. The check that already judges privacy talk gets one more sentence.\n\nExample: a session is about to write \"that log on your Mac is a privacy gap, should I mask the names?\"\n- In a page question or an agent brief, it is refused before it reaches you, and the session rewrites without it.\n- In a normal reply, you see it once; the session is then told to correct itself and carry on.\n\nNever flagged: real secrets, and warnings about a client's data, an email, a phone number or an address. No new model call. Not covered: what agents write in their reports, and a brief worded so mildly that it has no privacy word.",
@@ -764,10 +775,20 @@
       "about": 1476,
       "answered": "2026-12-31T02:22:30Z",
       "at": "2026-12-31T02:21:35.825Z",
+      "dismissed": "2026-12-31T04:29:45.821Z",
       "id": "ask-myaxty35vl",
       "read": "2026-12-31T02:22:30Z",
       "reply": "Yes. The new sentence goes in the one shared helper, hooks/privacy_stance.py, which the reply, question and brief judges all call. No judge gets its own copy.",
       "text": "use a shared helper"
+    },
+    "ask-myb2fxuii0": {
+      "about": 1469,
+      "answered": "2026-12-31T04:31:00Z",
+      "at": "2026-12-31T04:30:40.410Z",
+      "id": "ask-myb2fxuii0",
+      "read": "2026-12-31T04:31:00Z",
+      "reply": "What this is for: the Status tab should list your Claude sessions and what each is doing: working, waiting on you, stopped or failed. Today it cannot see that across your accounts, so it shows only sessions that hold a step or an open pull request.\n\nHow c would work: each session keeps one small note in git. When it starts a turn the note says working. When it ends a turn the note says waiting on you, or done. The tab reads all the notes. So you would open it and see, for example, tools lane: waiting on you since 22:05; CI lane: working.\n\nWhy it needs your yes: your rule lets tracking run only when someone asks for the result. This would run by itself, so it is an exception to that rule.\n\nWhat it costs: two small saves to git per turn. Nothing on each tool call, and no program left running.\n\nWhat can go wrong: a session idle for longer than the days the tab shows drops off it. A session that dies in the middle of a turn would probably still read working until it ages out. It is not built yet, so its real cost is not measured.\n\nYour other choices: a saves on every change of state, which needs a check on every tool call and breaks your rule much harder. b saves nothing, and the tab keeps saying Sessions not read.\n\nI recommend c.",
+      "text": "i need more elaboration"
     }
   },
   "groups": {
@@ -853,8 +874,15 @@
       "added": "2026-12-30T20:30:00-06:00",
       "alone": true,
       "context": "Goal: fewer pull requests thrown out of the merge queue, with no test dropped.\nProblem (rule): in 17 of 36 real queue breaks the draft had found the failing test and skipped it, so should drafts run it, which your Dec 24 pick leaves to the queue?\nBased on (notes): debt reached-suite-red-in-queue counts 17 of 36 real breaks from Dec 25 to 30.\nBased on (ruling): ruled:own-draft-keeps-edited-tests (2026-12-24), card 1371, a draft run keeps edited tests only; it may be stale, made before the Dec 25 to 30 count.\nBased on (ruling): decisions/draft-until-reviewed (2026-12-13) keeps reached tests that are not edited off drafts.\nDeparts from: main leaves a reached, unedited test to the merge queue \u2014 a draft runs it too, on Linux.\nWaiting on: the wider draft run; the CI speed lane acts next.\nA yes reverses your Dec 24 pick on card 1371.\nDoes something come out elsewhere? Yes, from drafts: an edited test can now run twice on Linux in one draft (128 of the last 400 merges), and the second run is removed whichever you pick.\nThe merge queue keeps its full run, because other changes land in between. Nothing here runs on your computer.\nThe old 4 minute line is gone, because it was a fixed limit: long tests are split over more jobs instead.\nFigures from the CI speed lane, Dec 30, long tests split: with tests reached by changed code and docs, the new jobs end at 14.2 minutes in the middle case and 23.7 for the slowest fifth, at 85 and 142 runner minutes. With code alone: 11.4 and 19.7 minutes, 49 and 118 runner minutes. A whole draft waits 17.8 and 22.4 minutes today (127 drafts). The job times are a floor: they assume even jobs and no set-up time.",
+      "dismissed": "2026-12-31T04:30:44.535Z",
       "home": "step draft-runs-reached-tests",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-31T04:29:32.257Z",
+        "choice": "a",
+        "followup": true,
+        "note": "how can i lock this answer in, verify it's working well fora couple of days vs deciding if it needs to be reverted?"
+      },
       "n": 1481,
       "options": [
         {
@@ -881,6 +909,8 @@
       "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
       "recommended": "a",
       "ref": "step draft-runs-reached-tests (replaces card 1456)",
+      "replied": "2026-12-31T04:30:29Z",
+      "reply": "Locked in: your yes is filed as a ruling and the CI speed lane is told to build it, as one pull request so it can be taken out again. To check it: two days after it merges I bring you three figures against today. Reached tests breaking the merge queue: 17 in 6 days today, about 3 a day, so two days with none is a clear sign. Whole draft wait: 17.8 minutes in the middle case, 22.4 for the slowest fifth. Extra runner minutes. Then you say keep or revert.",
       "repo": "swlshiv/claude-settings",
       "short": "Drafts run reached tests?",
       "shown": [
@@ -1036,6 +1066,7 @@
       "added": "2026-12-28T05:35:00Z",
       "alone": true,
       "context": "Goal: each shell uses the right GitHub account without showing the token\nProblem (goal): your earlier yes gave up PowerShell's own login, so should I queue work to give it back?\nBased on (read): the debt record lists two ways back, a pick per call with a launcher or one login folder per account, and neither is built\nDeparts from: main has PowerShell use the active account \u2014 adds a login per session for PowerShell\nWaiting on: nothing stopped; a build session starts on your yes",
+      "dismissed": "2026-12-31T04:30:57.006Z",
       "home": "step powershell-own-gh-login",
       "kind": "decision",
       "lastAnswer": {
@@ -1158,6 +1189,7 @@
         "powershell": "gh auth login -h github.com -p https -w"
       },
       "context": "Goal: nobody who can read your Mac's files or process list can act as your GitHub account shivinate7.\nThe fix that keeps a new token out of the process list is now released, so you can do this.\nThe old token stays exposed until you replace it.\nPick a quiet moment: revoking may also sign out the same tool on your other machines.\nWhy yours: revoking and signing in need your login.",
+      "dismissed": "2026-12-31T04:31:27.515Z",
       "earlier": [
         {
           "answer": {
@@ -1211,6 +1243,7 @@
       "added": "2026-12-30T17:17:00-06:00",
       "alone": true,
       "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run when a session changes state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): a probe and a refuter found the first design needs a step on every tool call and a new process for each save.\nBased on (notes): the second probe found the app's session list already holds live states, but only for one account.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save its own state.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.",
+      "dismissed": "2026-12-31T04:29:52.825Z",
       "home": "step page-moves-off-artifacts",
       "kind": "decision",
       "lastAnswer": {
@@ -1282,6 +1315,7 @@
     "start-pr-reason-tagging": {
       "added": "2026-12-24T22:07:50Z",
       "context": "Goal: You can see why each pull request closed and which ones hold lost work.\nProblem (money): Tagging spends agent usage, and you asked to approve the plan before it starts.\nBased on (ruling): You set it to go back to Nov 6 first, newest first, 100 at a time, kept in files, run by your Windows computer.\nBased on (notes): The plan has a cheap agent judge and a stronger one spot-check, and the cost is unmeasured.\nBased on (ruling): decisions/pr-close-needs-reason (time unknown), may be stale: it quotes your Dec 26 comment on this card, and the mechanical gap it put first is now closed.\nDeparts from: main has no files of closing reasons \u2014 option a adds them for pull requests closed since Nov 6.\nWaiting on: the tagging; your Windows session runs it after your yes.\nThe trial run you asked for wrote nothing and had no read errors.",
+      "dismissed": "2026-12-31T04:31:19.897Z",
       "earlier": [
         {
           "answer": {
@@ -1357,7 +1391,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-30T23:22:20.645Z",
+    "lastSend": "2026-12-31T04:29:32.257Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {
@@ -1371,6 +1405,10 @@
     }
   },
   "receipts": {
+    "draft-runs-every-reached-test": {
+      "filed": "2026-12-31T04:30:29Z",
+      "read": "2026-12-31T04:30:29Z"
+    },
     "failed-run-read-instead-of-note": {
       "read": "2026-12-27T21:59:20Z"
     },

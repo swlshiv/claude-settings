@@ -1,0 +1,10 @@
+{
+  "at": "2026-12-31T04:29:32.257Z",
+  "choice": "a",
+  "followup": true,
+  "item": "draft-runs-every-reached-test",
+  "label": "A: Yes",
+  "n": 1481,
+  "note": "how can i lock this answer in, verify it's working well fora couple of days vs deciding if it needs to be reverted?",
+  "optionId": "yes"
+}

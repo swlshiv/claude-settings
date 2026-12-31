@@ -2,6 +2,7 @@
   "added": "2026-12-30T17:17:00-06:00",
   "alone": true,
   "context": "Goal: the Status tab shows your live sessions from every Claude account.\nProblem (rule): your rule lets tracking run only when someone asks for its result, and this would run when a session changes state, so may it?\nBased on (notes): the off-artifacts lane measured that a session's background mail waiter stopped after 30 minutes on Dec 30, so an idle session cannot be asked for its state (mail 3f73dcdd97c6).\nBased on (notes): a probe and a refuter found the first design needs a step on every tool call and a new process for each save.\nBased on (notes): the second probe found the app's session list already holds live states, but only for one account.\nDeparts from: main lets tracking run only on an ask \u2014 one exception would let each session save its own state.\nWaiting on: the session half of the Status tab; you pick, then the off-artifacts lane builds or drops it.",
+  "dismissed": "2026-12-31T04:29:52.825Z",
   "home": "step page-moves-off-artifacts",
   "kind": "decision",
   "lastAnswer": {

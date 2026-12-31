@@ -2,8 +2,15 @@
   "added": "2026-12-30T20:30:00-06:00",
   "alone": true,
   "context": "Goal: fewer pull requests thrown out of the merge queue, with no test dropped.\nProblem (rule): in 17 of 36 real queue breaks the draft had found the failing test and skipped it, so should drafts run it, which your Dec 24 pick leaves to the queue?\nBased on (notes): debt reached-suite-red-in-queue counts 17 of 36 real breaks from Dec 25 to 30.\nBased on (ruling): ruled:own-draft-keeps-edited-tests (2026-12-24), card 1371, a draft run keeps edited tests only; it may be stale, made before the Dec 25 to 30 count.\nBased on (ruling): decisions/draft-until-reviewed (2026-12-13) keeps reached tests that are not edited off drafts.\nDeparts from: main leaves a reached, unedited test to the merge queue \u2014 a draft runs it too, on Linux.\nWaiting on: the wider draft run; the CI speed lane acts next.\nA yes reverses your Dec 24 pick on card 1371.\nDoes something come out elsewhere? Yes, from drafts: an edited test can now run twice on Linux in one draft (128 of the last 400 merges), and the second run is removed whichever you pick.\nThe merge queue keeps its full run, because other changes land in between. Nothing here runs on your computer.\nThe old 4 minute line is gone, because it was a fixed limit: long tests are split over more jobs instead.\nFigures from the CI speed lane, Dec 30, long tests split: with tests reached by changed code and docs, the new jobs end at 14.2 minutes in the middle case and 23.7 for the slowest fifth, at 85 and 142 runner minutes. With code alone: 11.4 and 19.7 minutes, 49 and 118 runner minutes. A whole draft waits 17.8 and 22.4 minutes today (127 drafts). The job times are a floor: they assume even jobs and no set-up time.",
+  "dismissed": "2026-12-31T04:30:44.535Z",
   "home": "step draft-runs-reached-tests",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-31T04:29:32.257Z",
+    "choice": "a",
+    "followup": true,
+    "note": "how can i lock this answer in, verify it's working well fora couple of days vs deciding if it needs to be reverted?"
+  },
   "n": 1481,
   "options": [
     {
@@ -30,6 +37,8 @@
   "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
   "recommended": "a",
   "ref": "step draft-runs-reached-tests (replaces card 1456)",
+  "replied": "2026-12-31T04:30:29Z",
+  "reply": "Locked in: your yes is filed as a ruling and the CI speed lane is told to build it, as one pull request so it can be taken out again. To check it: two days after it merges I bring you three figures against today. Reached tests breaking the merge queue: 17 in 6 days today, about 3 a day, so two days with none is a clear sign. Whole draft wait: 17.8 minutes in the middle case, 22.4 for the slowest fifth. Extra runner minutes. Then you say keep or revert.",
   "repo": "swlshiv/claude-settings",
   "short": "Drafts run reached tests?",
   "shown": [
