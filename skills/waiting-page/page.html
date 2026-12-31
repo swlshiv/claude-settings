@@ -3240,20 +3240,24 @@ async function closeKept(it) {
 const closeBtn = (it, titled, cls) => h("button", { class: cls || "btn", type: "button", id: "keptclose-" + it.id, "aria-describedby": titled || "t-" + it.id, disabled: !state.db || !!keyState.refused || blocked(it), onclick: () => closeKept(it) }, "That answers it");
 // Every open card that carries a session's reply takes the press, except the change view of a kept pick, which shows it again once he keeps the pick.
 const closeRow = (it, titled, cls) => (replyOf(it) && !isRuling(it) ? h("div", { class: "keptend" }, closeBtn(it, titled, cls)) : null);
+// A kept pick's Reply box and its Send reply, on the words held in `add`.
+function keptReply(it) {
+  const ta = h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Reply", "aria-label": "Reply to triage on No. " + it.n, disabled: blocked(it) });
+  const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
+  const send = h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send your reply on No. " + it.n, onclick: () => addToQuestion(it) }, "Send reply");
+  ta.value = state.add[it.id] || "";
+  send.idle = idle; send.disabled = idle();
+  ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); send.disabled = idle(); renderRail(); renderBar(); });
+  return { box: sendBox(h("div", { class: "msgrow msgbox" }, ta), typedAdd(it)), send };
+}
+// A kept pick that waits on a run or a PR draws as answered, and takes a reply only while words are held for it, so they never drop out of sight.
+const waitReply = (it) => ("waits" in it && keptOf(it) && typedAdd(it) ? keptReply(it) : null);
 // The kept card that is back: what is open, a Reply that asks again, and the press that closes the question.
 function keptBackEls(it, rec) {
-  const asking = !!state.replying[it.id] || !!typedAdd(it);
-  const ta = asking ? h("textarea", { id: "add-" + it.id, rows: 1, placeholder: "Reply", "aria-label": "Reply to triage on No. " + it.n, disabled: blocked(it) }) : null;
-  const idle = () => !state.db || !!keyState.refused || blocked(it) || !!state.adding[it.id] || !ta.value.trim();
-  const reply = asking
-    ? h("button", { class: "btn alt", type: "button", id: "add-send-" + it.id, "aria-label": "Send your reply on No. " + it.n, onclick: () => addToQuestion(it) }, "Send reply")
+  const held = state.replying[it.id] || typedAdd(it) ? keptReply(it) : null;
+  const reply = held ? held.send
     : h("button", { class: "btn alt", type: "button", id: "keptreply-" + it.id, "aria-label": "Reply on No. " + it.n, disabled: blocked(it), onclick: () => { state.replying[it.id] = true; repaint(it); const t = $("add-" + it.id); if (t) t.focus(); } }, "Reply");
-  if (ta) {
-    ta.value = state.add[it.id] || "";
-    reply.idle = idle; reply.disabled = idle();
-    ta.addEventListener("input", () => { state.add[it.id] = ta.value; saveAdd(); reply.disabled = idle(); renderRail(); renderBar(); });
-  }
-  return [threadEl(it, false, [], [sendBox(ta && h("div", { class: "msgrow msgbox" }, ta), typedAdd(it))].filter(Boolean), rec),
+  return [threadEl(it, false, [], [held && held.box].filter(Boolean), rec),
     h("div", { class: "keptend" }, h("p", { class: "why" }, "Only your question is open."), reply, closeBtn(it))];
 }
 // What a change will do, in the words of the options he has not picked and the one he has.
@@ -3314,7 +3318,7 @@ const typedSince = (now, sent) => { const cur = String(now || "").trim(), was = 
 // A row's box keeps an item's words where its route sends them: a message on the saved answer (`add`), the card's comment (`draft`) or the ask's reply
 // draft (`about`). When the route changes, the words move with it, so the box still shows them and Send takes them. A comment moves to `about` only as
 // the row typed it: one typed on the card stays there. An Undo under way puts its own drafts back first. A kept pick that waits on a run or a PR
-// keeps its message words in `add`, where its change view's box reads them.
+// keeps its message words in `add`, where its card's Reply box reads them.
 const rowNote = (() => { try { return JSON.parse(localStorage.getItem(hereKey("waiting.rowNote")) || "{}"); } catch (e) { return {}; } })();
 const setRowNote = (id, note) => { if (note) rowNote[id] = note; else delete rowNote[id]; try { localStorage.setItem(hereKey("waiting.rowNote"), JSON.stringify(rowNote)); } catch (e) {} };
 // A route is sure once the feeds are read and no write or Undo is under way.
@@ -3491,6 +3495,9 @@ function buildCard(it) {
     if (!miss.length) { if (Number.isFinite(K(it).rank)) why = h("p", { class: "whyhere" }, svgEl(ORDER_SVG), h("span", {}, placeFirst(it, showsWhy) ? [h("span", { class: "w" }, "Why here:"), " "] : h("span", { class: "sr" }, "Why here: "), it.rankWhy.trim())); }
     else card.append(h("div", { class: "status unplaced" }, h("span", {}, "Not placed. Missing:"), h("ul", {}, miss.map((m) => h("li", {}, m)))));
   }
+  // The held words and their Send stay outside the fold.
+  const held = saved ? waitReply(it) : null;
+  const endRow = () => (held ? h("div", { class: "keptend" }, held.send, replyOf(it) ? closeBtn(it) : null) : closeRow(it) || "");
   if (saved && sunk) {
     // The fold holds the parts below the answer line, named by the parts that are present. With none, there is no control.
     const sv = savedOf(it) || lastOf(it), noteOk = typeof sv.note === "string" && sv.note && sv.note !== LEGACY_NOTE;
@@ -3501,10 +3508,11 @@ function buildCard(it) {
       const list = parts.length < 2 ? parts[0] : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
       card.append(...foldEls(it, [parts[0] === "note" ? h("p", { class: "rnote" }, "Note: " + sv.note) : null, threadEl(it, byWait)], 0, { show: "Show " + list, hide: "Hide " + list }));
     }
-    card.append(closeRow(it) || "");
+    if (held) card.append(h("section", { class: "thread rows", "aria-label": "Comment on No. " + it.n }, held.box));
+    card.append(endRow());
     return card;
   }
-  if (saved) { card.append(receipt(it)); const th = threadEl(it, byWait); if (th) card.append(th); card.append(closeRow(it) || ""); return card; }
+  if (saved) { card.append(receipt(it)); const th = threadEl(it, byWait, [], held ? [held.box] : []); if (th) card.append(th); card.append(endRow()); return card; }
   if (!back && looseDesigns(it).length) card.append(designPreview(it));
   const { ctx: ctxText, wait, departs } = splitFacts(it.context);
   const facts = [
