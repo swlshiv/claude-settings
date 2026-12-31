@@ -180,4 +180,52 @@
 - Sentence: A pick's comment never takes this path: step 4's `--reply-batch` answers it.
   - Reading A: 'this path' is the busy-lane path: a follow-up is never routed to a busy lane.
   - Reading B: 'this path' is the steps 1 and 2 close: a follow-up is never closed this way.
+
+## `docs/decisions/ci-wait-reads-run-status.md`
+
+- Sentence: The stuck-job judge adds no read until the watched run is `HANG_SECONDS_DEFAULT` old, then at most one jobs read per poll (one request per 100 jobs): the watched run again only when a wake can next be due, one green run per poll while a CI step has no reference (the watched run again once per `HANG_SECONDS_DEFAULT` in that search, and a green run whose read failed after those tried less often), and one PR read for a wake about the entry ahead.
+  - Reading A: The one jobs read per poll is either the watched run or one green run; the PR read is extra, outside that limit. A green run whose read failed is tried again only after the runs not yet tried.
+  - Reading B: The list after the colon gives separate reads that can add up in one poll. 'A green run whose read failed after those tried less often' may also mean that runs which failed after earlier tries are retried at a lower rate.
+
+## `docs/decisions/lanes-run-no-full-ci-job.md`
+
+- Sentence: Still guarding main: after the ready mark CI runs each row whose flag is on, the same set the ready pass now runs, and Rules and records move together, Silent undo check and Code check always run here.
+  - Reading A: "here" means the three checks always run in the local ready pass.
+  - Reading B: "here" means the three checks always run in CI after the ready mark.
+
+## `docs/decisions/lanes-run-no-full-ci-job.md`
+
+- Sentence: That check adds no ci-job start on a pass (a fail adds one base run per failing check, below): its steps are at most three `bin/verdict` starts, one shell each, inside that run, plus one `git diff` and one GitHub read per `Facts:` claim, which reads unknown when it fails (unmeasured).
+  - Reading A: "That check" is the `Rules and records move together` check, described several sentences earlier.
+  - Reading B: "That check" is the `--scoped` scope-script read named in the sentence just before.
+
+## `docs/decisions/machine-load-brake.md`
+
+- Sentence: The lift is handed on, so a run lifted in its first wait still takes its slot more than 10 minutes later.
+  - Reading A: An override given in the first wait still applies at the slot take, even when the take comes more than 10 minutes later.
+  - Reading B: A run lifted in its first wait gets its slot only after a further 10 minutes or more.
+
+## `docs/decisions/machine-load-brake.md`
+
+- Sentence: The offer line for this rule reads "refusal or hold": a refusal reason never names the CPU or says wait, so the word is neither (`override.offer`).
+  - Reading A: A refusal reason has neither mark (CPU or wait), so the offer cannot tell which case it is and uses the general words "refusal or hold".
+  - Reading B: The offer uses a word that is neither "CPU" nor "wait", so that the offer line is not mistaken for a refusal reason.
+
+## `docs/decisions/opus-grant-expires.md`
+
+- Sentence: The grant is for several lanes in a row, and it needs a fresh session: a running session keeps the old value.
+  - Reading A: The grant that raises the fallback is the route to use for several lanes in a row (one lane passes the model on the call instead).
+  - Reading B: Each owner grant covers several lanes in a row.
+
+## `docs/decisions/question-form.md`
+
+- Sentence: Both get the eight items of its prompt (decision `question-reviewer-agent-hook`)
+  - Reading A: The chat box and the page write both get the eight items of the judge prompt.
+  - Reading B: `old_str` and `new_str`, or the code guard and the model, named in the sentences just before, both get them.
+
+## `docs/decisions/restated-text-follows-home.md`
+
+- Sentence: The debug log says Claude Code does not load a CLAUDE.md from a session scratchpad (debug3.txt, lines 45 and 169), so the retire case cannot run from one (debt `probe-runner-cannot-force-model`).
+  - Reading A: The probe case that would justify deleting (retiring) the line from the agent files cannot run from a scratchpad folder.
+  - Reading B: A separate test case named 'retire' in a probe runner cannot run from a scratchpad folder.
 ```

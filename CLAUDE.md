@@ -55,7 +55,7 @@ Decision `<name>` is `docs/decisions/<name>.md` beside this file, in the folder 
 - A green check proves only its platform and the states its fixtures build.<!-- rule:verification-green-proves-only-its-fixtures -->
 - A recovery control must not depend on the state it recovers, or it fails on the one day it is needed.<!-- rule:verification-recovery-independent-of-state -->
 - Verify long work against the repo, not your status line.<!-- rule:verification-verify-against-repo -->
-- Never run a command from a refusal list, not even as a dry run. Test the list by driving the guard.<!-- rule:verification-never-dry-run-refusal-list -->
+- Never run a command from a refusal list, not even as a dry run.<!-- rule:verification-never-dry-run-refusal-list -->
 - Take the newest version that passes its checks. Read its changelog first. If it breaks a check, pin the newest one that passes and say why.<!-- rule:verification-newest-that-passes -->
 - If this repo lints markdown, give every published number and path a checked reader. A checked reader is a check that catches the number or path when it goes stale.<!-- rule:verification-checked-reader-for-numbers -->
 - Verify a claim before you rely on it, a document's own claims too. Report a read that could not run as unknown, never as clear or broken.<!-- rule:verification-report-unknown-reads -->
