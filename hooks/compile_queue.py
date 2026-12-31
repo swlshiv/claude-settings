@@ -8,7 +8,7 @@ Usage:
 run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
        CMD's code (128+N when CMD dies of signal N; the run ends 128+N too when it takes INT, TERM or HUP: CMD gets TERM, then KILL
        after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
-       (a push the store refused, a full disk, a whole test file or a red run on a busy CPU, a bad argument). Exit 28: the disk stop ended CMD (see Disk). Exit 124: the hang stop (Hang). A run that waits prints one stderr line
+       (a push the store refused, a full disk, a whole test file or a red run on a busy machine, a bad argument). Exit 28: the disk stop ended CMD (see Disk). Exit 124: the hang stop (Hang). A run that waits prints one stderr line
        starting `waiting:`, with the brake's offer to push to CI.
 waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
        its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
@@ -616,7 +616,7 @@ def cmd_waits():
     if no_slot:
         print("ran with no slot (no compile): %d" % no_slot)
     if to_ci:
-        print("refused to CI (busy CPU): %d" % to_ci)
+        print("refused to CI (busy machine): %d" % to_ci)
     for kind, totals in (("work", work), ("prog", progs)):
         for name in sorted(totals):
             print(totals_line("%s %s" % (kind, name), totals[name]))

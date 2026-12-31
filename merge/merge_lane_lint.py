@@ -707,7 +707,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the head), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_HAND names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
     the same key skips the job and prints "PASS (cached)"; it still posts the lane-lint comment. A fail, a timeout, an unknown and a lifted unknown are never saved,
     and a corrupt, empty or unreadable file is a miss. The mutation test run (mutate_run_check) does not go through this path and is not saved.
-    A cloud session, and a computer whose CPU is over the brake's limit (caller `lane-lint`), stops before the CPU wait where CI can prove the head (refuse_cloud_lint).
+    A cloud session, and a busy computer (CPU over the brake's limit or memory holding; caller `lane-lint`), stops before the CPU wait where CI can prove the head (refuse_cloud_lint).
     Before any tree is made, refuse_full_disk refuses a drive under the guard's full disk floor, in a cloud session and a local one. Then the lint waits while the CPU is over the brake's limit and reads the disk floor again (guard_load_brake.wait_for_cpu, caller `lint`; owner, 19:01 CST Dec 6 2026, picked "Lint and ready checks wait on CPU"), with no time cap."""
     _m.refuse_full_disk(root)
     import guard_core, guard_load_brake  # here, not at the top: they load part of the guard set, as mutate_load_per_cpu does
