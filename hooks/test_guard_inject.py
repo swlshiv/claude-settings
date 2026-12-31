@@ -2000,10 +2000,11 @@ def late_and_nested_record_problems():
             fill_case(c)
             record_origin(c)
             shared_records(c)
-            fixture.point_ref(c.repo, fixture.MAIN_REF, {"README.md": "old\n"}, c.folder)
+            old = fixture.point_ref(c.repo, fixture.MAIN_REF, {"README.md": "old\n"}, c.folder)
             fixture.point_ref(c.repo, "refs/heads/newer-main", late, c.folder)
             fixture.git(c.repo, "push", "-q", os.path.join(c.folder, LANE_REPO.replace("/", "-") + ".git"),
                         "refs/heads/newer-main:refs/heads/main")
+            fixture.git(c.repo, "update-ref", fixture.MAIN_REF, old)  # the push moved it; the session has not fetched
             log = os.path.join(c.folder, "procs.txt")
             hook, _, _ = guard_run(c, start_call(c, "Agent", "Ruling: %s\nDo the task." % name), spawn_spy(log))
             problems += passed_problems(hook, "merged since the last fetch, " + name)
