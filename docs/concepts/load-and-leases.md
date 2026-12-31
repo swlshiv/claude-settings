@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit 96d3b04ba28d1048d219cdf97b14d452bcd5c6f0
+Built from commit 184bf62aea2a6356513bde9e2cbc6ccd560f0c1a
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,9 +27,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit ff35c91fd3a43dc11f497da4ff03387b3935dcfe
+Built from store commit 3fb9bf828cc9f4733cdc620e2523be1cc8190ed7
 
-Built from records commit 96d3b04ba28d1048d219cdf97b14d452bcd5c6f0
+Built from records commit 184bf62aea2a6356513bde9e2cbc6ccd560f0c1a
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
