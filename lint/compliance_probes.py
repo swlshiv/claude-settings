@@ -9349,7 +9349,7 @@ def report_only(group, root):
     """Run `group` and never fail the caller: a gap or an unknown is one GitHub warning that says which, and exit 0."""
     code, text = run_warned(group, root)
     if code:
-        command("warning", "%s (report only)" % group, text)
+        command(WARNING_GRADE, "%s (report only)" % group, text)
     return 0
 
 
@@ -9362,7 +9362,7 @@ def refuse_slugs(root, code, text):
     except Exception:
         return ""
     if touched:
-        command("warning", "slugs", "shorten each old long name this change touches and re-point its cites: "
+        command(WARNING_GRADE, "slugs", "shorten each old long name this change touches and re-point its cites: "
                 + ", ".join(touched))
     if not new:
         return ""
@@ -9385,7 +9385,7 @@ def merge_check(group, root):
         command("error", group, refused)
         return 1
     if code:
-        command("warning", "%s (report only)" % group, text)
+        command(WARNING_GRADE, "%s (report only)" % group, text)
     return 0
 
 
