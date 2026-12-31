@@ -1480,9 +1480,8 @@ def main(argv=None):
         out.write_text(render_block(data, info) if args.block else render(data, info), encoding="utf-8")
     if status_path is not None and data is not None:
         # a checkout read as a Tree names HEAD's step folder
-        tree = git(repo, "rev-parse", "--verify", "--quiet",
-                   "%s:roadmap/data/steps" % (source.ref if isinstance(source, Ref) else "HEAD"))
-        status_path.write_text(status_json(data, info, slug, tree and tree.strip()), encoding="utf-8")
+        tree = ruled_store.step_tree_id(repo, source.ref if isinstance(source, Ref) else "HEAD")
+        status_path.write_text(status_json(data, info, slug, tree), encoding="utf-8")
     if data is None:
         print(f"{out.name}: steps unknown ({why})")
         print("%s: unknown (steps unknown)" % PAIR_LINE)

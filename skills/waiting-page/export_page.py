@@ -1211,8 +1211,7 @@ def place_in_checkout(copy):
 def record_branch_of(top):
     """The record branch name: the repo's extras key through lint/layout.py, found beside this script or in ~/.claude.
     Unknown when layout.py cannot be loaded or the key is no branch name: no default is guessed."""
-    sys.path.append(os.path.join(HERE, "..", "..", "lint"))
-    sys.path.append(os.path.join(os.path.expanduser("~"), ".claude", "lint"))
+    lint_on_path()
     try:
         import layout
     except ImportError:
@@ -1381,24 +1380,28 @@ def session_set(out, page):
     return found, note
 
 
-STEPS_PATH = "roadmap/data/steps"
+def lint_on_path():
+    """Makes lint/ importable, from beside this script or else from ~/.claude."""
+    sys.path.append(os.path.join(HERE, "..", "..", "lint"))
+    sys.path.append(os.path.join(os.path.expanduser("~"), ".claude", "lint"))
 
 
 def status_stale(top, ref, held):
     """True when `ref` holds step files and `held`, the status file's text or None for no file, was not built from them
     (`build.stepsTree`). A read that fails prints one line and is False."""
     try:
-        run = git_run(top, "ls-tree", ref, "--", STEPS_PATH)
-        if run.returncode != 0:
+        lint_on_path()
+        import ruled_store  # the one home of the step folder and its reads
+        tree = ruled_store.step_tree_id(top, ref)
+        if tree is None:
             raise OSError("git ls-tree failed")
-        row = run.stdout.split()  # mode, type, id, path
-        if not row:
+        if not tree:
             return False
         try:
             built = json.loads(held)["build"]["stepsTree"]
         except (TypeError, ValueError, KeyError):
             built = None
-        return built != row[2]
+        return built != tree
     except Exception as err:  # the status file never stops the write that carries it
         print("status.json not rebuilt: its age could not be read (%s)" % (str(err) or type(err).__name__))
         return False
@@ -1430,7 +1433,7 @@ def build_status(top, branch, ref, held):
     whatever the build's exit code: it exits 1 on a stalled step. Stopped only on a hang (decision hang-stop)."""
     try:
         import _nowindow  # page_check put hooks/ on the path
-        script = os.path.join(os.path.dirname(HERE), "roadmap", "build.py")
+        script = os.path.join(os.path.dirname(HERE), "roadmap/build.py")
         with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryFile() as errors:
             out = os.path.join(scratch, STATUS_FILE)
             code, _, hung = _nowindow.run_until_hang(
