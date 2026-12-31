@@ -1319,6 +1319,37 @@ class PassOnNoSteps(MailSide):
                         "nothing says the step lanes went unchecked: %r" % said)
 
 
+class CaptureFanOut(MailSide):
+    """A captured save with a written note says how to hand the note to an agent. A moved repo's writer runs no other check per save."""
+
+    def seed(self):
+        docs = super().seed()
+        for n in (41, 42, 43):
+            docs["items/item-%04d" % n] = item(n)
+        return docs
+
+    def capture_answer(self, mid, n, body):
+        done = self.take(self.mail(mid, "answer", body, re="item-%04d" % n))
+        self.assertTaken(done, mid)
+        return [line for line in (done.stdout + done.stderr).splitlines() if "Workflow" in line]
+
+    def test_a_captured_noted_answer_prints_one_fan_out_line_once(self):
+        body = answer(41, GIVEN, choice="a", note="I like A but explain why")
+        lines = self.capture_answer("ans-noted", 41, body)
+        self.assertEqual(len(lines), 1, "the capture of a noted answer printed no single fan-out line: %r" % lines)
+        self.assertRegex(lines[0], r"\b41\b", "the fan-out line does not give the item number")
+        self.assertRegex(lines[0], r"\bagents?\b", "the fan-out line does not say agent")
+        self.assertEqual(self.capture_answer("ans-noted-again", 41, body), [], "the same save taken twice printed a second line")
+
+    def test_a_captured_answer_with_no_unread_note_prints_no_fan_out_line(self):
+        read = write("set", "receipts/item-0043", {"read": "2026-12-10T00:05:00.000Z"})
+        self.assertWrote(self.store([read]))
+        for why, mid, n, note in (("a pick with no note", "ans-plain", 42, ""), ("a read answer", "ans-read", 43, "why?")):
+            with self.subTest(why):
+                lines = self.capture_answer(mid, n, answer(n, GIVEN, choice="a", note=note))
+                self.assertEqual(lines, [], "%s printed a fan-out line" % why)
+
+
 class Capture(MailSide):
     def test_capture_writes_each_answer_shape_then_takes_the_mail(self):
         rows = (("pick", "item-0003", answer(3, note="", choice="a", label="A: Red")),

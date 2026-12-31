@@ -3124,12 +3124,22 @@ class UnreadStale(FolderCase):
         for n in (302, 303, 304):
             self.assertNotRegex(fan_out_lines(out)[0], r"\b%d\b" % n, "the fan-out line names an item with no unread note")
 
+    def test_a_noted_answer_newer_than_woke_prints_the_fan_out_line(self):
+        # The save that wakes the writer of an unmoved repo is newer than its `woke`.
+        items, answers = noted_picks((601,))
+        answers[0]["data"]["at"] = "2026-11-05T13:20:00Z"  # after WOKE
+        self.store(items=items, answers=answers)
+        _rc, out = self.run_unread()
+        self.assert_fan_out(out, (601,))
+
     def test_no_unread_written_note_prints_no_fan_out_line(self):
         items, answers = noted_picks((401, 402), note="")
         noted_items, noted = noted_picks((403,))
         for why, store, code in (("pick-only answers", {"items": items, "answers": answers}, 1),
                                  ("a read noted answer", {"items": noted_items, "answers": noted,
                                                           "receipts": [receipt_entry("item-403", read=EARLY)]}, 0),
+                                 ("a read noted answer newer than woke", {"items": noted_items, "answers": [dict(noted[0], data=dict(noted[0]["data"], at=LATE))],
+                                                                          "receipts": [receipt_entry("item-403", read=LATE)]}, 0),
                                  ("an empty store", {}, 0)):
             with self.subTest(why):
                 self.clear_store()
