@@ -46,7 +46,8 @@ import tracked_tree  # noqa: E402  copies tracked folders into a scratch repo; r
 sys.path.append(os.path.join(HERE, "..", "hooks"))
 import _nowindow  # noqa: E402  run_until_hang: stops a child on a hang, not on total time
 import test_lane_touched_fetch as lane  # noqa: E402  the one home of the harness that runs a workflow step
-from workflow_steps import _IfParser, job_block, job_re, run_body, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
+from workflow_steps import (MERGE_CONFIG, SuiteStep, _IfParser, job_block, job_if, job_re, lint_family, picked_outs,  # noqa: E402
+    run_body, step_blocks, step_env, step_key, step_starts, suite_paths)  # the one home of the step parser
 SCRIPT = os.environ.get("TOUCHED_TESTS") or os.path.join(HERE, "..", ".github", "scripts", "touched-tests.py")
 # The reason keys a skipped line carries: a word from each bucket's reason, never a whole sentence.
 HEAVY_KEY = re.compile(r"heavy|shard", re.IGNORECASE)
@@ -326,9 +327,9 @@ class SelectorBase(unittest.TestCase):
         return windows, macos, sorted(self.commands_of(outputs, "commands_linux")), stdout
 
     def assert_reached_not_listed(self, base, change, test, delete=()):
-        """The draft run's rule for a test a change reaches but the pull request does not edit: the selector names `test` as a
-        candidate in its `touched` log line, and neither the Windows list nor the Linux leg lists it. macOS keeps today's rule,
-        so files_macos is not read here."""
+        """A test a change reaches but the pull request does not edit, in a checks.yml with no Linux job that runs it: the selector
+        names `test` as a candidate in its `touched` log line, and neither the Windows list nor the Linux leg lists it. macOS keeps
+        its own rule, so files_macos is not read here."""
         windows, _, linux, stdout = self.placed(base, change, delete)
         self.assertTrue(candidate_named(stdout, test), f"the log names {test} as no candidate of the change, so this case probes nothing")
         self.assertNotIn(test, windows, f"{test} is reached, not edited, and files_windows lists it: {windows}")
@@ -1292,37 +1293,35 @@ class Selector(SelectorBase):
         self.assertEqual(self.commands_of(outputs, "commands_linux"), {b: "python3"},
                          "commands_linux does not name the Linux job's test with the command its run line names")
 
-    # The Linux leg is sharded: its pick is sorted by path, and suite i (0-based) goes to shard i mod 3, so each shard is one matrix
-    # entry. A sharded entry's job name carries the ubuntu token and its shard, and the entry has its own commands map.
+    # The Linux leg is sharded, and each shard is one matrix entry. A sharded entry's job name carries the ubuntu token and its
+    # shard, and the entry has its own commands map.
     def linux_entries(self, outputs):
         """The ubuntu-latest entries of the matrix. Each entry's files and commands are JSON text."""
         self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
         include = json.loads(outputs["matrix"])["include"]
         return [e for e in include if e.get("os") == "ubuntu-latest"]
 
-    def test_the_linux_leg_has_one_named_shard_count_of_three(self):
+    def test_the_linux_leg_has_one_named_shard_count_of_six(self):
         value = getattr(self.selector_module(), "LINUX_SHARDS", None)
-        self.assertEqual(value, 3, f"the selector's LINUX_SHARDS is {value!r}, not the three shards the Linux leg is sharded into")
+        self.assertEqual(value, 6, f"the selector's LINUX_SHARDS is {value!r}, not the six shards the Linux leg is sharded into")
 
-    def test_a_linux_pick_of_five_splits_into_three_shards_by_sorted_path(self):
-        paths = ["lint/test_a.py", "lint/test_b.py", "lint/test_c.py", "lint/test_d.py", "lint/test_e.py"]
-        shuffled = [paths[i] for i in (3, 0, 4, 1, 2)]  # the checks.yml order is not the path order, so the sort is probed
-        outputs, _ = self.run_outputs(with_checks({p: "old\n" for p in paths}, linux_checks(shuffled)), {p: "new\n" for p in paths})
-        entries = {e.get("name"): e for e in self.linux_entries(outputs)}
-        self.assertEqual(sorted(entries), ["ubuntu-latest, shard 1 of 3", "ubuntu-latest, shard 2 of 3", "ubuntu-latest, shard 3 of 3"],
-                         f"the Linux pick of five is not three named shards: {outputs['matrix']}")
-        placed = sorted(f for entry in entries.values() for f in json.loads(entry["files"]))
-        self.assertEqual(placed, paths, f"the shards hold {placed}, not each suite of the pick on exactly one shard")
-        self.assertEqual(json.loads(entries["ubuntu-latest, shard 1 of 3"]["files"]), [paths[0], paths[3]],
-                         "shard 1 of 3 is not the sorted suites at positions 0 and 3")
-        self.assertEqual(json.loads(entries["ubuntu-latest, shard 2 of 3"]["files"]), [paths[1], paths[4]],
-                         "shard 2 of 3 is not the sorted suites at positions 1 and 4")
-        self.assertEqual(json.loads(entries["ubuntu-latest, shard 3 of 3"]["files"]), [paths[2]],
-                         "shard 3 of 3 is not the sorted suite at position 2")
-        for name, entry in entries.items():
-            files = json.loads(entry["files"])
+    def test_a_linux_pick_of_seven_splits_into_six_shards_balanced_by_seconds(self):
+        paths = [f"zz/test_{c}.py" for c in "abcdefg"]
+        long = (paths[0], paths[6])  # a split by sorted position puts the first and the seventh in one shard
+        with open(os.path.join(ROOT, ".github", "scripts", "suite-seconds.json"), encoding="utf-8") as f:
+            table = json.load(f)
+        rows = {p: {"s": 600 if p in long else 10} for p in paths}
+        module = self.use_table(json.dumps(dict(table, files={**table["files"], **rows})))
+        entries = module.linux_entries(paths, {p: "python3" for p in paths})
+        self.assertEqual([e["name"] for e in entries], [f"ubuntu-latest, shard {n} of 6" for n in range(1, 7)],
+                         f"the Linux pick of seven is not six named shards: {entries}")
+        shards = [json.loads(e["files"]) for e in entries]
+        self.assertEqual(sorted(sum(shards, [])), paths, f"the shards do not hold each suite of the pick exactly once: {shards}")
+        self.assertFalse(any(set(long) <= set(shard) for shard in shards),
+                         f"the two long suites share a shard, so the split is not by seconds: {shards}")
+        for entry, files in zip(entries, shards):
             self.assertEqual(json.loads(entry["commands"]), {f: "python3" for f in files},
-                             f"{name} does not carry a commands map for its own files: {entry}")
+                             f"{entry['name']} does not carry a commands map for its own files: {entry}")
 
     def test_a_linux_pick_of_one_gives_exactly_one_linux_entry(self):  # control: green on the old code
         a = "lint/test_a.py"
@@ -1985,10 +1984,14 @@ class AddedFileSelection(SelectorBase):
         self.assert_reached_not_listed(base, {self.NEW: "V = 1\n"}, self.CI_SCOPE)
         self.assert_reached_not_listed(base, {self.NEW: "V = 1\n"}, self.GUARD_INPUTS)
 
-    def test_an_edit_to_a_file_already_there_lists_neither_suite(self):  # the control: an edit adds no file
-        files, _stdout = self.listed(self.base(), {self.OLD: "V = 2\n"})
-        self.assertNotIn(self.CI_SCOPE, files, f"{self.CI_SCOPE} is listed for an edit to {self.OLD}, which adds no file")
-        self.assertNotIn(self.GUARD_INPUTS, files, f"{self.GUARD_INPUTS} is listed for an edit to {self.OLD}, which adds no file")
+    def test_an_edit_or_an_added_docs_md_selects_neither_suite(self):
+        """An edit adds no file, and an added .md under docs/ picks no scope reader (queue_pick in hooks/mutate_guard.py)."""
+        for arm, path, text in (("edit", self.OLD, "V = 2\n"), ("added docs md", "docs/notes/thing.md", "- thing: text\n")):
+            with self.subTest(arm=arm):
+                _, stdout = self.listed(self.base(), {path: text})
+                self.assertIn(f"touched {path}", stdout, f"the selector did not read the change to {path}, so this case probes nothing")
+                for suite in (self.CI_SCOPE, self.GUARD_INPUTS):
+                    self.assertFalse(candidate_named(stdout, suite), f"the {arm} of {path} selects {suite}: {stdout}")
 
 
 # Heavy suites: the touched job fails a heavy Python suite that calls a POSIX-only API outside a guard. A heavy suite is
@@ -2525,17 +2528,78 @@ class MergeClassUnits(SelectorBase):
 
 
 class ReachedOnLinux(SelectorBase):
-    """A test a change reaches, that the Linux leg alone runs, is listed on no leg unless the pull request edits it. The
-    fixture's Windows job runs another test, so the Linux leg's list is the one under test."""
+    """A draft's Linux leg runs each selected test, edited or reached, unless a lint job of checks.yml runs it. Windows runs a
+    test only when the pull request edits it."""
 
-    def test_a_reached_test_only_the_linux_job_runs_gets_no_leg(self):
-        source, test, other = "hooks/shared_reader.py", "hooks/test_shared_reader.py", "hooks/test_other.py"
+    SOURCE, TEST = "hooks/shared_reader.py", "hooks/test_shared_reader.py"
+
+    def test_a_reached_test_only_the_linux_job_runs_gets_a_linux_entry_and_no_windows_one(self):
         checks = ("name: fixture checks\non: pull_request\njobs:\n"
-                  "  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 hooks/test_other.py\n"
-                  "  linux:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 hooks/test_shared_reader.py\n")
-        base = with_checks({source: "old\n", test: "old\n", other: "old\n"}, checks)
-        self.assert_reached_not_listed(base, {source: "new\n"}, test)
+                  f"  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 {self.TEST}\n"
+                  f"  linux:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 {self.TEST}\n")
+        base = with_checks({self.SOURCE: "old\n", self.TEST: "old\n"}, checks)
+        windows, _, linux, stdout = self.placed(base, {self.SOURCE: "new\n"})
+        self.assertTrue(candidate_named(stdout, self.TEST), f"the log names {self.TEST} as no candidate of the change: {stdout}")
+        self.assertEqual(linux, [self.TEST], f"the reached test has no Linux entry: {stdout}")
+        self.assertEqual(windows, [], f"a reached test is on the Windows list, though no pull request edits it: {windows}")
 
+    def test_a_test_a_lint_job_runs_gets_no_linux_entry_and_keeps_its_windows_one(self):
+        job = "checks-3"
+        self.assertIn(job, lint_family(MERGE_CONFIG), f"{job} is no lint job of the stamp, so this case probes nothing")
+        checks = ("name: fixture checks\non: pull_request\njobs:\n"
+                  f"  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 {self.TEST}\n"
+                  f"  {job}:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 {self.TEST}\n")
+        base = with_checks({self.SOURCE: "old\n", self.TEST: "old\n"}, checks)
+        for arm, change, on_windows in (("edited", self.TEST, [self.TEST]), ("reached", self.SOURCE, [])):
+            with self.subTest(arm=arm):
+                windows, _, linux, stdout = self.placed(base, {change: "new\n"})
+                self.assertTrue(candidate_named(stdout, self.TEST), f"the log names {self.TEST} as no candidate of the change: {stdout}")
+                self.assertEqual(linux, [], f"the lint job already runs the {arm} test, and the Linux leg runs it again: {stdout}")
+                self.assertEqual(windows, on_windows, f"the Windows list of the {arm} arm is wrong: {stdout}")
+
+    def test_a_reached_plain_heavy_suite_runs_on_linux_only(self):
+        suites = self.constant("PLAIN_HEAVY")
+        self.assertTrue(suites, "PLAIN_HEAVY is empty, so this case probes nothing")
+        for suite in suites:
+            with self.subTest(suite=suite):
+                folder, name = suite.split("/")
+                source = f"{folder}/{name[len('test_'):]}"
+                checks = "name: fixture checks\non: pull_request\njobs:\n" + "".join(
+                    f"  {word}:\n    runs-on: {os_}-latest\n    steps:\n      - run: python3 {suite}\n"
+                    for word, os_ in (("windows", "windows"), ("linux", "ubuntu"), ("macos", "macos")))
+                base = with_checks({source: "old\n", suite: "old\n"}, checks)
+                windows, macos, linux, stdout = self.placed(base, {source: "new\n"})
+                self.assertTrue(candidate_named(stdout, suite), f"the log names {suite} as no candidate of the change: {stdout}")
+                self.assertEqual(linux, [suite], f"the reached heavy suite has no Linux entry: {stdout}")
+                self.assertEqual(windows + macos, [], f"a reached heavy suite is on the Windows or macOS list: {windows + macos}")
+
+    def test_a_docs_only_diff_skips_a_lint_job_test_on_linux_only_when_its_step_starts(self):
+        doc = "docs/decisions/thing.md"
+        reader = ('import os\n\nDOC = os.path.join(os.path.dirname(__file__), "..", "docs", "decisions", "thing.md")\n\n\n'
+                  'def test_doc():\n    assert open(DOC).read()\n')
+        starts, idle = "lint/test_doc_gated.py", "lint/test_code_gated.py"
+        steps = "".join(f"      - if: ${{{{ needs.scope.outputs.{flag_} == 'true' }}}}\n        run: python3 {test}\n"
+                        for flag_, test in (("doc_decisions", starts), ("code", idle)))
+        checks = "name: fixture checks\non: pull_request\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n" + steps
+        base = with_checks({doc: "old\n", starts: reader, idle: reader}, checks)
+        _, _, linux, stdout = self.placed(base, {doc: "new\n"})
+        for test in (starts, idle):
+            self.assertTrue(candidate_named(stdout, test), f"the log names {test} as no candidate of the change: {stdout}")
+        self.assertIn(idle, linux, f"the lint step of {idle} does not start on a docs-only diff, and no Linux entry runs it: {stdout}")
+        self.assertNotIn(starts, linux, f"the lint step of {starts} starts on this diff, and the Linux leg runs it again: {stdout}")
+
+    def test_every_lint_job_test_of_the_real_checks_yml_starts_on_a_draft_with_code_alone(self):
+        """The Linux leg leaves a lint-job test to its lint job, so each step of it must start on a code diff that sets no
+        narrower flag."""
+        with open(os.path.join(REPO_ROOT, CI_PATH), encoding="utf-8") as f:
+            text = f.read()
+        rows = [SuiteStep(0, job_if(text, job), step_key(step, "if"), set(suite_paths(step)), False)
+                for job in lint_family(MERGE_CONFIG) for step in step_blocks(job_block(text, job)) if suite_paths(step)]
+        self.assertTrue(any("lint/test_ci_scope.py" in row.suites for row in rows), "no lint-job step read, so this case probes nothing")
+        missed = sorted({suite for row in rows for suite in row.suites if not step_starts(
+            row, picked_outs({suite}, {"code": "true", "lint_red_run": "true"}, "pull_request"), "pull_request")})
+        self.assertEqual(missed, [], "a lint step of each of these needs a flag beyond code and lint_red_run, so a draft can leave "
+                                     f"the test with no run: {missed}")
 
 
 class SectionFilterSelection(SelectorBase):
