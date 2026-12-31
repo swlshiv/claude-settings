@@ -1,6 +1,6 @@
 # Records index
 
-Built from commit fbbd635f48f09bbfcf521fff70154e3631439aaa
+Built from commit b36fd5e39d46b80826ab3b63084dfc10f84dc8c3
 
 This page lists every record in this repo: the rules in `CLAUDE.md` and the output style, and the files in `docs/decisions/`, `docs/debts/` and `docs/plans/`. A script writes it. Do not edit it by hand.
 
@@ -936,6 +936,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `session-home-lane-visit` | A top-level session whose `cwd` enters a non-agent lane tree gets a session-home record naming it, and a return to the primary does not clear it. | [`docs/debts/session-home-lane-visit.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/session-home-lane-visit.md) |
 | `session-line-ps-pipe-remedy` | A PowerShell here-string that holds the session line, piped to `gh pr create --body-file -`, is refused. | [`docs/debts/session-line-ps-pipe-remedy.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/session-line-ps-pipe-remedy.md) |
 | `session-tags-not-readable` | A session cannot find a peer by tag with the session tools. | [`docs/debts/session-tags-not-readable.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/session-tags-not-readable.md) |
+| `setup-shallow-clone-unknown` | In a single-branch or shallow clone, `store_write.py --setup` writes the record branch, but `layout.py waiting-page` then prints `unknown`. | [`docs/debts/setup-shallow-clone-unknown.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/setup-shallow-clone-unknown.md) |
 | `sharables-adopts-the-stamp` | claude-sharables claims record ids with its own `scripts/check_records.py --claim-ids --apply`. | [`docs/debts/sharables-adopts-the-stamp.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/sharables-adopts-the-stamp.md) |
 | `shard-stops-unpinned` | Three `raise Stop` in the mutation test run have no test that reaches them. | [`docs/debts/shard-stops-unpinned.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/shard-stops-unpinned.md) |
 | `short-copy-passes` | A child line that copies a claude-settings grant in under 12 words passes the restates group. | [`docs/debts/short-copy-passes.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/debts/short-copy-passes.md) |
@@ -1053,6 +1054,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `missed-answer-check` | Plan: missed-answer check on the hosted page | [`docs/plans/missed-answer-check.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/missed-answer-check.md) |
 | `o10-session-questions-page` | Plan: a page per session for questions waiting on the owner | [`docs/plans/o10-session-questions-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/o10-session-questions-page.md) |
 | `one-step-page-setup` | Plan: one-step page setup for every repo | [`docs/plans/one-step-page-setup.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/one-step-page-setup.md) |
+| `page-files` | Plan: the hosted page takes attached files | [`docs/plans/page-files.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/page-files.md) |
 | `pointer-system` | Plan: the pointer system | [`docs/plans/pointer-system.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/pointer-system.md) |
 | `r42-part2-design` | R42 part 2: per-lane merges, test after merge, stable branch | [`docs/plans/r42-part2-design.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/r42-part2-design.md) |
 | `refusal-vs-rule` | Plan: each refusal matches its rule | [`docs/plans/refusal-vs-rule.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/refusal-vs-rule.md) |
@@ -1060,6 +1062,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `role-overhaul` | Role overhaul: plan (draft, not granted) | [`docs/plans/role-overhaul.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/role-overhaul.md) |
 | `shared-merge-tool` | Plan: the shared merge tool | [`docs/plans/shared-merge-tool.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/shared-merge-tool.md) |
 | `shared-test-picker` | One shared test picker for every repo | [`docs/plans/shared-test-picker.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/shared-test-picker.md) |
+| `status-tab-live` | Plan: the hosted Status tab reads live work | [`docs/plans/status-tab-live.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/status-tab-live.md) |
 | `step-lease-readers` | Plan: find a session by lease or branch, not by tag | [`docs/plans/step-lease-readers.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/step-lease-readers.md) |
 | `stylisms-rules-table` | Plan: shiv-stylisms rules table | [`docs/plans/stylisms-rules-table.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/stylisms-rules-table.md) |
 | `switch-this-repo-page` | Plan: switch claude-settings' waiting page to the hosted page | [`docs/plans/switch-this-repo-page.md`](https://github.com/swlshiv/claude-settings/blob/main/docs/plans/switch-this-repo-page.md) |
