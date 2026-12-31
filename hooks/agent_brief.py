@@ -7,6 +7,8 @@ the hook input; an unknown or missing type gets the general scope text.
 The brief ends with the time line `local_time.agent_context` gives, so SubagentStart starts this one hook. A failure
 here still prints that line alone, as the separate hook did; a local_time that fails drops only that line.
 Every type's brief also holds one principle line, read at each start from the CLAUDE.md that holds its anchor (principle_line).
+An agent type the brief printer serves, in a repo with a record branch, gets one line that tells it to print its step's
+brief, since this hook does not see the prompt (step_brief_line).
 Advisory, fail-open by design: on any error it prints one stderr line and exits 0, so a defect here never
 stops an agent from starting.
 """
@@ -196,6 +198,32 @@ def principle_line():
     return "- Principle (rule:%s): %s" % (PRINCIPLE_ID, prose)
 
 
+STEP_BRIEF_LINE = ("- If your task has a `Step: <slug>` line and holds no `## Rulings` part, first run "
+                   "`~/.claude/bin/brief <slug> --role %s` and follow the rulings it prints. If the command fails, "
+                   "say so in your report.")
+BLIND_SKIP = " A blind designer does not run it."  # a blind brief holds nothing extra (decision blind-briefs-use-a-template)
+
+
+def step_brief_line(agent_type, cwd):
+    """The line that tells an agent to print its step's brief, or None: a type the printer serves no role for, or a
+    repo whose record branch has no ref. The roles and the ref come from the printer itself. Reads files, starts no git.
+    Never raises."""
+    try:
+        key = agent_type.strip().lower()
+        sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "skills", "project-ops", "scripts"))
+        import brief_from_step  # noqa: E402  the one home of the printed roles; the refuter has no row in ROLE_AGENT
+        role = next((r for r, agent in brief_from_step.ROLE_AGENT.items() if agent.lower() == key), None)
+        if role is None:
+            return None
+        from git_reads import ref_from_files  # noqa: E402  the one reader of a ref from files
+        if ref_from_files(cwd, "refs/remotes/" + brief_from_step.default_ref(cwd)) is None:
+            return None
+        return STEP_BRIEF_LINE % role + (BLIND_SKIP if role == "designer" else "")
+    except Exception as e:  # the rest of the brief still goes out
+        print(f"agent_brief: step brief line not built: {e}", file=sys.stderr)
+        return None
+
+
 def fit_brief(head, items, tail):
     """The brief: the standing rules (head), the note rules (items), the cite line (tail). hook_text cuts the
     notes when the text passes the enforced additionalContext cap. A helper that will not load must not silence the
@@ -215,7 +243,7 @@ def folder_line(agent_id):
     return FOLDER_LINE % agent_id
 
 
-def build(agent_type, form=None, notes=(), when=None, folder=None):
+def build(agent_type, form=None, notes=(), when=None, folder=None, step_line=None):
     key = agent_type.lower() if isinstance(agent_type, str) else agent_type  # the match ignores case
     writes = key not in {t.lower() for t in READ_ONLY}
     lines = [t for always, t in COMMON if (always or writes) and t is not None]  # a reset line that did not load is None
@@ -227,6 +255,8 @@ def build(agent_type, form=None, notes=(), when=None, folder=None):
     head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
     if folder:
         head += "\n" + folder
+    if step_line:  # in the head, so a cut takes notes and never this line
+        head += "\n" + step_line
     head += "\n" + principle_line()  # after format(): the home text may hold braces
     items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
     # a form may hold braces, so it stays out of format()
@@ -256,8 +286,9 @@ def main():
             notes = ()
             print(f"agent_brief: note rules not read: {e}", file=sys.stderr)
         folder = folder_line(data.get("agent_id") if isinstance(data, dict) else None)
+        step_line = step_brief_line(agent_type, cwd) if agent_type and isinstance(cwd, str) and cwd else None
         out = {"hookSpecificOutput": {"hookEventName": "SubagentStart",
-                                      "additionalContext": build(agent_type, form, notes, time_line(), folder)}}
+                                      "additionalContext": build(agent_type, form, notes, time_line(), folder, step_line)}}
         print(json.dumps(out))
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug
         print(f"agent_brief: {e}", file=sys.stderr)
