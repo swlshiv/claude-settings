@@ -7384,7 +7384,7 @@ const root = $("sView");
 
 const PAGE_ROWS = 50, STALL_SHOWN = 5, LANDED_SHOWN = 10, LANDED_KEPT = 50, NOTE_CLAMP = 260;
 const CLOSED = ["done", "dropped", "done-obsolete"];
-const LBL = { marked: "Marked in progress", todo: "To do", active: "In progress", blocked: "Blocked", folded: "Folded", stalled: "Stalled", paused: "Paused" };
+const LBL = { unread: "Not known if in progress", todo: "To do", active: "In progress", blocked: "Blocked", folded: "Folded", stalled: "Stalled", paused: "Paused" };
 const THREAD_NAME = { blocked: "asking in its chat", working: "working", review_ready: "ready for review", failed: "failed", stopped: "stopped", done: "done" };
 const RING = '<span class="rg unk" aria-hidden="true"></span>';
 
@@ -7406,9 +7406,9 @@ const GLY = {
   done: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="6" fill="var(--good)"/><path d="M4 7.2l2 2 4-4.2" stroke="var(--surface)" stroke-width="1.7" fill="none"/></svg>',
   active: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--acc)" stroke-width="1.6"/><path d="M7 1.5a5.5 5.5 0 0 1 0 11z" fill="var(--acc)"/></svg>',
   todo: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/></svg>',
+  unread: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="2.6 2"/></svg>',
   blocked: '<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="1" y="1" width="12" height="12" rx="2.5" fill="var(--holds)"/><path d="M4 7h6" stroke="var(--surface)" stroke-width="1.8"/></svg>',
   // Marked in progress: a ring with a dot, grey.
-  marked: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/><circle cx="7" cy="7" r="2.2" fill="var(--muted)"/></svg>',
   // Stalled: a ring broken off part way, red. Paused: a ring with two bars, grey. Folded: a ring with an arrow out, grey.
   stalled: '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1.5a5.5 5.5 0 1 1-5.2 3.7" fill="none" stroke="var(--holds)" stroke-width="1.8" stroke-linecap="round"/><circle cx="7" cy="7" r="1.7" fill="var(--holds)"/></svg>',
   paused: '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.6"/><path d="M5.6 4.7v4.6M8.4 4.7v4.6" stroke="var(--muted)" stroke-width="1.6"/></svg>',
@@ -7485,6 +7485,22 @@ async function liveSessions() {
   try { return sessionRows(await askLive("&list=sessions")); } catch (e) { return null; }
 }
 
+/* skills/roadmap/step_line.py is the home of these rules, over lint/check_silent_undo.py body_paragraphs: fenced blocks and
+   comments drop out, and a line starts `Step:` with at most three spaces before it. */
+const STEP_ID = "(?!none(?![\\p{L}\\p{N}_.-]))([\\p{L}\\p{N}_.-]+)";
+const STEP_LINE = new RegExp("^Step: " + STEP_ID + " (?:done: (?!covers #\\p{Nd}+$)\\S.*|left (?:session|owner|trial): \\S.*)$", "u");
+/* The step ids the done and left lines of a pull body name, each once. */
+function stepsIn(body) {
+  if (typeof body !== "string") return [];
+  const prose = body.replace(/\0/g, "").replace(/^ {0,3}(```|~~~)[\s\S]*?(?:^ {0,3}\1[^\n]*|(?![\s\S]))/gm, "\0")
+    .replace(/<!--[\s\S]*?(?:-->|(?![\s\S]))/g, "").replace(/^[\s\0]+|[\s\0]+$/g, "");
+  const named = prose.split(/\r\n|[\0\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/).flatMap((line) => {
+    const m = /^ {0,3}Step:/.test(line) && STEP_LINE.exec(line.trim());
+    return m ? [m[1]] : [];
+  });
+  return [...new Set(named)];
+}
+
 /* {at, pulls, landed, leases, tree}: each is null when unread. */
 async function liveLists() {
   const first = await askLive("");
@@ -7502,7 +7518,7 @@ async function liveLists() {
   return {
     at,
     pulls: pulls && pulls.nodes.map((p) => ({ number: p.number, title: p.title, url: p.url, branch: p.headRefName, draft: p.isDraft === true,
-      updatedAt: p.updatedAt, session: sessionsIn(p.body).pop() || null })),
+      updatedAt: p.updatedAt, session: sessionsIn(p.body).pop() || null, steps: stepsIn(p.body) })),
     landed: merged,
     leases: leases && new Map(leases.nodes.filter((r) => String(r.name).startsWith("step-"))
       .map((r) => [r.name.slice(5), leaseOf(r.target && r.target.message)])),
@@ -7564,14 +7580,25 @@ const stall = (() => {
 })();
 const stalledIds = new Set(stall.steps ? stall.steps.map((x) => x.id) : []), pausedIds = new Set(stall.paused || []);
 const ownPause = (s) => !!s.paused && typeof s.paused === "object" && isText(s.paused.why);
-// The roadmap writes a step in progress as `doing` or `active`. With no live lane it reads Stalled or Paused. With no stalled read the
-// build's paused list is empty, so the step's own paused record says it is paused.
+/* A step reads doing while an open pull has a `Step:` line for it (decision stalled-steps). The build has read the file's
+   statuses that way. The hosted page reads them again from its live pulls, and with those unread an open step's state is not known. */
+const isDoing = (s) => s.status === "doing" || s.status === "active";
+const namedSteps = () => new Set(((liveGot && liveGot.pulls) || []).flatMap((p) => p.steps || []));
+const liveStatus = (s) => {
+  if (!liveGot || CLOSED.includes(s.status) || s.status === "folded") return s.status;
+  if (!liveGot.pulls) return "unread";
+  if (namedSteps().has(s.id)) return ["todo", "ready", "blocked", "doing", "active"].includes(s.status) ? "doing" : s.status;
+  return isDoing(s) ? "todo" : s.status;
+};
+// Doing with no live lane reads Stalled or Paused. With no stalled read the build's paused list is empty, so the step's own
+// paused record says it is paused. The hosted page calls no step stalled, and a paused record holds while no pull names the step.
 const shownState = (s) => {
-  const st = s.status;
-  if (hosted && (st === "doing" || st === "active")) return hostedActive().includes(s.id) ? "active" : ownValid(s) || pausedIds.has(s.id) ? "paused" : "marked";
+  const st = hosted ? liveStatus(s) : s.status;
+  if (hosted && ["todo", "ready", "unread"].includes(st) && (ownValid(s) || pausedIds.has(s.id)) && !hostedActive().includes(s.id)) return "paused";
+  if (hosted && (st === "doing" || st === "active")) return "active";
   if (st === "doing" || st === "active") return stalledIds.has(s.id) ? "stalled" : pausedIds.has(s.id) || (!stall.steps && ownPause(s)) ? "paused" : "active";
   if (st === "todo" || st === "ready") return "todo";
-  return st === "blocked" || st === "folded" || st === "done" ? st : "unknown";
+  return st === "blocked" || st === "folded" || st === "done" || st === "unread" ? st : "unknown";
 };
 // Newest update first; a step with no usable time sits last.
 const stamp = (s) => { const d = when(s.updatedAt); return d ? d.getTime() : 0; };
@@ -7887,22 +7914,15 @@ const stepsHead = (act, pzd) => {
   return `<h4 class="prh"><span>Steps</span>${counts ? `<span class="cts">${counts}</span>` : ""}</h4>`;
 };
 
-/* The hosted page's steps, told apart by the live read and never called stalled: in progress by a live step lease, or as a doing
-   step with an open pull on its branch, its pr number or its lane's session. Every other doing step is paused or marked. */
-const isDoing = (s) => s.status === "doing" || s.status === "active";
+/* The hosted page's steps, told apart by the live read and never called stalled: in progress by a live step lease, or by an
+   open pull's `Step:` line. */
 let activeFor, activeIds; // the answer for one live read: every Open items row asks
 function hostedActive() {
   if (activeFor === liveGot && activeIds) return activeIds;
   activeFor = liveGot;
-  const leases = liveGot && liveGot.leases;
-  // Only a live pull row matches a step: a row of the file's list may have closed since.
-  const pulls = liveGot && liveGot.pulls ? shownLive.pulls : [];
-  const pulled = (s) => {
-    const pr = /^#?(\d+)$/.exec(String(s.pr)), lane = sessionsIn(s.lane);
-    return pulls.some((p) => p.branch === s.id || p.branch === "lane/" + s.id || (pr && p.number === Number(pr[1])) || (lane.length === 1 && p.session === lane[0]));
-  };
+  const leases = liveGot && liveGot.leases, named = namedSteps();
   activeIds = [
-    ...steps.filter((s) => !CLOSED.includes(s.status) && (liveLease(s.id) || (isDoing(s) && pulled(s)))).map((s) => s.id),
+    ...steps.filter((s) => !CLOSED.includes(s.status) && (liveLease(s.id) || (s.status !== "folded" && named.has(s.id)))).map((s) => s.id),
     ...(leases ? [...leases.keys()].filter((id) => !byId.has(id) && liveLease(id)) : []),
   ];
   return activeIds;
@@ -7911,8 +7931,8 @@ function ownValid(s) {
   return ownPause(s) && !!DECIDES[s.paused.decides] && /(Z|[+-]\d\d:?\d\d)$/.test(s.paused.at) && !!when(s.paused.at) && s.paused.by === "triage";
 }
 function hostedSteps() {
-  const leases = liveGot && liveGot.leases, act = hostedActive(), doing = steps.filter(isDoing);
-  const rest = doing.filter((s) => !act.includes(s.id)), pzd = rest.filter(ownValid);
+  const leases = liveGot && liveGot.leases, act = hostedActive();
+  const pzd = steps.filter((s) => shownState(s) === "paused");
   const rows = act.map((id) => {
     const l = liveLease(id), at = l && when(l.taken), title = titleOf(byId.get(id));
     const held = l ? `<span class="fx">lease held since ${at ? `<span class="num">${esc(fmt(at.toISOString()))}</span>` : "a time not read"}</span>` : "";
@@ -7920,13 +7940,10 @@ function hostedSteps() {
     const repeats = (t) => t === title || (t.startsWith(id) && /^[\s,:–—-]/.test(t.slice(id.length)) && t.slice(id.length).replace(/^[\s,:–—-]+/, "") === title);
     return stepLine("act", "active", id, [id, ...[...laneOf(id), ...holderTitle(id)].filter((t) => !repeats(t))].join(", "), held);
   }).join("") + pzd.map((s) => pausedRow(s.id)).join("");
-  // A step is quiet only when both lists were read, and its lease, if it has one, could be judged.
-  const read = !!leases && !!liveGot.pulls;
-  const unjudged = (s) => !!leases && !!leases.get(s.id) && leases.get(s.id).state === "unknown";
-  const quiet = read ? rest.filter((s) => !pzd.includes(s) && !unjudged(s)) : [];
-  const fold = quiet.length ? `<details class="sfold" data-fold="quiet"><summary>${quiet.length} marked in progress, with no live lease and no open pull request</summary><ul>${quiet.map((s) => stepLine("quiet", "marked", s.id, s.id)).join("")}</ul></details>` : "";
-  const lead = !liveGot ? "Reading live work now." : read && !act.length && !quiet.length && !rest.some(unjudged) ? "No step is in progress." : "";
-  return stepsHead(act.length, pzd.length) + (unreadLive("leases") ? liveFailed("Step leases") + RETRY : "") + (lead ? `<p class="wlead">${lead}</p>` : "") + (rows ? `<ul>${rows}</ul>` : "") + fold + waitingPart();
+  // A lease that names a pid or a child cannot be judged, so then the page does not say that no step is in progress.
+  const unjudged = (s) => !CLOSED.includes(s.status) && !!leases.get(s.id) && leases.get(s.id).state === "unknown";
+  const lead = !liveGot ? "Reading live work now." : leases && liveGot.pulls && !act.length && !steps.some(unjudged) ? "No step is in progress." : "";
+  return stepsHead(act.length, pzd.length) + (unreadLive("leases") ? liveFailed("Step leases") + RETRY : "") + (lead ? `<p class="wlead">${lead}</p>` : "") + (rows ? `<ul>${rows}</ul>` : "") + waitingPart();
 }
 
 /* A stalled step is marked in progress with no live lane and no open pull request; a waiting item is stalled when the lane it was
@@ -8068,7 +8085,7 @@ function noRoadmap() {
 function stateMix() {
   const c = {};
   openItems.forEach((s) => { const k = shownState(s); c[k] = (c[k] || 0) + 1; });
-  return [[c.todo, "to do"], [c.active, hosted || stall.steps ? "in progress" : "in progress or stalled"], [c.marked, "marked in progress"], [c.stalled, "stalled"], [c.paused, "paused"], [c.blocked, "blocked"], [c.folded, "folded"], [c.unknown, "status not known"]]
+  return [[c.todo, "to do"], [c.active, hosted || stall.steps ? "in progress" : "in progress or stalled"], [c.stalled, "stalled"], [c.paused, "paused"], [c.blocked, "blocked"], [c.folded, "folded"], [c.unread, "not known if in progress"], [c.unknown, "status not known"]]
     .filter((x) => x[0]).map((x) => `${n0(x[0])} ${x[1]}`).join(", ");
 }
 function renderOpen() {
