@@ -659,16 +659,18 @@ def refuter_remedy(runs):
 
 CONSULT_RULE = "consult-before-ask"
 CONSULT_CITE = "(decision plan-refuter, a question with options reaches the owner after a refuter run or a send to the consultant read it)"
-CONSULT_FACT = ("holds no finished refuter run that it cites or whose brief holds every option, and no delivered send to the "
-                "consultant")
+CONSULT_FACT = ("holds no finished refuter run that read it and passed it, cited or holding every option, and no delivered "
+                "send to the consultant")
 CONSULT_REMEDY = ("Spawn a refuter, or send to the consultant, with the question, its options and your lean, word for word. "
                   "Read the report, cite the refuter's agent id on a `Refuter: <agent id>` line inside the Based on or Problem "
-                  "line, then ask again. A question that only the owner can answer says so with `Owner-only: meaning` or "
+                  "line, then ask again. On `revise` or `refuted`, fix the question and spawn a new refuter on the fixed one, or "
+                  "state the objection on a `Refuter objects: <objection>` line. The run is one this session spawned. A question that only the owner can answer says so with `Owner-only: meaning` or "
                   "`Owner-only: test` (a test only he can run); a grant is no reason.")
 # The Stop refusal's facts. CONSULT_REMEDY holds orders, so only the question box refusal (consult_refusal) carries it
 # (decision guard-remedy-not-to-owner: a Stop refusal states facts only).
-CONSULT_STOP_FACTS = ("A run counts when the question cites its agent id on a `Refuter: <agent id>` line, or when the run's "
-                      "brief holds every option label of the question. A question that declares `Owner-only: meaning` or "
+CONSULT_STOP_FACTS = ("A run counts when its brief holds the question's Problem sentence, and the question cites its agent id on "
+                      "a `Refuter: <agent id>` line or the brief holds every option label. A run that answered `revise` or "
+                      "`refuted` counts only when the question holds a `Refuter objects:` line. A question that declares `Owner-only: meaning` or "
                       "`Owner-only: test` is exempt; a grant is no reason.")
 
 
@@ -699,7 +701,9 @@ def consult_gap(records, questions, where=""):
     option labels). Any one of these backs it: a line `Owner-only: <reason>` with a listed reason
     (question_form.CONSULT_EXEMPT_REASONS); a `Refuter: <agent id>` in its text that names a finished refuter run of the session
     (finished_refuter_runs: a background run counts once it finished); a finished refuter run whose whole brief holds every
-    option label, compared folded (a question with no label is never backed this way); a delivered send or a taken mail to the
+    option label, compared folded (a question with no label is never backed this way). Either run counts only when its brief
+    holds the question's Problem sentence (question_form.read_by) and its last finish gives no `revise` or `refuted`, unless
+    the question states the objection on a `Refuter objects:` line. A delivered send or a taken mail to the
     consultant, which backs every question. Cost: `records` are held; the one local git read of the consultant lease starts only when
     a refuter run leaves a question unbacked, and once for the call."""
     _search_claims()
@@ -708,11 +712,20 @@ def consult_gap(records, questions, where=""):
     if not unbacked:
         return []
     runs = finished_refuter_runs(records)
-    finished = {agent for _, _, agent, _, _ in runs}
+    latest = {}  # one row per run, its last finish: `runs` is newest first
+    for _, verdict, agent, _, brief in runs:
+        latest.setdefault(agent, (verdict, brief))
+
+    def backs(text, labels, agent, verdict, brief):
+        if not question_form.read_by(brief, text):
+            return False
+        if verdict in ("revise", "refuted") and not question_form.OBJECTION_LINE.search(text):
+            return False
+        return agent in question_form.refuter_cites(text) or bool(
+            labels and all(question_form.folded_in(brief, label) for label in labels))
+
     unbacked = [(text, labels) for text, labels in unbacked
-                if not (question_form.refuter_cites(text) & finished)
-                and not (labels and any(all(question_form.folded_in(brief, label) for label in labels)
-                                        for _, _, _, _, brief in runs))]
+                if not any(backs(text, labels, agent, *row) for agent, row in latest.items())]
     if unbacked and where and consultant_sent(records, where):
         return []
     return [" ".join(text.split())[:100] for text, _ in unbacked]

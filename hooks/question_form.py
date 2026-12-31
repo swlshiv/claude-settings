@@ -4088,6 +4088,47 @@ def refuter_cites(text) -> set:
     return {found.group(1) for found in REFUTER_CITE.finditer(str(text))}
 
 
+# The line a question carries when it goes out over a refuter's `revise` or `refuted` verdict, so a clash on money, a rule or
+# an act that cannot be undone reaches him with the objection stated (decision plan-refuter, "A question gets a refuter").
+OBJECTION_LINE = re.compile(r"\bRefuter objects:[ \t]*\S", re.I)
+_PROBLEM_TEXT = re.compile(r"^[ \t>]*(?:[-*+][ \t]+)?(?:\*\*)?Problem[ \t]*\([^)\n]*\)(?:\*\*)?:(?:\*\*)?[ \t]*(.+)$", re.I | re.M)
+CONSULT_FROM = "2026-12-31T00:00:00-06:00"  # a set of an item added before this needs no refuter, so a restore of old items passes
+
+
+def read_by(brief, text) -> bool:
+    """True when `brief`, a refuter run's, holds the Problem sentence of the question `text`, white space and case apart: the run
+    read this card, not another one with the same option words. The `Refuter:` cite is added after the read, so it is cut first.
+    A question with no Problem line has no sentence to look for and is True: the form check refuses that one."""
+    found = _PROBLEM_TEXT.search(str(text))
+    if not found:
+        return True
+    sentence = REFUTER_CITE.sub("", found.group(1)).replace("()", "")
+    return " ".join(sentence.split()).strip(" .;,").casefold() in " ".join(str(brief).split()).casefold()
+
+
+NO_CONTEXT = "item %s changes options and sends no `context`: send the context with them"
+
+
+def page_consult_units(judged) -> list:
+    """(context, option labels) for each write of `judged_item_writes` that asks him a pick of two or more options. A task is
+    steps, not a pick. A `set` of an item added before CONSULT_FROM is a restore and needs no new read."""
+    units = []
+    for write in judged:
+        data = write.get("data")
+        if not isinstance(data, dict) or data.get("kind") == "task" or data.get("steps"):
+            continue
+        if write.get("op") == "set" and data.get("added") not in (None, "") \
+                and not _added_after_cutoff(data["added"], CONSULT_FROM, unreadable=True):
+            continue
+        options = data.get("options")
+        labels = [_option_text(o, "label").strip() for o in options if isinstance(o, dict)] if isinstance(options, list) else []
+        if len(labels) >= 2:
+            context = str(data.get("context") or "")
+            # options with no context show no card a run could have read: no label backs it, so it is refused
+            units.append((context, [label for label in labels if label]) if context else (NO_CONTEXT % write.get("doc_id"), []))
+    return units
+
+
 def _option_label(text) -> str:
     """The label of an option line: its text up to the dash, `Gain:` or sentence end that starts its effects, without a
     (Recommended) tag."""

@@ -212,11 +212,12 @@ PAST_RULING_ITEM = (
 JUDGE_ITEMS = (
     "1. The Goal is in the owner's terms.\n"
     "2. The Problem is one plain sentence that says why it needs his word.\n"
-    "3. Each premise is in plain words.\n"
+    "3. Each premise is in plain words. When the question rests on how things behave, one premise gives a count of real "
+    "cases. A str_replace fragment and a task are never flagged for a missing count.\n"
     "4. Each option's gain and lose are plain effects on the owner, not on a record.\n"
     "5. No unexplained ids: explain every decision id, branch, sha, key or rule name in plain words.\n"
     "6. Nothing points outside the box, such as an earlier message or an item number.\n"
-    "7. One option is recommended.\n"
+    "7. One option is recommended, and each option could be the pick: none is filler or a straw man.\n"
     "8. " + PAST_RULING_ITEM + "\n"
     "Reply JSON only: {\"ok\": true} or {\"ok\": false, \"item\": <the number of the item that misses, 1 to 8>, "
     "\"reason\": \"<the item that misses, and the fix, one line>\"}. For item 8 also add \"questions\", as that item says."
@@ -901,6 +902,12 @@ def review_page_writes(payload, judged, replies, ruled, started):
         units = question_form.page_units(judged)
         reask = any(is_reask(w) for w in judged)
         widening = any(sets_options(w) for w in judged)
+        asked = question_form.page_consult_units(judged)
+        if asked:  # a refuter of this session read the card before he does (decision plan-refuter)
+            import guard_search_claim
+            why = guard_search_claim.consult_refusal(asked, payload.get("transcript_path"), payload.get("cwd") or "")
+            if why:
+                return Review(guard_search_claim.CONSULT_RULE, why, "", None)
     except Exception as exc:
         failed_open(exc)
         return passed()
