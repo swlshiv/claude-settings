@@ -614,7 +614,7 @@ def _is_record_name(root, name):
             at_main = ["CLAUDE.md", ".claude/CLAUDE.md"]
             for folder in (".claude/rules", "output-styles"):
                 at_main += ruled_store.ref_files(repo, ruled_store.MAIN_REF, folder)
-            texts = list(ruled_store.blob_texts(repo, ruled_store.MAIN_REF, at_main).values())
+            texts = list(ruled_store.blob_texts(repo, ruled_store.MAIN_REF, at_main, hang=silence_window()).values())
             on_disk = [os.path.join(repo, "CLAUDE.md"), os.path.join(repo, ".claude", "CLAUDE.md")]
             on_disk += glob.glob(os.path.join(repo, "output-styles", "*.md"))
             on_disk += glob.glob(os.path.join(repo, ".claude", "rules", "**", "*.md"), recursive=True)
@@ -675,18 +675,22 @@ def brief_dead_name_check(tool: str, tool_input, cwd: str = ""):
     def first_dead(search=False):
         """(line, name, place, held names) of the first dead name, or None. With `search` False a ruling the store lacks
         counts as dead with no look through the other records: that search is the slow read (_is_record_name), so it
-        runs once, after the fetches."""
-        held_steps, held_rulings = _known_names(root, ref, steps, rulings)
-        if held_steps is not None:  # a step file is read by its exact name
-            for name in steps:
-                if name not in held_steps and not _shared_holds_step(root, name):
-                    return "Step:", name, "the record of steps on " + ref, held_steps
-        if held_rulings is not None:  # a ruling id matches in any case, as the brief printer matches it
-            folded = {h.lower() for h in held_rulings}
-            for name in rulings:
-                if name.lower() not in folded and not (search and _is_record_name(root, name)):
-                    return "Ruling:", name, "the ruling store of %s or main" % ref, held_rulings
-        return None
+        runs once, after the fetches. A record read stopped as hung gives None: a doubt passes."""
+        import ruled_store  # lint/, on the path once brief_from_step is loaded
+        try:
+            held_steps, held_rulings = _known_names(root, ref, steps, rulings)
+            if held_steps is not None:  # a step file is read by its exact name
+                for name in steps:
+                    if name not in held_steps and not _shared_holds_step(root, name):
+                        return "Step:", name, "the record of steps on " + ref, held_steps
+            if held_rulings is not None:  # a ruling id matches in any case, as the brief printer matches it
+                folded = {h.lower() for h in held_rulings}
+                for name in rulings:
+                    if name.lower() not in folded and not (search and _is_record_name(root, name)):
+                        return "Ruling:", name, "the ruling store of %s or main" % ref, held_rulings
+            return None
+        except ruled_store._nowindow.ChildHung:
+            return None
 
     # A repo with no record branch here holds nothing to judge by, so it starts no fetch.
     if first_dead() is None or _mentions_another_repo(prompt, root) or not _fetch_record(root, ref):

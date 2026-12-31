@@ -188,7 +188,8 @@ def _start_folder(cwd: str, repository: str, caller: str) -> str:
 
 def _dead_name(prompt: str, folder: str):
     """((rule, reason, matched) or None, note or "") from brief_dead_name_check. No total time: each of its git starts
-    stops only on a hang (decision hang-stop), and a stopped read passes, so the lane refusals still come out."""
+    stops only on a hang (decision hang-stop). A stopped read passes the name, with no note, so the lane refusals still
+    come out."""
     try:
         from guard_brief import brief_dead_name_check
         dead = brief_dead_name_check(CREATE_SESSION_TOOL, {"prompt": prompt}, folder)

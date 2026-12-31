@@ -1913,10 +1913,12 @@ async function startRefusal($, id, e) {
     const prompt = text(e.prompt).slice(0, win ? START_PROMPT_MAX_WIN : START_PROMPT_MAX)
     let caller = ''
     try { caller = text(await $.session.cwd()) } catch { /* no folder: no name is judged */ }
+    const timeoutMs = /(Step|Ruling):/.test(prompt) ? APP_PROCESS_MAX_MS : START_CHECK_MS
     for (const py of ['python3', 'python']) {
+      const at = await $.clock.now()
       try {
         const args = [py, '-I', '-B', '-c', START_LOAD_PY, hooks, id, e.agentId || '', e.tool, prompt, text(e.cwd), text(e.repository), caller]
-        const r = await $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs: /(Step|Ruling):/.test(prompt) ? APP_PROCESS_MAX_MS : START_CHECK_MS })
+        const r = await $.process.run(args, { ...(config ? { cwd: config } : {}), timeoutMs })
         const lines = String(r.stdout).split(/\r?\n/)
         const [marker, reason, last] = lines
         if (marker === 'full' && !(r.exitCode === 0 && last === 'override')) {
@@ -1928,7 +1930,11 @@ async function startRefusal($, id, e) {
           return said('deny') ? clean(said('deny'), 600) : ''
         }
         why.push(clean(String(r.stderr).trim().split('\n').pop(), 100))
-      } catch (err) { why.push(clean(err && err.message, 100)) }
+      } catch (err) {
+        why.push(clean(err && err.message, 100))
+        // A run the app ended at its longest is not run again: a second one would hold the start as long.
+        if (timeoutMs === APP_PROCESS_MAX_MS && (await $.clock.now()) - at >= timeoutMs) break
+      }
     }
   } catch (err) { why.push(clean(err && err.message, 100)) }
   note($, 'session start not checked: ' + why.join('; '))

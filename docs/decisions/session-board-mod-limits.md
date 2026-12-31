@@ -89,7 +89,7 @@ Cost, per `outcomes-mechanize-rules`: process starts, at most one `python3` star
 
 ## The prompt checks at a session start
 
-The mod refuses `start_session` and `start_lane` with `{ deny }`, before the call, when the prompt breaks `lane-start-no-brief-line`, `lane-start-merge-away` or `brief-dead-name` (decision `lane-brief-from-step`). No PreToolUse hook matches the tool. The checks run in the load brake's python start (`START_LOAD_PY`), and one `start_lane` is checked once. A check that fails or cannot finish leaves a note and silences no other check.
+The mod refuses `start_session` and `start_lane` with `{ deny }`, before the call, when the prompt breaks `lane-start-no-brief-line`, `lane-start-merge-away` or `brief-dead-name` (decision `lane-brief-from-step`). No PreToolUse hook matches the tool. The checks run in the load brake's python start (`START_LOAD_PY`), and one `start_lane` is checked once. A check that fails leaves a note and silences no other check. A record read the hang stop ends passes the name, with no note.
 
 Risk kind: owner ruling, per `building-guard-needs-mistake-or-grant`: ruling `own-brief-pointer-a-every-subagent` and the lane-start ruling of 2026-12-30 23:01 CST (decision `lane-brief-from-step`).
 

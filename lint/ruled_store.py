@@ -37,7 +37,10 @@ like an unreadable store; `check` then names the cause in its unknown line.
 Cost: this module keeps no process. A git start through _git stops on a hang and writes the hang stop's temp files
 (hooks/_nowindow.py); it writes no other file. ruled_entries starts two read-only git processes
 (one ls-tree, one cat-file --batch). ref_data_texts starts one ls-tree per folder and one cat-file --batch; blob_texts
-starts that one cat-file --batch, and none for no names. Neither batch has a timeout. tree_data_texts starts no process.
+starts that one cat-file --batch, and none for no names. Neither batch has a timeout; ruled_entries' stops on a hang, and
+blob_texts' only for a caller that passes `hang`. A reader
+whose empty answer means "not there" (blob_texts, ref_data_texts, step_slugs, ruling_names, ref_files, ref_holds) raises
+_nowindow.ChildHung for a stopped read. tree_data_texts starts no process.
 step_records starts two: one ls-tree, then one cat-file --batch (none when the folder holds no step). open_entries starts one more cat-file --batch when an open entry names
 `lands_in`, and one more when a kept entry names a step. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
@@ -137,26 +140,39 @@ def _outside_hook():
     return git_reads.reads_bounded(hang=_nowindow.hang_seconds_default())
 
 
-def _git(repo_dir, args, text=None):
-    """(exit code, stdout bytes) of one git start in repo_dir, stopped only on a hang. The code is None when git cannot start
-    or is stopped."""
+def _git_or_hung(repo_dir, args, text=None):
+    """_git for a reader whose empty answer means "not there": a start the hang stop ended raises _nowindow.ChildHung,
+    so the caller cannot read it as that."""
     env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
     try:
         done = _nowindow.run(["git", "-C", repo_dir] + list(args), input=text, capture_output=True, env=env,
                              hang=_window())
+    except _nowindow.ChildHung:
+        raise
     except (OSError, subprocess.SubprocessError, ValueError):
         return None, b""
     return done.returncode, done.stdout
 
 
-def _batch_blobs(repo_dir, specs, missing=None, failed=None):
+def _git(repo_dir, args, text=None):
+    """(exit code, stdout bytes) of one git start in repo_dir, stopped only on a hang. The code is None when git cannot start
+    or is stopped."""
+    try:
+        return _git_or_hung(repo_dir, args, text)
+    except _nowindow.ChildHung:
+        return None, b""
+
+
+def _batch_blobs(repo_dir, specs, missing=None, failed=None, stops=False):
     """{spec: bytes} for each `ref:path` spec that names a blob, from one cat-file --batch. A missing spec is absent
     from the answer. Returns {} when git fails. A caller that must tell a lost object from a path that is not there
     passes a list as `missing`: it gets each spec that cat-file answered "missing" or did not answer at all. A caller that
-    must tell a failed git start from a settled answer passes a list as `failed`: it gets True when git did not exit 0."""
+    must tell a failed git start from a settled answer passes a list as `failed`: it gets True when git did not exit 0.
+    With `stops` a read the hang stop ended raises (_git_or_hung)."""
     if not specs:
         return {}
-    code, out = _git(repo_dir, ["cat-file", "--batch"], ("\n".join(specs) + "\n").encode("utf-8"))
+    read = _git_or_hung if stops else _git
+    code, out = read(repo_dir, ["cat-file", "--batch"], ("\n".join(specs) + "\n").encode("utf-8"))
     found, pos = {}, 0
     if code != 0:
         if failed is not None:
@@ -218,20 +234,21 @@ def store_name(repo_dir):
     return ref or "origin's record branch (%s)" % why
 
 
-def _load(repo_dir, ref, strict=False):
+def _load(repo_dir, ref, strict=False, stops=False):
     """(entries, state, bad, files, cause) of the store at `ref` in repo_dir. `bad` lists a problem line for each store
     file that is not a JSON object; `files` is each entry's path in the store, in the order of `entries`; `cause` says
     why the state is "unreadable", else "". `strict` is the `check` read. It makes a listing that fails on a ref that
     resolves read "unreadable" (a lost commit or tree), at the cost of one rev-parse, and a lost blob of any one entry
     read "unreadable". Without it that listing reads "absent" and a lost blob is skipped while others read, so the
     session-start hook starts no extra git process and still shows the rest. A `ref` of None is store_ref's, and a key
-    that gives none reads "unreadable". See read_store for the rest."""
+    that gives none reads "unreadable". With `stops` a read the hang stop ended raises. See read_store for the rest."""
     try:
         if ref is None:
             ref, why = store_ref(repo_dir)
             if why:
                 return [], "unreadable", [], [], why
-        code, listing = _git(repo_dir, ["ls-tree", "-z", "--name-only", ref, STORE_DIR])
+        read = _git_or_hung if stops else _git
+        code, listing = read(repo_dir, ["ls-tree", "-z", "--name-only", ref, STORE_DIR])
         if code is None:
             return [], "unreadable", [], [], CAUSE_NO_GIT
         names = [n.decode("utf-8", "replace") for n in listing.split(b"\0") if n.endswith(b".json")]
@@ -244,7 +261,7 @@ def _load(repo_dir, ref, strict=False):
             return [], "absent", [], [], ""
         specs = ["%s:%s" % (ref, name) for name in names]
         missing = []
-        blobs = _batch_blobs(repo_dir, specs, missing)
+        blobs = _batch_blobs(repo_dir, specs, missing, stops=stops)
         if missing and (strict or not blobs):
             return [], "unreadable", [], [], CAUSE_LOST_BLOB
         if not blobs:
@@ -264,6 +281,8 @@ def _load(repo_dir, ref, strict=False):
                 bad.append("%s is not a JSON object" % name)
         entries.sort(key=lambda pair: entry_instant(pair[0]))
         return [e for e, _n in entries], "ok", bad, [n for _e, n in entries], ""
+    except _nowindow.ChildHung:
+        raise  # only a `stops` read raises it
     except Exception:
         return [], "unreadable", [], [], CAUSE_ERROR
 
@@ -432,12 +451,13 @@ def read_store_at_commit(repo_dir, commit):
     return read_store(repo_dir, commit)
 
 
-def read_store(repo_dir, ref=None, strict=False):
+def read_store(repo_dir, ref=None, strict=False, stops=False):
     """(entries, state) of the store at `ref` (the store ref when None) in repo_dir, oldest first by instant. state is "ok" (also an empty
     folder that exists), "absent" (no such ref, folder or repo) or "unreadable" (git cannot start, or fails after the
     listing worked, or the record branch key gives no store ref). With `strict` (the `check` read, see _load) a lost commit, tree or single blob reads "unreadable"
-    too; without it a lost single blob is skipped. A file that is not a JSON object is skipped. Never raises."""
-    return _load(repo_dir, ref, strict)[:2]
+    too; without it a lost single blob is skipped. A file that is not a JSON object is skipped. Raises only with `stops`,
+    when the hang stop ended a read."""
+    return _load(repo_dir, ref, strict, stops)[:2]
 
 
 def ruled_entries(repo_dir, ref=None):
@@ -758,16 +778,16 @@ def data_names(repo_dir, ref, folder):
     return sorted(n for n in names if n.endswith(".json") and "/" not in n[len(prefix):])
 
 
-def blob_texts(repo_dir, ref, names):
-    """{name: text} for each path in `names` that `ref` holds, from one cat-file --batch, stopped only on a hang. Bytes that are
+def blob_texts(repo_dir, ref, names, hang=None):
+    """{name: text} for each path in `names` that `ref` holds, from one cat-file --batch with no timeout. Bytes that are
     not UTF-8 are replaced. When git stops early, what it answered is kept: a cut blob keeps its first part, and each
-    path after it is absent. {} when git cannot start."""
+    path after it is absent. {} when git cannot start. With `hang` the read stops on that silence, and a stopped read raises _nowindow.ChildHung."""
     if not names:
         return {}
     try:
         done = _nowindow.run(["git", "-C", str(repo_dir), "cat-file", "--batch"], capture_output=True,
-                             input="".join("%s:%s\n" % (ref, n) for n in names).encode("utf-8"), hang=_window())
-    except (OSError, subprocess.SubprocessError):
+                             input="".join("%s:%s\n" % (ref, n) for n in names).encode("utf-8"), hang=hang)
+    except OSError:
         return {}
     raw, at, found = done.stdout, 0, {}
     for name in names:
@@ -924,8 +944,8 @@ def ruling_file_count(repo_dir, ref):
 
 def _file_stems(repo_dir, ref, folder):
     """The names, less `.json`, of the JSON files `folder` lists at `ref`, read or not; None when git fails or the ref
-    is missing. One ls-tree."""
-    code, listing = _git(repo_dir, ["ls-tree", "-z", "--name-only", ref, folder])
+    is missing. One ls-tree. A read the hang stop ended raises."""
+    code, listing = _git_or_hung(repo_dir, ["ls-tree", "-z", "--name-only", ref, folder])
     if code != 0:
         return None
     return {posixpath.basename(n)[:-len(".json")] for n in listing.decode("utf-8", "replace").split("\0")
@@ -939,14 +959,15 @@ def step_slugs(repo_dir, ref):
 
 def ruling_names(repo_dir, ref, wanted):
     """The ids of the rulings at `ref` and on MAIN_REF, or None when `ref` cannot be read. A file that cannot be parsed
-    counts by its name. Aliases are read too, only when a name of `wanted` is no file's name, ignoring case."""
+    counts by its name. Aliases are read too, only when a name of `wanted` is no file's name, ignoring case. A read the
+    hang stop ended raises _nowindow.ChildHung: a part answer would call a real name dead."""
     held = _file_stems(repo_dir, ref, STORE_DIR)
     if held is None:
         return None
     held |= _file_stems(repo_dir, MAIN_REF, STORE_DIR) or set()
     if not {w.lower() for w in wanted} <= {h.lower() for h in held}:
         for at in (ref, MAIN_REF):
-            for entry in read_store(repo_dir, at)[0]:
+            for entry in read_store(repo_dir, at, stops=True)[0]:
                 aliases = entry.get("aliases")
                 listed = aliases if isinstance(aliases, list) else []
                 held |= {n for n in [entry.get("id")] + listed if isinstance(n, str) and n}
@@ -954,14 +975,15 @@ def ruling_names(repo_dir, ref, wanted):
 
 
 def ref_files(repo_dir, ref, folder):
-    """The paths of the files under `folder` at `ref`, [] when they cannot be listed. One ls-tree."""
-    code, listing = _git(repo_dir, ["ls-tree", "-r", "-z", "--name-only", ref, folder + "/"])
+    """The paths of the files under `folder` at `ref`, [] when they cannot be listed. One ls-tree. A read the hang stop
+    ended raises."""
+    code, listing = _git_or_hung(repo_dir, ["ls-tree", "-r", "-z", "--name-only", ref, folder + "/"])
     return [] if code != 0 else [n for n in listing.decode("utf-8", "replace").split("\0") if n]
 
 
 def ref_holds(repo_dir, ref, path):
-    """True when `ref` holds `path`. One cat-file."""
-    return _git(repo_dir, ["cat-file", "-e", "%s:%s" % (ref, path)])[0] == 0
+    """True when `ref` holds `path`. One cat-file. A read the hang stop ended raises."""
+    return _git_or_hung(repo_dir, ["cat-file", "-e", "%s:%s" % (ref, path)])[0] == 0
 
 
 def record_refs(repo_dir):
