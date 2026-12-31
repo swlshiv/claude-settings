@@ -116,6 +116,16 @@ class T(unittest.TestCase):
         self.assertTrue(r.stdout.startswith("PASS "))
         self.assertNotIn("noisy", r.stdout)
 
+    def test_help_and_an_unknown_two_dash_word_run_nothing(self):
+        for word, code in (("--help", 0), ("-h", 0), ("--no-such-flag", 2)):
+            with self.subTest(word=word), tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+                extra = tmp_env(d)
+                r = run(argv=[word], extra=extra)
+                self.assertEqual(r.returncode, code, r.stdout + r.stderr)
+                self.assertIn("usage: verdict ", r.stdout + r.stderr)
+                folder = log_folder(extra)
+                self.assertEqual(os.listdir(folder) if os.path.isdir(folder) else [], [], "no run, so no log")
+
     def test_fail_line_excerpt_and_exit_code(self):
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             log = os.path.join(d, "v.log")
