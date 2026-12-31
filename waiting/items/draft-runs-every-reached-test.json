@@ -1,0 +1,50 @@
+{
+  "added": "2026-12-30T20:30:00-06:00",
+  "alone": true,
+  "context": "Goal: fewer pull requests thrown out of the merge queue, with no test dropped.\nProblem (rule): in 17 of 36 real queue breaks the draft had found the failing test and skipped it, so should drafts run it, which your Dec 13 ruling leaves to the queue?\nBased on (notes): debt reached-suite-red-in-queue counts 17 of 36 real breaks from Dec 25 to 30.\nBased on (ruling): decisions/draft-until-reviewed (2026-12-13) keeps reached tests that are not edited off drafts.\nDeparts from: main leaves a reached, unedited test to the merge queue \u2014 a draft runs it too, on Linux.\nWaiting on: the wider draft run; the CI speed lane acts next.\nDoes something come out elsewhere? Yes, from drafts: an edited test can now run twice on Linux in one draft (128 of the last 400 merges), and the second run is removed whichever you pick.\nThe merge queue keeps its full run, because other changes land in between. Nothing here runs on your computer.\nThe old 4 minute line is gone, because it was a fixed limit: long tests are split over more jobs instead.",
+  "home": "step draft-runs-reached-tests",
+  "kind": "decision",
+  "n": 1481,
+  "options": [
+    {
+      "gain": "Breaks like those 17 show on the draft that caused them, before they hold up other pull requests.",
+      "how": "A draft also runs each reached test that no draft job runs yet, except the guard suite, the main merge tool test file and browser tests.",
+      "id": "yes",
+      "key": "a",
+      "label": "Yes",
+      "lose": "GitHub uses more runner time and some drafts finish later, by an amount not yet measured well.",
+      "source": "unmeasured: checked the lane's replay; it is not filed and a second replay disagreed"
+    },
+    {
+      "gain": "Drafts stay as light as now.",
+      "how": "Drafts stay as they are.",
+      "id": "no",
+      "key": "b",
+      "label": "No",
+      "lose": "Those breaks still show first in the merge queue.",
+      "source": "docs/debts/reached-suite-red-in-queue.md"
+    }
+  ],
+  "rank": 16,
+  "rankAt": "2026-12-30T20:30:00-06:00",
+  "rankWhy": "Pull requests leave the merge queue every day until this is picked.",
+  "recommended": "a",
+  "ref": "step draft-runs-reached-tests (replaces card 1456)",
+  "repo": "swlshiv/claude-settings",
+  "short": "Drafts run reached tests?",
+  "shown": [
+    {
+      "id": "yes",
+      "key": "a",
+      "label": "Yes"
+    },
+    {
+      "id": "no",
+      "key": "b",
+      "label": "No"
+    }
+  ],
+  "status": "open",
+  "title": "Should a draft pull request also run every test that your change reaches?",
+  "why": "It catches the breaks early and drops no test."
+}

@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T15:28:32-06:00",
   "alone": true,
+  "closed": "2026-12-31T02:30:00Z",
   "context": "Goal: less waiting in the merge queue, with no test dropped.\nProblem (rule): about half of the real breaks that throw pull requests out of the merge queue sit in tests that the draft had found and left out, and your Dec 13 ruling keeps those tests off drafts.\nBased on (notes): the CI speed lane measured that 17 of the 36 real breaks first seen in the merge queue from Dec 25 to 30 sit in reached tests.\nBased on (notes): a probe found the test times are a hand-kept list of measured runs, which never stops a running test.\nDeparts from: a draft runs only the tests that the change edits, plus two named suites \u2014 it also runs the reached tests that your pick names, on Linux.\nWaiting on: the lane's build of the wider draft run; the CI speed lane acts next.",
   "earlier": [
     {
@@ -87,7 +88,7 @@
   "recommended": "a",
   "ref": "step draft-runs-reached-tests (wider tests on a draft pull request)",
   "replied": "2026-12-30T20:24:00-06:00",
-  "reply": "Yes. This card gets replaced by short yes/no cards. An agent is checking their figures first, because the numbers here disagree with each other. The walk-through comes with the new cards.",
+  "reply": "Replaced by card 1481, one yes or no. The 4 minute line is gone because it was a fixed limit.",
   "repo": "swlshiv/claude-settings",
   "short": "Drafts run reached tests?",
   "shown": [
@@ -117,7 +118,7 @@
       "label": "Every reached test, no minute line"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Should a draft also run the tests that a change reaches but does not edit?",
   "why": "It shows as many breaks as e and makes drafts wait far less."
 }
