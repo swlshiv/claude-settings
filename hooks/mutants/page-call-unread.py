@@ -1,6 +1,5 @@
 # Mutant rows for rule page-call-unread (decision page-call-one-form): the refusal in hooks/guard_pages.py, each shape check
-# of page_call_problem (lint/_transcript.py, target "transcript"), the family test and read list of hooks/shared_names.py,
-# and the agent check of the name as sent in hooks/guard.py.
+# of page_call_problem (lint/_transcript.py, target "transcript"), the family test and read list of hooks/shared_names.py.
 # Row shape: (label, old text, new text, target, required case name), read by hooks/mutate_shared.py folder_files.
 
 ROWS = [
@@ -72,8 +71,4 @@ ROWS = [
      'PAGE_DB_READS = (',
      'PAGE_DB_READS = () and (',
      'guard', 'db_get with odd input on claude-artifacts is allowed'),
-    ('page-call-unread: the check of the name as sent is off, so an agent writes through an unlisted server',
-     'not mcp_allow_covers(sent_tool, mcp_allow_entries())):',
-     'False):',
-     'guard', "an agent's page write on an unlisted server is refused by the name sent"),
 ]

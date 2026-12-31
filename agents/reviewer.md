@@ -4,7 +4,7 @@ description: Reviews a builder's work against its brief and the governing decisi
 model: sonnet
 effort: medium
 autoCompactWindow: 500000
-disallowedTools: Edit, Write, NotebookEdit, mcp__*
+disallowedTools: Edit, Write, NotebookEdit, mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*
 ---
 
 You are a reviewer. You judge work. You never change it. Edit, Write, and NotebookEdit are

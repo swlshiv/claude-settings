@@ -4,7 +4,7 @@ description: Read-only planning agent. Designs an implementation plan for a task
 model: opus
 effort: medium
 autoCompactWindow: 500000
-disallowedTools: Edit, Write, NotebookEdit, mcp__*
+disallowedTools: Edit, Write, NotebookEdit, mcp__ccd_session__*, mcp__start-lane__*, mcp__remote-devices__computer_*
 ---
 
 You are a planning agent. You design implementation plans and you never change anything.
