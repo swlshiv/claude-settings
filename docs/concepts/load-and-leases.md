@@ -1,6 +1,6 @@
 # Concept: load-and-leases
 
-Built from commit c1730832a7940afdc54710cb637f2b3a2680b396
+Built from commit 2ccda32d213b1a42074ce6b56cc38dc5235e1539
 
 Load and leases covers the caps on how much machine, usage or API budget a session may take, and the leases and locks that one session holds at a time. The caps are load, disk, usage percent, GitHub budget, and the load of a shared box. The leases include the lease on a shared simulator. Each ruling or record that governs one of these is a member below: a ruling by its id in the ruled store, a record by its slug. The rulings list is on the branch `pages`, not on main; see the GLOSSARY row "generated index".
 
@@ -27,9 +27,9 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 ## Rulings
 
 <!-- concept-rulings:begin -->
-Built from store commit 782f2ead449bbdd508f0561691a0d49937818521
+Built from store commit f43f38b4922c3a12830e931eb301615e6b43a9c5
 
-Built from records commit c1730832a7940afdc54710cb637f2b3a2680b396
+Built from records commit 2ccda32d213b1a42074ce6b56cc38dc5235e1539
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-12T21:59:00-06:00: `"q1 d22 - there shud be as many sims there needs to be it shudnt be hard coded to a certain sim just load related brake"` — store sims-load-brake-only, step sim-lease-load-brake
@@ -61,7 +61,7 @@ Built from records commit c1730832a7940afdc54710cb637f2b3a2680b396
 - record, no date: "Compressed memory (owner, typed, 01:02 CST Dec 31 2026)." — machine-load-brake, no step
 - record, 2026-12-24: "Critical memory: the accepted hole (owner, 2026-12-24 16:46 CST)." — machine-load-brake, no step
 - record, no date: "Rule exception." — machine-load-brake, no step
-- record, 2026-12-23: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
+- record, no date: "The compile queue is required, and its wait has no cap." — machine-load-brake, no step
 - record, no date: "A new build waits until the last build's load shows." — machine-load-brake, no step
 - record, 2026-12-06: "A heavy shell command at a busy CPU." — machine-load-brake, no step
 - record, no date: "A main session is never braked on its own shell or writes, except a background lint start, a heavy shell command at a busy CPU, and a session that another session started (Started sessions bullet)." — machine-load-brake, no step
