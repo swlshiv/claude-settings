@@ -54,7 +54,7 @@ Sim Manager's reading, not the owner's words: a repo's `waiting-page` entry in i
 - Owner ruling, 2026-12-06 12:31 CST (typed in the Sim Manager's chat, relayed by the Sim Manager): "it's more like there'll be a list of addresses that need to be tried because acounts will have access to different pages at any given time, and yet currently sessions just replace the link with their account's page rather than having like 2-3 links - make sense?"
 - Owner ruling, 2026-12-11 15:59 to 16:12 CST (answer to the question box of lane `layout-newest-link`): picked "Parts 1 and 2", knowing the Worker move (decision `page-moves-off-claude-artifacts`) may make part 2 unneeded. Part 1, PR 4636 (merged as commit d3b9996c93): `lint/layout.py` `live_pages` reads every link, and `skills/waiting-page/stale_pages.py` `main` judges per repo with an other-account verdict. Part 2, PR 4638 (merged as commit 7af7a1d02b): the session picks its own link by account UUID (`lint/layout.py` `session_account`), mapped to a label in a private file. The owner's words of 2026-12-07 20:04 CST and 2026-12-11 led to it.
 - Files that many lanes edit: where they go is in this record; how their lines are shaped is in `lists-one-line-per-item`.
-- A move keeps each file name. No record is renumbered or renamed (one-shared-record-stamp).
+- A move keeps each file name. No record is renumbered. A rename of a numbered record only shortens a long name (one-shared-record-stamp).
 
 Reason: the tools disagreed on where records live. `lint/ste_lint.py` read `docs/decisions` by default,
 and this repo keeps its records in `docs/decisions/`, so its gloss collapse never ran here. Four tools held
