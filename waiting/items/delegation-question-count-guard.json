@@ -1,37 +1,38 @@
 {
   "added": "2026-12-30T23:31:00-06:00",
   "alone": true,
-  "context": "Goal: a session hands your questions to agents in parallel instead of answering them one by one.\nProblem (goal): nothing stops a session that does it all itself, and a cheap check now looks possible.\nBased on (ruling): claude-md/rule-outcomes-mechanize-rules (time unknown), may be stale: it says to turn rules into checks, and a session read its cost limits as forbidding this one until you doubted that at 23:23.\nBased on (notes): the delegation lane ran a planner and a refuter, and the refuter found this design.\nBased on (notes): replayed on one session only, it fires 29 seconds before you complained at 16:53.\nDeparts from: main refuses nothing here \u2014 the existing command and page-write guard refuses the second working turn once.\nWaiting on: your pick; the delegation lane builds it.\nIt counts question marks, answered reply blocks and page notes in your last message. Repeating the call passes.\nA second design that counts 6 reading turns was weighed and left out: it missed your case and its one hit was a false alarm.\nTime per call is not measured for this design; the other design cost 2.3 ms per shell call.",
+  "context": "Goal: a session hands your questions to agents in parallel instead of answering them one by one.\nProblem (goal): nothing stops a session that does it all itself, and you asked to have the check probed first.\nBased on (ruling): claude-md/rule-outcomes-mechanize-rules (time unknown), may be stale: it says to turn rules into checks, and a session read its cost limits as forbidding this one until you doubted that.\nBased on (notes): replayed on 15 messages of yours across 7 sessions, it fired twice at 3 or more questions.\nDeparts from: main refuses nothing here \u2014 the existing command and page-write guard refuses the second working turn once.\nWaiting on: your pick; the delegation session acts on it.\nOne firing was right: on Dec 30 at 16:53 you saved several questions on this page and the session answered them itself, with no agent.\nThe other firing was wrong, because an agent was already running and the count did not see it.\nEvery case with 3 or more questions came from one session, and most records were partial, so the evidence is thin.\nNobody has measured what a session does after such a refusal.",
   "home": "step delegation-after-fixes",
   "kind": "decision",
   "n": 1488,
   "options": [
     {
-      "gain": "The case you caught is stopped before you have to say it.",
-      "how": "The lane first replays the check on more of your sessions, then builds it only if the false alarms stay rare.",
+      "gain": "A session that answers your batch of questions alone is stopped once before you have to say it.",
+      "how": "The count learns to see a running agent, and then the check is built.",
       "id": "yes",
       "key": "a",
       "label": "Yes, after it is replayed on more sessions",
-      "lose": "It can stop a session once for nothing, and it misses a long solo dig from one question.",
-      "source": "unmeasured: checked the delegation lane's one-session replay; more sessions not yet run"
+      "lose": "It rests on one right and one wrong firing, so it may stop sessions for nothing.",
+      "note": "The replay is done. Yes now means: teach the count to see a running agent, then build it.",
+      "source": "(measured 2026-12-30, delegation session replay: 15 messages, 2 firings, 1 wrong)"
     },
     {
-      "gain": "No new refusal in any session.",
-      "how": "No check is built and the debt stays open.",
+      "gain": "No check is built on two firings.",
+      "how": "Nothing is built now, and the replay is run again when more sessions hold questions saved on this page.",
       "id": "no",
       "key": "b",
       "label": "No",
-      "lose": "You remain the one who notices a session not fanning out.",
+      "lose": "Until then you remain the one who notices a session not handing work to agents.",
       "source": "hooks/lease.py:96"
     }
   ],
   "rank": 5,
   "rankAt": "2026-12-30T23:31:00-06:00",
   "rankWhy": "You asked for this gap to be closed tonight.",
-  "recommended": "a",
+  "recommended": "b",
   "ref": "debt delegation-prose-only (PR 6162, nothing refuses a session doing the work itself)",
-  "replied": "2026-12-31T05:36:00Z",
-  "reply": "Probing first. The delegation session is replaying the check on more of your sessions. This card will show how often it fires, how often on a real case like yours, and how often for nothing. Pick after that.",
+  "replied": "2026-12-31T05:39:00Z",
+  "reply": "Probed. On 15 of your messages over 7 sessions, at 3 or more questions it fired twice: once rightly and once wrongly. I now recommend No for now, and a second probe when there is more to test on.",
   "repo": "swlshiv/claude-settings",
   "short": "guard: fan out asks",
   "shown": [
@@ -48,5 +49,5 @@
   ],
   "status": "open",
   "title": "Stop a session once when you asked 3 or more questions and it started no agent?",
-  "why": "It caught your real case, and the replay guards against a noisy check."
+  "why": "One right firing and one wrong one are too little to build on."
 }
