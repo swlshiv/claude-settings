@@ -167,6 +167,7 @@ import time
 
 import cut_list  # the one home of a cut list's total line
 import guard_core
+import guard_edit_lease  # the edit record and its notice, on the allow path
 import guard_inject  # the prior-work block the allow path writes into a spawn's prompt
 import own_session  # the one home of an agent transcript's place
 import reread_check
@@ -1373,7 +1374,8 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     (guard_core.CALL_CONTEXT) and a spawn's rewritten input (guard_core.CALL_REWRITE) in the same JSON object.
     The owed `Audit:` spawn gets the printed audit brief in that rewrite (audit_brief_fill), not the prior-work block.
     When judge() let the call through (`allowed`), it first runs guard_inject.inject, which may put a block on the
-    prompt in CALL_REWRITE; an error there is one stderr line and leaves CALL_REWRITE as it was.
+    prompt in CALL_REWRITE, and guard_edit_lease.after_allow, which may add context lines; an error in either is one
+    stderr line and leaves what it was writing as it was.
     The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
@@ -1388,6 +1390,11 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
             guard_inject.inject(payload)
         except Exception as error:
             print("prior-work hits not added: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+                  file=sys.stderr)
+        try:
+            guard_edit_lease.after_allow(payload)
+        except Exception as error:
+            print("same-file check not run: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
                   file=sys.stderr)
     out = {}
     if HANDOFF_WARNINGS:
