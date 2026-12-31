@@ -3,8 +3,8 @@ FAMILY = "agent-mcp-kind"
 # What kind of MCP call an agent may make (rule agent-mcp-kind, decision agent-no-remote-tools; owner, 13:48 CST Dec 26
 # 2026). An agent's call passes this rule only as a read or as an act on the allowed list, and every other mcp__ call is
 # refused. The main session is never refused by it.
-# Most cases run a guard copy whose settings.json allows "mcp__*". There rule agent-no-mcp-tools (8c) passes every call,
-# as after the owner removes it, so a refusal in the copy is this rule's alone and an allow is a real allow.
+# Most cases run a guard copy whose settings.json allows "mcp__*", so no allow-list test can answer in this rule's place: a
+# refusal in the copy is this rule's alone and an allow is a real allow.
 # Uses from earlier sections: copy_guard_family, lazy_fixture, AGENT_ID_VALUE, remote_call (29526); mcp_call, probe_run,
 # is_write_open (43811); hu_config, HU_BOTH, HU_SID, HU_HANDOFF (37949); ca_copy, ca_config, ca_call, ca_owed,
 # CA_BASH (43700).
@@ -157,7 +157,7 @@ add("agent-mcp-kind: an agent's browser_batch of listed acts is allowed", "allow
 # Any non-empty agent_id counts, whatever its shape and with no agent_type.
 add("agent-mcp-kind: a delete from an agent_id that fails the AGENT_ID shape is refused", "deny", guard=AMK_GUARD,
     rule=AMK_RULE, carries=AMK_CARRIES, raw=mcp_call(AMK_CONNECTOR + "delete_thing", {}, "agent:1"))
-# The rule runs before agent-no-mcp-tools (8c), so with the real settings.json its remedy is the one an agent reads.
+# With the real settings.json too, this rule's remedy is the one an agent reads.
 add("agent-mcp-kind: with the real settings, an agent's unlisted connector write gets this rule's refusal", "deny",
     rule=AMK_RULE, carries=AMK_CARRIES, lacks="agent-no-mcp-tools",
     raw=mcp_call(AMK_CONNECTOR + "delete_thing", {}, AGENT_ID_VALUE, "general-purpose"))
@@ -300,9 +300,9 @@ def amk_agent_terminal(name, expected, command, cwd, tool_cwd=None, rule=None, g
 
 amk_agent_terminal("an agent's stash in a terminal is refused", "deny", AMK_STASH, NOGIT, NOGIT, rule="shared-tree")
 amk_agent_terminal("an agent's echo in a terminal is allowed", "allow", "echo hi", NOGIT, NOGIT)
-# The control of the MCP rules: with the real settings.json, a command no shell rule hits is judged on the sent name.
-amk_agent_terminal("an agent's echo in a terminal is still refused as an unlisted MCP tool", "deny", "echo hi", NOGIT,
-                   rule=AGENT_NO_MCP, guard=None, tool_cwd=NOGIT)
+# The real settings.json lists no terminal tool, and the guard refuses no call for that.
+amk_agent_terminal("an agent's echo in a terminal is allowed with the real settings, which list no terminal tool", "allow",
+                   "echo hi", NOGIT, NOGIT, guard=None)
 # No cwd, an empty one and a non-string one each leave the folder unknown.
 for _label, _cwd in (("no cwd", None), ("an empty cwd", ""), ("a cwd that is no string", 5)):
     amk_agent_terminal("an agent's terminal call with %s is refused" % _label, "deny", "echo hi", NOGIT, _cwd,

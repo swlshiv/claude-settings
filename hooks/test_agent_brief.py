@@ -74,9 +74,9 @@ Interface (Claude Code hooks reference, SubagentStart): stdin is one JSON object
 
 Override the module under test with the env var AGENT_BRIEF_UNDER_TEST.
 """
+import importlib.util
 import json
 import os
-import importlib.util
 import re
 import shutil
 import subprocess
@@ -2040,6 +2040,202 @@ add("principles fallback: a home file that is not there gives the rule id and th
     fn=principle_home_check(None, PRINCIPLE_GLOSS))
 add("principles fallback: a home with no such anchor gives the rule id and the gloss", "custom",
     fn=principle_home_check(OTHER_ANCHOR, PRINCIPLE_GLOSS))
+
+
+# STEP LINE: a Workflow agent's prompt is not in the hook's payload, so an agent whose role the printer serves is told to
+# fetch its brief's parts itself. The served types are read from the printer (ROLE_AGENT), never listed here.
+PRINTER = os.path.join(REPO_ROOT, "skills", "project-ops", "scripts", "brief_from_step.py")
+# Runs the hook with every way to start a child or a timer counted on stderr, one marker line each.
+COUNT_STARTS = (
+    "import os, runpy, subprocess, sys, threading\n"
+    "def noted(real):\n"
+    "    def call(*a, **k):\n"
+    "        sys.stderr.write('STARTED\\n')\n"
+    "        return real(*a, **k)\n"
+    "    return call\n"
+    "subprocess.Popen.__init__ = noted(subprocess.Popen.__init__)\n"
+    "threading.Thread.start = noted(threading.Thread.start)\n"
+    "for name in ('system', 'fork', 'posix_spawn', 'posix_spawnp'):\n"
+    "    if hasattr(os, name):\n"
+    "        setattr(os, name, noted(getattr(os, name)))\n"
+    "sys.argv = sys.argv[1:]\n"
+    "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+)
+
+
+def printed_types():
+    """{agent type: the printer's role names for it}, from the printer's own ROLE_AGENT."""
+    spec = importlib.util.spec_from_file_location("brief_printer_for_agent_brief", PRINTER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    types = {}
+    for role, agent_type in module.ROLE_AGENT.items():
+        types.setdefault(agent_type, []).append(role)
+    return types
+
+
+def git_in(root, *args):
+    """One git command in a fixture repo, with no GIT_* variable of the caller."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    subprocess.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.devnull, *args],
+                   check=True, capture_output=True, env=env, timeout=60)
+
+
+def step_repo(record="roadmap", extras=None):
+    """A git repo from repo_tree with origin/main, and origin/<record> when `record` names a branch."""
+    root = repo_tree(extras=extras)
+    git_in(root, "init", "-q")
+    git_in(root, "commit", "-q", "--allow-empty", "-m", "first")
+    for branch in ["main"] + ([record] if record else []):
+        git_in(root, "update-ref", "refs/remotes/origin/" + branch, "HEAD")
+    return root
+
+
+def step_lines(text):
+    return [line for line in text.split("\n") if "bin/brief" in line]
+
+
+def steady_lines(text):
+    return [line for line in text.split("\n") if TIME_KEY not in line]
+
+
+def step_line_problem(root, agent_type, roles):
+    """None when the brief for `agent_type` in `root` holds one line that tells it to fetch its brief's parts."""
+    text, problem = brief_in(root, agent_type)
+    if problem:
+        return problem
+    lines = step_lines(text)
+    if len(lines) != 1:
+        return "%s: %d lines name bin/brief, want 1" % (agent_type, len(lines))
+    line = lines[0]
+    if not any("~/.claude/bin/brief <slug> --role %s" % role in line for role in roles):
+        return "%s: no command with its own role %s in %r" % (agent_type, roles, line)
+    for part in ("Step: <slug>", "## Rulings", "follow", "report", "fail"):
+        if part.lower() not in line.lower():
+            return "%s: the line lacks %r: %r" % (agent_type, part, line)
+    return None
+
+
+def step_line_served_check():
+    root = step_repo()
+    for agent_type, roles in printed_types().items():
+        problem = step_line_problem(root, agent_type, roles)
+        if problem:
+            return problem
+    return None
+
+
+def step_line_own_branch_check():
+    root = step_repo(record="fork-record", extras=json.dumps({"record-branch": "fork-record", "kinds": {}}))
+    return step_line_problem(root, "builder", ["builder"])
+
+
+def step_line_worktree_check():
+    """The agent's cwd is a linked worktree, and the refs are packed."""
+    root = step_repo()
+    tree = os.path.join(repo_tree(), "linked")
+    git_in(root, "worktree", "add", "-q", "--detach", tree)
+    git_in(root, "pack-refs", "--all")
+    return step_line_problem(tree, "builder", ["builder"])
+
+
+def step_line_added_only_check():
+    """The record branch adds one line and removes none, within the cap."""
+    bare, root = step_repo(record=None), step_repo()
+    cap = limits.field_cap("additionalContext")
+    for agent_type in printed_types():
+        before, problem = brief_in(bare, agent_type)
+        if problem:
+            return problem
+        after, problem = brief_in(root, agent_type)
+        if problem:
+            return problem
+        kept = steady_lines(after)
+        added = [line for line in kept if line not in steady_lines(before)]
+        if len(added) != 1:
+            return "%s: the record branch adds %d lines, want 1" % (agent_type, len(added))
+        kept.remove(added[0])
+        if kept != steady_lines(before):
+            return "%s: a line of the brief was dropped or moved to fit the new one" % agent_type
+        if hook_text._size(after) > cap:
+            return "%s: the brief is %d characters, over the cap of %d" % (agent_type, hook_text._size(after), cap)
+    return None
+
+
+def no_step_line(root, types):
+    for agent_type in types:
+        text, problem = brief_in(root, agent_type)
+        if problem:
+            return problem
+        if step_lines(text):
+            return "agent type %r got a line that names bin/brief: %r" % (agent_type, step_lines(text)[0])
+    return None
+
+
+WORKFLOW_TYPE = "workflow-sub" + "agent"  # the harness's own type name, split: the retired-name check reads source text
+
+
+def step_line_unserved_check():
+    served = printed_types()
+    others = [t for t in (REFUTER, "general-purpose", "claude", "claude-code-guide", WORKFLOW_TYPE, MISSING)
+              if t not in served]
+    return no_step_line(step_repo(), others)
+
+
+def step_line_no_branch_check():
+    return no_step_line(step_repo(record=None), printed_types()) or no_step_line(repo_tree(), ["builder"])
+
+
+def step_line_blind_reader_check():
+    """A blind brief holds nothing extra, so the line tells a blind agent of these types not to run the command."""
+    root = step_repo()
+    for agent_type in ("reviewer", "design-reviewer"):
+        text, problem = brief_in(root, agent_type)
+        if problem:
+            return problem
+        lines = step_lines(text)
+        if len(lines) != 1:
+            return "%s: %d lines name bin/brief, want 1" % (agent_type, len(lines))
+        if not has_line(lines[0], "A blind", "does not run it"):
+            return "%s: the line does not tell a blind one to skip the command: %r" % (agent_type, lines[0])
+    return None
+
+
+def tree_files(root):
+    found = {}
+    for folder, _dirs, names in os.walk(root):
+        for name in names:
+            path = os.path.join(folder, name)
+            found[path] = os.stat(path).st_mtime_ns
+    return found
+
+
+def step_line_cost_check():
+    root = step_repo()
+    before = tree_files(root)
+    result = run_hook_after(COUNT_STARTS, payload("builder", cwd=root))
+    if result.returncode != 0:
+        return "exit %d: %s" % (result.returncode, last_stderr_line(result))
+    _text, problem = context_of(result.stdout)
+    if problem:
+        return problem
+    starts = result.stderr.count("STARTED")
+    if starts:
+        return "the hook started %d processes or threads in a record repo, want 0" % starts
+    if tree_files(root) != before:
+        return "the hook wrote or touched a file in the repo"
+    return None
+
+
+add("step line: every type the printer serves is told to fetch its brief's parts", "custom", fn=step_line_served_check)
+add("step line: a repo that names its own record branch gets the line", "custom", fn=step_line_own_branch_check)
+add("step line: a linked worktree with packed refs gets the line", "custom", fn=step_line_worktree_check)
+add("step line: the line is the only change to the brief, within the cap", "custom", fn=step_line_added_only_check)
+add("step line: a blind reviewer or design reviewer is told not to run it", "custom", fn=step_line_blind_reader_check)
+add("step line control: a type the printer does not serve gets no line", "custom", fn=step_line_unserved_check)
+add("step line control: a repo with no record branch gets no line", "custom", fn=step_line_no_branch_check)
+add("step line control: the hook starts no process and writes no file", "custom", fn=step_line_cost_check)
 
 
 def main():

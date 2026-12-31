@@ -26,7 +26,7 @@ What covers the gap: a page write by a name that the settings do not list starts
 ## Still not caught
 
 - An unlisted name before the call: only the Stop sees it.
-- An unlisted name that an agent calls: no Stop check reads an agent's transcript. Most agent files withhold MCP tools.
+- An unlisted name that an agent calls: no Stop check reads an agent's transcript. Agent files withhold three MCP patterns only (decision `agent-no-remote-tools`), so another MCP name an agent calls meets rule `agent-mcp-kind`, not the Stop check.
 - A page tool whose method has no `db_` prefix, or a call of a renamed server with no `slug`.
 - A known method whose meaning changes while its shape stays.
 - A page write by a shell, a browser or another client.

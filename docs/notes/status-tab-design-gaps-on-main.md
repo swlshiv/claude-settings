@@ -1,0 +1,1 @@
+- status-tab-design-gaps-on-main: design gaps already on main in `skills/waiting-page/page.html`: the Ask button covers text, a failed read is marked only by a ring, the Questions send bar shows on the Status tab, a date wraps with "CST" alone on its line, and some facts show twice. Seen: 2026-12-30 x1

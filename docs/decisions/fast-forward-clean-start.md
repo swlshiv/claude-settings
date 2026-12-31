@@ -8,12 +8,15 @@ Owner, 2026-11-12 21:59 CST: at session start, a session fast-forwards its own c
 
 Owner, 2026-12-27 21:06 CST (waiting-page card 1108, option F, "Tell it after 20 merged pull requests"): at a prompt, a lane with its own work is told once when main has merged 20 or more pull requests that it lacks. It moves nothing.
 
+Owner, 2026-12-30 (waiting-page card 1473, option B, "Also say when main now clashes"): that line also says when merging main would clash with the branch.
+
 ## The behind-main line
 
 - When: every prompt, an agent notice and a peer's message included. A machine prompt still moves nothing.
 - Who: a branch other than `main` with a commit origin/main lacks, or with uncommitted or untracked files.
 - Count: the first-parent commits of origin/main that HEAD lacks, as last fetched. Each is one merged pull request where main takes merge or squash commits only; a rebase merge or a direct push counts per commit.
 - Once: said again only after the branch takes main in and falls 20 behind anew.
+- Clash: a second line says that main now clashes and a main-in is due (decision `merge-needs-current-base`, rule d), when `git merge-tree --write-tree HEAD <fetched main>` finds a conflict. It is read only when the behind-main line is about to print, so a clash that starts later is not said. A clean merge or a failed read adds nothing. Nothing is merged.
 - Silent: a detached HEAD, and a clone too shallow to share a commit with origin/main.
 - Cost and code: `behind_line` in `hooks/clean_forward.py`, with the `case_behind_line_*` cases in `hooks/test_local_time.py` as proof.
 
@@ -27,10 +30,11 @@ Owner, 2026-12-27 21:06 CST (waiting-page card 1108, option F, "Tell it after 20
 
 ## Cost
 
-No timer, no long-lived process. A move writes no file but git's own; the behind-main line writes `<session_id>.behind`. A start runs a python process and reads local git. For a move, an owner prompt starts no git where the files show nothing to move, and reads local git only otherwise. For the behind-main line, every prompt starts no git where the files show HEAD at or on top of origin/main, or HEAD and the two tips stand as last judged, else up to 5 git reads; a branch 20 or more behind with no work of its own pays them on each prompt. A checkout that is behind and otherwise free also reads each transcript the session's process wrote. The time it takes is unmeasured.
+No timer, no long-lived process. A move writes no file but git's own; the behind-main line writes `<session_id>.behind`, and its `merge-tree` writes objects into the object store. A start runs a python process and reads local git. For a move, an owner prompt starts no git where the files show nothing to move, and reads local git only otherwise. For the behind-main line, every prompt starts no git where the files show HEAD at or on top of origin/main, or HEAD and the two tips stand as last judged, else up to 6 git reads, the sixth being the `merge-tree` when the line is about to print; a branch 20 or more behind with no work of its own pays them on each prompt. A checkout that is behind and otherwise free also reads each transcript the session's process wrote. The time it takes is unmeasured.
 
 ## Known gaps
 
+- In a partial clone, the `merge-tree` of the behind-main line may fetch the blobs it lacks.
 - A prompt reads origin/main, the upstream and `origin/<branch>` as of the last fetch.
 - A job launched before a `/clear` is not seen when the session's process has no session record.
 - A Monitor or Workflow whose end notice is lost holds the checkout for 24 hours of transcript time.
