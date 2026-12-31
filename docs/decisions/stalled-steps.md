@@ -10,7 +10,7 @@ A step also stayed `doing` after its pull request merged, and a merge alone does
 
 ### Each pull request says done or what is left
 
-Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once." Accepted loss: "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open." The build plan is `docs/plans/steps-say-what-is-left.md`. Built: the line reader (`skills/roadmap/step_line.py`), `settle` in `skills/roadmap/build.py`, and the export commit that calls it (`commit_copies` in `skills/waiting-page/export_page.py`). The rest is not built.
+Owner, 2026-12-30 19:10 CST, waiting-page item 1467, option e: "The brief carries the exact line, a pull request without it is refused, the next page save closes the step or files the rest, and agents judge today's backlog once." Accepted loss: "A wrong done that the reviewer misses closes a step, and a step shows doing only once its pull request is open." The build plan is `docs/plans/steps-say-what-is-left.md`. Built: the line reader (`skills/roadmap/step_line.py`), `settle` in `skills/roadmap/build.py`, the export commit that calls it (`commit_copies` in `skills/waiting-page/export_page.py`), the refusal (`refuse_step_lines` in `merge/merge_ready_pass.py`), and the line in the lane brief, the pull request template and the reviewer's checks. The rest is not built.
 
 **The line.** A pull request body holds one or more of these lines. The lane brief prints the exact `Step: <id>` to use.
 
@@ -57,7 +57,7 @@ A roadmap that cannot be read prints unknown and refuses nothing. A repo with no
 - The Status tab lists the stalled steps and the waiting items whose lane is gone, under Work in progress. A mark by that heading counts the stalled steps.
 - `lint/report_guard.py` holds triage's Stop while stalled entries stand. The first Stop with entries refuses unless an owner override is live. A Stop after a refusal (`stop_hook_active`) is released when Input Needed names every stalled id and item n, or when an owner override is live. A held Stop ends with the report's correction tail (`CORRECTION_TAIL`), which `emit_stop` adds. A build run through `verdict` is read from the log file `verdict` printed. A verdict-run build whose log is missing or unreadable is skipped, and older entries stand.
 - Owed, not built: `build.py` does not yet read `doing` from open pull requests. It still reads the typed status.
-- Owed, not built: the line's refusal, a caller for the close and the backlog pass, above. The status drift row must then stop reading any merged proof as done.
+- Owed, not built: the backlog pass, above. The status drift row must then stop reading any merged proof as done.
 
 ## Coordinator rulings
 
