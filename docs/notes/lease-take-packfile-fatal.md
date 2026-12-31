@@ -1,0 +1,1 @@
+- lease-take-packfile-fatal: `lease take` printed a git packfile fatal error in a new repo (proof run on swlshiv/waiting-page-proof). It concerns `take` in `hooks/lease.py` on main, which runs git against the repo's remote. Cause: unchecked. Check: unchecked. Seen: 2026-12-30 x1
