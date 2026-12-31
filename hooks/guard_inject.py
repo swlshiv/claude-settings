@@ -341,7 +341,7 @@ def fill_brief(payload, spawn_tools) -> None:
             if broke:
                 print("brief fill not added: it would change the %s check" % ", ".join(sorted(broke)), file=sys.stderr)
                 slug = brief_from_step.step_and_pr(prompt)[0]
-                new = dict(filled, prompt=prompt + "\n\n" + brief_from_step.withheld_note(added, slug, agent))
+                new = dict(filled, prompt=prompt + "\n\n" + brief_from_step.withheld_note(added, slug))
                 broke = rules(new) - before
             if broke or marker_scan(new["prompt"]) != marker_scan(prompt):
                 print("brief fill not added: it would change the %s check" % (", ".join(sorted(broke)) or "marker"),

@@ -630,33 +630,42 @@ def start_fill(typed, agent, root, repo_name="", hang=None, lane=False):
     """(text to add after the typed brief, or "", error lines). `agent` is the agent type, lower case, "" for none;
     `root` is the repo's top folder, or None; `repo_name` is the owner/name a cloud start names, "" for `root`'s own;
     `lane` is true for a lane start, which gets no push note.
-    Raises NoStep when a `Step:` line's step cannot be read, so the brief stays as typed. A brief with no `Step:` or
-    `PR:` line gets nothing and starts no process."""
+    Raises NoStep when a `Step:` line's step cannot be read and there is no `PR:` line, so the brief stays as typed; with
+    a `PR:` line the step is said to be unknown. A brief with no `Step:` or `PR:` line gets nothing and starts no
+    process."""
     slug, number = step_and_pr(typed)
     if slug is None and number is None:
         return "", []
     named = slug if slug and slug.lower() != "none" else None
     records, errors, ref = [], [], None
-    if named and not root:
-        if not number:
-            raise NoStep("no repo to read the records of")
-        records.append("Step %s: unknown (no checkout of its repo here)" % named)
     if root and (named or number):
         try:
             ref = default_ref(root)
         except NoStep:
-            if named:
+            if named and not number:
                 raise
-    if named and root:
-        records += step_parts(typed, named, root, ref)
+    if named:
+        try:
+            if not root:
+                raise NoStep("no checkout of its repo here")
+            if not ref:
+                raise NoStep("the record branch cannot be read")
+            records += step_parts(typed, named, root, ref)
+        except Exception as error:
+            if not number:
+                raise
+            why = " ".join(str(error).split())[:100]
+            errors.append("step %s not read: %s: %s" % (named, type(error).__name__, why))
+            records.append("Step %s: unknown, so no ruling of it was read (%s)" % (named, why))
     if number and not root and not repo_name:
         # With neither, gh would read the repo of the hook process's own folder, which can be another one.
         records += ["Pull request #%d" % number, "Changed files: unknown (no repo to read the pull request of)"]
         if not named:
             records.append(NO_RULINGS % "no repo to read the pull request of")
     elif number:
-        found, errors = pr_parts(typed, number, root, repo_name, ref, bool(named), hang)
+        found, failed = pr_parts(typed, number, root, repo_name, ref, bool(named), hang)
         records += found
+        errors += failed
     notes = []
     if agent not in READ_ONLY_ROLES:
         notes = [note for pattern, note in NOTES if not _has(typed, pattern) and not (lane and note == PUSH_NOTE)]
@@ -669,18 +678,19 @@ def start_fill(typed, agent, root, repo_name="", hang=None, lane=False):
     return "\n".join([ADDED] + out) if out else "", errors
 
 
-def withheld_note(added, slug, agent):
-    """The text that stands in for a fill that a brief check would refuse: it says the parts were not added and how to
-    read them. `slug` is the brief's `Step:` slug, or None; the step of a pull request's head branch is read from
-    `added`."""
+def withheld_note(added, slug):
+    """The text that stands in for a fill that a brief check would refuse. It says what was left out and how to read the
+    step. `slug` is the brief's `Step:` slug, or None; the step of a pull request's head branch is read from `added`. The
+    command names the lane role, the one the printer does not run that check on, so it prints for any step."""
     if not slug or slug.lower() == "none":
         found = re.search(r"(?m)^(?:> )?Step ([\w.-]+)$", added)
         slug = found.group(1) if found else None
-    if not slug:
-        return ADDED + "\nThe pull request's parts were not added: their text would fail a check on briefs."
-    role = next((r for r, name in ROLE_AGENT.items() if name.lower() == agent), "lane")
-    return ("%s\nThe parts of step %s were not added: their text would fail a check on briefs. Read them with "
-            "`~/.claude/bin/brief %s --role %s`." % (ADDED, slug, slug, role))
+    text = ("%s\nThe parts the brief lacks were not added: their text would fail a check on briefs. The role lines, the "
+            "push note, the other notes and the pull request details were left out too." % ADDED)
+    if slug:
+        text += (" Read step %s and its rulings with `~/.claude/bin/brief %s --role lane`. It prints the lane's brief, so "
+                 "read its task and rulings only." % (slug, slug))
+    return text
 
 
 REFUTER_VERDICT = "Give one verdict: `holds`, `revise` or `refuted` (decision plan-refuter)."
