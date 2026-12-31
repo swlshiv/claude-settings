@@ -1010,6 +1010,13 @@ class EveryCodeFile(ReportCase):
         self.assertEqual([line for line in done.stdout.splitlines() if not line.startswith("every-code-file: ")],
                          plain.stdout.splitlines(), "the flag changed another line of the report")
 
+    def test_an_excel_macro_is_not_asked_for_a_test(self):
+        fixture = Fixture("every-vba", {"src/one.py": [TESTS[0]]})
+        fixture.commit(["vba/Module1.bas", "vba/Sheet.cls", "vba/Form.frm"], "macros")
+        fixture.squash("src/one.py")
+        self.report(fixture, 1, "--profile-file", fixture.profile(), "--every-code-file")
+        self.assertEqual(fixture.asked(), ["src/one.py"], "a macro was asked for a test")
+
     def test_a_failed_select_of_an_unchanged_code_file_keeps_the_skip_score(self):
         fixture = Fixture("every-fails", {"src/old.py": 37, "src/one.py": [TESTS[0]]})
         fixture.commit(["src/old.py"], "an old file")
