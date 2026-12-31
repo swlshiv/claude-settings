@@ -366,7 +366,7 @@ def judge_model_effort(key):
 ROLE_ROUND_HEADER = ["role", "round", "model", "effort"]
 ROLE_ROUND_CELL = re.compile(r"(\d+|fix verifier)$")
 ROLE_ROUND_FIX = "fix verifier"
-ROLE_ROUND_EXACT = ("2",)  # the second round above its row is refused at the step-up, where no override lifts it; a later round above its row falls to the Opus ceiling
+ROLE_ROUND_EXACT = ("2",)  # the second round above its row is refused at the step-up, where only a typed override lifts it; a later round above its row falls to the Opus ceiling
 ROLE_ROUND_FALLBACK = dict([(("reviewer", n), "sonnet") for n in ROLE_REVIEWER_FREE_ROUNDS]
                            + [(("reviewer", ROLE_ROUND_FIX), "sonnet")])
 

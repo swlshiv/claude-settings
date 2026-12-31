@@ -9,7 +9,11 @@ owner, 2026-12-16 23:45 CST: the git-mailbox part of the messaging work waits un
 
 The receipt part is on main: `mail status` and the claim check (owner, 13:26 CST Dec 26, 2026; decision `session-messages`, "Receipt").
 
-The hold is lifted for three parts: a mailed send counting as a send, the cloud route text, and short names with step mail.
+The hold is lifted for three parts: a mailed send counting as a send, the cloud route text, and short names with step mail. All three are built:
+
+- A mailed send counting as a send: PR 6010.
+- The cloud route text: lane `questions-by-mail`. The pick guard's refusal, the session-start mail line and skill `waiting-page` send a cloud question by `mail send` first.
+- Short names and step mail: PR 6017.
 
 - Owner, 15:38 CST Dec 27, 2026, in lane off-artifacts' chat: "Go", to "say 'lift the hold, rebuild the two parts'. I build them on today's code, then archive and close the old pull request."
 - Page item 1426, option a (Yes), closed 15:48 CST Dec 27, 2026. Its Goal line carries "a question a session mails counts as asked". How a feedback duty and a consult count a mail is the lane's reading (decision `session-messages`, "Receipt").

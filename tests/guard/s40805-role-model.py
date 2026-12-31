@@ -605,8 +605,8 @@ role_model_allow("role-model: a missing decision file never denies a builder wit
 
 # ---- F: the owner's override and the role row (item 127 pick a, Nov 1 17:25 CST; item 137 pick a, Nov 1 18:38 CST,
 # narrowed by the owner, 22:29 CST Dec 13, 2026).
-# A refusal of a spawn above its row is liftable by the general override. The no-model refusal stays never-lifted, so
-# it spends no override. An Explore on Opus and a test-author on Opus are lifted by their own opus grants.
+# A refusal of a spawn above its row is liftable by the general override, and so is the no-model refusal (ruling
+# own-override-lifts-two-never-stay). An Explore on Opus and a test-author on Opus are lifted by their own opus grants.
 # The test-author row is sonnet (owner, Dec 13 2026), so a sonnet spawn has no refusal to lift. An unranked model sits above
 # every row, so the row refuses it under agent-role-model, and an override lifts that one refusal.
 ROLE_OV_TEST_AUTHOR = role_input("test-author", "sonnet", "Write the failing cases.")
@@ -636,25 +636,35 @@ def role_override_lift_check():
 
 
 def role_override_no_model_check():
-    """The no-model refusal stays never-lifted: under an override it is still refused and spends none, so the
-    override that follows still lifts a test-author above its row."""
+    """The no-model refusal offers the override, and one override the owner typed lifts it once (ruling
+    own-override-lifts-two-never-stay, 14:34 CST Dec 26, 2026)."""
     config, session = role_config("ov-no-model", ROLE_UNPINNED_POINTER), "role-ov-no-model"
 
-    def call(seconds, spawn, env=None):
-        return ov_call("Agent", dict(spawn), NOGIT, config, session, seconds, env=env)
+    def call(seconds):
+        return ov_call("Agent", dict(ROLE_OV_NO_MODEL), NOGIT, config, session, seconds, env=ROLE_OV_UNSET)
 
-    ok, why = ov_story([("no model, no override", lambda: call(0, ROLE_OV_NO_MODEL, ROLE_OV_UNSET), "deny", ROLE_MODEL_RULE)])
-    if not ok:
-        return False, why
+    got, reason = call(0)
+    problem = ov_want(got, reason, "deny", ROLE_MODEL_RULE)
+    if problem:
+        return False, "no model, no override: " + problem
+    if "override " + ROLE_MODEL_RULE not in reason:
+        return False, "the no-model refusal prints no override line: %s" % reason[-160:]
+    for who, prompt, extra in (("role-ov-no-model-system", "override 15m", {"source": "system"}),
+                               ("role-ov-no-model-service", "in service guard.py", None)):
+        folder = role_config(who, ROLE_UNPINNED_POINTER)
+        note, _ = ov_svc_type(folder, who, prompt, extra=extra)
+        problem = ov_want(*ov_call("Agent", dict(ROLE_OV_NO_MODEL), NOGIT, folder, who, 30, env=ROLE_OV_UNSET),
+                          "deny", ROLE_MODEL_RULE)
+        if problem:
+            return False, "no model under `%s`: %s; %s" % (prompt, problem, note or "typed")
     note = ov_type(config, session, "override")
     ok, why = ov_story([
-        ("no model, under the override", lambda: call(60, ROLE_OV_NO_MODEL, ROLE_OV_UNSET), "deny", ROLE_MODEL_RULE),
-        ("test-author on sonnet, the override not spent by the no-model refusal",
-         lambda: call(120, ROLE_OV_ABOVE_ROW), "allow", ROLE_MODEL_RULE),
+        ("no model, under the override", lambda: call(60), "allow", ROLE_MODEL_RULE),
+        ("no model, override spent", lambda: call(120), "deny", ROLE_MODEL_RULE),
     ], note)
     if not ok:
         return False, why
-    return True, "the no-model refusal stayed under the override, which then lifted a test-author on sonnet"
+    return True, "the no-model refusal offered the override, which lifted it once"
 
 
 def role_opus_explore_lift_check():
@@ -721,7 +731,7 @@ def role_opus_builder_third_try_lift_check():
 ROLE_OVERRIDE_CHECKS = (
     ("role-model: an owner override lifts a test-author above its row once, then refuses again",
      role_override_lift_check),
-    ("role-model: the no-model refusal stays under an owner override, and spends none",
+    ("role-model: an owner override lifts the no-model refusal once",
      role_override_no_model_check),
     ("role-model: opus 2h lifts an Explore on opus with no Audit: marker (item 137, narrowed 22:29 CST Dec 13 2026)", role_opus_explore_lift_check),
     ("role-model: opus test-authors 2h lifts a test-author on opus, and no builder", role_opus_role_lift_check),

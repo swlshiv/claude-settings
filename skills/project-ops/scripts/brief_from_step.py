@@ -175,7 +175,6 @@ def step_values(slug, step, repo, ref, topic, cap):
         "source": text("source") or "unknown", "files": files_block(step), "rulings": rulings_block(slug, step, repo, ref),
         "check": check_line(step),
         "cap": cap_text(cap),
-        "lease": shared_names.step_lease_name(slug),
         "lease_take": shared_names.lane_lease_line(shared_names.step_lease_name(slug), lane_topic),
     }
 

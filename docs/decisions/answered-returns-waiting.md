@@ -65,7 +65,7 @@ mockup, at 15:14: "this is exactly what i was looking for, perfect. good job". H
 - "That answers it" closes the item (`act: "close"`). "Reply" asks again.
 - Every open card with a reply from a session shows "That answers it", a card with no pick and a task card included
   (owner, 19:26 CST Dec 27, 2026, page item 1435, option a). It needs no done report, even with `waits` or a routed lane.
-- The press saves the close and sends no comment, so the writer files it at its next wake (owner, page item 1429, option a, "Yes, no turn", 15:55 CST Dec 27, 2026). The hosted page still sends its mail on this press, which wakes the writer: that part is not built.
+- The press saves the close and sends no comment, so the writer files it at its next wake (owner, page item 1429, option a, "Yes, no turn", 15:55 CST Dec 27, 2026). The hosted page sends mail on this press, and no doorbell announces it (decision `session-messages`, "The doorbell: mail wait"). The writer files the close at its next turn from `mail read`.
 - The writer keeps `answers/<id>` until the item closes. No remedy deletes it when a newer reply lands.
 - A follow-up's later message makes an earlier reply no answer to it, so the item waits again.
 - A record saved before the mark keeps its old reading: a pick with a note asks nothing.

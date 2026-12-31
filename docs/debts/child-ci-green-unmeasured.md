@@ -7,3 +7,5 @@
 **Decision.** `none`.
 
 **Retire.** Closed when a read records the green or red state of the latest run in each child repo. No test file yet.
+
+- **Outside the table.** It is a reading of each child's CI runs that nobody has taken, and no shared source gives it a strict row.

@@ -25,6 +25,24 @@ def cache_env(folder, stored=(), replies=()):
     return {"MAILBOX_CACHE": cache.path, "MAILBOX_REPO": Path(os.path.join(folder, "no-store.git")).as_uri()}
 
 
+def status_after_take(folder, addr, sender, taker, mid=MAIL_ID):
+    """What the real `mail status <mid>` prints once the cloud session `taker` has taken, with the real `mail take`, a
+    mail to the role address `addr` of acme/widgets that the cloud session `sender` sent. Both are the part after
+    `session_`. The store is seeded, so the mail has the fixed id."""
+    hooks = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks")
+    if hooks not in sys.path:
+        sys.path.append(hooks)
+    from test_mail import Machine, Store, combined, run_cli
+    os.makedirs(folder)
+    store = Store(folder)
+    store.seed(addr, mid, "request", "cloud/session_" + sender, "Two ways")
+    machine = Machine(folder, "taker", store.url, "cse_" + taker, origin="https://github.com/acme/widgets.git")
+    for command in (("take", "--addr", addr, mid), ("status", mid)):
+        done = run_cli(machine, *command)
+        assert done.returncode == 0, "scope: mail %s failed: %s" % (command[0], combined(done))
+    return done.stdout
+
+
 def send_command(addr, body):
     """A `mail send` to `addr` whose body comes on stdin from a heredoc."""
     return "~/.claude/bin/mail send --to %s --kind request --body-file - <<'EOF'\n%s\nEOF" % (addr, body)

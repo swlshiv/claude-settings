@@ -39,7 +39,7 @@ const sampleCanvas = () => {
   return { w: c.width, h: c.height, colours: seen.size, differs: differs / total, bg: [bg[0], bg[1], bg[2]], calls: api.info.render.calls, triangles: api.info.render.triangles };
 };
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] });
 const bgBy = {};
 try {
   for (const size of SIZES) for (const scheme of SCHEMES) {

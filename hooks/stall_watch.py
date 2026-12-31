@@ -281,15 +281,19 @@ except ImportError:  # without it a wrapped merge reads as the wrapper and close
         return 0 if tokens else None
 try:
     from shared_names import CI_CHECKIN_TOOLS, TASK_NOTIFICATION_TAG  # the one home of the notice tag and the check-in tools
-    from shared_names import DESKTOP_CHECKIN_TOOLS, CHECKIN_DELETE_TOOL, checkin_tool  # the one home of the desktop remedy's tool names, and of reading a call name as a check-in
+    from shared_names import DESKTOP_CHECKIN_TOOLS, CHECKIN_DELETE_TOOL, CHECKIN_MOVE_TOOL, checkin_tool, sets_wake  # the one home of the desktop remedy's tool names, and of reading a call as a check-in
 except ImportError:  # without the tag no notice can close a job, so Stop prints nothing; without the tools no check-in can be seen, so no CI wait or long-running agent reads as open and Stop never refuses on its own failure
     CI_CHECKIN_TOOLS = ()
     TASK_NOTIFICATION_TAG = None
     DESKTOP_CHECKIN_TOOLS = ("", "")
     CHECKIN_DELETE_TOOL = ""
+    CHECKIN_MOVE_TOOL = ""
 
     def checkin_tool(name):
         return None
+
+    def sets_wake(short, inp):
+        return False
 try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
 except ImportError:  # without the text no notice says waiting: an agent's notice closes it, as before
@@ -2529,7 +2533,10 @@ def ci_events(rec):
         repos[b.get("id")] = mcp_repo(inp)
         short = checkin_tool(name)
         if short is not None:
-            events.append(("checkin", b.get("id"), json.dumps(inp, ensure_ascii=False), short))
+            text = json.dumps(inp, ensure_ascii=False)
+            # A moved check-in counts only when its new time is after this call.
+            if short != CHECKIN_MOVE_TOOL or (sets_wake(short, inp) and (checkin_minutes_ahead(parse_time(rec.get("timestamp")), text) or 0) > 0):
+                events.append(("checkin", b.get("id"), text, short))
         elif tool == "CronDelete":
             if inp.get("id"):
                 events.append(("delete", b.get("id"), str(inp["id"])))
@@ -3347,8 +3354,8 @@ AGENT_CHECKIN_REMEDY_DESKTOP = ("A background agent that runs this long needs on
 
 def checkin_minutes_ahead(when, text):
     """How many minutes ahead a check-in set at epoch seconds when asks to wake, read by
-    lint/_transcript.py checkin_wait_minutes, the one home of the reader (delay_minutes, delaySeconds and `at`; an offset-less
-    `at` reads in the local_time clock's offset). text is the check-in's input as JSON. None when it holds none that reads: a
+    lint/_transcript.py checkin_wait_minutes, the one home of the reader (delay_minutes, delaySeconds, `run_once_at` and `at`; an
+    offset-less `at` reads in the local_time clock's offset). text is the check-in's input as JSON. None when it holds none that reads: a
     check-in of another tool, or an unreadable value, is not judged here."""
     try:
         lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint")
@@ -3365,10 +3372,9 @@ def checked_in(agent, crossed, sent):
     """True when a check-in names the agent id as a whole token, was set at most AGENT_CHECKIN_AHEAD minutes ahead,
     and fires at or after crossed (epoch seconds). Its fire time is the one its result gave (a CronCreate), its minutes
     ahead then rounded, since a cron fires on a whole minute; else its call time plus its minutes ahead (its
-    delay_minutes, or its `at` time). So a check-in made before the crossing that fires after it counts, and one
-    that fired before it does not. sent is the (time, input text, fire time) triples of scan_jobs's keep_waiting
-    read. A check-in
-    with no readable time never counts: it may be older than the crossing."""
+    delay_minutes, delaySeconds, `at` or `run_once_at` time). So a check-in made before the crossing that fires after it
+    counts, and one that fired before it does not. sent is the (time, input text, fire time) triples of scan_jobs's
+    keep_waiting read. A check-in with no readable time never counts: it may be older than the crossing."""
     for when, text, placed in sent:
         if when is None or not names_agent(text, agent):
             continue

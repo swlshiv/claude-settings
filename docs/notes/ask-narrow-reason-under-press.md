@@ -1,0 +1,1 @@
+- ask-narrow-reason-under-press: at 320 px wide the words of a failed file's reason still run under Try again on the Ask sheet, seen by the design fix check of pull request 6068; `.fi.bad` in `skills/waiting-page/page.html`. Seen: 2026-12-28 x1

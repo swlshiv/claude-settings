@@ -8,9 +8,11 @@ script that logs `enter` and `exit` lines to a control folder; the files there m
 never a fixed sleep. A bounded "still running" wait is used only where the command gives no signal that it waits: load can make such
 a case pass on bad code, never fail on good code.
 """
+import datetime
 import hashlib
 import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -23,9 +25,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "lint"))
+sys.path.insert(0, os.path.join(ROOT, "janitor"))
 import _nowindow  # noqa: E402
 import _test_git  # noqa: E402,F401  no commit signing in fixture repos
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run
+import sweep  # noqa: E402  the reaper's own reads: a reusable tree is one it would remove
 
 SCRIPT = os.path.join(HERE, "session_setup.py")
 RUN = _test_temp.run_folder()
@@ -706,8 +710,8 @@ class Runner(Case):
 
 
 class Create(Case):
-    def create(self, name, cwd=None, **kwargs):
-        return self.cmd("create", payload={"cwd": cwd or self.main, "name": name}, **kwargs)
+    def create(self, name, cwd=None, args=(), **kwargs):
+        return self.cmd("create", *args, payload={"cwd": cwd or self.main, "name": name}, **kwargs)
 
     def made(self, name, **kwargs):
         rc, out, err = self.create(name, **kwargs)
@@ -922,6 +926,388 @@ class Create(Case):
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(os.stat(os.path.join(path, ".env")).st_mode), 0o640, "the file's mode was lost")
         self.assertNotIn("S3CRET", out + err, "a copied file's content was printed")
+
+
+    # ---------------------------------------------------------------- reuse of a finished agent tree
+
+    LONG_AGO = 1_000_000_000  # epoch seconds: a stamp no real write can carry
+    FILES = 60
+
+    def agent_repo(self):
+        return self.repo([], files={"src/f%02d" % i: "v0 %d\n" % i for i in range(self.FILES)})
+
+    def agent_tree(self, name, idle=True):
+        """An agent tree `<main>/.claude/worktrees/<name>` at main's HEAD. `idle`: its git activity and each of its files
+        carry LONG_AGO, so it is past the 30 minutes and a rewrite of a file shows."""
+        path = os.path.join(self.main, ".claude", "worktrees", name)
+        git(self.main, "worktree", "add", "-q", "--no-track", "-b", "b-" + name, path)
+        for rel in self.tree_files(path):
+            os.utime(os.path.join(path, rel), (self.LONG_AGO, self.LONG_AGO))
+        if idle:
+            self.make_idle(path)
+        return path
+
+    def make_idle(self, path):
+        admin = git_dir(path)
+        for rel in ("HEAD", "index", os.path.join("logs", "HEAD")):
+            os.utime(os.path.join(admin, rel), (self.LONG_AGO, self.LONG_AGO))
+
+    def tree_files(self, path):
+        out = []
+        for folder, dirs, names in os.walk(path):
+            dirs[:] = [d for d in dirs if d != ".git"]
+            out += [os.path.relpath(os.path.join(folder, n), path).replace(os.sep, "/") for n in names if n != ".git"]
+        return sorted(out)
+
+    def rewritten(self, path):
+        """The files of the tree whose stamp is no longer LONG_AGO."""
+        return [rel for rel in self.tree_files(path)
+                if os.stat(os.path.join(path, rel)).st_mtime_ns != self.LONG_AGO * 10 ** 9]
+
+    def agent_entry(self, path):
+        want = os.path.normcase(os.path.realpath(path))
+        for entry in sweep.parse_worktree_list(self.main):
+            if os.path.normcase(os.path.realpath(entry["path"])) == want:
+                return entry
+        self.fail("git does not list " + path)
+
+    def assert_reaper_would_remove(self, path):
+        """The fixture's own control: the reaper's agent-end decision clears this tree, so only the claim is on trial."""
+        self.assertTrue(sweep._is_agent_worktree(self.main, path))
+        decision = sweep.decide_agent_end_worktree(self.main, self.agent_entry(path), sweep.AGENT_END_IDLE_SECONDS)
+        self.assertEqual(decision["action"], "reap", "the fixture tree is not reapable: %s" % decision.get("reason"))
+
+    def push_three_changes(self):
+        """origin's default branch moves: three files change. The new tree's base is that tip."""
+        for i in (1, 2, 3):
+            write(os.path.join(self.seed, "src", "f%02d" % i), "v1 %d\n" % i)
+        git(self.seed, "add", "-A")
+        git(self.seed, "commit", "-qm", "three files")
+        git(self.seed, "push", "-q", "origin", "main")
+        return git(self.seed, "rev-parse", "HEAD")
+
+    def lock_reason(self, path):
+        """The reason git holds for the lock on the worktree at `path`; None when it is not locked."""
+        want, found, reason = os.path.normcase(os.path.realpath(path)), False, None
+        for line in git(self.main, "worktree", "list", "--porcelain").splitlines():
+            if line.startswith("worktree "):
+                found = os.path.normcase(os.path.realpath(line[len("worktree "):])) == want
+            elif found and line.startswith("locked"):
+                reason = line[len("locked"):].strip()
+        return reason
+
+    def assert_host_lock(self, path):
+        reason = self.lock_reason(path)
+        self.assertIsNotNone(reason, "the tree handed out is not locked")
+        found = sweep.AGENT_LOCK_RE.match(reason)
+        self.assertIsNotNone(found, "the lock is not in the form the reaper reads: %r" % reason)
+        self.assertTrue(_test_temp.pid_alive(int(found.group(1))), "the lock names a pid that is not running: %r" % reason)
+        self.assertIs(sweep.stale_agent_lock_verdict(reason), False, "the reaper reads the lock as stale: %r" % reason)
+
+    def assert_claimed_instead_of(self, refused, claimed, name):
+        """`create` left the `refused` tree as it was, and made `name` out of the `claimed` one."""
+        self.assertTrue(os.path.isdir(refused), "the tree that must be refused was taken")
+        self.assertEqual(git(refused, "symbolic-ref", "--short", "HEAD"), "b-" + os.path.basename(refused),
+                         "the tree that must be refused was switched")
+        self.assertFalse(os.path.exists(claimed), "the reapable tree was not claimed")
+        self.assertEqual(self.lock_reason(refused) is None, self.was_unlocked, "the refused tree's lock changed")
+
+    def test_a_reapable_agent_tree_is_claimed_and_only_the_changed_files_are_rewritten(self):
+        self.agent_repo()
+        old = self.agent_tree("agent-old")
+        index = os.path.join(git_dir(old), "index")
+        self.assert_reaper_would_remove(old)
+        tip = self.push_three_changes()
+        path, _ = self.made("agent-new")
+        self.assertEqual(git(path, "rev-parse", "HEAD"), tip, "the tree is not at the base")
+        self.assertFalse(os.path.exists(old), "the reapable tree was not claimed")
+        self.assertEqual(self.rewritten(path), ["src/f01", "src/f02", "src/f03"], "files that did not differ were rewritten")
+        self.assertGreater(os.stat(index).st_mtime_ns, self.LONG_AGO * 10 ** 9, "the index was not updated")
+        self.assert_no_upstream("agent-new")
+
+    def test_a_tree_made_new_is_locked_for_the_host(self):
+        self.agent_repo()
+        path, _ = self.made("agent-fresh")
+        self.assert_host_lock(path)
+
+    def test_a_claimed_tree_is_locked_for_the_host(self):
+        self.agent_repo()
+        old = self.agent_tree("agent-old")
+        path, _ = self.made("agent-new")
+        self.assertFalse(os.path.exists(old), "the reapable tree was not claimed")
+        self.assert_host_lock(path)
+
+    def test_a_stale_agent_lock_is_lifted_when_the_tree_is_claimed(self):
+        self.agent_repo()
+        old = self.agent_tree("agent-old")
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        git(self.main, "worktree", "lock", "--reason",
+            "claude agent agent-old (pid %d start Mon Jan 01 00:00:00 2024)" % gone.pid, old)
+        self.assert_reaper_would_remove(old)
+        path, _ = self.made("agent-new")
+        self.assertFalse(os.path.exists(old), "the tree with the stale agent lock was not claimed")
+        self.assertNotIn(str(gone.pid), self.lock_reason(path) or "", "the dead host's lock is still on the tree")
+
+    def refuse(self, spoil, why):
+        """One tree that `spoil` makes unclaimable, and one reapable tree beside it. `create` must take the second."""
+        self.agent_repo()
+        good = self.agent_tree("agent-good")
+        bad = self.agent_tree("agent-bad", idle=False)
+        spoil(bad)
+        self.make_idle(bad) if why != "idle" else None
+        self.assert_reaper_would_remove(good)
+        before = (git(bad, "rev-parse", "HEAD"), self.lock_reason(bad))
+        path, _ = self.made("agent-new")
+        self.assertFalse(os.path.exists(good), "the reapable tree was not claimed")
+        self.assertTrue(os.path.isdir(bad), "a tree that must be refused (%s) was claimed" % why)
+        self.assertEqual((git(bad, "rev-parse", "HEAD"), self.lock_reason(bad)), before, "the refused tree changed")
+        self.assertEqual(git(bad, "symbolic-ref", "--short", "HEAD"), "b-agent-bad", "the refused tree was switched")
+
+    def test_a_dirty_agent_tree_is_not_claimed(self):
+        self.refuse(lambda bad: write(os.path.join(bad, "src", "f00"), "changed\n"), "dirty")
+
+    def test_an_agent_tree_with_a_live_agent_lock_is_not_claimed(self):
+        start = time.strftime(sweep.LOCK_DATE_FORMAT, time.gmtime(sweep.git_reads._process_start_ms(os.getpid()) / 1000))
+        self.refuse(lambda bad: git(self.main, "worktree", "lock", "--reason",
+                                    "claude agent agent-bad (pid %d start %s)" % (os.getpid(), start), bad), "live lock")
+
+    def test_an_agent_tree_with_another_lock_is_not_claimed(self):
+        self.refuse(lambda bad: git(self.main, "worktree", "lock", "--reason", "held by a person", bad), "other lock")
+
+    def test_an_agent_tree_idle_under_thirty_minutes_is_not_claimed(self):
+        self.refuse(lambda bad: None, "idle")
+
+    def test_an_agent_tree_with_a_kept_ignored_entry_is_not_claimed(self):
+        def spoil(bad):
+            write(os.path.join(bad, "other.log"), "x\n")
+            self.assertIsNotNone(sweep._ignored_keep(self.main, bad), "the fixture entry is throwaway, so it keeps nothing")
+        self.refuse(spoil, "ignored entry")
+
+    def test_an_agent_tree_whose_status_cannot_be_read_is_not_claimed(self):
+        self.refuse(lambda bad: write(os.path.join(git_dir(bad), "index"), "not an index\n"), "failed read")
+
+    # ---- same-session reuse: a finished agent's tree whose agent lock names this session's live host
+
+    SESSION = "session-one"
+
+    def payload_log_path(self):
+        return os.path.join(RUN, "home", ".claude", "state", "agent-end-payloads.jsonl")
+
+    def host_lock(self, path):
+        """The Agent-tool lock the host (this test process, the parent of `create`) holds on `path`."""
+        start = time.strftime(sweep.LOCK_DATE_FORMAT, time.gmtime(sweep.git_reads._process_start_ms(os.getpid()) / 1000))
+        git(self.main, "worktree", "lock", "--reason",
+            "claude agent %s (pid %d start %s)" % (os.path.basename(path), os.getpid(), start), path)
+
+    def finished_agent(self, name, record_at=None, stop_at=-1, stop_session=None, tasks=(), **payload):
+        """An agent tree under a live host lock, with the agent's transcript and its SubagentStop row in the payload log
+        the way the reaper reads them. `record_at`: mtime of the agent transcript (default LONG_AGO). `stop_at`: time of
+        the stop row (default a minute after the transcript; None writes no row). `payload` overrides stop payload fields."""
+        path = self.agent_tree(name)
+        self.host_lock(path)
+        agent = name[len("agent-"):]
+        record_at = self.LONG_AGO if record_at is None else record_at
+        stop_at = record_at + 60 if stop_at == -1 else stop_at
+        root = os.path.join(self.base, "transcripts")
+        record = os.path.join(root, "session", "subagents", "agent-%s.jsonl" % agent)
+        write(record, "{}\n")
+        os.utime(record, (record_at, record_at))
+        body = dict(hook_event_name="SubagentStop", agent_id=agent, session_id=stop_session or self.SESSION,
+                    transcript_path=os.path.join(root, "session.jsonl"), agent_transcript_path=record,
+                    background_tasks=list(tasks))
+        body.update(payload)
+        if stop_at is not None:
+            from datetime import datetime, timezone
+            stamp = datetime.fromtimestamp(stop_at, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S%z")
+            log = self.payload_log_path()
+            os.makedirs(os.path.dirname(log), exist_ok=True)
+            self.addCleanup(lambda: os.path.exists(log) and os.remove(log))
+            with open(log, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"at": stamp, "run": "r-" + agent, "raw": json.dumps(body)}) + "\n")
+        return path
+
+    def made_in_session(self, name):
+        rc, out, err = self.cmd("create", payload={"cwd": self.main, "name": name, "session_id": self.SESSION})
+        self.assertEqual(rc, 0, "create failed:\n" + out + err)
+        path = os.path.join(self.main, ".claude", "worktrees", name)
+        self.assertEqual(os.path.realpath(out.strip()), os.path.realpath(path))
+        return path
+
+    def refuse_finished(self, why, spoil=None, **agent):
+        """A finished same-session agent tree that `agent` or `spoil` makes unclaimable, listed before a plain reapable tree.
+        `create` must take the plain one and leave the first as it was."""
+        self.agent_repo()
+        bad = self.finished_agent("agent-bad", **agent)
+        good = self.agent_tree("agent-good")
+        if spoil:
+            spoil(bad)
+        self.assert_reaper_would_remove(good)
+        before = (git(bad, "rev-parse", "HEAD"), self.lock_reason(bad))
+        self.made_in_session("agent-new")
+        self.assertFalse(os.path.exists(good), "the plain reapable tree was not claimed")
+        self.assertTrue(os.path.isdir(bad), "a finished tree that must be kept (%s) was claimed" % why)
+        self.assertEqual((git(bad, "rev-parse", "HEAD"), self.lock_reason(bad)), before, "the kept tree changed")
+        self.assertEqual(git(bad, "symbolic-ref", "--short", "HEAD"), "b-agent-bad", "the kept tree was switched")
+
+    def test_a_finished_agent_tree_of_this_session_with_a_live_host_lock_is_claimed(self):
+        self.agent_repo()
+        old = self.finished_agent("agent-old")
+        tip = self.push_three_changes()
+        path = self.made_in_session("agent-new")
+        self.assertFalse(os.path.exists(old), "the finished agent's tree was not claimed")
+        self.assertEqual(git(path, "rev-parse", "HEAD"), tip, "the tree is not at the base")
+        self.assertEqual(self.rewritten(path), ["src/f01", "src/f02", "src/f03"], "files that did not differ were rewritten")
+        self.assert_host_lock(path)
+
+    def test_a_finished_agent_tree_resumed_after_its_stop_is_not_claimed(self):
+        self.refuse_finished("resumed", record_at=self.LONG_AGO, stop_at=self.LONG_AGO - 60)
+
+    def test_a_finished_agent_tree_with_no_stop_row_is_not_claimed(self):
+        self.refuse_finished("no stop row", stop_at=None)
+
+    def test_a_finished_agent_tree_the_stop_payload_lists_running_is_not_claimed(self):
+        self.refuse_finished("listed running", tasks=[{"id": "bad", "type": "agent", "status": "running"}])
+
+    def test_a_finished_agent_tree_with_a_running_own_task_is_not_claimed(self):
+        def spoil(bad):
+            write(os.path.join(self.base, "transcripts", "session", "subagents", "agent-bad.jsonl"),
+                  "Command running in background with ID: b1\n")
+            os.utime(os.path.join(self.base, "transcripts", "session", "subagents", "agent-bad.jsonl"),
+                     (self.LONG_AGO, self.LONG_AGO))
+        self.refuse_finished("own task running", spoil, tasks=[{"id": "b1", "type": "shell", "status": "running"}])
+
+    def test_a_finished_agent_tree_whose_own_task_cannot_be_read_is_not_claimed(self):
+        self.refuse_finished("own task unread", tasks=[{"id": "b1", "type": "shell", "status": "running"}],
+                             agent_transcript_path=os.path.join(self.base, "no-such-transcript.jsonl"))
+
+    def test_a_finished_agent_tree_stopped_in_another_session_is_not_claimed(self):
+        self.refuse_finished("another session", stop_session="session-two")
+
+    def test_a_finished_agent_tree_with_a_process_inside_is_not_claimed(self):
+        def spoil(bad):
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], cwd=bad,
+                                    env=dict(os.environ, CLAUDE_AGENT_ID="bad"))
+            self.addCleanup(lambda: (proc.kill(), proc.wait()))
+        self.refuse_finished("process inside", spoil)
+
+    def test_a_finished_agent_tree_idle_under_thirty_minutes_is_not_claimed(self):
+        self.refuse_finished("transcript idle under 30 minutes", record_at=time.time() - 300, stop_at=time.time())
+
+    def test_create_with_base_head_cuts_the_branch_from_the_callers_head(self):
+        self.agent_repo()
+        caller = self.worktree()
+        write(os.path.join(caller, "caller-only"), "c")
+        git(caller, "add", "-A")
+        git(caller, "commit", "-qm", "caller")
+        origin_tip = self.advance_origin()
+        path, _ = self.made("agent-h", cwd=caller, args=("--base", "head"))
+        self.assertNotEqual(git(caller, "rev-parse", "HEAD"), origin_tip)
+        self.assertEqual(git(path, "rev-parse", "HEAD"), git(caller, "rev-parse", "HEAD"),
+                         "the branch is not at the HEAD of the checkout the payload names")
+
+    def test_the_repos_settings_call_create_with_base_head_on_worktree_create(self):
+        with open(os.path.join(ROOT, ".claude", "settings.json"), encoding="utf-8") as f:
+            entries = json.load(f).get("hooks", {}).get("WorktreeCreate", [])
+        commands = [h.get("command", "") for e in entries for h in e.get("hooks", [])]
+        self.assertTrue(any("session_setup" in c and " create" in c and "--base head" in c for c in commands),
+                        "no WorktreeCreate command calls session-setup create --base head: %r" % commands)
+
+
+    # ---------------------------------------------------- the per-call create log (decision worktree-reuse)
+
+    def log_dir(self):
+        return os.path.join(self.main, ".git", "session-setup")
+
+    def log_lines(self):
+        path = os.path.join(self.log_dir(), "create.log")
+        if not os.path.isfile(path):
+            return []
+        return [json.loads(line) for line in read(path).decode("utf-8").splitlines() if line.strip()]
+
+    def assert_one_line(self, name, kind, files):
+        lines = self.log_lines()
+        self.assertEqual(len(lines), 1, "create wrote %d log lines, not one: %r" % (len(lines), lines))
+        line = lines[0]
+        self.assertEqual((line.get("name"), line.get("kind"), line.get("files")), (name, kind, files), "the log line is wrong: %r" % line)
+        self.assertIsInstance(line["files"], int)
+        self.assertIsNotNone(datetime.datetime.fromisoformat(line["at"]).utcoffset(), "`at` has no UTC offset: %r" % line["at"])
+
+    def test_a_fresh_create_logs_one_fresh_line_with_the_tracked_file_count(self):
+        self.agent_repo()
+        path, _ = self.made("agent-fresh")
+        tracked = len(git(path, "ls-files").splitlines())
+        self.assertGreaterEqual(tracked, self.FILES)
+        self.assert_one_line("agent-fresh", "fresh", tracked)
+
+    def test_a_claimed_tree_logs_one_reused_line_with_the_changed_path_count(self):
+        self.agent_repo()
+        old = self.agent_tree("agent-old")
+        self.push_three_changes()
+        self.made("agent-new")
+        self.assertFalse(os.path.exists(old), "the reapable tree was not claimed")
+        self.assert_one_line("agent-new", "reused", 3)
+
+    def test_a_tree_already_there_logs_an_existing_line_with_zero_files(self):
+        self.repo([])
+        self.made("a")
+        self.made("a")
+        lines = self.log_lines()
+        self.assertEqual([(l.get("name"), l.get("kind")) for l in lines], [("a", "fresh"), ("a", "existing")],
+                         "the two calls are not logged as fresh then existing: %r" % lines)
+        self.assertEqual(lines[1]["files"], 0, "an existing tree rewrote no file")
+
+    def test_a_failed_create_adds_no_log_line(self):
+        self.repo([])
+        self.made("good")
+        rc, out, err = self.create("a b")
+        self.assertEqual((rc, out), (1, ""), "the bad name was not refused:\n" + err)
+        self.assertEqual([l.get("name") for l in self.log_lines()], ["good"], "a failed create wrote a line, or the good one wrote none")
+
+    def test_a_log_folder_that_cannot_be_written_leaves_stdout_the_path_and_create_working(self):
+        self.repo([])
+        write(self.log_dir(), "a file where the folder goes")
+        self.made("blocked")  # rc 0 and stdout is the path alone
+        os.remove(self.log_dir())
+        self.made("after")
+        self.assertEqual([l.get("name") for l in self.log_lines()], ["after"], "the log did not work once the folder was writable")
+
+    def test_one_create_adds_one_line_and_no_other_file_to_the_session_setup_folder(self):
+        self.repo([])
+        self.made("one")
+
+        def files():
+            return sorted(os.path.relpath(os.path.join(d, n), self.log_dir()) for d, _, ns in os.walk(self.log_dir()) for n in ns)
+        before, count = files(), len(self.log_lines())
+        self.assertEqual(count, 1, "the first create wrote %d lines" % count)
+        self.made("two")
+        self.assertEqual((files(), len(self.log_lines())), (before, 2), "the second create did not add exactly one line and no file")
+
+    def seed_log(self):
+        rows = [("fresh", 120), ("fresh", 30), ("reused", 3), ("reused", 5), ("existing", 0)]
+        write(os.path.join(self.log_dir(), "create.log"), "".join(
+            json.dumps({"at": "2026-12-30T03:00:00-06:00", "name": "n%d" % i, "kind": k, "files": f}) + "\n"
+            for i, (k, f) in enumerate(rows)))
+
+    def num(self, line, value):
+        return re.search(r"(?<![\d.])%s(\.0+)?(?![\d])" % value, line) is not None
+
+    def test_report_sums_the_log_by_kind(self):
+        self.repo([])
+        self.seed_log()
+        rc, out, err = self.cmd("report", "--tree", self.main)
+        self.assertEqual(rc, 0, "report failed:\n" + out + err)
+        by_kind = {k: [l for l in out.splitlines() if k in l.lower()] for k in ("fresh", "reused", "existing")}
+        for kind, want in (("fresh", (2, 150, 75)), ("reused", (2, 8, 4)), ("existing", (1,))):
+            self.assertEqual(len(by_kind[kind]), 1, "no single line for %s in:\n%s" % (kind, out))
+            for value in want:
+                self.assertTrue(self.num(by_kind[kind][0], value), "%s line lacks %s: %r" % (kind, value, by_kind[kind][0]))
+
+    def test_report_with_no_log_says_so_and_exits_zero(self):
+        self.repo([])
+        rc, out, err = self.cmd("report", "--tree", self.main)
+        self.assertEqual(rc, 0, "report failed:\n" + out + err)
+        self.assertRegex(out.lower(), r"no .*log|no .*calls", "report did not say there is no log: %r" % out)
 
 
 if __name__ == "__main__":

@@ -84,9 +84,8 @@ LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is f
 # cloud 4.0, owner 15:50 CST Dec 23 2026; decision machine-load-brake). The one home of the CPU limits and of what each caller does
 # when the CPU is over them. Busy is the row
 # `load-per-cpu-<platform>` of hooks/limits.json and Full is the row `load-per-cpu-full-<platform>`; a platform with no row judges no
-# CPU. The reading is the 5-minute load average per CPU on darwin and in cloud (the 1-minute value is a burst, not a load) and the busy share of CPU
-# time, 0 to 1, on win32; the row check in hooks/limits.py enforces the win32 unit, and `_cpu_row` still returns None for a win32
-# value above 1 as a backstop. Over is at or above the limit. A
+# CPU. The reading is the 5-minute load average per CPU on darwin and in cloud (the 1-minute value is a burst, not a load) and the run
+# queue per CPU on win32 (read_run_queue_per_cpu). Over is at or above the limit. A
 # caller names itself, and the table holds its word for an over CPU: the callers act on that word and keep no copy of the limits.
 # The table lists the exceptions only. A caller it does not list gets CPU_DEFAULT_ACTION, so a new caller that starts heavy work
 # waits for the load to fall, never runs unbraked.
@@ -133,42 +132,70 @@ def read_load_per_cpu():
         return None
 
 
-# THE WINDOWS CPU READ (decision machine-load-brake, "How it reads"). Windows has no load average, so its CPU reading is the busy share
-# of CPU time over a short window: two GetSystemTimes samples CPU_WINDOW_S apart, through ctypes in this process (no child process, no
-# file). Only wait_for_cpu takes it, and only where the platform has a CPU row; the per-call brake never samples or sleeps.
-CPU_WINDOW_S = 1.0   # time-pinned-ok: only how long one busy-share sample spans; it bounds and refuses nothing
+# THE WINDOWS CPU READ (decision machine-load-brake, "How it reads"). Windows has no load average, so its CPU reading is the run queue
+# per CPU: the mean count of runnable threads over WIN_RUNQ_SAMPLES reads WIN_RUNQ_GAP_S apart, divided by the CPU count. One read is
+# one NtQuerySystemInformation call through ctypes in this process (no child process, no file). Only wait_for_cpu takes it, and only
+# where the platform has a CPU row; the per-call brake never samples or sleeps.
+WIN_RUNQ_SAMPLES = 5
+WIN_RUNQ_GAP_S = 0.2   # time-pinned-ok: only how far apart the run-queue reads are; it bounds and refuses nothing
+# SYSTEM_PROCESS_INFORMATION (class 5) offsets on 64-bit Windows: a 0x100-byte process header, then one 0x50-byte thread record per
+# thread. The process header holds the next-record offset and the thread count at 0, the pid at 0x50; a thread's state is at 0x44.
+NT_PROCESS_INFO_CLASS = 5
+NT_INFO_LENGTH_MISMATCH = 0xC0000004
+NT_PROCESS_HEADER, NT_THREAD_RECORD, NT_THREAD_STATE, NT_PROCESS_PID = 0x100, 0x50, 0x44, 0x50
+NT_RUNNABLE_STATES = frozenset((1, 2, 3, 7))   # Ready, Running, Standby, DeferredReady
+_nt_buffer = []
 
 
-def _system_times():
-    """Cumulative (idle, kernel, user) CPU time since boot, from kernel32 GetSystemTimes. Kernel time includes idle time. Raises
-    OSError when the call fails; only Windows has the call."""
+def count_runnable_threads(raw):
+    """The number of runnable threads in one class 5 buffer `raw`: the threads in states 1, 2, 3 and 7 of every process but the Idle
+    process (pid 0), whose per-CPU idle threads read as running."""
+    import struct
+    offset, count = 0, 0
+    while True:
+        following, threads = struct.unpack_from("<II", raw, offset)
+        if struct.unpack_from("<Q", raw, offset + NT_PROCESS_PID)[0] != 0:
+            first = offset + NT_PROCESS_HEADER
+            for index in range(threads):
+                if struct.unpack_from("<I", raw, first + index * NT_THREAD_RECORD + NT_THREAD_STATE)[0] in NT_RUNNABLE_STATES:
+                    count += 1
+        if not following:
+            return count
+        offset += following
+
+
+def _runnable_threads():
+    """The runnable-thread count now, from one NtQuerySystemInformation class 5 call. Raises OSError when the call fails; only
+    Windows has the call."""
     import ctypes
-    from ctypes import wintypes
+    ntdll = ctypes.WinDLL("ntdll")
+    if not _nt_buffer:
+        _nt_buffer.append(ctypes.create_string_buffer(1 << 22))
+    need = ctypes.c_ulong()
+    while True:
+        buffer = _nt_buffer[0]
+        status = ntdll.NtQuerySystemInformation(NT_PROCESS_INFO_CLASS, buffer, len(buffer), ctypes.byref(need)) & 0xFFFFFFFF
+        if status == NT_INFO_LENGTH_MISMATCH:
+            _nt_buffer[0] = ctypes.create_string_buffer(need.value + (1 << 20))
+            continue
+        if status:
+            raise OSError("NtQuerySystemInformation failed: 0x%08X" % status)
+        return count_runnable_threads(buffer.raw)
 
-    class FileTime(ctypes.Structure):
-        _fields_ = [("low", wintypes.DWORD), ("high", wintypes.DWORD)]
 
-    idle, kernel, user = FileTime(), FileTime(), FileTime()
-    if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
-        raise OSError("GetSystemTimes failed")
-    return tuple((t.high << 32) | t.low for t in (idle, kernel, user))
-
-
-def read_busy_fraction(window_s, sample=None, sleep=time.sleep, platform=None):
-    """The share of CPU time busy over a `window_s`-second window on Windows: (kernel + user - idle) / (kernel + user) between two
-    samples (`sample`, _system_times when none is passed) with one `sleep` of the window between them. None off Windows, on a
-    failed read, and when no CPU time passed in the window."""
+def read_run_queue_per_cpu(samples=WIN_RUNQ_SAMPLES, gap_s=WIN_RUNQ_GAP_S, runnable=None, cpus=None, sleep=time.sleep, platform=None):
+    """The mean runnable-thread count over `samples` reads `gap_s` seconds apart (`runnable`, _runnable_threads when none is passed,
+    with `sleep` between reads), divided by `cpus` (os.cpu_count() when none). None off Windows and on a failed read."""
     if (platform or sys.platform) != "win32":
         return None
     try:
-        sample = sample or _system_times
-        idle_0, kernel_0, user_0 = sample()
-        sleep(window_s)
-        idle_1, kernel_1, user_1 = sample()
-        total = (kernel_1 - kernel_0) + (user_1 - user_0)
-        if total <= 0:
-            return None
-        return min(1.0, max(0.0, (total - (idle_1 - idle_0)) / total))
+        runnable = runnable or _runnable_threads
+        counts = []
+        for index in range(samples):
+            if index:
+                sleep(gap_s)
+            counts.append(runnable())
+        return sum(counts) / len(counts) / (cpus or os.cpu_count() or 1)
     except Exception:
         return None
 
@@ -184,32 +211,29 @@ def _is_windows(platform):
 
 
 def _cpu_reader(platform):
-    """wait_for_cpu's default reader for `platform`: the busy share over CPU_WINDOW_S on Windows, the 5-minute load per CPU elsewhere.
-    The Windows read sleeps a window, so it reads only where a CPU row exists: with none the brake judges no CPU and the wait costs
-    nothing. read_busy_fraction is looked up at call time."""
+    """wait_for_cpu's default reader for `platform`: the run queue per CPU (read_run_queue_per_cpu) on Windows, the 5-minute load per
+    CPU elsewhere. The Windows read sleeps between its samples, so it reads only where a CPU row exists: with none the brake judges no
+    CPU and the wait costs nothing. read_run_queue_per_cpu is looked up at call time."""
     if not _is_windows(platform):
         return read_load_per_cpu
 
     def read():
-        return None if _cpu_row(CPU_LIMIT_BASE, platform) is None else read_busy_fraction(CPU_WINDOW_S, platform=platform)
+        if _cpu_row(CPU_LIMIT_BASE, platform) is None:
+            return None
+        return read_run_queue_per_cpu(WIN_RUNQ_SAMPLES, WIN_RUNQ_GAP_S, platform=platform)
     return read
 
 
 def _cpu_text(per_cpu, platform):
-    """What a CPU reading says in a waiting line: the busy share on Windows, the 5-minute load per CPU elsewhere."""
+    """What a CPU reading says in a waiting line: the run queue per CPU on Windows, the 5-minute load per CPU elsewhere."""
     if _is_windows(platform):
-        return "%.0f%% of CPU time busy over %.0f s" % (100 * per_cpu, CPU_WINDOW_S)
+        return "%.2f runnable threads per CPU, mean of %d reads %.1f s apart" % (per_cpu, WIN_RUNQ_SAMPLES, WIN_RUNQ_GAP_S)
     return "5-minute load %.2f per CPU" % per_cpu
 
 
 def _cpu_row(base, platform):
-    """The value of the CPU row `base` for `platform`, or None. A win32 row above 1 is refused: its reading is a busy share
-    (0 to 1), so a number such as a load per CPU's 4.0 would never be reached and the brake would never hold."""
-    where = cpu_platform(platform)
-    value = limits.platform_limit(base, where)
-    if where == "win32" and isinstance(value, (int, float)) and not isinstance(value, bool) and value > 1:
-        return None
-    return value
+    """The value of the CPU row `base` for `platform`, or None when the platform has no such row."""
+    return limits.platform_limit(base, cpu_platform(platform))
 
 
 # THE BRAKE MODE (owner rulings own-1089-modes-third-less-quarter-more and own-1091-battery-by-hand, 16:08 CST Dec 10 2026; decision
@@ -251,8 +275,7 @@ def mode_note(mode):
 
 
 def _mode_limit(base, platform, mode):
-    """The platform's `base` CPU limit times the factor of `mode`, or None when the platform has no `base` row (_cpu_row: a win32 row
-    above 1 is none too). A normal mode, and a mode with no factor row, give the base limit itself."""
+    """The platform's `base` CPU limit times the factor of `mode`, or None when the platform has no `base` row (_cpu_row). A normal mode, and a mode with no factor row, give the base limit itself."""
     where = cpu_platform(platform)
     normal = _cpu_row(base, where)
     if normal is None:
@@ -265,14 +288,14 @@ def _mode_limit(base, platform, mode):
 
 def cpu_limit(platform=None, mode=None):
     """The reading at which the CPU is over, for `platform` (this session's cpu_platform when none is given) and `mode` (the brake
-    mode in force when none is given: brake_mode): a load per CPU on darwin, a busy share 0 to 1 on win32. None when that platform
-    has no row, or a win32 row above 1."""
+    mode in force when none is given: brake_mode): a load per CPU (the run queue per CPU on win32). None when that platform has no
+    row."""
     return _mode_limit(CPU_LIMIT_BASE, platform, mode)
 
 
 def cpu_full_limit(platform=None, mode=None):
     """The reading at which a running agent's shell and file writes stop, for `platform` (this machine's when none is
-    given) and `mode` (as cpu_limit): the same unit as cpu_limit. None when that platform has no Full row, or a win32 row above 1."""
+    given) and `mode` (as cpu_limit): the same unit as cpu_limit. None when that platform has no Full row."""
     return _mode_limit(CPU_FULL_LIMIT_BASE, platform, mode)
 
 
@@ -438,12 +461,12 @@ def wait_for_cpu(caller, say=_say_stderr, sleep=time.sleep, read=None, platform=
     unless the caller passes `limit_s`; counted from the call, past it, raises CpuWaitTimeout with the last reading, no later
     than `limit_s` plus one poll (a read that would end past that is not started). `say`, `sleep`, `read`, `platform`, `lift` and
     `read_critical` are the stand-ins a test or the compile queue's env stand-ins pass; `read` left out reads the machine's CPU
-    (_cpu_reader: the 5-minute load per CPU, or on Windows the busy share over CPU_WINDOW_S), and `read_critical` left out reads
+    (_cpu_reader: the 5-minute load per CPU, or on Windows the run queue per CPU), and `read_critical` left out reads
     _read_memory_critical. `judge` is the verdict on one reading, judge_cpu (the Busy limit) when left out: a caller that waits on
     another limit passes its own (wait_out_full_cpu). The wait takes no lock and writes only its guard.log rows."""
     start = time.monotonic()  # the limit counts from the call, so a first read's window counts against it
-    # What one read costs in seconds: the Windows window when the default reader sleeps it, else nothing.
-    read_s = CPU_WINDOW_S if read is None and _is_windows(platform) else 0.0
+    # What one read costs in seconds: the Windows reader's sleeps between its samples, else nothing.
+    read_s = (WIN_RUNQ_SAMPLES - 1) * WIN_RUNQ_GAP_S if read is None and _is_windows(platform) else 0.0
     read = read or _cpu_reader(platform)
     read_critical = read_critical or (lambda: _read_memory_critical())
     lift = lift or _owner_lift
@@ -565,8 +588,18 @@ MACOS_PRESSURE_CRITICAL = 4
 
 
 def _read_memory_critical():
-    """True when a Mac reports critical memory pressure, False at a lower level, None off a Mac or when unread."""
-    if sys.platform != "darwin" or is_cloud():
+    """True when memory is critical, False at a lower level, None where it is not read or cannot be. A Mac reports it itself. On
+    Windows, which has no such flag, it is the memory share strictly over the Full row (memory_point(MEMORY_FULL_ROW), as load_full
+    judges it). No commit charge: the page file grows by itself, so a share of the commit limit flaps."""
+    if is_cloud():
+        return None
+    if sys.platform == "win32":
+        try:
+            share = _read_memory()
+        except Exception:
+            return None
+        return None if share is None else share > memory_point(MEMORY_FULL_ROW)
+    if sys.platform != "darwin":
         return None
     import ctypes
     level, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))

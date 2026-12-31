@@ -723,11 +723,12 @@ def build_keep(entry: dict, idle, deadline: float):
     return None, cwds
 
 
-def stopped_agents():
-    """`{agent id: POSIX time of its newest SubagentStop row}` from the payload log, or None when the
-    log cannot be read. A row counts when its `raw` payload parses to a SubagentStop for that
-    `agent_id` and its `at` (as `log()` stamps it) parses; a row with no readable time never counts.
-    The log keeps the last 200 runs, so an agent whose row the cap cut reads as not stopped."""
+def stop_rows():
+    """`{agent id: (POSIX time, payload)}` of each agent's newest SubagentStop row in the payload log,
+    or None when the log cannot be read. One parse of the log. A row counts when its `raw` payload
+    parses to a SubagentStop for that `agent_id` and its `at` (as `log()` stamps it) parses; a row
+    with no readable time never counts. The log keeps the last 200 runs, so an agent whose row the
+    cap cut reads as not stopped."""
     try:
         with open(log_path(), encoding="utf-8") as handle:
             lines = handle.readlines()
@@ -745,8 +746,16 @@ def stopped_agents():
         if (isinstance(payload, dict) and payload.get("hook_event_name") == "SubagentStop"
                 and isinstance(payload.get("agent_id"), str)):
             agent = payload["agent_id"]
-            found[agent] = max(found.get(agent, when), when)
+            if agent not in found or when >= found[agent][0]:
+                found[agent] = (when, payload)
     return found
+
+
+def stopped_agents():
+    """`{agent id: POSIX time of its newest SubagentStop row}` from the payload log, or None when the
+    log cannot be read (a view of `stop_rows`)."""
+    rows = stop_rows()
+    return None if rows is None else {agent: row[0] for agent, row in rows.items()}
 
 
 def _row_time(stamp):

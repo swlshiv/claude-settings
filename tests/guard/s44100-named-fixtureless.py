@@ -26,7 +26,7 @@ NAMED_FIXTURELESS = (
     'log: one line per refusal and none for an allow',
     'log: a project config edit is allowed and noted',
     # s30130-rule9.py
-    'powershell: a backslash path survives tokenizing, a Bash one does not',
+    'powershell: a backslash path survives tokenizing, a Bash one only on Windows',
     'merge-checks: a merge tool that cannot load is unknown, and denies',
     'liveness: process_start_ms splits alive/dead/unreadable apart',
     'liveness: windows arm splits dead (error 87) from unreadable (error 5)',
@@ -101,7 +101,7 @@ NAMED_FIXTURELESS = (
     "handoff-unread: install-hooks-whole: a missing reread_check's refusal names install.sh as the fix",
     'handoff-unread: install-hooks-whole: a guard copy without swlshiv_precompaction.py refuses as guard-crash, never allows',
     # s40805-role-model.py
-    'role-model: the no-model refusal stays under an owner override, and spends none',
+    'role-model: an owner override lifts the no-model refusal once',
     # s42840-simulator.py, which makes each one a skip row on Windows
     "simulator: the lease read writes nothing: a dead lease is refused and sim-lease's files keep their bytes",
     "lease names: a duo take resolves slot 1 and slot 2 each to its own device's udid",

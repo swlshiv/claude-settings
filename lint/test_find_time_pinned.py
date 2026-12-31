@@ -666,7 +666,7 @@ class SwiftCategoriesTest(FinderCase):
             "Tests/WaitCapTests.swift", text,
             ("wait(for: [exp], timeout: 5)", "wait-cap"),
             ("waitForExpectations(timeout: 3)", "wait-cap"),
-            ("waitForExistence(timeout: 3)", "wait-cap"),
+            ("waitForExistence(timeout: 3)", "ui-wait"),
             ("XCTWaiter().wait(for:", "wait-cap"),
             ("fulfillment(of:", "wait-cap"),
         ))
@@ -2173,11 +2173,18 @@ class KeepMarkerSwiftTest(FinderCase):
             "}",
         )
         self.put("Tests/KeptWaitCapTests.swift", text)
+        ui = src(
+            "let app = XCUIApplication()",
+            "wait(for: [a], timeout: 2) // time-pinned-ok: an outside device answers",
+            "wait(for: [b], timeout: 2)",
+        )
+        self.put("AppUITests/KeptTests.swift", ui)
         code, out = self.report()
         self.assertEqual(out["unread"], [], "the fixture is not read")
         self.assertEqual(self.rows(out), pinned(
-            "Tests/KeptWaitCapTests.swift", text, ("wait(for: [exp], timeout: 2)", "wait-cap")),
-            "a wait-cap with a marker and a reason still lists")
+            "Tests/KeptWaitCapTests.swift", text, ("wait(for: [exp], timeout: 2)", "wait-cap"))
+            | pinned("AppUITests/KeptTests.swift", ui, ("[b]", "ui-wait")),
+            "a wait-cap or a ui-wait with a marker and a reason still lists, or an unmarked one is not listed")
 
 
 class KeepMarkerSwiftControlTest(FinderCase):
@@ -3358,6 +3365,222 @@ class HangRemedyAndBinTest(BaseModeCase):
         self.assertEqual(code, 1, out)
         self.assertEqual(self.rows(out), {("bin/tool", lineno(self.SCRIPT, "timeout=30"), "fixed-number")}, out)
         self.assertIn("0 unread", out, "a bin/ file with no shebang line was read as Python: " + out)
+
+
+# A UI wait with its own number (step:ui-waits-end-on-hangs-only). The owner, 16:20 CST Dec 27, 2026: "why the
+# hell is there a stringent time check like this ? did i ever permit that". Such a wait is `ui-wait`, not `wait-cap`.
+
+UI_HEAD = ("import XCTest", "final class FlowTests: XCTestCase {", "    let app = XCUIApplication()",
+           "    func testFlow() async {")
+
+
+def ui_src(*body, head=UI_HEAD):
+    return src(*head, *body, "    }", "}")
+
+
+def listed(out, path):
+    """(line, category) of each finding of path, in order and with repeats, so a wait listed twice shows."""
+    return sorted((f["line"], f["category"]) for f in out["findings"] if f["path"] == path)
+
+
+def ui_rows(text, *needles):
+    return sorted((lineno(text, needle), "ui-wait") for needle in needles)
+
+
+class UIWaitTest(FinderCase):
+    PATH = "AppUITests/FlowTests.swift"
+
+    def test_each_wait_form_with_its_own_bound_is_listed_once_as_ui_wait(self):
+        text = ui_src(
+            "        let limit = 5",
+            '        app.buttons["a"].waitForExistence(timeout: 10)',
+            '        app.buttons["b"].waitForNonExistence(timeout: 10)',
+            "        wait(for: [c], timeout: 10)",
+            "        XCTWaiter().wait(for: [d], timeout: 10)",
+            "        await fulfillment(of: [e], timeout: 10)",
+            '        app.buttons["f"].waitForExistence(timeout: limit)',
+            "        wait(for: [g], timeout: limit)",
+            '        app.buttons["h"].waitForExistence(timeout: 2 + 3)',
+            '        app.buttons["i"].waitForNonExistence(timeout: UIWait.hang * 2)',
+            "        XCTWaiter().wait(for: [j], timeout: UIWait.hang + 1)",
+            '        app.buttons["k"].waitForExistence(',
+            "            timeout: 10)",
+            '        app.buttons["l"].waitForNonExistence(',
+            "            timeout: limit)",
+            "        wait(for: [m],",
+            "             timeout: 10)",
+            "        XCTWaiter().wait(for: [n],",
+            "                         timeout: 10)",
+            "        await fulfillment(of: [o],",
+            "                          timeout: 10)",
+        )
+        self.put(self.PATH, text)
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "the fixture is not read")
+        want = ui_rows(text, *('buttons["%s"]' % c for c in "abfhikl"),
+                       *("[%s]" % c for c in "cdegjmno"))
+        self.assertEqual(listed(out, self.PATH), want, "each wait with its own bound is not one ui-wait finding")
+        self.assertEqual(out["counts"].get("ui-wait"), len(want), "ui-wait has no count of its own")
+        self.assertEqual((out["counts"]["wait-cap"], code), (0, 1), "a ui-wait is still counted as wait-cap")
+
+    def test_the_shared_hang_bound_alone_is_no_ui_wait(self):
+        text = ui_src(
+            '        app.buttons["a"].waitForExistence(timeout: UIWait.hang)',
+            '        app.buttons["b"].waitForNonExistence(timeout: UIWait.hang)',
+            "        wait(for: [c], timeout: UIWait.hang)",
+            "        XCTWaiter().wait(for: [d], timeout: UIWait.hang)",
+            "        await fulfillment(of: [e], timeout: UIWait.hang)",
+            '        app.buttons["f"].waitForExistence(',
+            "            timeout: UIWait.hang",
+            "        )",
+            "        // waitForExistence(timeout: 3) in a comment",
+            '        let s = "wait(for: [e], timeout: 9)"',
+            "        wait(for: [own], timeout: 4)",
+        )
+        self.put(self.PATH, text)
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "the fixture is not read")
+        self.assertEqual([row for row in listed(out, self.PATH) if row[1] == "ui-wait"], ui_rows(text, "[own]"),
+                         "a wait on UIWait.hang alone is a ui-wait, or the one with its own bound is not")
+
+    def test_xcui_named_only_in_a_comment_or_a_string_keeps_wait_cap(self):
+        # A control: today's reading.
+        wait = "        wait(for: [exp], timeout: 5)"
+        files = {
+            "AppTests/CommentTests.swift": ("// drives no XCUIApplication", "/* XCUIElement */"),
+            "AppTests/StringTests.swift": ('let a = "XCUIApplication"', 'let b = "// /* XCUIElement"'),
+            "AppTests/TripleTests.swift": ('let c = """', "// XCUIApplication", "/* XCUIElement", '"""'),
+            "AppTests/QuoteTests.swift": ("// Don't use XCUIApplication here",),
+        }
+        for path, lines in files.items():
+            self.put(path, src("import XCTest", *lines, wait))
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "the fixture is not read")
+        self.assertEqual({path: [cat for _, cat in listed(out, path)] for path in files},
+                         {path: ["wait-cap"] for path in files},
+                         "XCUI in a comment or a string changed the reading of a wait")
+
+    def test_xcui_in_code_after_comment_openers_in_strings_is_read(self):
+        text = src(
+            'let u = "http://a.test/"',
+            'let s = "/* not a comment"',
+            'let doc = """',
+            "/* still text",
+            '"""',
+            "// Don't stop here",
+            "let app = XCUIApplication()",
+            "func f() { wait(for: [exp], timeout: 5) }",
+        )
+        path = "AppTests/FlowTests.swift"
+        self.put(path, text)
+        code, out = self.report()
+        self.assertEqual(listed(out, path), ui_rows(text, "wait(for: [exp]"),
+                         "XCUI in code after a comment opener in a string is missed")
+
+    def test_an_element_wait_is_a_ui_wait_in_a_file_that_names_no_xcui(self):
+        path = "AppTests/ScreenTests.swift"
+        text = ui_src(
+            '        app.buttons["a"].waitForExistence(timeout: 10)',
+            '        app.buttons["b"].waitForNonExistence(timeout: 10)',
+            '        app.buttons["c"].waitForExistence(timeout: UIWait.hang)',
+            '        app.buttons["d"].waitForNonExistence(timeout: UIWait.hang)',
+            head=("import XCTest", "final class ScreenTests: AppCase {", "    func testScreen() {"),
+        )
+        self.put(path, text)
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "the fixture is not read")
+        self.assertEqual([row for row in listed(out, path) if row[1] == "ui-wait"],
+                         ui_rows(text, 'buttons["a"]', 'buttons["b"]'),
+                         "an element wait with its own number, in a file with no XCUI, is not the one ui-wait")
+
+    def test_an_expectation_wait_under_a_uitests_folder_is_a_ui_wait_with_no_xcui(self):
+        text = src(
+            "import XCTest",
+            "func f() async {",
+            "    wait(for: [a], timeout: 5)",
+            "    XCTWaiter().wait(for: [b], timeout: 5)",
+            "    await fulfillment(of: [c], timeout: 5)",
+            "}",
+        )
+        ui, unit = "AppUITests/Screens/Flow.swift", ("AppTests/LoadTests.swift", "AppTests/FlowUITests.swift")
+        for path in (ui,) + unit:
+            self.put(path, text)
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "a fixture is not read")
+        rows = {path: [cat for _, cat in listed(out, path)] for path in (ui,) + unit}
+        self.assertEqual(rows, {ui: ["ui-wait"] * 3, unit[0]: ["wait-cap"] * 3, unit[1]: ["wait-cap"] * 3},
+                         "the folder does not decide the reading of an expectation wait")
+
+    def test_a_helper_that_forwards_a_bound_is_judged_by_its_default(self):
+        helpers = []
+        for name, default in (("appears", "UIWait.hang"), ("soon", "5"), ("later", "UIWait.hang * 2")):
+            helpers += [
+                "    func %s(_ e: XCUIElement, timeout: TimeInterval = %s) -> Bool {" % (name, default),
+                "        e.waitForExistence(timeout: timeout) // in %s" % name,
+                "    }",
+            ]
+        # Two requirements with no body, before the class: neither may take the class's braces as its own.
+        text = src("import XCTest", "protocol Screen {",
+                   "    func tap(_ id: String, timeout: TimeInterval)",
+                   "    func settle(timeout: TimeInterval)",
+                   "}", "class Flow: XCTestCase {", *helpers, "}")
+        self.put(self.PATH, text)
+        proc = run(self.root, "--json")
+        self.assertNotIn("Traceback", proc.stderr, "the finder crashed: " + proc.stderr[-200:])
+        out = json.loads(proc.stdout)
+        self.assertEqual(out["unread"], [], "the fixture is not read")
+        self.assertEqual([row for row in listed(out, self.PATH) if row[1] == "ui-wait"],
+                         ui_rows(text, "// in soon", "// in later"),
+                         "a forwarded UIWait.hang default is a ui-wait, or another default is not")
+
+    def test_a_requirement_with_no_body_lends_no_parameter_to_a_later_function(self):
+        # Swift takes no default on a requirement. The fixture gives one, so that a lent parameter shows.
+        # `timeout` in `open` is inherited, so no declaration in this file hides the lent one.
+        text = src(
+            "import XCTest",
+            "protocol Screen {",
+            "    func settle(timeout: TimeInterval = UIWait.hang)",
+            "}",
+            "class Flow: XCTestCase {",
+            "    func open(_ e: XCUIElement) {",
+            "        e.waitForExistence(timeout: timeout)",
+            "    }",
+            "}",
+        )
+        self.put(self.PATH, text)
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "the fixture is not read")
+        self.assertEqual(listed(out, self.PATH), ui_rows(text, "e.waitForExistence"),
+                         "a function with no body lent its parameter to a later function")
+
+    def test_the_file_uiwait_swift_has_no_ui_wait(self):
+        text = ui_src('        app.buttons["a"].waitForExistence(timeout: 5)')
+        for path in ("AppUITests/UIWait.swift", "AppUITests/MyUIWait.swift"):
+            self.put(path, text)
+        code, out = self.report()
+        self.assertEqual(out["unread"], [], "a fixture is not read")
+        self.assertEqual([cat for _, cat in listed(out, "AppUITests/MyUIWait.swift")], ["ui-wait"],
+                         "a file whose name only ends in UIWait.swift is not judged")
+        self.assertNotIn("ui-wait", [cat for _, cat in listed(out, "AppUITests/UIWait.swift")],
+                         "UIWait.swift itself is listed as ui-wait")
+
+    def test_check_exits_as_today_with_only_ui_waits(self):
+        self.put(self.PATH, ui_src('        app.buttons["a"].waitForExistence(timeout: 5)'))
+        proc = run(self.root, "--check", "--json")
+        out = json.loads(proc.stdout)
+        self.assertEqual([f["category"] for f in out["findings"]], ["ui-wait"], "scope: no ui-wait is listed")
+        self.assertEqual(proc.returncode, 0, "--check fails on a ui-wait (exit %d)" % proc.returncode)
+
+
+class UIWaitBaseTest(BaseModeCase):
+    def test_check_base_passes_a_new_ui_wait(self):
+        self.base({"hooks/a.py": "x = 1\n"})
+        self.change({"AppUITests/FlowTests.swift": ui_src('        app.buttons["a"].waitForExistence(timeout: 5)')})
+        _, plain = self.report()
+        self.assertEqual([cat for _, _, cat in FinderCase.rows(self, plain)], ["ui-wait"], "scope: no ui-wait is listed")
+        code, out = self.new_mode()
+        self.assertEqual(code, 0, "--check --base fails on a new ui-wait (exit %d)" % code)
+        self.assertIn("ui-wait 1", out.splitlines()[-1], "the --check --base summary does not name the ui-wait")
 
 
 # ---- a test retry is the category `retry` (decision test-practices, P6) ----------------------------

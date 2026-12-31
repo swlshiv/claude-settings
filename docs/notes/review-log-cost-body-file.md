@@ -1,1 +1,1 @@
-- review-log-cost-body-file: (#2413) docs/decisions/pr-review-record.md:93, the cost line, leaves out the temporary body file that Host.api writes.
+- review-log-cost-body-file: (#2413) docs/decisions/pr-review-record.md, section The cost, the cost line, leaves out the temporary body file that Host.api writes.

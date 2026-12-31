@@ -2,7 +2,7 @@
 
 Mockup: `intercom-pane-controls.html`. One design, ten states, three widths, light and dark. Every control in a frame works. Every session, id, time and message on it is a sample.
 
-Grant: owner, 2026-12-22 15:16 CST, "approved" (decision `intercom`, "The ruling"): the pane picks who gets the draft and sends it, with two presses. It extends the built pane (`intercom-pane-notes.md`, Message first). Read at d484a47242d: `intercomPaneTree`, `intercomTargets` and `intercomCommand` in `mods/session-board/hooks/register.mjs`; `parseFilter`, `intercomMatch`, `skipClash` and `intercomState` in `hooks/lib.mjs`.
+Owner, 2026-12-22 15:16 CST: the pane picks who gets the draft and sends it, with two presses (decision `intercom`, "The ruling"). It extends the built pane (`intercom-pane-notes.md`, Message first). Read at d484a47242d: `intercomPaneTree`, `intercomTargets` and `intercomCommand` in `mods/session-board/hooks/register.mjs`; `parseFilter`, `intercomMatch`, `skipClash` and `intercomState` in `hooks/lib.mjs`.
 
 ## Choices
 

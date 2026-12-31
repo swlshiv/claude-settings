@@ -242,7 +242,9 @@ def both(key=""):
     return ZIZMOR + extra + CODE_CHECK + extra
 
 
-ALWAYS_CHECKED = [".claude/layout-extras.json", ".github/stamp.json"]  # read by checks that need no workflow step
+VERSION_HOMES = [".tool-versions", ".python-version", ".nvmrc", ".node-version"]  # the tool-versions probe reads them
+SCREENS_IOS = ".claude/screens-ios.json"
+ALWAYS_CHECKED = [".claude/layout-extras.json", ".github/stamp.json", SCREENS_IOS] + VERSION_HOMES  # need no workflow step
 CONFIG, DEPENDABOT = ".code-check.json", ".github/dependabot.yml"
 BOTH = [CONFIG, DEPENDABOT]
 ZIZMOR_READS = [".github/dependabot.yml", ".github/workflows/nightly.yaml", ".github/workflows/other.yml"]
@@ -270,7 +272,8 @@ class CheckedElsewhere(ReportCase):
         read = ALWAYS_CHECKED + ZIZMOR_READS + [".code-check.json"]
         unread = [".github/other.json", ".github/scripts/ci-scope.sh", ".github/workflows/notes.txt",
                   ".github/zizmor.yml", ".editorconfig", "src/bare.py", "sub/.code-check.json",
-                  "sub/.github/workflows/ci.yml", ".claude/other.json", "x/.claude/shoot.json"]
+                  "sub/.github/workflows/ci.yml", ".claude/other.json", "x/.claude/shoot.json",
+                  "x/.claude/screens-ios.json"] + ["sub/" + home for home in VERSION_HOMES]
         fixture = self.with_workflow("checked", step(ZIZMOR + CODE_CHECK), read + unread)
         fixture.squash(TESTS[0])
         done = self.report(fixture, len(read + unread) + 1)
@@ -278,7 +281,8 @@ class CheckedElsewhere(ReportCase):
         self.assertEqual(sorted(said), sorted(read), "the wrong paths are checked-by:\n" + done.stdout)
         self.assertEqual(lines(done, "no-rule"), sorted(unread), "the wrong paths are no-rule:\n" + done.stdout)
         for paths, check in ((ZIZMOR_READS, "zizmor"), ([".code-check.json"], "code-check"),
-                             ([".claude/layout-extras.json"], "layout"), ([".github/stamp.json"], r"\bci\b|merge")):
+                             ([".claude/layout-extras.json"], "layout"), ([".github/stamp.json"], r"\bci\b|merge"),
+                             (VERSION_HOMES, "tool-versions"), ([SCREENS_IOS], "design|screen-check")):
             for path in paths:
                 self.assertRegex(said[path], check, "%s names the wrong check:\n%s" % (path, done.stdout))
         self.assertEqual(lines(done, "skip-any"), ["1 of %d" % (len(read + unread) + 1)],
@@ -610,7 +614,7 @@ class Excused(ReportCase):
 # A select that notes each ask and each overlap: it holds a marker file in `folder` while it runs.
 TIMED_SELECT = """\
 import os, sys, time
-if len(sys.argv) > 2:  # a run of many paths, answered with no `== ` line: each path is then asked alone
+if len([word for word in sys.argv[1:] if word != "--each"]) > 1:  # a run of many paths, answered with no `== ` line: each path is then asked alone
     print("harness/tests/a.test.mjs")
     sys.exit(0)
 path, folder = sys.argv[-1], %(folder)r
@@ -734,6 +738,28 @@ class Batched(unittest.TestCase):
             got, runs = asked((sys.executable, "{settings}/lint/own_picker.py", "{paths}"))
             self.assertEqual(got, want, "a `{paths}` picker's batched answer differs from the one-path answer")
             self.assertEqual(runs, [" ".join(paths)], "a `{paths}` picker was not asked once for all the paths")
+
+    def test_a_long_list_of_paths_goes_out_in_runs_under_the_limit(self):
+        limit = pick_check.MOST_PATH_CHARS
+        # three of `short` pass the limit, two do not; `long` alone passes it
+        short = ["src/%d%s.py" % (number, "s" * (limit // 3)) for number in range(5)]
+        long = "src/%s.py" % ("l" * limit)
+        paths = short[:3] + [long] + short[3:]
+        log = os.path.join(tempfile.mkdtemp(dir=RUN_FOLDER), "runs")
+        home, command = picker(NOTING_PICKER % {"log": log})
+        with mock.patch.object(pick_check.mutate_shared, "job_count", return_value=1):  # the runs append to one log
+            with pick_check.Selects(home) as selects:
+                selects.ask_all(command, paths)
+                got = {path: selects.answer(command, path) for path in paths}
+        with open(log, encoding="utf-8") as handle:
+            runs = sorted(line.split() for line in handle.read().splitlines())
+        self.assertEqual([len(run) for run in runs if len(run) > 1 and sum(len(path) + 3 for path in run) - 3 >= limit],
+                         [], "a run of this many paths passes the limit")
+        self.assertEqual(sorted(path for run in runs for path in run), sorted(paths), "a path was not asked once")
+        self.assertEqual(got, {path: (["t/for_" + os.path.basename(path)], None) for path in paths},
+                         "a path did not get its own answer")
+        self.assertEqual(runs, sorted([short[:2], [short[2]], [long], short[3:]]),
+                         "the list was not cut into the fewest runs that the limit allows")
 
 
 class SuiteReads(unittest.TestCase):
@@ -963,6 +989,46 @@ class AlsoPaths(ReportCase):
         self.assertEqual(len(failed), 1, said)
         self.assertRegex(failed[0], r"^src/old\.py .*\b37\b", said)
         self.assertEqual(lines(done, "also"), [], "an unread path is neither wide, narrow nor gone")
+
+
+class EveryCodeFile(ReportCase):
+    """`--every-code-file`: each code file that HEAD holds is judged, whether or not a change holds it."""
+
+    def test_each_code_file_is_asked_once_and_a_narrow_one_adds_no_line(self):
+        fixture = Fixture("every", {"src/one.py": [TESTS[0]], "src/old.py": [TESTS[1]]})
+        fixture.commit(["src/old.py", "docs/design/sketch.py", "data/rows.json"], "old files")
+        fixture.squash("src/one.py")  # the one change judged
+        profile = fixture.profile()
+        plain = self.report(fixture, 1, "--profile-file", profile)
+        os.remove(fixture.log)
+        done = self.report(fixture, 1, "--profile-file", profile, "--every-code-file")
+        self.assertEqual(fixture.asked(), ["src/old.py", "src/one.py"],
+                         "a test, a design sketch or a data file was asked, or a path was not asked once")
+        self.assertEqual(lines(done, "every-code-file"),
+                         ["2 asked; not asked: 4 tests, 2 other paths (data, SQL, templates, the design folder)"],
+                         done.stdout)
+        self.assertEqual([line for line in done.stdout.splitlines() if not line.startswith("every-code-file: ")],
+                         plain.stdout.splitlines(), "the flag changed another line of the report")
+
+    def test_a_failed_select_of_an_unchanged_code_file_keeps_the_skip_score(self):
+        fixture = Fixture("every-fails", {"src/old.py": 37, "src/one.py": [TESTS[0]]})
+        fixture.commit(["src/old.py"], "an old file")
+        fixture.squash("src/one.py")
+        fixture.publish()
+        done = run(fixture.root, "--count", "1", "--profile-file", fixture.profile(), "--every-code-file")
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, said)
+        self.assertEqual([line.split(" ")[0] for line in lines(done, "select-failed")], ["src/old.py"], said)
+        self.assertEqual(lines(done, "skip-any"), ["1 of 1"], "a file that no change holds dropped the score:\n" + said)
+        self.assertNotIn("ERROR", done.stdout, "a file that no change holds gave the history's error:\n" + said)
+
+    def test_replay_only_takes_no_every_code_file(self):
+        fixture = Fixture("every-replay", {})
+        fixture.publish()
+        done = run(fixture.root, "--profile-file", fixture.profile(), "--replay-only", "--every-code-file")
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 2, "--replay-only took --every-code-file:\n" + said)
+        self.assertIn("--replay-only asks about no code file", done.stderr, said)
 
 
 class WhichRoot(ReportCase):

@@ -99,7 +99,7 @@ The PermissionRequest entry stays.
 ## Gaps
 
 - The mod judges only where the `session-board` mod is loaded. Home Assistant writes, any unknown connector write, the simulator `build` and the credential reads rest on the mod alone, since the matcher does not name them.
-- When the mod's `tool.call` hook fails before it runs the call (it throws, its worker dies or it runs past the host's limit), its `.catch` refuses an agent's MCP call, a read and a matched name too. Unmeasured on a real host. Unmeasured: what the host does when the `.catch` itself fails.
+- When the mod's `tool.call` hook fails before it runs the call, its `.catch` refuses an agent's MCP call, a read and a matched name too. Unmeasured on a real host. Unmeasured: what the host does when the `.catch` itself fails.
 - A read is judged by its name. A tool that writes under a read name passes, and a read that returns a secret under a name outside `AGENT_SECRET_READS` passes. No connector's tool schemas were searched for more such names.
 - Cards: the matcher does not name `mcp__ccd_session_mgmt__read_cloud_session`, so its refusal rests on the mod. A listed act can raise a card of the app's own, such as the built-in browser's prompts on outside sites (decision `browser-prompts-are-the-apps`). Unmeasured: whether the mod's refusal comes before the app's card for a session tool.
 - Writes by other routes stay: clicks or script on a signed-in site, computer use, shell commands beyond today's guards, artifact database rows and publishing, and Claude Docs edits.

@@ -1860,7 +1860,7 @@ def builder_diff_reason(offence="") -> str:
             MERGE_TEST_REASONS[why] + " A builder may resolve a merge conflict in a test file only by keeping every "
             "test case of both parents exactly as the parents have it. The guard judges it at commit, push and stop. "
             "Undo your resolution, or run `git merge --abort` and report it, so the orchestrator hands the whole "
-            "merge to a test-author. This refusal is final: never write the files another way. "
+            "merge to a test-author. Never write the files another way. "
             "(decision builders-cannot-edit-tests, a builder never changes a test or test config)"
         )
     return (
@@ -1869,7 +1869,7 @@ def builder_diff_reason(offence="") -> str:
         "you added. If a commit of yours holds the change, stop and report it. "
         "If a merge is in progress and the refusal is about a test conflict, run `git merge --abort` "
         "and report it, so the orchestrator hands the whole merge to a test-author. "
-        "This refusal is final: never write the files another way. (decision builders-cannot-edit-tests)"
+        "Never write the files another way. (decision builders-cannot-edit-tests)"
     )
 
 
@@ -1881,16 +1881,25 @@ def diff_refusal(tool: str, role: str, root: str) -> None:
     if found is None:
         record(tool, "noted", "role-diff-unread", root)
     elif found and role == BUILDER_ROLE:
-        # A role guard stays outside every override (decision owner-override): a refusal is final.
-        guard_core.set_override_veto(lambda: True)
         refuse(tool, "deny", "builder-diff", builder_diff_reason(found), found)
     elif found or noted:
         record(tool, "noted", diff_rule(role), found or noted[0])
 
 
+def _lift_covers(payload, found: str) -> bool:
+    """True when a typed override lifted `builder-diff` for this builder on the path its stop finds (override.agent_lifted).
+    Another builder's lift covers nothing. A failed read covers nothing."""
+    try:
+        import override
+        return override.agent_lifted(payload.get("session_id"), payload.get("agent_id"), diff_rule(BUILDER_ROLE), found)
+    except Exception:
+        return False
+
+
 def judge_stop(payload) -> None:
     """A builder, test-author, record-writer or designer that stops has its own change judged. A
-    builder's test change is refused at the first stop (rule `builder-diff`, with the undo route). A second
+    builder's test change is refused at the first stop (rule `builder-diff`, with the undo route), unless a typed
+    override lifted that rule for this builder on that path. A second
     stop (`stop_hook_active`) is allowed and logs `role-diff-unresolved`, so an agent that cannot fix
     its tree never loops. A builder's logged change and the other roles' offences log under the role's
     rule and never refuse. A cwd that is the main checkout and a change that could not be read log too,
@@ -1909,7 +1918,7 @@ def judge_stop(payload) -> None:
         record("SubagentStop", "noted", "role-diff-unresolved", found or "unread")
     elif found is None:
         record("SubagentStop", "noted", "role-diff-unread", where)
-    elif found and role == BUILDER_ROLE:
+    elif found and role == BUILDER_ROLE and not _lift_covers(payload, found):
         record("SubagentStop", "deny", diff_rule(role), found)
         print(json.dumps({"decision": "block", "reason": diff_rule(role) + ": " + builder_diff_reason(found)}))
         sys.exit(0)

@@ -7,7 +7,8 @@ On a moved repo, each `ArtifactData`, `ArtifactComments` and `Artifact` step her
 ## Keep a copy in the repo
 
 A page that is lost or moved to another org takes its items with it. So the writer keeps a copy of the page's data in the repo (decision
-`waiting-data-in-repo`). The copy lives on the repo's record branch, never on main. Main moves only by pull
+`waiting-data-in-repo`). A record copy holds an ask's file ids and names, not the assets themselves.
+The copy lives on the repo's record branch, never on main. Main moves only by pull
 request. The record branch (`roadmap` by default, `~/.claude/lint/layout.py` `record_branch()`) takes a direct push.
 
 On a moved repo no export runs: the record branch already holds each store write, one commit per write.

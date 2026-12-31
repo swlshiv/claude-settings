@@ -14,11 +14,17 @@ is left with no git start. The move is
 `git merge --ff-only --no-overwrite-ignore`, so an ignored file in the way stops it. A read that cannot answer holds the
 checkout. A move prints one "moved X to Y, N commits" line. At a start, a checkout that could move but is held says why.
 
-Cost: no timer, no file written but git's own, no long-lived process. At a start: one python start, and local git reads; no
+Cost: no timer, no long-lived process, and `forward` writes no file but git's own. At a start: one python start, and local git reads; no
 fetch of its own. At an owner prompt: no network call, and no git start where the files
 show nothing to move; else one git read for a branch that cannot move, and more local git reads for one that is behind.
 A checkout that is behind and otherwise free also reads each transcript the session's process wrote. Each git call stops on a hang
 (decision hang-stop).
+
+`local_time.py` calls `behind_line` on every prompt, a notice or a peer's message included, after any move. Cost: no
+network. No git start where the files show HEAD at or on top of origin/main, or HEAD and both tips as the checkout was
+last judged.
+Else up to 5 git reads, and <session_id>.behind is rewritten. One case is not kept and pays on each prompt: a branch 20
+or more behind with no work of its own.
 """
 import json
 import os
@@ -180,6 +186,61 @@ def forward(payload, prompt):
             return text
         reason = "the merge failed, for example over an ignored file"
     return None if prompt else "checkout %s: %d commits behind origin/main, not fast-forwarded: %s" % (top, behind, reason)
+
+
+BEHIND_PULL_REQUESTS = 20  # page card 1108, option F
+
+
+def behind_line(payload, base):
+    """The line for a branch with work of its own that lacks BEHIND_PULL_REQUESTS or more landings on origin/main, or
+    "". Said once per checkout and branch until the branch takes main in. It moves nothing. `base` is the session's
+    file stem: <base>.behind holds, per checkout, the tips last judged, and, per checkout and branch, the oldest
+    landing the line was said for."""
+    cwd = payload.get("cwd")
+    if base is None or not isinstance(cwd, str) or not cwd or not os.path.isdir(cwd):
+        return ""
+    top = _checkout_of(cwd)
+    tips = None if top is None else git_reads.tips_from_files(top, REF)
+    if tips is None or git_reads.loose_descends(top, *tips):  # nothing lacked, as the files show: no git start
+        return ""
+    try:
+        with open(base + ".behind", encoding="utf-8") as handle:
+            kept = json.load(handle)
+    except (OSError, ValueError):
+        kept = {}
+    judged, told = kept.get("judged", {}), kept.get("told", {})
+    try:  # HEAD names the branch, with no git start
+        with open(os.path.join(git_reads.checkout_git_dir(top), "HEAD"), encoding="utf-8") as handle:
+            state = [handle.read()] + list(tips)
+    except OSError:
+        return ""
+    if judged.get(top) == state:
+        return ""
+    branch = _git(top, "symbolic-ref", "-q", "--short", "HEAD")
+    if branch is None:
+        return ""
+    line = ""
+    # A shallow clone with no shared commit would count all of main: say nothing.
+    if branch != "main" and _git(top, "merge-base", "HEAD", REF) is not None:
+        lacked = _git(top, "rev-list", "--first-parent", "HEAD.." + REF)
+        if lacked is None:
+            return ""
+        lacked, key = lacked.split(), top + " " + branch
+        if len(lacked) >= BEHIND_PULL_REQUESTS and told.get(key) != lacked[-1]:
+            # Work of its own: a commit origin/main lacks, or uncommitted or untracked files.
+            if _git(top, "rev-list", "--max-count=1", REF + "..HEAD") == "" and _git(top, "status", "--porcelain") == "":
+                return ""  # not kept: unsaved work can start with no tip move
+            told[key] = lacked[-1]
+            line = ("checkout %s: %s is behind origin/main by %d merged pull requests (as last fetched); read code "
+                    "outside your own diff from origin/main (git show origin/main:<path>)" % (top, branch, len(lacked)))
+    judged[top] = state
+    try:
+        os.makedirs(os.path.dirname(base), exist_ok=True)
+        with open(base + ".behind", "w", encoding="utf-8") as handle:
+            json.dump({"judged": judged, "told": told}, handle)
+    except OSError:
+        pass  # the next prompt judges again
+    return line
 
 
 def main():

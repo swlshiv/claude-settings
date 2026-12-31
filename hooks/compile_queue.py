@@ -1263,6 +1263,21 @@ def gentle_tool():
         return None
 
 
+def win_priority_flags():
+    """The Popen creationflags that start CMD at the brake mode's Windows priority: light below normal, normal and turbo no class.
+    0 off Windows, in CI, in a cloud session and on a fault. The class covers CMD's whole run: Windows has no compile shims."""
+    try:
+        if sys.platform != "win32" or "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
+            return 0
+        import guard_core
+        import guard_load_brake
+        if guard_core.is_cloud() or guard_load_brake.brake_mode() != "light":
+            return 0
+        return subprocess.BELOW_NORMAL_PRIORITY_CLASS
+    except Exception:  # the brake's rule: a fault in the brake never stops a build
+        return 0
+
+
 def shim_first(env):
     """Put SHIM_DIR first on env's PATH when this host slows compiles. A nested run whose PATH holds it later adds it again."""
     if gentle_tool() is None:
@@ -1292,7 +1307,7 @@ def run_cmd(cmd, slot, cost=None, watch=None, hang=0, verdict=None):
     _child["starting"] = True  # a stop from here until the child is held is recorded, not raised: a raise would leave a started child unwaited
     try:
         # nowindow: CMD is the caller's build or test run and needs the caller's terminal; the wrapper's no-window flag and empty stdin would break it
-        proc = subprocess.Popen(cmd, env=env, **out)
+        proc = subprocess.Popen(cmd, env=env, creationflags=win_priority_flags(), **out)
     except OSError as err:
         _child["starting"] = False
         if quiet:

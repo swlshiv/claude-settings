@@ -128,6 +128,11 @@ class CiteTests(unittest.TestCase):
         self.put("docs/debts/y.md", "# Debt\n\nSee " + URL + ".\n")
         self.assertRed("docs/debts/y.md", "a bare link in a debt was not refused")
 
+    def test_a_bare_link_in_docs_decisions_of_a_repo_not_rolled_out_is_red(self):
+        self.put(EXTRAS, json.dumps({key: value for key, value in REGISTRY.items() if key != "rolled-out"}))
+        self.decision("# Record\n\nSee " + URL + ".\n")
+        self.assertRed("docs/decisions/x.md", "a repo that is not rolled out kept a bare link in docs/decisions unread")
+
     def test_a_registered_artifact_cite_is_green(self):
         self.decision("# Record\n\nSee artifact:" + REGISTERED + ".\n")
         self.assertGreen("an artifact:<id> cite with a registered id was refused")

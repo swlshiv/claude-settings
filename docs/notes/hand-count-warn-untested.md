@@ -1,0 +1,1 @@
+- hand-count-warn-untested: On lane/new-hand-rows-warn (pull request 6072), the strict hand-group pass line in lint/compliance_probes.py ("pass - 0 misses, 0 unknown, N read by hand") has no test beside a row marked warn. lint/test_compliance_probes.py holds no case that pins that count when a warn row is present. A change to the count can pass unseen. Seen: 2026-12-28 x1

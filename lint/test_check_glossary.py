@@ -392,6 +392,16 @@ class CodeNameTests(Fixture):
 
     def test_backticked_slug_in_markdown_fails(self):
         self.red("docs/notes.md", "See `handover-notes-record` for why.\n", "docs/notes.md:1", "handover")
+        # A slug that `recorded` names cites a record, so it is not read. The same slug it does not name still is.
+        spec = importlib.util.spec_from_file_location("glossary_under_test", MODULE)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        table = module.rows(HEAD + ROWS)
+        for known, found in (({"handover-notes-record"}, 0), (set(), 1)):
+            with self.subTest(recorded=known):
+                problems = module.code_problems("docs/notes.md", "See `handover-notes-record` for why.\n", table,
+                                                recorded=known.__contains__)
+                self.assertEqual(len(problems), found, problems)
 
     def test_slug_key_in_json_fails(self):
         self.red("lint/x.json", '{"bundle-it-now": {"kind": "check"}}\n', "lint/x.json:1")
@@ -1401,6 +1411,21 @@ class UncommittedTests(Fixture):
         except TypeError as err:
             self.fail("binary() takes no root: %s" % err)
         self.assertEqual(found, (True, False, False), "a picture and a text of the child, and a path this repo lacks")
+
+
+class ScriptSpans(unittest.TestCase):
+    """scan_script's `spans`: the offsets of each comment and string, which ste_lint reads a script's text sinks by."""
+
+    def test_spans_mark_each_comment_and_string(self):
+        check = load_check()
+        text = ("const u = 'http://x/*'; // don't \"stop\"\n"
+                "const t = `a\n // b /* c\n`;\n"
+                "/* d \"e\n f */ g(\"h // i\");\n")
+        spans = []
+        check.scan_script(text, check.JS, spans=spans)
+        self.assertEqual([(kind, text[start:end]) for kind, start, end in spans],
+                         [("string", "'http://x/*'"), ("comment", "// don't \"stop\""),
+                          ("string", "`a\n // b /* c\n`"), ("comment", "/* d \"e\n f */"), ("string", "\"h // i\"")])
 
 
 def load_check():

@@ -3332,15 +3332,15 @@ MUTATIONS = [
     ("frozen override: a blanket override opens a frozen path, so one typed for another act does too",
      'if (scoped_only or rule == FROZEN_RULE) and scope is None:',
      'if scoped_only and scope is None:',
-     "override", 'override: frozen-path and git-env-set stay refused under a timed override'),
-    ("frozen override: a lifted frozen write ends the judging, so a later rule never reads the call",
+     "override", 'override: frozen-path stays refused under a timed override'),
+    ("frozen override: a lifted nested frozen write ends the judging, so a later rule never reads the call",
      '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched, continue_on_lift=True)',
      '        refuse(tool, "deny", "frozen-path", FROZEN_REASON, matched)',
      "guard", 'override: a frozen-path grant lifts no other refusal in the same command'),
-    ("never-lifted: the no-model refusal is liftable, so an owner override lifts it",
-     'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
-     'or False',
-     "guard", 'role-model: the no-model refusal stays under an owner override, and spends none'),
+    ("frozen override: a lifted typed-only frozen write ends the judging, so a later rule never reads the call",
+     '        continue_on_lift = continue_on_lift or narrow',
+     '        continue_on_lift = False if rule == "frozen-path" else continue_on_lift or narrow',
+     "guard", 'override: a frozen-path grant lifts no other refusal in the same command'),
     # The take anchor follows take's call form, which passes the rule and the lifted set. Re-pointing a mutation
     # anchor to a changed call form is a test-only change (decision owner-override).
     ("take: a one-act override is never read, so no refusal is lifted",
@@ -3371,16 +3371,15 @@ MUTATIONS = [
      '    if rule == OPUS_RULE and spawn_role is not None:\n        return ("The owner lifts this by naming',
      '    if False:\n        return ("The owner lifts this by naming',
      "override", 'override: a refusal an override lifts ends with the opus override line'),
-    # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse(); an Explore spawn
-    # on a model that is neither Sonnet nor Opus is a model guard that no override lifts.
-    ("call judge: the veto is dropped, so an override lifts the Explore model guard",
-     'guard_core.set_override_veto(lambda: vetoed)',
-     'guard_core.set_override_veto(lambda: False)',
-     "calljudge", 'explore: a flagged spawn on haiku stays denied under a timed override'),
-    ("call judge: an Opus Explore spawn is vetoed too",
-     'return "sonnet" not in model and "opus" not in model',
-     'return "sonnet" not in model',
-     "calljudge", 'explore: an Explore spawn on opus is not vetoed'),
+    ("typed only: a `system` grant counts as typed, so it lifts an act only a typed override lifts",
+     'if (typed_only or rule == FROZEN_RULE) and json.loads(raw.decode("utf-8")).get("untyped"):',
+     'if rule == FROZEN_RULE and json.loads(raw.decode("utf-8")).get("untyped"):',
+     "override", 'override: a system-prompt or in service grant lifts no act only a typed override lifts'),
+    # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse().
+    ("call judge: a grant of another rule carries the Explore row",
+     'blanket_only=off_model and rule != SPAWN_RULE)',
+     'blanket_only=False)',
+     "calljudge", 'privacy: a one-act grant of its rule does not lift an Explore on haiku'),
     ("call judge: the agent id is not passed, so a one-act override lifts an agent's call",
      'guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="call_judge.py")',
      'guard_core.set_override_context(payload.get("session_id"), None, hook="call_judge.py")',
@@ -4383,12 +4382,10 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_holder.py holds the one-driver rule. Its mutants meet that family's section.
     "hooks/guard_holder.py": ["one-driver"],
 }
-# Suites a row's module never runs (step mutation-tests-for-cost). merge/test_merge.py times out at 180 s on the clean
-# source. The other three assert on guard.py's own text, which the report's ast.unparse copy drops comments from, so each
-# reads not green on the clean copy and never kills a mutant.
+# Suites a row's module never runs, each for its cost per mutant (step mutation-tests-for-cost): merge/test_merge.py times
+# out at 180 s on the clean source, and lint/test_layout.py takes 184 to 202 s.
 GUARD_MODULE_DROPPED_SUITES = {
-    "hooks/guard.py": ["merge/test_merge.py", "hooks/test_wrappers.py", "lint/test_layout.py",
-                       "lint/test_report_guard_stamped.py"],
+    "hooks/guard.py": ["merge/test_merge.py", "lint/test_layout.py"],
 }
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
@@ -4443,8 +4440,9 @@ def report_main(argv) -> int:
 # resolved, which would leave the venv). The py part checks out demo-assets/, which some suites read. A module is a
 # suite only when it is green on a clean checkout. T7 is minutes long whole, so a changed T7 group
 # module, harness/tests/t7/<group>.py, is a suite of its own when it defines CHECKS (`suite_filter` below; a
-# helper without CHECKS is none). Its runner loads harness/tests/t7_store_and_seams.py and calls its `run()` with
-# an `order` that keeps only that group's checks, so they run in T7's order, each inside T7's hermetic().
+# helper without CHECKS is none). t7_store_and_seams.py is no suite: each group has its own file. A group's runner
+# loads t7_store_and_seams.py and calls its `run()` with an `order` that keeps only that group's checks, so they run in
+# T7's order, each inside T7's hermetic().
 # A failed or missing select runs every changed suite, as a lone `all:` line does (under `--changed`, every suite).
 # t7_box_map has CHECKS and no run(), so it runs as a group does. The runner prints a Result's skips, as run.py does.
 # mailaudit: suites are plain node scripts. check-docs, check-records, ci-wiring, milestone-due and send-key print
@@ -4459,6 +4457,12 @@ def report_main(argv) -> int:
 # degen: py only. The app/ Playwright specs need a browser, so they are left out. test_ig_spike*.py is red on a
 # clean checkout. The install reads requirements-all.txt (runtime and dev pins, one flat file), so a module that
 # imports dev-only pins (PyYAML, openapi_core, jsonschema) installs. A commit before that file landed reads "no lockfile".
+# ofci: a suite is a tests/test_*.py file that runs alone through OFCI_SUITE_RUNNER, which sets sys.path as run_tests.py does and OFCI_NO_EXCEL=1 as its
+# checks job does. Product is a top-level .py file. The install is requirements.txt into the runner's own python.
+# Measured on Windows, 6 suites at once: 66 files, 35 green on a clean checkout without Excel, 25 red and
+# test_stage.py over 400 s. Each green file runs 1 to 390 s (test_supply_demand.py 6 s, test_alignment.py 176 s,
+# test_budget.py 333 s, test_tracker_estimate_source.py 381 s), so a runner needs a suite timeout of 400 s or more.
+# The reds are mostly the tab tests, which build workbooks; run_tests.py leaves out their Excel cases, this runner does not.
 # tile_windows: a suite is a test/*.ps1 file that Windows PowerShell runs alone. Left out as helpers: direct-run-job,
 # place-step, preview-proxy, run-folders, shard and shard-count. run.ps1 is left out too: it runs
 # the other suites, so a draft that edits only its inline checks runs no test.
@@ -4493,6 +4497,15 @@ BANCHI_SELECT = ["python3", "scripts/tests-for.py", "{path}"]
 HOME_SELECT = ["python3", SHARED_PICKER, "--profile", "home", "{path}"]
 MAILAUDIT_SELECT = ["python3", SHARED_PICKER, "--profile", "mailaudit", "{path}"]
 DEGEN_SELECT = ["python3", "scripts/tests-for.py", "{paths}"]
+# Runs one ofci suite ($1) as run_tests.py does: the repo root and tests/ lead sys.path (a suite imports its siblings by name),
+# and Excel is refused as in its checks job. `python -I file` would leave tests/ off the path.
+OFCI_SUITE_RUNNER = """\
+import os, sys, unittest
+os.environ['OFCI_NO_EXCEL'] = '1'
+sys.path[:0] = [os.getcwd(), os.path.join(os.getcwd(), 'tests')]
+unittest.main(module=os.path.basename(sys.argv[1])[:-3], argv=['unittest'])
+"""
+OFCI_SELECT = ["python3", SHARED_PICKER, "--profile", "ofci", "{path}"]
 IOS_ADBLOCK_SELECT = ["python3", SHARED_PICKER, "--profile", "ios_adblock", "{path}"]
 # Runs one of home's add-on suites ($0). With a requirements file, a venv in the checkout is made once and holds it.
 HOME_ADDON_RUNNER = """\
@@ -4550,7 +4563,7 @@ REPLAY_PROFILES = {
         "argv": ["node", "--test", "--test-reporter=tap", "{suite}"], "classify": "node_tap",
         "install": ["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"],
         "lockfile": "package-lock.json", "sparse_skip": [],
-        "select": ["node", "harness/tests-for.mjs", "{paths}"],
+        "select": ["node", "harness/tests-for.mjs", "--each", "{paths}"],
     },
     "banchi": {"parts": {
         "ts": {
@@ -4563,7 +4576,7 @@ REPLAY_PROFILES = {
         },
         "py": {
             "code": r"^(?!harness/tests/).*\.py$", "code_not": r"^scripts/(.*/)?[^/]*selftest\.py$",
-            "tests": r"^harness/tests/(t\d+_[^/]*|t7/[^/]+)\.py$",
+            "tests": r"^harness/tests/((?!t7_store_and_seams\.)t\d+_[^/]*|t7/[^/]+)\.py$",
             "suite_filter": {"paths": r"^harness/tests/t7/", "keep": "defines_checks"},
             "argv": ["{deps}/venv/bin/python", "-c", BANCHI_MODULE_RUNNER, "{suite}"], "classify": "fail_line",
             "install": BANCHI_VENV,
@@ -4586,7 +4599,7 @@ REPLAY_PROFILES = {
         },
         "scripts": {
             "code": r"^scripts/.*\.(py|sh)$",
-            "tests": r"^scripts/((?!worktree-provision-selftest\.)[^/]*-selftest\.(py|sh)|docs_audit/selftest_(?!data\.)[^/]+\.py)$",
+            "tests": r"^scripts/((?!worktree-provision-selftest\.)[^/]*-selftest\.(py|sh|mjs)|docs_audit/selftest_(?!data\.)[^/]+\.py)$",
             "select": BANCHI_SELECT, "pick_only": True,
         },
     }},
@@ -4696,6 +4709,14 @@ REPLAY_PROFILES = {
             "select": DEGEN_SELECT, "pick_only": True,
         },
     }},
+    "ofci": {
+        "code": r"^[^/]+\.py$", "code_not": r"^run_tests\.py$",
+        "tests": r"^tests/test_[^/]*\.py$",
+        "argv": ["python", "-c", OFCI_SUITE_RUNNER, "{suite}"], "classify": "fail_line",
+        "install": ["python", "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"],
+        "lockfile": "requirements.txt", "link": None, "sparse_skip": [],
+        "select": OFCI_SELECT,
+    },
     "tile_windows": {
         "code": r"^[^/]+\.ps1$",
         "tests": r"^test/(?!(?:direct-run-job|place-step|preview-proxy|run|run-folders|shard|shard-count)\.ps1$)[^/]+\.ps1$",

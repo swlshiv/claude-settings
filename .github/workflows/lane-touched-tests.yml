@@ -401,7 +401,7 @@ jobs:
               *.test.ps1) return 77 ;;
               # A unit `path::VAR=i/n` is one part of a whole file with its own shard switch (the selector's switch_split): the word is
               # checked, then exported for that file alone.
-              *.py::*=*) switch="${1#*::}"; [[ "$switch" =~ ^[A-Z][A-Z0-9_]*_SHARD=[0-9]+/[0-9]+$ ]] || { echo "not a shard switch: $switch"; return 1; }; pick_cmd "$2" && (export "$switch" && "$verdict" "${cmd[@]}" "${1%%::*}") ;;
+              *.py::*=*) switch="${1#*::}"; [[ "$switch" =~ ^[A-Z][A-Z0-9_]*_SHARD=[0-9]+/[0-9]+$ ]] || { echo "not a shard switch: $switch"; return 1; }; pick_cmd "$2" && (export "$switch" && "$verdict" "${cmd[@]}" "${1%%::*}" ${extra[@]+"${extra[@]}"}) ;;
               # A unit `path::Class` runs one class of a heavy suite (merge/test_merge.py): the name is checked, then passed as an argument, never through eval.
               *.py::*) cls="${1##*::}"; [[ "$cls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || { echo "not a class name: $cls"; return 1; }; pick_cmd "$2" && "$verdict" "${cmd[@]}" "${1%%::*}" "$cls" ;;
               *.py) pick_cmd "$2" && "$verdict" "${cmd[@]}" "$1" ${extra[@]+"${extra[@]}"} ;;

@@ -7,3 +7,5 @@
 **Decision.** `action-pins-follow-sessions` (a child repo's CI runs the same claude-settings tools as a local session).
 
 **Retire.** Closed when every rolled-out child repo runs CI on pull requests and a check shows it. No test file yet.
+
+- **Outside the table.** It tracks the state of the child repos' workflows as a whole, and names no single shared source that the table lists.

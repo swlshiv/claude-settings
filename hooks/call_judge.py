@@ -40,9 +40,9 @@ only plain words, unexplained ids and pointers outside the item, and never to fl
 option. The ArtifactData str_replace field is one top-level string key, so only `context` occurs in
 practice (note page-judge-dead-fragment-fields).
 
-Veto (an act no override lifts): an Explore spawn whose model field is neither sonnet nor opus, except a missing one on
-an `Audit:` brief, which the guard fills. That is the Explore row of agent-model-cap, a model guard. Every other refusal
-is liftable.
+Model guard (only an override the owner typed lifts it, and a grant of another rule does not): an Explore spawn whose model field is neither sonnet nor opus, except a missing one on
+an `Audit:` brief, which the guard fills. That is the Explore row of agent-model-cap. Any override lifts every other
+refusal.
 
 A question (a box with 2+ options, a page decision) also gets item 8, the past-ruling check: question_form.past_rulings
 adds the decision, debt and step rulings to the same one model call. The check always runs; a task gets it too. When it cannot
@@ -649,7 +649,7 @@ def spawn_judged(args):
     """True for the one spawn the model reads: an Explore spawn whose model field names haiku, or is missing with no audit
     marker (filled_audit), for the audit-Explore row of agent-model-cap. A builder, reviewer, test-author or any other
     role, and an Explore on sonnet, opus or any other model, pass with no call. explore_off_model is the wider test
-    (neither sonnet nor opus, a filled audit aside) the override veto uses."""
+    (neither sonnet nor opus, a filled audit aside) for which refuse() takes the narrower grant."""
     if str(args.get("subagent_type")).strip().lower() != "explore":
         return False
     model = str(args.get("model") or "").strip().lower()
@@ -692,18 +692,20 @@ def refuse(payload, tool, args, rule, reason, verdict=None, context=""):
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
-    vetoed = explore_off_model(tool, args)
+    off_model = explore_off_model(tool, args)  # a model guard: only an override the owner typed lifts it
     text = reason + " " + cite_of(rule)  # the text both paths below carry
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
         guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), hook="call_judge.py")
-        guard_core.set_override_veto(lambda: vetoed)
+        guard_core.set_override_veto(lambda: False)
         matched = ""
         if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
             from decision_watch import with_durations
             matched = with_durations(verdict)
-        guard_core.refuse(tool, "deny", rule, text, matched, context=context)
+        # A grant of another rule (the privacy finding on such a spawn) does not carry the Explore row.
+        guard_core.refuse(tool, "deny", rule, text, matched, context=context, typed_only=off_model,
+                          blanket_only=off_model and rule != SPAWN_RULE)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     out = {"hookSpecificOutput": {"hookEventName": "PreToolUse",

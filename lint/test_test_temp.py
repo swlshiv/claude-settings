@@ -226,6 +226,8 @@ class RunFolderExit(unittest.TestCase):
             handle.write("outside")
         os.chmod(target, 0o555)
         os.chmod(outside, 0o555)
+        outside_mode = stat.S_IMODE(os.stat(outside).st_mode)
+        target_mode = stat.S_IMODE(os.stat(target).st_mode)
         proc = self.child(
             "folder = _test_temp.run_folder()\n"
             "sub = os.path.join(folder, 'ro_dir')\nos.mkdir(sub)\n"
@@ -235,10 +237,10 @@ class RunFolderExit(unittest.TestCase):
             "print('FOLDER ' + folder)\n" % (outside, target))
         self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
         found = self.folders(proc, 1)
-        self.assertEqual(stat.S_IMODE(os.stat(outside).st_mode), 0o555,
-                         "the exit changed the mode of the outside folder a symlink names")
-        self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o555,
-                         "the exit changed the mode of the outside file a symlink names")
+        self.assertEqual(stat.S_IMODE(os.stat(outside).st_mode), outside_mode,
+                         "cleanup changed the mode of the outside folder a symlink names")
+        self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), target_mode,
+                         "cleanup changed the mode of the outside file a symlink names")
         self.assertEqual(sorted(os.listdir(outside)), ["target.txt"], "the exit changed the contents of the outside folder")
         with open(target) as handle:
             self.assertEqual(handle.read(), "outside", "the exit changed the contents of the outside file")

@@ -92,7 +92,7 @@ function stubDb({ items, answers, groups, meta, holdMeta, failMeta, metaFirst })
 // Playwright's fake clock before it loads, so a case advances them with page.clock.runFor and never waits on the wall clock. `fixedAt` pins the
 // page's Date to one ISO time, so no case reads the real clock.
 async function open(t, { items, answers = {}, groups = {}, meta, holdMeta = false, failMeta = false, metaFirst = false, clock = false, fixedAt = null }) {
-  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch());
+  browser = browser || await needEnv(t, "chromium", async () => require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }));
   if (!browser) return null;
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(Number(process.env.WP_TIMEOUT) || 5000);

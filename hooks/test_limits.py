@@ -15,8 +15,8 @@ Interface the reader must meet (the outsider fixed numbers decision, step one).
 - A row whose source or imposer names a lane, a session or a self-pick (a number we chose ourselves) makes rows()
   raise LimitsError. The message names the id, the offending field, 'source' or 'imposer', and the words
   'self-pick'. This check is the backstop: it still runs after the kind check below passes.
-- A win32 CPU row (id load-per-cpu-win32 or load-per-cpu-full-win32) must have the unit 'busy share, 0 to 1', and a value
-  above 0 and at most 1. A row that breaks either makes rows() raise LimitsError, which names the id and 'busy share, 0 to 1'.
+- A win32 CPU row (id load-per-cpu-win32 or load-per-cpu-full-win32) is a load per CPU like the darwin row: the value 4.0
+  or 8.0 with the unit 'load per CPU' is accepted. There is no busy-share check.
 - The reader reads limits.json beside its own file. Each case copies limits.py and a fixture limits.json into
   a run folder and loads the copy, so the real file is never read. The main-file case reads hooks/limits.json as it
   stands, and copies only its rows into the fixture.
@@ -322,8 +322,12 @@ MAIN_KINDS = {
     "load-per-cpu-cloud": "owner-ruling",
     "load-per-cpu-darwin": "owner-ruling",
     "load-per-cpu-full-darwin": "owner-ruling",
+    "load-per-cpu-full-win32": "owner-ruling",
     "load-per-cpu-light-factor-darwin": "owner-ruling",
+    "load-per-cpu-light-factor-win32": "owner-ruling",
     "load-per-cpu-turbo-factor-darwin": "owner-ruling",
+    "load-per-cpu-turbo-factor-win32": "owner-ruling",
+    "load-per-cpu-win32": "owner-ruling",
     "ps-lstart-step": "outside-code",
     "local-time-hook-timeout": "owner-ruling",
     "mail-fetch-seconds": "owner-ruling",
@@ -344,6 +348,7 @@ MAIN_KINDS = {
     "session-start-body-cut-chars": "owner-ruling",
     "stale-install-run-seconds": "owner-ruling",
     "transcript-cleanup-days": "outside-doc",
+    "ui-wait-hang-seconds": "outside-measured",
     "windows-cmdline-chars": "outside-doc",
 }
 
@@ -588,15 +593,14 @@ CPU_ROW = {"id": "load-per-cpu-darwin", "value": 4.0, "unit": "load per CPU", "i
 # The darwin Full row beside CPU_ROW: the owner's 8.0, also a load per CPU.
 CPU_FULL_ROW = dict(CPU_ROW, id="load-per-cpu-full-darwin", value=8.0,
                     source="owner, 23:48 CST Dec 9 2026: the full load per CPU")
-# The win32 Busy row: a busy share, 0 to 1, read on win32 (guard_load_brake._cpu_row). hooks/limits.json has no win32 row,
-# so this fixture's source is an outside doc, not a ruling.
-WIN_CPU_ROW = kind_row("load-per-cpu-win32", "outside-doc", DOC_SOURCE, value=0.8, unit="busy share, 0 to 1", platform="win32")
+# The win32 Busy row: a load per CPU, read on win32 (guard_load_brake._cpu_row), 4.0 as the shipped row.
+WIN_CPU_ROW = kind_row("load-per-cpu-win32", "outside-doc", DOC_SOURCE, value=4.0, unit="load per CPU", platform="win32")
 
 
 class PlatformRowTest(ReaderCase):
     """The row's platform field: when a row has one, it is a non-empty text naming a platform. A win32 CPU row whose value
-    is above 1, or whose unit is not 'busy share, 0 to 1', is refused. The valid pair is accepted first (scope), then each
-    broken row is refused with a LimitsError that names the field or the row."""
+    of 4.0 or 8.0 in load per CPU is accepted. The darwin pair is accepted first (scope), then each broken row is refused with a
+    LimitsError that names the field or the row."""
 
     def test_row_with_an_empty_platform_is_refused_and_named(self):
         self.assert_refuses([dict(CPU_ROW, platform="")], "load-per-cpu-darwin", "platform")
@@ -608,19 +612,10 @@ class PlatformRowTest(ReaderCase):
         self.assertIsNone(self.refusal([OUTSIDER, OWNER, CPU_ROW, CPU_FULL_ROW]),
                           "rows() refuses the darwin CPU rows 4.0 and 8.0, so the refusals above prove nothing")
 
-    def test_win32_busy_row_above_one_is_refused_and_named(self):
-        self.assert_refuses([dict(WIN_CPU_ROW, value=4.0)], "load-per-cpu-win32", "busy share, 0 to 1")
-
-    def test_win32_full_row_above_one_is_refused_and_named(self):
-        self.assert_refuses([dict(WIN_CPU_ROW, id="load-per-cpu-full-win32", value=80)], "load-per-cpu-full-win32",
-                            "busy share, 0 to 1")
-
-    def test_win32_row_with_a_load_per_cpu_unit_is_refused_and_named(self):
-        self.assert_refuses([dict(WIN_CPU_ROW, unit="load per CPU")], "load-per-cpu-win32", "busy share, 0 to 1")
-
-    def test_control_win32_busy_share_row_is_accepted(self):
-        self.assertIsNone(self.refusal([OUTSIDER, OWNER, WIN_CPU_ROW]),
-                          "rows() refuses the win32 busy share row 0.8, so the refusals above prove nothing")
+    def test_win32_load_per_cpu_rows_of_4_and_8_are_accepted(self):
+        full = dict(WIN_CPU_ROW, id="load-per-cpu-full-win32", value=8.0)
+        self.assertIsNone(self.refusal([OUTSIDER, OWNER, WIN_CPU_ROW, full]),
+                          "rows() refuses the win32 rows 4.0 and 8.0 in load per CPU: %s" % self.refusal([OUTSIDER, OWNER, WIN_CPU_ROW, full]))
 
 
 class PlatformLimitTest(ReaderCase):
@@ -647,25 +642,29 @@ class PlatformLimitTest(ReaderCase):
                           "platform_limit gives the darwin row's limit on win32: a Windows machine would judge its CPU")
 
     def test_shipped_mode_factors_read_on_darwin_and_give_no_limit_on_linux(self):
-        """The two mode factors of hooks/limits.json (MODE_FACTORS) are darwin rows: platform_limit gives each factor on darwin,
-        and none on linux, so a machine with no CPU row has no mode limit."""
+        """The mode factors of hooks/limits.json (MODE_FACTORS) are darwin and win32 rows: platform_limit gives each factor on its own
+        platform, and none on linux, so a machine with no CPU row has no mode limit."""
         with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
             module = self.reader(json.load(handle)["rows"])
         for row_id, factor in sorted(MODE_FACTORS.items()):
-            base = row_id[:-len("-darwin")]
+            base, _, where = row_id.rpartition("-")
             with self.subTest(row=row_id):
-                self.assertEqual(module.platform_limit(base, "darwin"), factor,
-                                 "platform_limit(%r, 'darwin') is not the row's factor %r" % (base, factor))
+                self.assertEqual(module.platform_limit(base, where), factor,
+                                 "platform_limit(%r, %r) is not the row's factor %r" % (base, where, factor))
                 self.assertIsNone(module.platform_limit(base, "linux"),
                                   "platform_limit(%r, 'linux') gives a mode factor: a linux machine would judge by a mode" % base)
 
 
 # The brake modes' factors (owner, 16:08 CST Dec 10 2026, own-1089-modes-third-less-quarter-more): light allows a third less load
 # than normal and turbo a quarter more. Each is a factor of the darwin Busy and Full limits (hooks/guard_load_brake.py).
-MODE_FACTORS = {"load-per-cpu-light-factor-darwin": 2 / 3, "load-per-cpu-turbo-factor-darwin": 1.25}
+# The win32 factors are the same two numbers, on the owner's 11:08 CST Dec 28 2026 "yes go" to the Windows run-queue reading.
+MODE_FACTORS = {"load-per-cpu-light-factor-darwin": 2 / 3, "load-per-cpu-turbo-factor-darwin": 1.25,
+                "load-per-cpu-light-factor-win32": 2 / 3, "load-per-cpu-turbo-factor-win32": 1.25}
 MODE_FACTOR_CITES = {
     "load-per-cpu-light-factor-darwin": ("16:08 CST Dec 10", "a third less"),
     "load-per-cpu-turbo-factor-darwin": ("16:08 CST Dec 10", "a quarter more"),
+    "load-per-cpu-light-factor-win32": ("11:08 CST Dec 28", "yes go"),
+    "load-per-cpu-turbo-factor-win32": ("11:08 CST Dec 28", "yes go"),
 }
 
 

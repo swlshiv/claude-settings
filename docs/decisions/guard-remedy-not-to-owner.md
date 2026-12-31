@@ -209,7 +209,7 @@ Text: `MISTAKE_REASON`. Rule `building-mistake-names-its-guard` (a mistake names
 Text: `OWNER_REFUSAL`. Owner ruling, 2026-11-01 23:31 CST.
 
 - Send the question to the page writer in the same turn it is asked.
-- The route: `send_message` to the page writer by its session id. The refusal names the writer's id when it is known. If the writer is unknown, the refusal names the page: read it with `ArtifactData` get, then `send_message` the question to its writer.
+- The route: `mail send` to `repo/<owner>-<repo>/triage`, or else `send_message` to the page writer by its session id. The refusal names the mail address when it can be read, and the writer's id when it is known. If the writer is unknown, the refusal names the page: read it with `ArtifactData` get.
 - A queued desktop send (result text `(delivery: queued;`) counts only once `queued_send_cleared` is true: the writer replied, or a one-time check-in has fired and a later send to another session names the writer. A same-turn check-in alone does not count. Rule home: decision `questions-go-to-owner`, which holds the check-in tools and the failed-send cases. At the check-in, the session reads the writer's session to verify the message reached it: that verify is practice, and no check reads it.
 - In a repo with no page, this check does not refuse. The question box counts instead.
 
@@ -224,7 +224,7 @@ Text: `ON_PAGE_FORM_REASON`. Owner ruling own-713-a, 2026-11-15 11:57 CST (page 
 
 Text: `LANE_REFUSAL`, or `LANE_QUEUED_REFUSAL` when the lane's send to its parent is queued and not cleared.
 
-- A lane's own chat does not reach the owner. Send the question to your parent now: `send_message` with session_id `@parent`. A lane's page writer also counts.
+- A lane's own chat does not reach the owner. Send the question to your parent now: `mail send` to `cloud/<parent id>` for a `session_` parent, or else `send_message` with session_id `@parent`. A lane's page writer also counts, and so does a mail to `repo/<owner>-<repo>/triage`.
 - A queued send to the parent (result text `(delivery: queued;`) counts by the same test as the page writer's (`queued_send_cleared`), for the parent's id and for `@parent`. While it is not cleared, the lane text says the send was made and only queued, from the first clause of `QUEUED_FACT`, and that it clears once the parent replies or a fired one-time check-in is followed by a send to a different session that names the parent. It never says "not sent to its parent", since a lane that read that would resend and double-message the parent. A lane that sent nothing to its parent keeps the "not sent to its parent" text.
 
 ### Rewrite-stamp guard (landed turns)

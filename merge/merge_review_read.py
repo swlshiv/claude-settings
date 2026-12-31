@@ -397,7 +397,7 @@ def lint_carried(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
     """True when a lane-lint PASS on one of the heads `passed` holds for the live head `live` of pull request `n`: lint_carrying_head names a head."""
     return lint_carrying_head(root, cfgrel, base, n, passed, live, h, source_passed) is not None
 
-def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
+def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passed=(), unread=None):
     """-> the first head of `passed` (else of `source_passed`) whose lane-lint PASS holds for the live head `live` of pull request `n`, None when none does; lint_carried is its yes or no, and a reviewed draft's row
     names the head (reviewed_read). Three forms carry it, and the second may be followed by the first. Claim chain: every commit after the
     PASS is a claim (claim_only, against `base`). Clean merge of main (a lane-lint PASS carries across one, since a clean merge adds no lane change to lint):
@@ -408,11 +408,12 @@ def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passe
     request's base is no merge of main. This form needs no stamp kinds, and without `h` it does not read. Equal tree: a PASS on a head of `source_passed` (the passes of the source a
     replacement names, replaces_source) holds when its tree equals the tree of `live` (same_tree, through `h`; step review-carries-by-tree). The lane lint carries no other form.
     The checkout `root` fetches the pull request's head first when it lacks `live`. A read that fails is False: the carry reads
-    absent, so the lint reads not carried, never passed. The one home of that carry, for the join (lint_check), `--reviewed` and `--release-check`.
+    absent, so the lint reads not carried, never passed. `unread`, when given, gets an entry for each such read (claim_only's own reads excepted). The one home of that carry, for the join (lint_check), `--reviewed` and `--release-check`.
     Cost: one `git rev-list` for each head of `passed`. With no merge after it, the claim chain's git reads (claim_only) and then the walk's reads. With a merge after it, the walk's
     reads up to the newest merge (see clean_merges_after's Cost), and claim_only's reads, when commits follow that merge.
     At most one default_branch read a call, and none when the first head carries by a claim chain with no merge, without `h`, or with `passed` empty: a failed read is kept
     and read as no carry for each later head."""
+    unread = [] if unread is None else unread
     if passed:
         if _m.git(root, "cat-file", "-e", f"{live}^{{commit}}")[0]:
             _m.git(root, "fetch", "-q", "origin", f"+refs/pull/{n}/head:refs/remotes/origin/pull/{n}")
@@ -422,45 +423,51 @@ def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passe
             try:
                 c, out = _m.git(root, "rev-list", "--first-parent", "--merges", "--max-count=1", f"{x}..{live}")
                 top = "" if c else out.strip()
+                if c:
+                    unread.append("rev-list")
             except (_m.subprocess.TimeoutExpired, OSError):
-                pass
+                unread.append("rev-list")
             if not top:  # a range with a merge is never a claim chain, so only this case asks
                 try:
                     if _m.claim_only(root, cfgrel, base, x, live):
                         return x
                 except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):  # a read claim_only cannot make: no carry by this form, and the walk below still reads
-                    pass
+                    unread.append("claim chain")
             if h is None or main_failed:
                 continue
             try:
                 main = main or _m.default_branch(root)
             except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):  # main unread: no merge of main can be proved
                 main_failed = True
+                unread.append("default branch")
                 continue
             try:
                 end = top or live  # up to `end` only clean merges of main count, above it only a claim chain
                 if clean_merges_after(h, x, end, main, root=root, merges_only=True) and (end == live or _m.claim_only(root, cfgrel, base, end, live)):
                     return x
             except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):  # a read that cannot run proves no carry
-                pass
+                unread.append("merge walk")
     for x in source_passed if h is not None else ():
         try:
             if same_tree(h, x, live):
                 return x
         except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):
+            unread.append("tree")
             return None
     return None
 
-def source_lint_passed(h, n, body, counted=lambda bodies: bodies):
+def source_lint_passed(h, n, body, counted=lambda bodies: bodies, unread=None):
     """-> (source, passed): the source number that the body of pull request `n` names (replaces_source) and the heads that carry a lane-lint PASS on
     it, newest first; (None, []) when it names none. A source read that cannot run gives no heads, which reads as no carry (lint_carried is False).
-    `counted` is the caller's filter of the comments (counted_lints, for the live head's config). Cost: Host.source_comments, once per source a run."""
+    `unread`, when given, gets an entry for that failed read. `counted` is the caller's filter of the comments (counted_lints, for the live head's config). Cost: Host.source_comments, once per source a run."""
     m = replaces_source(n, body)
     if m is None:
         return None, []
     try:
         return m, lint_passed(counted(h.source_comments(m)[1].get(m, [])))
     except (_m.Stop, _m.subprocess.TimeoutExpired, OSError):
+        if unread is not None:
+            unread.append("source comments")
         return m, []
 
 def lint_check(h, n, info, root, cfgrel):
@@ -483,11 +490,12 @@ def lint_check(h, n, info, root, cfgrel):
         unsaid = LINT_NOT_READY[lint][2] if dropped and lint == "none" else ""
         raise _m.Stop(f"#{n} at {info['head'][:9]} is not ready to join: {LINT_NOT_READY[lint][1]}.{unsaid} {_m.PROOF_WAYS.format(n=n)} Then join again. {_m.LANE_LINT_CITE}")
 
-def lint_verdict(h, n, info, root, cfgrel, dropped=None, linted=None, unsaid_counts=False):
+def lint_verdict(h, n, info, root, cfgrel, dropped=None, linted=None, unsaid_counts=False, unread=None):
     """-> "pass", "fail", "unknown" or "none": the lane lint of the live head info["head"], read from the repo's comment list. "pass" also when a PASS for an earlier
     head is carried to it (lint_carried). The one home of that read, for the join (lint_check) and the pending-run lift (lint_proves_head). It does not read the rollup.
     A failed comment read is a Stop that reads `lane lint unknown`, never a pass. `dropped`, when given, gets each comment that counted_lints left out.
-    `linted`, when given, gets the earlier head a carried PASS names. `unsaid_counts`: a PASS without LINT_READY_LINE counts too, the read the ready step makes before it adds the line."""
+    `linted`, when given, gets the earlier head a carried PASS names. `unsaid_counts`: a PASS without LINT_READY_LINE counts too, the read the ready step makes before it adds the line.
+    `unread`, when given, gets an entry for each failed read of a carry, so a "none" with an entry is unknown, not absent."""
     try:
         lints = h.issue_comments(info.get("created") or "1970-01-01T00:00:00Z")[1]
     except _m.Stop as e:
@@ -508,9 +516,13 @@ def lint_verdict(h, n, info, root, cfgrel, dropped=None, linted=None, unsaid_cou
     lint = lint_state(own, info["head"])
     if lint == "none":
         older, carrying = lint_passed(own), None
-        if older and not _m.git(root, "fetch", "-q", "origin", f"+refs/heads/{info['branch']}:refs/remotes/origin/{info['branch']}")[0]:
-            carrying = lint_carrying_head(root, cfgrel, info["base"], n, older, info["head"], h)
-        carrying = carrying or lint_carrying_head(root, cfgrel, info["base"], n, [], info["head"], h, source_lint_passed(h, n, info.get("body"), counted)[1])
+        if older:
+            if not _m.git(root, "fetch", "-q", "origin", f"+refs/heads/{info['branch']}:refs/remotes/origin/{info['branch']}")[0]:
+                carrying = lint_carrying_head(root, cfgrel, info["base"], n, older, info["head"], h, unread=unread)
+            elif unread is not None:
+                unread.append("branch fetch")
+        carrying = carrying or lint_carrying_head(root, cfgrel, info["base"], n, [], info["head"], h,
+                                                  source_lint_passed(h, n, info.get("body"), counted, unread)[1], unread)
         if carrying:
             if linted is not None:
                 linted.append(carrying)

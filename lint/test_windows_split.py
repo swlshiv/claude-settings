@@ -229,6 +229,7 @@ SCOPE_DOC_SKILLS_OTHER = doc_scope_condition(("skills", "other"))
 SCOPE_DOC_SKILLS_DECISIONS = doc_scope_condition(("skills", "decisions"))
 SCOPE_DOC_SKILLS_AGENTS = doc_scope_condition(("skills", "agents"))
 SCOPE_DOC_DECISIONS_RULES_SKILLS = doc_scope_condition(("decisions", "rules", "skills"))
+SCOPE_DOC_DECISIONS_RULES_SKILLS_OTHER = doc_scope_condition(("decisions", "rules", "skills", "other"))
 # copy-of: .github/workflows/checks.yml: lint/test_windows_split.py keeps this table equal to the workflow's run commands
 LINUX_SUITES = {
     "python3 actions/test_action_metadata.py": (LINUX_CODE, None),
@@ -280,7 +281,7 @@ LINUX_SUITES = {
     "python3 lint/test_ste_autofix.py": (LINUX_CODE, None),
     "python3 hooks/test_ruling_home.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_ruling_census.py": (NO_MD_SCOPE_CONDITION, None),
-    "python3 lint/test_rule_audit.py": (SCOPE_DOC_DECISIONS_RULES, None),
+    "python3 lint/test_rule_audit.py": (SCOPE_DOC_DECISIONS_RULES_SKILLS_OTHER, None),
     "python3 lint/test_stale_cites.py": (SCOPE_DOC_ANY, None),
     "python3 lint/test_guard_log_report.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 lint/test_guard_outcome.py": (NO_MD_SCOPE_CONDITION, None),

@@ -21,15 +21,19 @@ def no_reader(path):
     return not has_reader(path) and any(path.lower().endswith(suffix) for suffix in SCREEN_SUFFIXES)
 
 
-def screen_files(root, files):
+# Plain script files: no screen file, but the text a text sink takes in one is screen text (ste_lint.SCRIPT_SINK).
+SCRIPT_UI_SUFFIXES = (".js", ".mjs", ".cjs", ".ts")
+
+
+def screen_files(root, files, excluded=True):
     """The app screen files among `files`, the tracked paths of `root`: a file with a reader or a screen suffix."""
-    return [f for f in app_files(root, files)
+    return [f for f in app_files(root, files, excluded)
             if has_reader(f) or any(f.lower().endswith(suffix) for suffix in SCREEN_SUFFIXES)]
 
 
-def app_files(root, files):
+def app_files(root, files, excluded=True):
     """The paths of `files` that are the app's own: outside `docs/`, dot-folders, tests and the paths
-    `.ste-lint-exclude` names. An exclude file that cannot be read raises."""
+    `.ste-lint-exclude` names. An exclude file that cannot be read raises. `excluded` False keeps the excluded paths."""
     import os
     import sys
     here = os.path.dirname(os.path.realpath(__file__))
@@ -38,7 +42,7 @@ def app_files(root, files):
             sys.path.append(folder)
     from guard_paths import is_test_rel  # the one home of a test path
     from stale_cites import exclude_patterns  # the one home of reading .ste-lint-exclude
-    excludes = exclude_patterns(root)
+    excludes = exclude_patterns(root) if excluded else []
     return [f for f in files
             if not f.startswith("docs/")
             and not any(part.startswith(".") for part in f.split("/")[:-1])

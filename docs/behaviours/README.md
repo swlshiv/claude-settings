@@ -11,9 +11,9 @@ This folder is a second home beside decision `trust-error-docs-silent` (the trus
 filed as docs silent), because the owner asked for a home specific to Claude Code behaviour, with
 date-and-name files.
 
-This folder is registered as an extras kind of this repo, in `.claude/layout-extras.json`. It is not a
-shared layout kind, and it is not a record kind, so the slug check does not hold its 32-character
-limit. That limit is held by hand.
+This folder is registered as an extras kind of this repo, in `.claude/layout-extras.json`, and it is
+a record kind there, so the slug check holds its 32-character limit (owner, 2026-12-28 14:59 CST:
+"yes"). It is not a shared layout kind.
 
 The owner set this folder up on 2026-12-10 (10:2x CST; the exact minute is not recorded).
 

@@ -2,11 +2,7 @@
 
 ## Ruling
 
-Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a, "approved": build the guard fix first, so the guard reads the code inside `python3 -c` and `node -e`. Then allow both, in one pull request. The pull request merges only on the owner's typed yes.
-
-Owner, 2026-12-03 12:19 CST, M3 option a, "approved" (relayed by the Windows session, mail 4be03b4b4e4e): fix the three misreads of the node reader with a real tokenizer pass, then review, then ask his yes. The three misreads: a call after a `//` comment, a call inside a `/* */` comment, and a printed multi-line template.
-
-Owner, 2026-12-03 14:39 CST, M5 option b, "approved" (relayed by the Windows session, mail 4e19f3e2c4c0): teach the guard three more forms first, then ship the allow entries in the no-space form. The three forms: a node command held in a variable, a node recursive file delete, and a python `os.exec*` or `os.spawn*` call.
+Owner, 2026-12-03 09:36 CST, item fb-0936-1, option a: the guard reads the code inside `python3 -c` and `node -e`, and both are allowed (the two entries below).
 
 Two entries in `settings.json` `permissions.allow`:
 

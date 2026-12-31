@@ -159,7 +159,7 @@ owner_origin() {
 mail_line() {
   [ "${CLAUDE_CODE_REMOTE:-}" = "true" ] || return 0
   owner_origin "$1" || listed_origin "$1" || return 0
-  printf '%s\n' 'cloud mail: this session needs the repository `swlshiv/session-mailbox` with write access (add it with `add_repo` where that tool is there, else ask the owner). At the end of every turn, busy or not, keep `~/.claude/bin/mail wait` running in the background. Take a message (`~/.claude/bin/mail take <id>`) before you act on it. A question for the owner goes to your parent session, or with no parent to the triage of this repo, by `mail send` to `repo/<owner>-<repo>/triage` (its lease holder reads it); when `~/.claude/bin/lease show triage` says free, ask the owner in your chat.'
+  printf '%s\n' 'cloud mail: this session needs the repository `swlshiv/session-mailbox` with write access (add it with `add_repo` where that tool is there, else ask the owner). At the end of every turn, busy or not, keep `~/.claude/bin/mail wait` running in the background. Take a message (`~/.claude/bin/mail take <id>`) before you act on it. A question for the owner goes by `mail send` to your parent session at `cloud/<session_id>`, or with no parent to `repo/<owner>-<repo>/triage` (its lease holder reads it); when `~/.claude/bin/lease show triage` says free, ask in your chat.'
 }
 
 # self_line: every session, how to address itself (decision session-self-line). Its own function, so no change to

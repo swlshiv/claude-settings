@@ -35,7 +35,8 @@ from shared_names import PAGE_PUBLISH_VERBS  # noqa: E402  the one home of the p
 LIST_VERB = "list"
 FAILED = (b'"is_error":true', b'"is_error": true')  # a failed call's result line holds neither a tool name nor a cursor
 # A list input key outside these may filter the page it returns, and `count` would not show it.
-LIST_KEYS = frozenset(("slug", "collection", "limit", "cursor", "as_file", "asLevel"))
+# `url` is the one _transcript.as_artifact_data adds from the slug.
+LIST_KEYS = frozenset(("slug", "url", "collection", "limit", "cursor", "as_file", "asLevel"))
 # The block that names a saved result's file. The real block closes a bracket after the address.
 SAVED = re.compile(r"\[Resource from claude-artifacts at artifact-db://[^\s\]]+\]? Binary content \([^)\r\n]*\) "
                    r"saved to ([^\r\n]+?)\s*")

@@ -72,8 +72,8 @@ CAP_ASK_REASON = (
 )
 
 # An agent's cap write is refused, never asked: a permission prompt cannot time out, so an ask stalled the agent
-# (decision agent-model-cap, "Reason the ceiling is a refusal and no ask"). refuse() ends it with the override line, or
-# with NO_OVERRIDE: the veto (`never_lifted`, decision owner-override) covers this write, so no override lifts it.
+# (decision agent-model-cap, "Reason the ceiling is a refusal and no ask"). refuse() ends it with the override line: only an
+# override the owner typed lifts the write (decision owner-override).
 CAP_AGENT_REASON = (
     CAP_REASON_HEAD +
     "An agent may not lift it: only the owner's own write does. Requested: {change}. File: {where}. " + CAP_REASON_CITE

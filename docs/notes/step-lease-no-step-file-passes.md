@@ -1,0 +1,1 @@
+- step-lease-no-step-file-passes: a send to a step lease gets no refusal when the record branch holds no step file. `_judge_step` in `hooks/mail.py` refuses only when the branch holds step files and none is this step's (origin/main). Seen: 2026-12-30 x1

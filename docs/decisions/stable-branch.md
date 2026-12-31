@@ -36,9 +36,7 @@ Owner ruling fb-1427-1, 14:27 CST Nov 25 2026, in the consultant's chat, on opti
 
 The owner's purpose, 13:12 CST Nov 25: "Stable, is so that way every session doesn't break if something lands on main too quickly before all runs were checked to be green ... is to ensure that the version of claude settings my sessions are using has been fully vetted for holes".
 
-The owner, 13:25 CST Nov 25: "I think I approved it though, as long as it accomplishes what I actually set out to have" and "however that's accomplished, yes it's up to you so feel free".
-
-Route B, widened 13:58 CST Nov 25 by the Sim Manager under the owner's 13:25 grant. This is the Sim Manager's decision, not an owner quote.
+Route B, widened 13:58 CST Nov 25 by the Sim Manager. This is the Sim Manager's decision, not an owner quote.
 
 - The merge tool keeps running from `stable`. The recovery switch `CLAUDE_SETTINGS_REF=main` stays. It makes installers read main, not `stable`.
 - The PR check runs stable's readers on each pull request's tree. It covers every main file the installed copy reads: `.github/stamp.json`, `.github/workflows`, and the parsed config. Job `checks` runs it in two steps: a fixture suite for the check, and the check itself, `lint/check_stable_readers.py`. It fails when a stable reader refuses the tree, or reads it differently from the PR's own reader. It proves the text of no records page. Claude-settings tracks none (ruling 111c, the generated pages leave main, Dec 4, 2026). It also runs the stable copy's `lint/hook_catalog.py --records-only --check` on the tree (`catalog_finding`).

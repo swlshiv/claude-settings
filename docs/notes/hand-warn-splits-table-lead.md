@@ -1,0 +1,1 @@
+- hand-warn-splits-table-lead: On lane/new-hand-rows-warn (pull request 6072), skills/compliance-check/SKILL.md (Hand readings) puts the new warn paragraph between "Strict checks a `pass` line." and the table that the lead sentence introduces. A reader can take the table as part of the warn rule, or miss which lines strict checks. Seen: 2026-12-28 x1

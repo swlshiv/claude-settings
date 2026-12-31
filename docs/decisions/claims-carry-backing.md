@@ -138,7 +138,7 @@ Built:
 
 Not built:
 
-- The generator that fills the route-rows table in `docs/decisions/auto-mode-owner-acts.md` from `hooks/route_rows.json`. The table is empty between its markers (read the lines `route-rows:start` and `route-rows:end` in docs/decisions/auto-mode-owner-acts.md).
+- The generator that fills the route-rows table in `docs/decisions/auto-mode-owner-acts.md` from `hooks/route_rows.json`. The table is empty between its markers (read the lines `route-rows:start` and `route-rows:end` in docs/decisions/auto-mode-owner-acts.md). No script names those markers (measured 2026-12-30, `git grep -l "route-rows:start" -- "*.py" "*.sh" "*.mjs"`: no hit).
 - The row-age reader (see Unmeasured).
 - The judge is unmeasured beyond the run above (see Model judge at merge).
 

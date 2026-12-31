@@ -3256,6 +3256,7 @@ MCP_READY = "mcp__github__update_pull_request"
 MCP_MERGE = "mcp__github__merge_pull_request"
 SEND_LATER = "mcp__claude-code-remote__send_later"
 CREATE_TRIGGER = "mcp__claude-code-remote__create_trigger"
+UPDATE_TRIGGER = "mcp__claude-code-remote__update_trigger"
 NEON_CREATE_TRIGGER = "mcp__Neon__create_trigger"  # another MCP server's tool with the same short name: no check-in
 CHECKIN_TOOLS = (SEND_LATER, CREATE_TRIGGER, "CronCreate", "ScheduleWakeup")
 GREEN = "CI green on %s: no failing jobs" % CI_SHA
@@ -3582,10 +3583,39 @@ def CI03_ready_then_send_later_passes():
 def CI04_ready_then_create_trigger_passes():
     """CI04. ready, then a create_trigger check-in on the claude-code-remote server: passes. Control: ready with no
     check-in blocks. Second part: ready, then Neon's create_trigger (another server's tool of the same short name) is
-    no check-in, so the Stop still blocks"""
+    no check-in, so the Stop still blocks. Third part: an update_trigger that moves a check-in to a future run_once_at
+    is one, for a CI wait and for a long agent. One that only renames, disables, sets a past time or fails is none"""
     problems = silent_with_control([ready(), checkin(CREATE_TRIGGER)], [ready()])
-    return problems + ["Neon create_trigger counted as a check-in: " + p
-                       for p in expect_block([ready(), checkin(NEON_CREATE_TRIGGER)])]
+    problems += ["Neon create_trigger counted as a check-in: " + p
+                 for p in expect_block([ready(), checkin(NEON_CREATE_TRIGGER)])]
+
+    def updated(fields, is_error=False):
+        rec = tool_call(UPDATE_TRIGGER, dict({"trigger_id": "trig_01"}, **fields))
+        text = "update_trigger failed" if is_error else "updated"
+        result = tool_result(rec["message"]["content"][0]["id"], text, is_error=is_error, tool_use_result=text)
+        return [ready()] + stamped([rec, result], 60)
+
+    later = at_text(60, 10)
+    problems += ["a moved check-in did not count: " + p for p in expect_silent(updated({"run_once_at": later}))]
+    for label, items in (("a rename only", updated({"name": "CI check on PR %s" % CI_PR})),
+                         ("a disable", updated({"enabled": False, "run_once_at": later})),
+                         ("a time before the call", updated({"run_once_at": at_text(60, -30)})),
+                         ("an update whose result is an error", updated({"run_once_at": later}, is_error=True))):
+        problems += ["%s counted as a check-in: " % label + p for p in expect_block(items)]
+
+    def agent_stop(n, fields):
+        aid = agent_id(n)
+        folder = new_dir()
+        launch, spec = background_agent(folder, aid, agent_step("u1"), 10)
+        records = stamped(launch, 1860) + agent_checkin(30, aid, tool=UPDATE_TRIGGER, fields=dict({"trigger_id": "trig_01"}, **fields))
+        return aid, run_stop(transcript(records, agents=[spec], folder=folder))[1]
+
+    aid, out = agent_stop(327, {"run_once_at": at_text(30, 29)})
+    problems += expect('"decision"' not in out, f"a check-in moved to 29 minutes ahead left the agent's block: {out[:200]!r}")
+    for n, label, fields in ((328, "a rename only", {"name": "agent check"}), (329, "a move 180 minutes ahead", {"run_once_at": at_text(30, 180)})):
+        aid, out = agent_stop(n, fields)
+        problems += expect(aid in block_text(out), f"{label} cleared the block of agent {aid}: {out[:200]!r}")
+    return problems
 
 
 @case

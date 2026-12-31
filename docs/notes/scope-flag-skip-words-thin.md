@@ -1,0 +1,1 @@
+- scope-flag-skip-words-thin: the skip words of the `scope-flag` row in lint/compliance_probes.py name no push and no failed scope job, so a reader of a skipped row does not learn that one of these is the reason. Found in the reviews of pull request 6015 (caps and scope flags). It gives no wrong verdict today. Seen: 2026-12-27 x1

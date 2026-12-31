@@ -124,7 +124,7 @@ Read `required_status_checks` in that output. The same rule holds.
 A skipped job fails the rollup, unless `scope-skips` names it (step 19). So skip a scoped-out
 suite at its CI step, and the job still passes. A required job that never starts, because of a
 path filter on the whole workflow, stops the merge. Require a matrix through one fan-in job with
-`if: always()`. Its check name stays fixed when the matrix changes.
+`if: always()`. Its check name stays fixed when the matrix changes. That holds for a job no tool reads by name. A job the merge tool or `push-skip` reads is never a matrix (section 21).
 
 The shared form requires no check now (ruling `own-all-jobs-passed-removed`). Exception: a repo whose merge queue is on requires `all-jobs-passed` (owner, 2026-12-22 15:06 CST). `protect.py`, the one script that
 writes the ruled ruleset, still accepts only `all-jobs-passed` for `--check`, and refuses any other name.
@@ -427,17 +427,20 @@ jobs:
 
 When the edited files take too long in one job, split them over runners. The input `shard` is `<i>/<n>`: part `i` of `n`. The
 `n` parts together hold each edited test file once, whatever `n` is, so the count changes only the speed. Any other value is red.
-The `count` job starts one shard per edited file under the test folder, three at most. In a folder that holds only test files,
-no shard is then empty. A folder that also holds helpers, or test files that the profile does not pick, can start an empty
-shard. A `batch-` head that edits tests starts shards that run nothing. Both stay green. The `count` job has a
-`run:` step, so the file takes the hang stop's `defaults:` too ("Hang stop in a child repo"). Replace `touched` with these two jobs:
+The `touched` job only counts: it starts one shard per edited file under the test folder, three at most. It runs no test and
+needs no job, so a check named `touched` exists from the start of the run. The parts are named `run (ubuntu, i of n)`. The
+merge tool reads these two names, and a part under any other name is not judged. In a folder that holds only test files,
+no shard is then empty when a test was edited. A change with no edited test starts one
+empty part. A folder that also holds helpers, or test files that the profile does not pick, can start an empty
+shard. A `batch-` head that edits tests starts shards that run nothing. Both stay green. The `touched` job has a
+`run:` step, so the file takes the hang stop's `defaults:` too ("Hang stop in a child repo"). Replace the one `touched` job with these two jobs:
 
 ```yaml
 defaults:
   run:
     shell: python3 -I -c "import os,runpy,shutil,subprocess,sys; p=os.path.dirname(os.environ['RUNNER_WORKSPACE'])+'/_actions/swlshiv/claude-settings/stable/bin/hang-shell'; os.path.exists(p) and runpy.run_path(p,run_name='__main__'); print('::warning::bin/hang-shell is missing, this step has no hang stop',flush=True); s=sys.argv[-1]; h=sys.argv[-2]; q=chr(39); n=os.name=='nt'; n and shutil.copy(s,s+'.ps1'); sys.exit(subprocess.call(['powershell' if h=='powershell' else 'pwsh','-command','$ErrorActionPreference='+q+'stop'+q+'; . '+q+s+'.ps1'+q+'; exit $LASTEXITCODE'] if n else ['bash','--noprofile','--norc','-e','-o','pipefail',s] if h=='bash' else ['bash','-e',s]))" {0}
 jobs:
-  count:
+  touched:
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     outputs:
@@ -454,14 +457,15 @@ jobs:
           n=$(printf '%s\n' "$files" | grep -c . || true)
           if [ "$n" -lt 1 ]; then n=1; elif [ "$n" -gt 3 ]; then n=3; fi
           echo "shards=$(seq 1 "$n" | jq -cs .)" >> "$GITHUB_OUTPUT"
-  touched:
-    needs: count
+  parts:
+    name: run (ubuntu, ${{ matrix.shard }} of ${{ strategy.job-total }})
+    needs: touched
     if: ${{ github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(needs.count.outputs.shards) }}  # the only axis
+        shard: ${{ fromJSON(needs.touched.outputs.shards) }}  # the only axis
     steps:
       - uses: actions/checkout@<full-sha>  # v5.0.0
         with: {fetch-depth: 2, persist-credentials: false}
@@ -761,6 +765,14 @@ ancestor of `HEAD`. Empty means run everything.
 Use the runner's own shard flag first. It puts each case in exactly one shard, so it needs no list and
 no guard of yours. Shards count from 1.
 
+**A job that a tool reads by its exact check name is never a matrix.** A matrix job's rows read `<id> (1)`, `<id> (2)`, and no row
+carries the id, so the tool finds nothing. The merge tool reads the lint job `checks` this way: a green run of the live head covers
+a failed proof only when that job passed (decision `merge-needs-current-base`, ruling of 20:31 CST Nov 25 2026). `push-skip` reads each
+suite job the same way (step 20). Shard such a job as separate jobs, each with its own id and a literal `name:`: `checks`,
+`checks-2`, `checks-3`. List them all in the rollup's `needs:`. A matrix is fine for a job that no tool reads by name. The example
+below is that form: with `push-skip`, write each shard as its own job. A name written with `${{ }}` reads as the job id to the merge tool, so
+give a job it reads a literal name. Name each job for what it does (section 24).
+
 | Runner | Shard 1 of 3 |
 |---|---|
 | [Playwright](https://playwright.dev/docs/test-sharding) | `npx playwright test --shard=1/3` |
@@ -791,7 +803,7 @@ section 19).
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false  # one red shard does not cancel the others
-      matrix: {shard: [1, 2, 3]}  # the only axis: give a second system its own job
+      matrix: {shard: [1, 2, 3]}  # the only axis: give a second system its own job. No tool may read this job by name (see above)
     steps:
       - name: Download hang-shell
         if: false
@@ -927,3 +939,17 @@ in the rollup's `scope-skips` with `["pr_full"]`.
 Set the runner to record a trace on failure (Playwright: `trace: 'retain-on-failure'`). Where the job holds a secret, scan the
 folder in a step with `id: scan` and `if: ${{ failure() }}`, and give the upload
 `if: ${{ failure() && steps.scan.outcome == 'success' }}` (`platforms.md`, Releases and secrets).
+
+## 24. Name each job for what it does
+
+A reader of the checks list on GitHub sees a job's `name:`, and its id only when it has no name. Give every job a `name:` in plain
+words that says what it does, such as `Unit tests (shard 2 of 3)`, `Lint workflows`, `Build the site`. Never leave the default, which
+shows a bare id like `checks-2`. Keep these:
+
+- Write the name as a literal. The merge tool reads a name with `${{ }}` as the job id (`lint/workflow_steps.py`, `job_name`), so a
+  job it reads (`checks`, the rollup `all-jobs-passed`) keeps a literal name. A job that no tool reads may carry `${{ matrix.shard }}`
+  in its name, as in section 5a's example.
+- Leave a name that a rule or a tool reads as it is: `all-jobs-passed`, `scope`, and the workflow name `checks`. A new name is a new
+  check name, so a rename that a ruleset requires needs the ruleset changed in the same step.
+- Name a step in plain words too (`- name: Run the unit tests`), so the log shows what failed.
+- Say what the job does, not how: `Check the shell scripts`, not `shellcheck-job`.

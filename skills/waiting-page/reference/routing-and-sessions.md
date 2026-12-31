@@ -36,7 +36,7 @@ undone ask is gone, and nothing is routed. The writer takes each ask with no `ow
 ask with no `reply` whose `owner` is the old writer is taken too ("Rotate the writer"):
 
 1. `update` the ask (never `set`) with `owner` (itself, or that session) and `read`, the time now, in one write.
-2. The owner session reads `asks/<id>` with no `out_dir`, then answers with `reply` and `answered` set to now. A question with a plain answer needs nothing else.
+2. The owner session reads `asks/<id>` with no `out_dir`, reads each file in its `files` with `mcp__claude-artifacts__read_asset`, then answers with `reply` and `answered` set to now. A message that routes the ask on passes the file ids. A question with a plain answer needs nothing else.
 3. Feedback (about the page, a rule or the way of working) is filed like a chat message. Jot it to the feedback inbox,
    `~/.claude/handoffs/<session id>.inbox.md`: a heading `### <stamp>`, then the text in a backtick fence (use more
    backticks if the text holds three), then one item line under the fence: `- fb-<HHMM>-<n> [<kind>] -> <home>`.
@@ -58,7 +58,7 @@ An ask with `re` is a reply to an answer. The writer routes it to the `owner` of
 If that session has ended, the writer takes it. The reply ask is answered like any ask, with steps 1 and 2.
 
 The owner reads an answered ask by opening it on the page. That sets `dismissed` on its root ask, when no record in the thread
-waits. "That answers it" sets it on any ask, a waiting one too. A closed ask is still answered: the writer never rewrites `dismissed`,
+waits. "That answers it" sets it on a thread that holds a reply, even while a later record in it waits. A closed ask is still answered: the writer never rewrites `dismissed`,
 and a record with it is routed and answered as any other, with `update`. Its answer brings the ask back.
 
 ## Message another session
@@ -68,7 +68,7 @@ The Mac and Windows round trips passed (2026-11-12); the 20-message trial (build
 
 Decision `session-messages` (messages between sessions) sets this.
 
-- Cloud to cloud: `send_message` to the `session_` holder that the target's lease names: `lease show <hat>` for a standing session, `lease show step-<step id>` for a lane, with `--repo-dir` for another repo.
+- Cloud to cloud: `mail send --to cloud/<session_id>` to the `session_` holder that the target's lease names, or `send_message` to it when `mail send` exits other than 0: `lease show <hat>` for a standing session, `lease show step-<step id>` for a lane, with `--repo-dir` for another repo. A lane brief stays on `send_message`.
 - Local: `SendMessage` to the name `ListAgents` gives.
 - To or from the owner's computer, use the git mailbox. Cloud `send_message` to the owner's computer is refused.
 - To a role or a roadmap step of a repo, not to one session: `mail send --to repo/<owner>-<repo>/<coordinator|triage|consultant|step-<slug>>`, or the last part alone for the repo of your checkout. Whoever holds that lease reads it, a later holder too. An address no session reads is refused (decision `session-messages`, "Mail to a role").

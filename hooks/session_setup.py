@@ -3,7 +3,10 @@
 
   session-setup start  [--tree PATH]            run the foreground steps, start the rest in one detached runner; exits 0
   session-setup run    [--tree PATH] [--wait]   run every step to its end; --wait first waits for a run that works
-  session-setup create [--tree PATH]            answer a WorktreeCreate hook: make the worktree and print its path
+  session-setup report [--tree PATH]            sum the clone's create log per kind: calls, and files for fresh and reused
+  session-setup create [--tree PATH] [--base head]
+                                                answer a WorktreeCreate hook: make the worktree and print its path;
+                                                --base head cuts a new branch from HEAD of the payload's checkout
 
 Why it is shaped so: decision `worktree-setup-is-per-repo`. `start` and `create` read one JSON payload on stdin when stdin
 is not a terminal; its `cwd` wins over --tree. The process's own folder never names the tree.
@@ -15,6 +18,7 @@ On Windows a child cannot keep its parent's byte lock: a runner that is killed f
 In a `main` checkout no step runs and nothing is written.
 """
 import contextlib
+import datetime
 import hashlib
 import json
 import os
@@ -22,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 import _nowindow
 import file_lock
@@ -45,7 +50,12 @@ GIT_LOCATION_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_D
                      "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS")
 # git's own stop for a fetch that stalls over HTTP: below this many bytes a second for this many seconds
 LOW_SPEED = {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "20"}
-USAGE = "usage: session-setup start|run|create [--tree PATH] [--wait]"
+USAGE = "usage: session-setup start|run|create|report [--tree PATH] [--wait] [--base head]"
+CREATE_LOG = "create.log"
+CREATE_LOG_MAX = 256 * 1024  # bytes, about 2,000 lines; then the log moves to `.old`, so it and its twin stay small.  # time-pinned-ok: a size cap, not a time
+# Launchers that sit between Claude Code and this process: the host is the first ancestor that is none of them.
+LAUNCHERS = frozenset(("sh", "bash", "dash", "zsh", "env", "cmd", "powershell", "pwsh", "conhost", "git-bash"))
+HOST_CLIMB = 8  # parents read at most, so a loop in the table ends
 
 
 def say(text, stream=None):
@@ -533,18 +543,156 @@ def fetched_base(main):
     return "HEAD"
 
 
-def add_worktree(tree, path, branch, base):
+def _sweep():
+    """The janitor's module, the one home of the agent-tree rules and the agent lock form; None where it cannot load."""
+    try:
+        janitor = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "janitor")
+        if janitor not in sys.path:
+            sys.path.append(janitor)
+        import sweep
+        return sweep
+    except Exception as error:
+        say("the janitor's rules did not load, so no tree is reused or locked: %s: %s" % (type(error).__name__, error),
+            sys.stderr)
+        return None
+
+
+def _agent_end_reap():
+    """The janitor's agent-end module, the one home of the finished-agent proof; None where it cannot load. `_sweep` loads first."""
+    if _sweep() is None:
+        return None
+    try:
+        import agent_end_reap
+        return agent_end_reap
+    except Exception as error:
+        say("the agent-end rules did not load, so no live-locked tree is reused: %s: %s" % (type(error).__name__, error),
+            sys.stderr)
+        return None
+
+
+def _quiet(main, *args):
+    """git's stdout when it exited 0, else None."""
+    done = git_reads._git(main, *args)
+    return done.stdout.strip() if done is not None and done.returncode == 0 else None
+
+
+def head_of(tree):
+    """The commit HEAD names in `tree`, or None."""
+    return _quiet(tree.top, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+
+
+def _git_in(main, args, what):
+    """One git run that may rewrite a tree, as `add_worktree` runs its add. True when it exited 0; a failure is said on stderr."""
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            done = _nowindow.run(["git", "-C", main, *args], env=dict(os.environ, **{NESTED: "1"}),
+                                 stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace",
+                                 hang=_nowindow.hang_seconds_default())
+    except (_nowindow.ChildHung, OSError) as error:
+        say("%s failed: %s" % (what, error), sys.stderr)
+        return False
+    sys.stderr.write(done.stdout + done.stderr)
+    if done.returncode:
+        say("%s failed (exit %d)" % (what, done.returncode), sys.stderr)
+    return done.returncode == 0
+
+
+def claim_agent_tree(main, path, branch, base, session=None, outcome=None):
+    """Make `path` out of one finished agent tree of this clone instead of a fresh checkout, so only the files that differ
+    from `base` are written. Called with the add lock held. The tree is the first one the reaper's own agent-end decision
+    clears to remove with no process to stop and no host lock, and that keeps no ignored file the reaper would keep. A stale
+    agent lock is lifted. Then: `git worktree move`, `git switch --no-track -c`. The old branch stays as it is, for the
+    janitor's branch pass, as after a reap. A tree under a live host lock is claimed too when its agent is proven finished
+    in SESSION: its newest SubagentStop payload (one read of the payload log, only when a locked tree is kept by the first decision) passes
+    `agent_end_reap.agent_finished`, lists no running task of its own, and has this session's id; and the host is this
+    session's own root (`agent_end_reap.host_is_session_root`). True when claimed; False when nothing was claimed (the caller adds a fresh tree);
+    None when a failed switch left the tree at `path` on its old branch, which must not be handed out. A claim sets
+    OUTCOME["old_head"] to the claimed tree's HEAD, for the create log.
+    Cost: one worktree list, the reads of each candidate until the first claim, one move, one switch, and, when a locked
+    candidate is kept by the first decision, one payload-log read and a second decision for it."""
+    sweep = _sweep()
+    entries = sweep.parse_worktree_list(main) if sweep else None
+    sha = _quiet(main, "rev-parse", "--verify", "--quiet", base + "^{commit}")
+    if not entries or sha is None:
+        return False
+    here = os.path.normcase(os.path.realpath(path))
+    reap = rows = None  # the payload log, read once and only for a locked candidate the first decision kept
+    for entry in entries:
+        old = entry["path"]
+        if (entry["bare"] or entry["prunable"] or not os.path.isdir(old) or os.path.normcase(os.path.realpath(old)) == here
+                or not sweep._is_agent_worktree(main, old)):
+            continue
+        decision = sweep.decide_agent_end_worktree(main, entry, sweep.AGENT_END_IDLE_SECONDS)
+        if decision["action"] != "reap" and entry.get("locked_reason") and session:
+            if reap is None:
+                reap = _agent_end_reap() or False
+                rows = reap.stop_rows() if reap else None
+            if reap and rows:
+                stop = rows.get(os.path.basename(os.path.normpath(old))[len("agent-"):])
+                if _finished_in_session(reap, stop, old, rows, session):
+                    entry = dict(entry, finished=True)
+                    decision = sweep.decide_agent_end_worktree(main, entry, sweep.AGENT_END_IDLE_SECONDS)
+        if decision["action"] != "reap" or decision.get("stop_pids"):
+            continue
+        if decision.get("host_lock") and not (entry.get("finished") and reap and reap.host_is_session_root(decision)):
+            continue
+        if sweep._ignored_keep(main, old) is not None:
+            continue
+        # The first candidate that passes is the only one tried: a failed move or switch falls back to a fresh add.
+        if not sweep.unlock_for_removal(main, old, decision):
+            return False
+
+        def relock(where):
+            return decision.get("unlocked") and sweep.relock_worktree(main, where, decision)
+
+        if not _git_in(main, ["worktree", "move", old, path], "git worktree move"):
+            relock(old)
+            return False
+        old_head = _quiet(path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+        if _git_in(path, ["switch", "--no-track", "-c", branch, sha], "git switch"):
+            if outcome is not None:
+                outcome["old_head"] = old_head
+            return True
+        if _git_in(main, ["worktree", "move", path, old], "git worktree move back"):
+            relock(old)
+            return False
+        say("the tree %s was moved to %s and could not be switched or moved back: it is still on branch %s"
+            % (old, path, entry["branch"]), sys.stderr)
+        return None
+    return False
+
+
+def _finished_in_session(reap, stop, path, rows, session):
+    """True when STOP, the newest SubagentStop row of the agent that owns `path`, proves it finished (`agent_finished`),
+    names no running task of its own (True or None keeps the tree), and carries SESSION."""
+    if not stop or not isinstance(stop[1], dict) or stop[1].get("session_id") != session:
+        return False
+    stopped = {agent: row[0] for agent, row in rows.items()}
+    return reap.agent_finished(stop[1], path, stopped) and reap.own_task_running(stop[1]) is False
+
+
+def add_worktree(tree, path, branch, base, claim=False, session=None, outcome=None):
     """`git worktree add` for `path`, one at a time in a clone: an add can read a sibling's half-written admin files and
-    die. git's output, and that of the repo's post-checkout hook, goes to stderr."""
+    die. git's output, and that of the repo's post-checkout hook, goes to stderr. With `claim`, a finished agent tree is
+    claimed for a new branch first (`claim_agent_tree`). OUTCOME, when given, is filled for the create log: `existing` set
+    when a sibling made the tree, `old_head` when a tree was claimed. False when the tree at `path` must not be handed out."""
     main = tree.main
     lock_fd = file_lock.wait_lock(os.path.join(tree.common, ADD_LOCK))
     try:
         if os.path.isdir(path) and registered(main, path):  # a sibling with the same name made it while this one waited
-            return
+            if outcome is not None:
+                outcome["existing"] = True
+            return True
         have = git_reads._git(main, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch)
         if have is not None and have.returncode == 0:
             args = [path, branch]
         else:
+            if claim:
+                claimed = claim_agent_tree(main, path, branch, base, session, outcome)
+                if claimed is None:
+                    return False
+                if claimed:
+                    return True
             args = ["--no-track", "-b", branch, path, base]
         # Temp files, not pipes: a process the post-checkout hook leaves running must not hold this one.
         with contextlib.redirect_stdout(sys.stderr):  # the hang stop's own lines
@@ -561,6 +709,72 @@ def add_worktree(tree, path, branch, base):
         say("git worktree add failed: %s" % error, sys.stderr)
     finally:
         os.close(lock_fd)
+    return True
+
+
+def _process_names():
+    """{pid: (ppid, executable name)} for this machine, or None when it could not be read. One snapshot or one `ps`."""
+    try:
+        if sys.platform.startswith("win"):
+            return {pid: (ppid, name) for pid, ppid, name in git_reads._toolhelp_process_entries(names=True)} or None
+        done = _nowindow.run(["ps", "-axo", "pid=,ppid=,comm="], capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL, hang=_nowindow.hang_seconds_default())
+        table = {}
+        for line in done.stdout.splitlines():
+            fields = line.split(None, 2)
+            if len(fields) == 3 and fields[0].isdigit() and fields[1].isdigit():
+                table[int(fields[0])] = (int(fields[1]), fields[2])
+        return table if done.returncode == 0 and table else None
+    except Exception:
+        return None
+
+
+def host_process():
+    """The pid of the process that started this hook: the first ancestor that is no shell or launcher. None when the
+    climb could not read a parent."""
+    table = _process_names()
+    pid = os.getpid()
+    for _ in range(HOST_CLIMB):
+        row = table.get(pid) if table else None
+        if row is None:
+            return None
+        pid = row[0]
+        parent = table.get(pid)
+        if pid <= 1 or parent is None:
+            return None
+        name = os.path.basename(parent[1].strip()).lower()
+        if name.endswith(".exe"):
+            name = name[:-4]
+        if name not in LAUNCHERS:
+            return pid
+    return None
+
+
+def lock_for_host(main, path, name):
+    """Lock the tree handed out as the Agent tool does, `claude agent <name> (pid N start <date>)`, with N the host claude
+    process, so the reaper reads the lock as live while the host runs and as stale after. Only an agent name has this form.
+    An existing lock stays, unless it is a stale agent lock. One stderr line when no lock is made."""
+    sweep = _sweep()
+    if sweep is None:
+        return
+    host = host_process()
+    start = git_reads._process_start_ms(host) if host else None
+    if not isinstance(start, int) or isinstance(start, bool):
+        say("the host process was not found, so the tree is not locked", sys.stderr)
+        return
+    reason = "claude agent %s (pid %d start %s)" % (name, host, time.strftime(sweep.LOCK_DATE_FORMAT, time.gmtime(start / 1000)))
+    if not sweep.AGENT_LOCK_RE.match(reason):
+        return  # a person's own worktree name: the reaper reads no lock of that form
+    if _quiet(main, "worktree", "lock", "--reason", reason, path) is not None:
+        return
+    held = next((e["locked_reason"] for e in sweep.parse_worktree_list(main) or []
+                 if os.path.normcase(os.path.realpath(e["path"])) == os.path.normcase(os.path.realpath(path))), None)
+    if held and sweep.stale_agent_lock_verdict(held) is True:
+        if _quiet(main, "worktree", "unlock", path) is not None and _quiet(main, "worktree", "lock", "--reason", reason, path) is not None:
+            return
+    if held and sweep.stale_agent_lock_verdict(held) is False:
+        return  # a live host holds it
+    say("the tree is not locked: git did not take the lock", sys.stderr)
 
 
 def copy_included(main, path):
@@ -604,8 +818,61 @@ def copy_included(main, path):
             say("%s not copied: %s" % (rel, error.strerror), sys.stderr)
 
 
-def create(payload, flag):
-    """Answer a WorktreeCreate hook. stdout holds the path and nothing else; a failed step never fails the creation."""
+def log_create(tree, name, path, kind, old_head, base):
+    """Append one line to the clone's create log. Never fails `create` and never prints: a failed write is dropped, and a
+    failed count read logs `files: null`. At most one git read: the changed paths for a reused tree, the tracked files for a fresh one."""
+    try:
+        files = 0
+        if kind == "reused":
+            out = _quiet(path, "diff", "--name-only", old_head, base) if old_head else None
+            files = len(out.splitlines()) if out is not None else None
+        elif kind == "fresh":
+            out = _quiet(path, "ls-files")
+            files = len(out.splitlines()) if out is not None else None
+        reap = _agent_end_reap()
+        if reap is None:
+            return
+        line = json.dumps({"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), "name": name,
+                           "kind": kind, "files": files})
+        reap.append_bounded(os.path.join(tree.common, STATE_DIR, CREATE_LOG), line, CREATE_LOG_MAX)
+    except Exception:
+        pass
+
+
+def report(tree, stream=None):
+    """Print the clone's create log summed per kind: calls, and for fresh and reused the total and mean files. Exit 0."""
+    out = stream or sys.stdout
+    counts = {}
+    try:
+        with open(os.path.join(tree.common, STATE_DIR, CREATE_LOG), encoding="utf-8") as handle:
+            for text in handle:
+                try:
+                    row = json.loads(text)
+                except ValueError:
+                    continue
+                if isinstance(row, dict) and isinstance(row.get("kind"), str):
+                    calls, files, counted = counts.get(row["kind"], (0, 0, 0))
+                    n = row.get("files")
+                    ok = isinstance(n, int) and not isinstance(n, bool)
+                    counts[row["kind"]] = (calls + 1, files + (n if ok else 0), counted + ok)
+    except OSError:
+        pass
+    if not counts:
+        say("no create log yet for this clone: no calls to report", out)
+        return 0
+    for kind in ("fresh", "reused", "existing"):
+        if kind in counts:
+            calls, files, counted = counts[kind]
+            extra = ""
+            if kind != "existing":
+                extra = ", files total %d, mean %.1f" % (files, files / counted if counted else 0)
+            say("%s: %d calls%s" % (kind, calls, extra), out)
+    return 0
+
+
+def create(payload, flag, base_head=False):
+    """Answer a WorktreeCreate hook. stdout holds the path and nothing else; a failed step never fails the creation.
+    A new branch is cut from origin's default branch, or from HEAD of the payload's checkout with `base_head`."""
     name = payload.get("name")
     if not isinstance(name, str) or not NAME_CHARS.fullmatch(name) or name.startswith("/") or ".." in name:
         say("bad worktree name %r" % name, sys.stderr)
@@ -617,15 +884,25 @@ def create(payload, flag):
     main = os.path.realpath(tree.main)
     path = os.path.normpath(os.path.join(main, ".claude", "worktrees", name))
     known = registered(main, path)
+    kind, outcome, base = "existing", {}, None
     if not (known and os.path.isdir(path)):
         if known:  # deleted by hand: drop git's record of it
             git_reads._git(main, "worktree", "prune")
-        add_worktree(tree, path, WORKTREE_BRANCH_PREFIX + name, fetched_base(main))
+        base = head_of(tree) if base_head else None
+        if base_head and base is None:
+            say("HEAD of the checkout was not read, so the branch is cut from origin's default branch", sys.stderr)
+        base = base or fetched_base(main)
+        if add_worktree(tree, path, WORKTREE_BRANCH_PREFIX + name, base, claim=True,
+                        session=payload.get("session_id"), outcome=outcome) is False:
+            return 1
         if not (os.path.isdir(path) and registered(main, path)):
             say("git did not make the worktree at %s" % path, sys.stderr)
             return 1
+        kind = "existing" if outcome.get("existing") else "reused" if "old_head" in outcome else "fresh"
     try:
+        log_create(tree, name, path, kind, outcome.get("old_head"), base)
         made = locate(path)
+        lock_for_host(main, path, name)
         copy_included(main, path)
         if made:
             start(made, sys.stderr)
@@ -639,18 +916,20 @@ def create(payload, flag):
 
 def parse(argv):
     """(command, {"--tree": .., "--lock-fd": .., "--wait": bool}), or None for a bad call."""
-    if not argv or argv[0] not in ("start", "run", "create", "runner"):
+    if not argv or argv[0] not in ("start", "run", "create", "runner", "report"):
         return None
-    options = {"--tree": None, "--lock-fd": None, "--wait": False}
+    options = {"--tree": None, "--lock-fd": None, "--wait": False, "--base": None}
     rest = list(argv[1:])
     while rest:
         flag, joined, value = rest.pop(0).partition("=")
         if flag == "--wait" and not joined:
             options[flag] = True
-        elif flag in ("--tree", "--lock-fd") and (joined or rest):
+        elif flag in ("--tree", "--lock-fd", "--base") and (joined or rest):
             options[flag] = value if joined else rest.pop(0)
         else:
             return None
+    if options["--base"] is not None and (argv[0] != "create" or options["--base"] != "head"):
+        return None
     return argv[0], options
 
 
@@ -666,7 +945,7 @@ def main(argv):
     flag = options["--tree"]
     if command == "create":
         try:
-            return create(read_payload(), flag)
+            return create(read_payload(), flag, options["--base"] == "head")
         except Exception as error:  # no tree yet: once it is there, `create` catches its own
             say("no worktree made: %s: %s" % (type(error).__name__, error), sys.stderr)
             return 1
@@ -675,6 +954,12 @@ def main(argv):
         if tree and tree.kind != "main":
             runner(tree, int(options["--lock-fd"]) if options["--lock-fd"] else None)
         return 0
+    if command == "report":
+        tree = locate(flag)
+        if tree is None:
+            say("no checkout named: give --tree a folder of one")
+            return 1
+        return report(tree)
     if command == "start":
         if os.environ.get(NESTED):
             return 0

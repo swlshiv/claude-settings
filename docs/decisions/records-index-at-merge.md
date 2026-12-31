@@ -12,7 +12,6 @@ Owner, 2026-12-19 19:24 CST, picking "Run the pages job: I build a shared action
 
 Owner, 2026-10-31 14:12 CDT, repeated 2026-11-01 20:51 CST: asked to stop the double CI run.
 
-Owner, 2026-12-24 11:54 CST, page item 1298, on dropping the page-commit words from the grants "Relayed yes" and "Lane draft PR" and from rule `git-integration-branch-merge`: "approved, this is not something that you even need to ask my permission for". The tool writes no page commit, so the words covered none.
 
 The picks inside those rulings are not the owner's words:
 

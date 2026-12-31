@@ -269,8 +269,8 @@ def history_gap(base, head):
     return resolves(base) or cut_base(base, head)
 
 
-def git(*args, on_fail=Unknown):
-    done = _nowindow.run(["git", *args], capture_output=True)
+def git(*args, on_fail=Unknown, cwd=None):
+    done = _nowindow.run(["git", *args], capture_output=True, cwd=cwd)
     if done.returncode != 0:
         raise on_fail("git %s failed: %s" % (" ".join(args[:2]), done.stderr.decode("utf-8", "replace").strip()))
     return done.stdout
@@ -279,14 +279,15 @@ def git(*args, on_fail=Unknown):
 class BlobReader:
     """One `git cat-file --batch` process for every blob read."""
 
-    def __init__(self):
+    def __init__(self, cwd=None):
         self.proc = None
+        self.cwd = cwd  # the repo to read; None: the current folder
 
     def _ask(self, spec):
         """(object type, raw bytes, hash length in bytes) of the object, or None when it does not exist."""
         if self.proc is None:
             self.proc = _nowindow.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd=self.cwd)
         self.proc.stdin.write(spec.encode("utf-8") + b"\n")
         self.proc.stdin.flush()
         header = self.proc.stdout.readline().split()
@@ -350,6 +351,11 @@ def glob_regex(pattern):
 
 
 def exclude_patterns(root):
+    return [rx for _, rx in exclude_entries(root)]
+
+
+def exclude_entries(root):
+    """(the entry as written, its pattern) of each exclude of `root`, so a reader can name the entry that hides a file."""
     lines = []
     try:
         with open(os.path.join(root, ".ste-lint-exclude"), encoding="utf-8") as f:
@@ -362,7 +368,7 @@ def exclude_patterns(root):
         raise Unknown(".ste-lint-exclude cannot be read (%s)" % exc)
     lines += os.environ.get("EXCLUDE", "").replace(",", "\n").splitlines()
     cleaned = (line.strip() for line in lines)
-    return [glob_regex(p) for p in cleaned if p and not p.startswith("#")]
+    return [(p, glob_regex(p)) for p in cleaned if p and not p.startswith("#")]
 
 
 def parse_range(text):
@@ -1722,10 +1728,10 @@ READERS = (PathReader(), NameReader(), ForeignReader(), ForeignValueReader(), Va
            CodeClaimReader())
 
 
-def tracked_entries(rev, *paths):
+def tracked_entries(rev, *paths, root=None):
     """[(mode, path)] of every entry in the tree at rev, or only of the named folders and files, from one
     `ls-tree`."""
-    tree = git("ls-tree", "-r", "-z", rev, *(["--"] + list(paths) if paths else [])).decode("utf-8", "replace").split("\0")
+    tree = git("ls-tree", "-r", "-z", rev, *(["--"] + list(paths) if paths else []), cwd=root).decode("utf-8", "replace").split("\0")
     return [(e.split(" ", 1)[0], e.split("\t", 1)[1]) for e in tree if "\t" in e]
 
 
@@ -1964,18 +1970,28 @@ def line_count(data):
     return data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
 
 
-def scan_tree(rev):
-    """(found, unknowns) for every tracked Markdown line at rev: STALE003 dead path cites, STALE004 bad anchors."""
+class DeadPath(str):
+    """A STALE003 message: `cite` is the path the line names, and `moved_to` the one tracked file of its name, or None."""
+
+    def __new__(cls, text, cite, moved_to):
+        self = super().__new__(cls, text)
+        self.cite, self.moved_to = cite, moved_to
+        return self
+
+
+def scan_tree(rev, root=None):
+    """(found, unknowns) for every tracked Markdown line at rev: STALE003 dead path cites, STALE004 bad anchors.
+    `root` is the repo to read; None: the current folder."""
     found = {}
-    entries = tracked_entries(rev)
+    entries = tracked_entries(rev, root=root)
     files = {p for _, p in entries}
     folders = {p.rsplit("/", i)[0] for p in files for i in range(1, p.count("/") + 1)}
     tops = {p.split("/", 1)[0] for p in files if "/" in p}
     by_name = {}
     for p in sorted(files):
         by_name.setdefault(p.rsplit("/", 1)[-1], []).append(p)
-    mds = markdown_files(entries, exclude_patterns("."))
-    batch = BlobReader()
+    mds = markdown_files(entries, exclude_patterns(root or "."))
+    batch = BlobReader(root)
     off_tree = off_tree_pages(batch, rev)
     regular = set(file_paths(entries))
     counts = {}  # tracked file -> its line count, read once
@@ -2005,9 +2021,10 @@ def scan_tree(rev):
                     if home is None:
                         if "STALE003" not in off and not off_tree(cite):
                             same = by_name.get(cite.rsplit("/", 1)[-1], [])
-                            hint = " (did you mean %s?)" % same[0] if len(same) == 1 else ""
+                            moved = same[0] if len(same) == 1 else None
+                            hint = " (did you mean %s?)" % moved if moved else ""
                             found.setdefault((md, number, "STALE003"), []).append(
-                                "%s names no tracked file at %s%s" % (cite, rev, hint))
+                                DeadPath("%s names no tracked file at %s%s" % (cite, rev, hint), cite, moved))
                         continue
                     anchor = ANCHOR.match(line, run.end()) if cite == run.group(0) and home in files else None
                     if anchor is None or "STALE004" in off:

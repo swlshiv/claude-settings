@@ -5,6 +5,7 @@
 # A page mail of kind answer, ask, read or undo is first written to the waiting store on <branch>, in the checkout you stand in; with no flag it is refused
 # and stays open, as is one whose address is not this checkout's repo/ address (decision page-moves-off-claude-artifacts, "Capture"; skills/waiting-page/store_write.py).
 # mail status <id>   the receipt of a send: print `<id> open`, `<id> taken <time> by <addr>` or `<id> unknown` (exit 1)
+# A mail that its own sender took prints `<id> self-taken <time> by <addr>: ...`, which is no receipt.
 # mail wait [--interval <s>] [--max-seconds <s>] [--also <addr>]...   block until new mail for the session's address, then print one line per new message
 # --also adds one address to the wait, after the session's own; the wait lock stays on the first own address.
 # A role's mail goes to repo/<owner>-<repo>/<coordinator|triage|consultant|step-<slug>>: read, take and wait in that repo's
@@ -201,8 +202,11 @@ def take(env, addrs, mid, store_branch=None, named=False, taker=None):
 
 
 def status(env, mid):
-    state, taker = mail.message_status(env, mid)
-    if state == "taken":
+    state, taker, sender = mail.receipt(env, mid)
+    if state == "taken" and taker and taker[0] == sender:
+        # Not the word `taken`, which the pick and claim checks read as a receipt (lint/_transcript.py).
+        print("%s self-taken %s by %s: its own sender took it, so no receipt" % (mid, taker[1], taker[0]))
+    elif state == "taken":
         print("%s taken %s" % (mid, "%s by %s" % (taker[1], taker[0]) if taker else "(taker unknown)"))
     else:
         print("%s %s" % (mid, state))

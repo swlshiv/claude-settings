@@ -1269,6 +1269,12 @@ def cmd_text_case():
     return not wrong, "; ".join(wrong)
 
 
+def compile_queue_launcher_case():
+    """compile-queue has a launcher, so PowerShell can run `compile-queue run -- ...`; the text and run cases then check its form."""
+    names = cmd_launchers()
+    return "compile-queue" in names, "bin/ holds no compile-queue.cmd; launchers: %s" % names
+
+
 def cmd_run(name, path_kinds, exit_code=0):
     """Run bin\\<name>.cmd with ARG_LINE and a PATH of the named folders, then System32 (where, findstr). "alias" is a
     WindowsApps python that exits 9009, "store" a WindowsApps python that works, "py" a py stand-in that prints its first
@@ -1318,7 +1324,8 @@ def cmd_case(path_kinds, want_out, exit_code=0):
 
 
 def cmd_cases():
-    cases = [("cmd launcher text: each bin/*.cmd finds Python only through one line that calls bin/_py.cmd", cmd_text_case)]
+    cases = [("cmd launcher text: each bin/*.cmd finds Python only through one line that calls bin/_py.cmd", cmd_text_case),
+             ("cmd launcher: bin/compile-queue has a launcher, bin/compile-queue.cmd", compile_queue_launcher_case)]
     if os.name == "nt":
         cases += [
             ("cmd launcher control: a real python gets every argument unchanged and its exit code passes",

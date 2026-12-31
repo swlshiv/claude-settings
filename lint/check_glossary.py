@@ -416,7 +416,7 @@ def template_end(text, i):
     return n
 
 
-def scan_script(text, lang, comments=None):
+def scan_script(text, lang, comments=None, spans=None):
     """(identifiers, strings) of a JS, shell, PowerShell, batch, TOML or JSON file, comments left out.
 
     One pass, so a comment opener inside a string is text, and a lone quote inside a comment opens
@@ -425,7 +425,9 @@ def scan_script(text, lang, comments=None):
     the body of a here-document or a PowerShell here-string is prose. A shell `<<<` here-string and
     a `<<` shift inside `((...))` open no here-document.
 
-    `comments`: a list that gets (line, text) for each comment, a block comment once per line it spans."""
+    `comments`: a list that gets (line, text) for each comment, a block comment once per line it spans.
+    `spans`: a list that gets ("comment" or "string", start, end) offsets in `text`, for comments and for quoted and
+    template strings."""
     idents, strings = [], []
     i, line, n, doc, arith = 0, 1, len(text), None, 0
     line_c, open_c, esc, lead = lang.get("line"), lang.get("open"), lang["esc"], lang.get("lead")
@@ -437,6 +439,8 @@ def scan_script(text, lang, comments=None):
                 i += 1
             if comments is not None:
                 comments.append((line, text[start:i]))
+            if spans is not None:
+                spans.append(("comment", start, i))
         elif line_c and text.startswith(line_c, i) and (
                 not lang.get("wordstart") or i == 0 or text[i - 1] in " \t\n;|&("):
             start = i
@@ -444,12 +448,16 @@ def scan_script(text, lang, comments=None):
                 i += 1
             if comments is not None:
                 comments.append((line, text[start:i]))
+            if spans is not None:
+                spans.append(("comment", start, i))
         elif open_c and text.startswith(open_c, i):
             end = text.find(lang["close"], i + len(open_c))
             end = n if end < 0 else end + len(lang["close"])
             if comments is not None:
                 comments.extend((line + k, part) for k, part in enumerate(text[i:end].split("\n")))
             line += text.count("\n", i, end)
+            if spans is not None:
+                spans.append(("comment", i, end))
             i = end
         elif ch == "@" and lang.get("herestring") and text[i + 1:i + 2] in ("'", '"') \
                 and not text[i + 2:(text.find("\n", i) + 1 or n + 1) - 1].strip():
@@ -461,6 +469,8 @@ def scan_script(text, lang, comments=None):
         elif ch == "`" and lang.get("template"):
             end = template_end(text, i)
             strings.append((line, line + text.count("\n", i, end), text[i + 1:end].rstrip("`")))
+            if spans is not None:
+                spans.append(("string", i, end))
             line += text.count("\n", i, end)
             i = end
         elif ch in "'\"":
@@ -473,6 +483,8 @@ def scan_script(text, lang, comments=None):
                     line += 1
                 j += 1
             strings.append((start, line, text[i + 1:min(j, n)]))
+            if spans is not None:
+                spans.append(("string", i, min(j + 1, n)))
             i = j + 1 if j < n and text[j] == ch else j
         elif ch == "`" and lang.get("tick"):  # PowerShell: escape, or a line continuation
             line += 1 if text[i + 1:i + 2] == "\n" else 0
@@ -588,20 +600,26 @@ def platform(name):
     return name in PLATFORM_NAMES or name.startswith(PLATFORM_PREFIXES) or ("/" in name and os.path.isfile(os.path.join(ROOT, *name.split("/"))))
 
 
+def record_slug(token, folders, exists):
+    """True when a file `<token>.md` that `exists` knows is in one of `folders`, each ending in a slash. The one test
+    of a cited record slug, for a comment here and for the `words` probe's Markdown."""
+    return "/" not in token and any(exists(folder + token + ".md") for folder in folders)
+
+
 def uncited(comment):
     """`comment` without each file path and existing record slug it cites: those names are judged at their own file."""
     def cut(m):
         token = m.group(0).rstrip(".")
-        record = "-" in token and "/" not in token and any(platform("docs/%s/%s.md" % (kind, token)) for kind in RECORD_DIRS)
+        record = "-" in token and record_slug(token, ["docs/%s/" % kind for kind in RECORD_DIRS], platform)
         return " " if record or platform(token) else m.group(0)
     return CITE.sub(cut, comment)
 
 
-def code_problems(rel, text, table, lines=None, spans=(), prose=True):
+def code_problems(rel, text, table, lines=None, spans=(), prose=True, recorded=None):
     """Problems in the names of code, on the lines in `lines` only (None: every line).
 
     `spans`: the terms of the checked repo's own glossary (`name_problems`). `prose`: also read comments and guard case
-    names.
+    names. `recorded(slug)`: true for a backticked Markdown slug that cites a record, which is judged at its own file.
     Raises SyntaxError when a Python file does not parse."""
     ext = os.path.splitext(rel)[1]
     rows = text.split("\n")
@@ -648,7 +666,8 @@ def code_problems(rel, text, table, lines=None, spans=(), prose=True):
         for anchor in ANCHOR_REF.findall(row):
             hit(number, name_problems("anchor " + anchor, anchor, table, spans=spans))
         for slug in TICKED_SLUG.findall(row) if ext == ".md" else ():
-            hit(number, name_problems("slug " + slug, slug, table, spans=spans))
+            if not (recorded and recorded(slug)):
+                hit(number, name_problems("slug " + slug, slug, table, spans=spans))
     return out
 
 

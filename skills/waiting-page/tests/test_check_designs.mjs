@@ -87,7 +87,7 @@ function answer(name, pageText, it, code) {
 }
 
 // Gated on Chromium: a laptop without it skips, CI fails.
-const chromium = async () => { const b = await require("playwright").chromium.launch(); await b.close(); return true; };
+const chromium = async () => { const b = await require("playwright").chromium.launch({ args: ["--use-mock-keychain", "--password-store=basic"] }); await b.close(); return true; };
 
 test("item-51 shape: a focus the mockup does not draw is a miss, naming option A and the focus", async (t) => {
   if ((await needEnv(t, "chromium", chromium)) === null) return;

@@ -14,8 +14,8 @@ that is off by a wide margin brakes a healthy machine or lets a full one run, an
 hooks/test_guard.py cannot see it, because they replace the reader. Here the real reader runs and
 each reading is compared with the OS's own tool, taken a moment later, within a tolerance. The
 tolerances are wide on purpose: the machine moves between two reads, and the brake needs the right
-level, not the exact digit. This file checks memory and disk against the OS's tools. The Windows busy share is not compared
-with an OS tool here: its cases feed read_busy_fraction fixed samples and check the arithmetic (decision machine-load-brake).
+level, not the exact digit. This file checks memory and disk against the OS's tools. The Windows run queue is compared
+with no OS tool here: its cases feed read_run_queue_per_cpu fixed counts and check the arithmetic (decision machine-load-brake).
 
 THE READER. read_load() is the function named in the load-brake section of hooks/test_guard.py. It
 returns a dict, and each reading is defined here:
@@ -122,54 +122,85 @@ def check_reading(key):
             "%s read %.1f, the OS tool %.1f, gap %.1f, tolerance %.1f" % (key, reading, reference, gap, tolerance))
 
 
-# THE BUSY SHARE, IN PROCESS (decision machine-load-brake). read_busy_fraction(window_s, sample, sleep, platform) is the Windows CPU
-# reading: the share of CPU time busy over two GetSystemTimes samples window_s apart. Kernel time includes idle time, so the busy
-# share is (kernel + user - idle) / (kernel + user) over the window. These cases feed fixed samples and a counting sleep, so no
-# case waits or reads this host. `sample` yields one (idle, kernel, user) cumulative total per call.
+# THE RUN QUEUE, IN PROCESS (decision machine-load-brake). read_run_queue_per_cpu(samples, gap_s, runnable, cpus, sleep, platform) is
+# the Windows CPU reading: the mean of `samples` counts of runnable threads (Ready, Running, Standby, DeferredReady; the Idle process
+# skipped), `gap_s` apart, over the CPU count. count_runnable_threads(raw) reads one NtQuerySystemInformation class 5 buffer. These
+# cases feed fixed counts and a counting sleep, so no case waits; the one live case reads this host.
 WINDOWS = ("win32", "darwin", "linux")
 
 
-def busy_reader():
-    """read_busy_fraction from hooks/guard_load_brake.py. Until the function exists, a stand-in returns None, so each case that
-    expects a reading fails on its value and not on an import error."""
+def brake():
     import guard_load_brake
-    return getattr(guard_load_brake, "read_busy_fraction", lambda *args, **kwargs: None)
+    return guard_load_brake
 
 
-def fixed_samples(*samples):
-    """A sample function that yields each (idle, kernel, user) in turn. A call past the last one raises, so a loop cannot hang."""
-    queue = list(samples)
+def queue_reader():
+    """read_run_queue_per_cpu from hooks/guard_load_brake.py. Until it exists, a stand-in returns None, so each case that expects a
+    reading fails on its value and not on an import error."""
+    return getattr(brake(), "read_run_queue_per_cpu", lambda *args, **kwargs: None)
 
-    def sample():
+
+def fixed_counts(*counts):
+    """A runnable-thread counter that yields each count in turn. A call past the last one raises, so a loop cannot hang."""
+    queue = list(counts)
+
+    def runnable():
         if not queue:
             raise RuntimeError("the reader asked for more samples than the case gives")
         return queue.pop(0)
-    return sample
+    return runnable
 
 
-def busy_want_check(samples, want, platform="win32"):
-    """read_busy_fraction over `samples` on `platform` gives `want`, or no reading when `want` is None."""
+def queue_want_check(counts, want, cpus=8, platform="win32"):
+    """read_run_queue_per_cpu over `counts` on `cpus` CPUs gives `want`, or no reading when `want` is None."""
     def check():
-        got = busy_reader()(5.0, sample=fixed_samples(*samples), sleep=lambda seconds: None, platform=platform)
+        got = queue_reader()(platform=platform, runnable=fixed_counts(*counts), cpus=cpus, sleep=lambda seconds: None)
         if want is None:
-            return got is None, "read_busy_fraction returned %r, want no reading (None)" % (got,)
-        return got is not None and abs(got - want) < 1e-9, "read_busy_fraction returned %r, want %r" % (got, want)
+            return got is None, "read_run_queue_per_cpu returned %r, want no reading (None)" % (got,)
+        return got is not None and abs(got - want) < 1e-9, "read_run_queue_per_cpu returned %r, want %r" % (got, want)
     return check
 
 
-def busy_window_check():
-    """The reader sleeps once for the window between its two samples, and no other time."""
+def queue_sleeps_check():
+    """The default is 5 samples with a sleep of 0.2 s between each pair: 4 sleeps."""
     sleeps = []
-    busy_reader()(5.0, sample=fixed_samples((0, 0, 0), (50, 100, 100)), sleep=sleeps.append, platform="win32")
-    return sleeps == [5.0], "read_busy_fraction slept %r between its samples, want one sleep of 5.0 s" % (sleeps,)
+    queue_reader()(platform="win32", runnable=fixed_counts(8, 8, 8, 8, 8), cpus=8, sleep=sleeps.append)
+    return sleeps == [0.2] * 4, "read_run_queue_per_cpu slept %r between its 5 samples, want four sleeps of 0.2 s" % (sleeps,)
 
 
-def busy_failed_sample_check():
-    """A sample that raises gives no reading, and the failed read counts as normal (decision machine-load-brake)."""
+def queue_failed_sample_check():
     def failing():
-        raise OSError("the fake sampler fails")
-    got = busy_reader()(5.0, sample=failing, sleep=lambda seconds: None, platform="win32")
-    return got is None, "read_busy_fraction returned %r on a failed sample, want no reading (None)" % (got,)
+        raise OSError("NtQuerySystemInformation failed")
+    got = queue_reader()(platform="win32", runnable=failing, cpus=8, sleep=lambda seconds: None)
+    return got is None, "read_run_queue_per_cpu returned %r on a failed sample, want no reading (None)" % (got,)
+
+
+def process_record(pid, states, last):
+    """One SYSTEM_PROCESS_INFORMATION record of an NtQuerySystemInformation class 5 buffer: next offset (0 for the last), thread
+    count, pid at 0x50, a 0x100-byte header, then one 0x50-byte thread record per state with its state at 0x44."""
+    import struct
+    size = 0x100 + 0x50 * len(states)
+    raw = bytearray(size)
+    struct.pack_into("<II", raw, 0, 0 if last else size, len(states))
+    struct.pack_into("<Q", raw, 0x50, pid)
+    for index, state in enumerate(states):
+        struct.pack_into("<I", raw, 0x100 + index * 0x50 + 0x44, state)
+    return bytes(raw)
+
+
+def count_check():
+    """States 1, 2, 3 and 7 count; 0, 4, 5, 6 and 8 do not; the Idle process (pid 0) counts nothing."""
+    counter = getattr(brake(), "count_runnable_threads", lambda raw: None)
+    raw = (process_record(0, [2, 2, 2], False) + process_record(4, [1, 2, 3, 7, 0, 4, 5, 6, 8], False)
+           + process_record(9, [5, 5], True))
+    got = counter(raw)
+    return got == 4, "count_runnable_threads returned %r, want 4 (states 1, 2, 3 and 7 of a real process, the Idle process skipped)" % (got,)
+
+
+def live_runnable_check():
+    """The real call on this host: a positive count, at least this process's own running thread."""
+    got = getattr(brake(), "_runnable_threads", lambda: None)()
+    return isinstance(got, int) and got >= 1, "_runnable_threads returned %r on this host, want a count of at least 1" % (got,)
 
 
 CASES = [
@@ -178,15 +209,15 @@ CASES = [
      ("win32", "darwin")),
     ("disk size on the home drive matches the OS tool", lambda: check_reading("disk_total_gb"),
      ("win32", "darwin")),
-    ("busy share: 50 idle of 200 CPU time over the window reads 0.75 busy",
-     busy_want_check(((0, 0, 0), (50, 100, 100)), 0.75), WINDOWS),
-    ("busy share: no idle time over the window reads 1.0 busy", busy_want_check(((0, 0, 0), (0, 100, 100)), 1.0), WINDOWS),
-    ("busy share: all idle over the window reads 0.0 busy", busy_want_check(((0, 0, 0), (200, 200, 0)), 0.0), WINDOWS),
-    ("busy share: one sleep of the window between the two samples", busy_window_check, WINDOWS),
-    ("busy share: no CPU time over the window reads no reading", busy_want_check(((0, 0, 0), (0, 0, 0)), None), WINDOWS),
-    ("busy share: a failed sample reads no reading", busy_failed_sample_check, WINDOWS),
-    ("busy share: off Windows reads no reading, even with a sample",
-     busy_want_check(((0, 0, 0), (50, 100, 100)), None, platform="darwin"), WINDOWS),
+    ("run queue: the mean of 5 samples over the CPU count (8, 16, 24, 32, 40 on 8 CPUs reads 3.0)",
+     queue_want_check((8, 16, 24, 32, 40), 3.0), WINDOWS),
+    ("run queue: an idle machine reads 0.0", queue_want_check((0, 0, 0, 0, 0), 0.0), WINDOWS),
+    ("run queue: four sleeps of 0.2 s between the 5 samples", queue_sleeps_check, WINDOWS),
+    ("run queue: a failed sample reads no reading", queue_failed_sample_check, WINDOWS),
+    ("run queue: off Windows reads no reading, even with counts",
+     queue_want_check((8, 8, 8, 8, 8), None, platform="darwin"), WINDOWS),
+    ("run queue: counts thread states 1, 2, 3 and 7 and skips the Idle process", count_check, WINDOWS),
+    ("run queue: the live call counts at least one runnable thread", live_runnable_check, ("win32",)),
 ]
 
 

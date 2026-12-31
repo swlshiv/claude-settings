@@ -1,0 +1,1 @@
+- mail-scrub-not-ci-tested: CI sets no CLAUDE_CODE_HOST_SESSION_ID, so it stays green if hooks/test_mail.py stops scrubbing that variable. Seen: 2026-12-28 x1

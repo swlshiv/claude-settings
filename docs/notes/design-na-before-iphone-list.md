@@ -1,0 +1,1 @@
+- design-na-before-iphone-list: probe_design in lint/compliance_probes.py returns "n/a - no screen files" before screen_list reads the iPhone picture list. A child with an iPhone list and no tracked screen file gets n/a. A refusal of that list is never shown. Seen: 2026-12-28 x1

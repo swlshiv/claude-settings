@@ -1,0 +1,1 @@
+- ci-row-edit-holds-true: an edit that a `ci` row of lint/compliance_probes.py prints can hold the word `True` where a workflow compares a matrix value, so a session that pastes the edit must mend that word first. Found in the reviews of pull request 6015 (caps and scope flags). It gives no wrong verdict today. Seen: 2026-12-27 x1

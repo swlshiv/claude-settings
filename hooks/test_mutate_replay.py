@@ -1008,6 +1008,9 @@ T7_CHANGES = {
     "tn": lambda logs: {GRADE_PATH: GRADE_BANDS, "harness/tests/t1_x.py": T1_X},
     "whole": lambda logs: {GRADE_PATH: GRADE_BANDS,
                            "harness/tests/t7_store_and_seams.py": T7_RUNNER + "# a comment this change adds\n"},
+    "runner_and_group": lambda logs: {
+        GRADE_PATH: GRADE_BANDS, "harness/tests/t7/alpha.py": alpha_text(logs["alpha"], STRONG),
+        "harness/tests/t7_store_and_seams.py": T7_RUNNER + "# a comment this change adds\n"},
 }
 
 
@@ -1555,16 +1558,17 @@ class BanchiPickOnlyTests(unittest.TestCase):
                          "the pick_only browser part does not name exactly the specs")
 
     def test_a_script_selftest_is_a_test_that_covers(self):
-        tests = [SELFTEST_PY, SELFTEST_SH, "scripts/docs_audit/selftest_records.py", "scripts/map-check-selftest.py"]
+        tests = [SELFTEST_PY, SELFTEST_SH, "scripts/docs_audit/selftest_records.py", "scripts/map-check-selftest.py",
+                 "scripts/kit-adoption-offenders-selftest.mjs"]
         # selftest_data.py holds fixture lines and no case, and no banchi CI target runs the worktree self-test.
         others = ["scripts/docs_audit/selftest.py", "scripts/status.py", "scripts/githooks/pre-commit",
                   "scripts/sub/x-selftest.py", "scripts/docs_audit/selftest_data.py",
-                  "scripts/worktree-provision-selftest.sh"]
+                  "scripts/worktree-provision-selftest.sh", "scripts/kit-adoption.mjs", "scripts/screen-freshness.mjs"]
         self.assertEqual(self.covered("scripts", tests + others), tests,
                          "the pick_only scripts part does not name exactly the self-tests")
 
 
-# The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous, degen and
+# The child repositories' profiles: the REPLAY_PROFILES keys mailaudit, home, ios_adblock, joyous, degen, ofci and
 # tile_windows. A row is
 # (key, part, sample product file, sample suite, pins). `part` is None for a repository with one profile; home and
 # ios_adblock name each part. The samples are hardcoded paths, since CI has no child clones. `pins` holds the literal
@@ -1630,6 +1634,13 @@ CHILD_ROWS = [
                     ["{deps}/venv/bin/pip", "install", "--quiet", "--disable-pip-version-check", "-r",
                      "requirements-all.txt"]],
         "lockfile": "requirements-all.txt", "link": None}),
+    ("ofci", None, "supply_demand.py", "tests/test_supply_demand.py", {
+        "classify": "fail_line", "argv": ["python", "-c", mutate_guard.OFCI_SUITE_RUNNER, "{suite}"],
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+        "install": ["python", "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"],
+        "lockfile": "requirements.txt", "link": None,
+        # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
+        "select": ["python3", "{settings}/lint/shared_picker.py", "--profile", "ofci", "{path}"]}),
     ("tile_windows", None, "setup-page.ps1", "test/setup-page.ps1", {
         "classify": "fail_line",
         # copy-of: hooks/mutate_guard.py: a pin of the literal command; test_each_child_profile_pins_its_literal_values keeps them equal
@@ -1789,7 +1800,8 @@ class ChildProfileTests(unittest.TestCase):
 
     def test_the_q_max_and_degen_selects_take_many_paths(self):
         degen = ["python3", "scripts/tests-for.py"]
-        rows = [("q_max", mutate_guard.REPLAY_PROFILES["q_max"], ["node", "harness/tests-for.mjs"])]
+        # q_max's picker answers each path apart only under --each
+        rows = [("q_max", mutate_guard.REPLAY_PROFILES["q_max"], ["node", "harness/tests-for.mjs", "--each"])]
         rows += [("degen " + name, part, degen) for name, part in mutate_guard.REPLAY_PROFILES["degen"]["parts"].items()]
         for label, row, command in rows:
             with self.subTest(profile=label):
@@ -2162,6 +2174,47 @@ class PythonReplayTests(unittest.TestCase):
         self.assertEqual(row["status"], "OK")
         self.assertGreater(row["made"], 0)
         self.assertEqual((row["killed"], row["crashed"], row["survived"]), (0, row["made"], 0))
+
+
+# A comment, and a key in double quotes that one suite reads as text. No mutation of `first` touches the key.
+PY_PAGE_SRC = ('def first(payload):\n    # the caller\'s page\n    if payload.get("offset") == 0:\n'
+               '        return True\n    return False\n')
+PY_PAGE_TEXT_TEST = PY_SUITE_HEAD + """
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib", "page.py"), encoding="utf-8") as f:
+    if 'payload.get("offset")' not in f.read():
+        print("FAIL: the key is not read")
+        sys.exit(1)
+"""
+PY_PAGE_VALUE_TEST = PY_SUITE_HEAD + """import page  # noqa: E402
+
+if page.first({"offset": 0}) is not True or page.first({"offset": 1}) is not False:
+    print("FAIL: first page")
+    sys.exit(1)
+"""
+
+
+def page_row(name, suite):
+    """The `--changed` row of a pull request that adds lib/page.py and `suite`."""
+    repo = new_repo(name)
+    put(repo, {"README.md": "base\n"})
+    commit(repo, "Base")
+    sha = pull_request(repo, 1, "Page", {"lib/page.py": PY_PAGE_SRC, "tests/test_page.py": suite})
+    return changed_mode(repo, sha, PY_PROFILE)
+
+
+class CleanTextTests(unittest.TestCase):
+    """The clean run holds the file as the commit holds it, and a mutant is one edit of that text."""
+
+    def test_a_suite_that_reads_the_source_as_text_is_usable_and_each_mutant_survives_it(self):
+        row = page_row("page-text", PY_PAGE_TEXT_TEST)
+        self.assertEqual(row["unusable"], {}, "a suite that reads the source text is red on the clean run")
+        self.assertEqual((row["status"], row["killed"], row["survived"]), ("OK", 0, row["made"]), row)
+        self.assertGreater(row["made"], 0)
+
+    def test_a_suite_that_asserts_the_value_still_kills_each_mutant(self):
+        row = page_row("page-value", PY_PAGE_VALUE_TEST)
+        self.assertEqual((row["status"], row["killed"], row["unusable"]), ("OK", row["made"], {}), row)
+        self.assertGreater(row["made"], 0)
 
 
 class EarlyStopTests(unittest.TestCase):
@@ -2985,9 +3038,12 @@ class BanchiT7GroupTests(unittest.TestCase):
         self.assertEqual(row["unusable"], {}, api("format_replay_row")(row))
         self.assertGreater(row["killed"], 0)
 
-    def test_a_changed_t7_store_and_seams_is_still_scored_whole(self):
-        row, _logs = self.scored("whole")
-        self.assertEqual(row["unusable"], {}, api("format_replay_row")(row))
+    def test_a_changed_t7_store_and_seams_is_no_suite(self):
+        """Each T7 group has its own file, so the runner of the groups is not run whole."""
+        row, _logs = t7_row("whole")
+        self.assertEqual(row["status"], "NO_TESTS", api("format_replay_row")(row))
+        row, logs = self.scored("runner_and_group")
+        self.assertFalse(os.path.exists(logs["beta"]), "the whole T7 ran beside the changed group")
         self.assertGreater(row["killed"], 0)
 
     def test_the_whole_t7_reaches_beta_and_the_box_map_through_todays_runner(self):

@@ -10,14 +10,26 @@ Triage runs this when `python3 ~/.claude/lint/layout.py waiting-page <repo root>
 The repo has no page. The coordinator-and-triage setup is the grant: the first triage does this, with no
 separate grant. It never marks the repo rolled out.
 
-A fork (a worktree whose work never reaches main) makes its own page and writes its own `waiting-page`
+A `swlshiv` repo runs one command in its checkout, as the holder of `lease/triage`. Take the lease with
+`~/.claude/bin/lease take triage`, then run
+`python3 ~/.claude/skills/waiting-page/store_write.py --branch roadmap --setup`. Its page is the hosted
+one, with no artifact, deploy or key. The repo's first `store_write.py` write does the same, with 40 zeros
+as `--tip` when origin has no `roadmap` branch. Either starts a missing branch, and sets `hosted: true` and
+`identity` in `meta/page`. It refuses a live artifact page, named by the extras file of the default branch or of the
+checkout, a default branch it cannot read, a `record-branch` other than `roadmap` and a
+`shivinate7` origin, and each refusal names the fix (`skills/waiting-page/store_write.py` `setup_refusal`;
+`skills/waiting-page/test_store_write.py::SetupNoBranch`). End with
+`python3 ~/.claude/lint/layout.py waiting-page <repo root>`, which prints the page's address.
+
+Only a repo outside the `swlshiv` account, or a fork (a worktree whose work never reaches main), makes an
+artifact page by the steps below. A fork makes its own page and writes its own `waiting-page`
 key. It never reuses main's.
 
 1. Load the `artifact-capabilities` skill.
 2. Publish `page.html` from this skill folder as a new private artifact with the capabilities
-   `db` and `comments` (the full form, `{comments: {}}`). Before you publish, set the page's
+   `db`, `comments` (the full form, `{comments: {}}`) and `assets`, all declared before the publish. Before you publish, set the page's
    `<title>` to "CNS: <repo>" (owner, 16:39 CST Dec 10, 2026). Change nothing else. A republish (`splice.carry`) renames an old "Queue", "Roadmap", "Cockpit" or "Queue · Status" title, bare or after a repo name, to "CNS: <repo>" (bare "CNS" when there is no repo name). A title already in the new form, and any other title, carries as is. A page
-   published with `db` only keeps working and wakes no one. Republish it with both capabilities
+   published with `db` only keeps working and wakes no one. Republish it with all three capabilities
    to turn this on.
 3. Triage writes `meta/page` with `checked`, an empty `parked` and `identity`. Take `brand` and `icon` from
    `python3 ~/.claude/lint/repo_colour.py identity <repo root>`. It reads the repo's own extras keys
@@ -71,7 +83,7 @@ The Status tab shows three lists: work in progress, recently landed and open ite
    unclosed one. A page that predates the roadmap block has none: first carry it into the template
    (`splice.py --page <skill folder>/page.html --carry <live page> --out <carried page>`), then splice
    the block into `<carried page>`.
-4. Publish `<new page>` to the same URL with the capabilities `db` and `{comments: {}}`. One publish
+4. Publish `<new page>` to the same URL with the capabilities `db`, `{comments: {}}` and `assets`, declared before the publish. One publish
    at a time, never with `force`. Whether the database stays is unmeasured until the step 4 live
    check of "Update a repo's pages".
 5. A design republish ("Add a design", step 5) is the same act the other way: it changes only the
@@ -113,7 +125,7 @@ else their old `waiting-page` keys, read by `live_pages()` in `~/.claude/lint/la
    the `items` and `answers` of that page's own artifact, fetched as `copies-and-accounts.md`, "A fetched folder", says (`ArtifactData list`
    on that page's `url`, `.complete` after each last page), never this repo's copy. It writes nothing. Hold the republish on any exit but 0, as in the other two
    republish routes (exit 4 a held item, exit 3 `checks unknown`, exit 2 no page file). Republish `<new page>` to the same URL
-   with the capabilities `db` and `{comments: {}}`, one publish at a time, never with `force`. A
+   with the capabilities `db`, `{comments: {}}` and `assets`, declared before the publish, one publish at a time, never with `force`. A
    republish of plain `page.html` drops the open items' designs and the Status tab.
    `stale_pages.py` empties both blocks before it compares, so it cannot tell that `designData` was lost: it
    reads such a page current. It does flag an empty roadmap block (`roadmap block: empty on <owner> page`, exit 1):

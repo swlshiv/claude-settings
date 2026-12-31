@@ -83,7 +83,7 @@ What breaks first on each, read in its docs on Dec 26, 2026 and run on none:
 - A wrong target id typed by hand on the desktop: `target-id-in-roster` refuses on missing evidence, so it stays with the cloud send.
 - A bare session id in a desktop send that is no lane brief, such as a role brief (decision `brief-ids-in-roster`).
 - A brief sent by `send_later` or written by a script.
-- A send by git mail. Pull request 5082 holds that reader, and decision `mailbox-core-waits` holds the pull request.
+- A lane brief sent by git mail. Main reads a git-mail send (`hooks/send_text.py`, `lint/_transcript.py` `mail_sends`; PR 6010), but no brief check reads it. Lane briefs stay on `send_message`.
 - A GitHub write through a connector with another server name.
 - Unmeasured: how often a desktop session sends a lane brief, and whether the app sends the text that the hook rewrote. If it does not, the brief goes out with no hits, as before.
 

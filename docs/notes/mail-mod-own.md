@@ -1,1 +1,1 @@
-- mail-mod-own: move the git mail watching from mods/session-board into its own mod, cover cloud sessions and measure it there (decision session-messages, "Own mod"). Seen: 2026-12-27 x1
+- mail-mod-own: mods/git-mail did not wake a cloud session after about an hour idle, and the reason is unmeasured, so cloud sessions keep mail wait (decision session-messages, "Own mod", paragraph "Cloud wake"). Seen: 2026-12-30 x1

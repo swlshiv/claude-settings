@@ -73,7 +73,7 @@ A closed item has no row in the strip, so it has no Reply.
    the keys of the rows he typed in beside the drafts, in this browser. Gain: a typed reply is never lost
    from sight. Loss: Close does not remove that row until he sends or clears the words. Departs from: the
    `replyRows` filter and `close` in `replyRow`, and item 3 of `replies-and-settled-notes.md` (a row leaves
-   at Close), which he settled. Owner grant: yes, 13:46 CST Dec 24, 2026, page card 1249: "oh nice if the ewords can be preserved then yes do so great approved". Hide: Not sent line. Pick: keep.
+   at Close), which he settled. Hide: Not sent line. Pick: keep.
 8. **Weights of the presses.** Reply is outlined, Mark unread is quiet, Close is solid. On a kept pick, Go
    to its card stays outlined and Close stays quiet, as today. Departs from: `replyRow`, where Mark unread
    is outlined; `askReplyEnd` has it quiet beside Reply. Pick: keep.
@@ -88,7 +88,7 @@ A closed item has no row in the strip, so it has no Reply.
     ask sent alone with `about`, and its Undo in the row, which puts the words back in the row's box. Pick:
     keep.
 
-Choice 7 is the only one that needed an owner grant, and it has it. Unsent words on a question still his,
+Unsent words on a question still his,
 a kept pick or a waiting question are also in the card's box, and an ask's in the Ask area. On an answer in Sent,
 or an item with `waits` or parked, they stay in this browser only: only the row's box shows them. The bar's Send takes words on
 an answer in Sent only while the row's box is open, and never takes those on an item with `waits` or parked.

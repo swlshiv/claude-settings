@@ -240,7 +240,7 @@ def after_landed(root, m, n, host, info, commit, sha, wt, plan_base, names, c, l
         else:
             _m.say(f"merge: the merge landed. Another after-merge run on this clone held the local {base} and afterMerge for {wait} s, so this run did neither. {finish_after_merge(root, base, m.get('afterMerge', []))}")
             ok = False
-    _m.give_back_pr_lease(root, n, info)  # before the branch cut, which may remove the worktree this run acts in
+    _m.give_back_pr_lease(root, n, info, commit, sha)  # before the branch cut, which may remove the worktree this run acts in
     if m.get("deleteBranch"):  # the pull request's own branch only: a branch its head merged is another lane's, and stays
         with _m.timed_phase("branch-delete"):
             root = cut_branch(root, branch, sha, (host, lock))

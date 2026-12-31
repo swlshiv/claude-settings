@@ -6,12 +6,15 @@
 # that file; with none, the helper cannot read what this session started and judges the other rules only, and the guard judges the step on
 # the real call.
 # Exit 2: a wrong argument count, a brief file that cannot be read, no repo in the owner/name form, a broken rule, or a slug or topic that the
-# printed Lane brief line does not read back (the refusal is on stderr, and nothing is on stdout). The repo is --repo, else the checkout's own (git_reads.github_repo). Writes no file.
+# printed Lane brief line does not read back (the refusal is on stderr, and nothing is on stdout). The repo is --repo, else the checkout's own (git_reads.github_repo).
+# A printed start also names each other live step lease of the checkout's origin on stderr (lease.step_list); it prints one `unknown` line when the read
+# fails or the checkout is of another repo, and the exit code stays 0. Writes no file of its own; the lease read stores fetched objects in the checkout.
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import _nowindow  # noqa: E402
 import utf8_streams  # noqa: E402  the one home of the UTF-8 stream switch (hooks/utf8_streams.py)
 import git_reads  # noqa: E402
+import lease  # noqa: E402  the one home of the live step lease list
 import title_status  # noqa: E402  the one home of the title form
 import guard  # noqa: E402  the lane-start rules, so the helper checks with what the guard applies
 from shared_names import (  # noqa: E402  the one home of the lane start's values
@@ -69,7 +72,8 @@ def main(argv):
     except OSError as err:
         print("lane-start: cannot read the brief file: %s\n%s" % (err, USAGE), file=sys.stderr)
         return 2
-    repo = repo or git_reads.github_repo(os.getcwd())
+    here = git_reads.github_repo(os.getcwd())
+    repo = repo or here
     if not repo:
         print("lane-start: no repo: pass --repo owner/name, or run it in a checkout with a GitHub origin\n" + USAGE, file=sys.stderr)
         return 2
@@ -94,6 +98,12 @@ def main(argv):
         print("lane-start: the Lane brief line does not read the %s back: use only letters, digits, `_` and `-`, and start no slug with `_`" % wrong,
               file=sys.stderr)
         return 2
+    if (here or "").lower() == repo.lower():
+        others = lease.step_list(os.getcwd(), "origin", step_lease_name(slug))
+    else:  # this checkout's origin holds another repo's leases
+        others = ["live step leases: unknown (run lane-start in a checkout of %s to list them)" % repo]
+    for line in others:
+        print(line, file=sys.stderr)
     print(json.dumps(fields))
     return 0
 

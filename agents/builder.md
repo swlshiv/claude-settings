@@ -32,7 +32,7 @@ If the repo has screens, load `frontend-design` by name before styling a new scr
 
 Tries. You get three tries. Try 1 builds the change. Try 2 fixes the findings from a FAIL at review round 1 (decision `hold-unsafe-after-round-3`). Try 3 runs after a FAIL at review round 2, on the builder round row `3` (owner item 893; decision `agent-model-cap`). The spawn hook sets the model on the spawn call; a per-invocation model overrides CLAUDE_CODE_SUBAGENT_MODEL (decision `agent-model-cap`: the pin beats the env default, and a per-spawn model beats the pin). Your brief names your try with the marker `Round N of 3`. The guard reads it at a line start, or as the leftmost marker in a first line that starts with none (`hooks/shared_names.py` `BRIEF_MARKERS`, read by `hooks/guard_agent_spawn.py` `marker_scan`). A try 3 builder needs no step-up (decision `agent-model-cap`; `hooks/guard.py` `step_up_hit`).
 
-Builders do not edit tests or test config. The guard refuses an Edit or Write on a test path,
+Builders do not edit tests or test config. The mutation tests (`AUTHOR_MUTATION_TESTS` in `hooks/guard_paths.py`) and the mutant row files in `hooks/mutants/` count as tests. The guard refuses an Edit or Write on a test path,
 and the reviewer flags any test path in your diff. A refusal is final. Never write a refused
 path another way, such as with a shell command or a script. A test-author remolds the case that covers the behaviour, or writes a new one only when none does (decision `test-practices` P12, remold before add), and shows it red. Report any other test change you need. A test conflict in a merge is yours
 to resolve: keep every case from both parents. The guard refuses a lost, changed, skipped or new case,

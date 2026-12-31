@@ -336,6 +336,16 @@ class RedRunCopyCases(RedRunFixture):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("\u2714 ok".encode("utf-8"), done.stdout)
 
+    def test_a_childs_crlf_lines_reach_the_caller_with_one_carriage_return(self):
+        """The child writes CRLF line ends, as a Windows program does. Red-run prints the text through a text-mode stdout, which
+        turns each LF into CRLF again on Windows, so a CRLF kept in the text reached the caller as CR CR LF."""
+        code = "import sys; sys.stdout.buffer.write(b'first\\r\\nsecond\\r\\n')"
+        done = subprocess.run([sys.executable, MODULE, self.old, "--", sys.executable, "-c", code], cwd=self.repo, env=self.env,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=HANG_CAP)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(b"first", done.stdout)
+        self.assertNotIn(b"\r\r\n", done.stdout, "a child's CRLF line end reached the caller as CR CR LF")
+
     def test_a_passing_child_reads_as_pass(self):
         _, out = self.red_run(self.old, "--", sys.executable, "-c", PASS_CODE)
         self.assertVerdict(out, "pass", "a child that exits 0")

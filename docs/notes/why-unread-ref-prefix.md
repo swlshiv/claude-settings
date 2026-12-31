@@ -1,0 +1,1 @@
+- why-unread-ref-prefix: `why_unread` in `lint/ruled_store.py` reads an absent record branch as unreadable when a ref such as `roadmap/x` exists. `git for-each-ref` matches refs by prefix, so the `ls-tree` after it fails. A child with no record branch gets a false read failure, not an absent line. Seen: 2026-12-30 x1

@@ -18,7 +18,7 @@ Guard rule `verdict-claim-needs-run` refuses a send whose text forecasts a check
   - A claim that names no file, such as one about a pull request number, is refused unless it has a cite.
 - Cites differ from main. The Backing form in decision `claims-carry-backing` backs a `(read path:line)` cite when its file is at head, and `RouteClaimReader.judge` in lint/stale_cites.py does the same for a `(test path::name)` cite. Neither checks that a read cite's claim names the file, or that a test cite's file defines the name. The guard checks both, so it cannot call the judge unchanged. Changing the judge would also change record lint, which this record does not do. The parity check `vc_parity_check` in tests/guard/s43896-verdict-claim-send.py pins the file-at-head rule of the two: the send guard and RouteClaimReader.judge agree on four read and test cite fixtures.
 - An unreadable transcript: the forecast is allowed, with one stderr line and no printed verdict.
-- Scope: this rule covers a send only. Prose in a record follows `claims-carry-backing`.
+- Scope: this record covers a send only. The same guard rule also reads a commit's `Verified:` line: decision `verified-trailer`, item 7. Prose in a record follows `claims-carry-backing`.
 - Named limits are in note `verdict-claim-limits`. Forecasts that the rule does not pin are in note `verdict-claim-f2-phrasings`.
 
 ## Status

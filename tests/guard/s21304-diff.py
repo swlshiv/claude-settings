@@ -512,11 +512,14 @@ def flag_session_home_case():
 
 
 def flag_never_lifted_case():
+    # A kill of pid 1 is never lifted by any grant, and only the PowerShell reading sees this one: bash reads `\\"` as
+    # an escaped quote, so the kill sits inside one string.
+    text = 'echo "C:\\" ; kill 1 ; echo \\"D"'
     guard = _load_guard_module()
     where = os.path.join(ROOT, "flag-settings")
     make_repo(where, {"README.md": "x\n"})
-    payload = {"tool_name": "PowerShell", "tool_input": {"command": FLAG_SETTINGS_TEXT}, "cwd": where}
-    return _flag_pin("never-lifted settings clause", guard, where,
+    payload = {"tool_name": "PowerShell", "tool_input": {"command": text}, "cwd": where}
+    return _flag_pin("never-lifted kill clause", guard, where,
                      lambda: guard.never_lifted(payload, "PowerShell", payload["tool_input"], where))
 
 
@@ -527,7 +530,7 @@ for _label, _check in (
      flag_builder_bash_case),
     ("frozen: the session-home caller, read after a Bash call, is the same as with the PowerShell flag",
      flag_session_home_case),
-    ("frozen: the never-lifted settings clause, read after a Bash call, is the same as with the PowerShell flag",
+    ("frozen: the never-lifted kill clause, read after a Bash call, is the same as with the PowerShell flag",
      flag_never_lifted_case),
 ):
     LOG_CHECKS_EXTRA.append((_label, _check))

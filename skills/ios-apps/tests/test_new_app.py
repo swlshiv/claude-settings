@@ -25,6 +25,8 @@ SKILL = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(SKILL))
 sys.path.insert(0, os.path.join(SKILL, "scripts"))
 sys.path.insert(0, os.path.join(REPO, "lint"))
+sys.path.insert(0, os.path.join(REPO, "hooks"))
+import _nowindow  # noqa: E402  the hang stop's number
 import new_app  # noqa: E402
 import compliance_probes  # noqa: E402  the probe's runner constant is the one the starter writes
 # The one reader of the published snippets, and the one Git Bash lookup of the lint tests.
@@ -44,6 +46,7 @@ EXPECTED = [
     "native/TallyKit/Sources/TallyKit/Tokens.swift",
     "native/TallyKit/Tests/TallyKitTests/GreetingTests.swift",
     "native/TallyUITests/LaunchTests.swift",
+    "native/TallyUITests/UIWait.swift",
     "native/project.yml",
     "tokens/tokens.json",
     "tools/gen-tokens.py",
@@ -102,6 +105,33 @@ class Starter(unittest.TestCase):
         self.assertIn("PRODUCT_BUNDLE_IDENTIFIER: dev.example.tally", spec)
         self.assertIn("bundleIdPrefix: dev.example", spec)
         self.assertNotIn("DEVELOPMENT_TEAM", spec)
+
+    def test_ui_tests_wait_on_the_shared_hang_bound(self):
+        classes = {rel: text for rel, text in self.made().items()
+                   if rel.startswith("native/TallyUITests/") and re.search(r":\s*XCTestCase\b", text)}
+        self.assertTrue(classes, "the starter writes no UI test class")
+        for rel, text in classes.items():
+            bounds = [bound.strip() for bound in re.findall(r"\btimeout:([^,)\n]+)", text)]
+            self.assertTrue(bounds, "%s waits for nothing" % rel)
+            self.assertEqual(set(bounds), {"UIWait.hang"}, "%s waits on a bound of its own" % rel)
+            self.assertRegex(text, r"\bcontinueAfterFailure\s*=\s*false\b",
+                             "%s goes on after a failure, so it can pay the hang bound twice" % rel)
+
+    def test_the_ui_wait_bound_is_nine_tenths_of_the_hang_stop(self):
+        files = self.made()
+        helper = "native/TallyUITests/UIWait.swift"
+        self.assertTrue(helper in files, "the starter writes no UIWait.swift")
+        found = re.findall(r"\bstatic\s+let\s+hang\b[^=\n]*=\s*([\d_.]+)", files[helper])
+        self.assertEqual(len(found), 1, "UIWait.swift does not set `static let hang` to one number")
+        bound = float(found[0])
+        # Below the stop, so a test that waits too long names what is missing before the stop ends the run.
+        self.assertEqual(bound, 0.9 * _nowindow.HANG_SECONDS_DEFAULT, "UIWait.hang is not nine tenths of the hang stop")
+        with open(os.path.join(REPO, "hooks", "limits.json"), encoding="utf-8") as f:
+            rows = [row for row in json.load(f)["rows"]
+                    if "UIWait" in json.dumps(row) and "_nowindow" in json.dumps(row)]
+        self.assertEqual(len(rows), 1, "no single hooks/limits.json row names both homes, UIWait and _nowindow")
+        self.assertEqual((rows[0]["value"], rows[0]["unit"]), (bound, "s"),
+                         "the limits.json row is not UIWait.hang's number")
 
     def test_kit_package_is_swift_6(self):
         files = self.made()
