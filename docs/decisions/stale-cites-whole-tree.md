@@ -6,7 +6,7 @@ Owner ask, 2026-11-03 15:58 CST, through the coordinator: promote the child repo
 
 `lint/stale_cites.py --tree [REV]` reads every tracked Markdown file at REV. REV defaults to HEAD. It reads no range, so it fires on lines that no change touched.
 
-- STALE003: a cite with a `/` and a file extension, whose first folder is tracked. The cite names no tracked file or folder. It is checked from the repo root and from the folder of the Markdown file. When one tracked file has the same name, the message names it.
+- STALE003: a cite with a `/` and a file extension, whose first folder is tracked, that names no tracked file or folder. It is checked from the repo root and from the folder of the Markdown file. When one tracked file has the same name, the message names it.
 - STALE004: a `path:N` or `path:N-M` cite where N is below 1, M is below N, or the last number is past the file's last line.
 - Same leave-outs as range mode: the records page, each file in `.ste-lint-exclude` or the EXCLUDE input, and a line marked `ste-disable-line` with STALE003 or STALE004.
 
