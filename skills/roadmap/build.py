@@ -1849,9 +1849,17 @@ def close_step(step, number, check):
     step["note"] = "%s %s" % (note, proof) if isinstance(note, str) and note else proof
 
 
-def file_line(step, line, number):
+def parts_done(steps, step):
+    """True when `step` has no `parts` list, or each part it names is `done`."""
+    parts = step.get("parts")
+    if not isinstance(parts, list):
+        return True
+    return all(isinstance(p, str) and (steps.get(p) or {}).get("status") == "done" for p in parts)
+
+
+def file_line(steps, step, line, number):
     """Files one `done` or `left` line of pull `number` on `step`. False when a `done` is refused because another pull's
-    wait holds the step and the line does not cover it."""
+    wait holds the step and the line does not cover it. A `done` on a step with a part not done changes nothing."""
     if line["kind"] == "left":
         step["status"] = "blocked"
         step["wait"] = {"who": line["who"], "text": line["text"], "pr": number}
@@ -1861,7 +1869,8 @@ def file_line(step, line, number):
         by = held.get("pr") if isinstance(held, dict) else None
         if by is None or by not in (number, line["covers"]):
             return False
-    close_step(step, number, line["text"])
+    if parts_done(steps, step):
+        close_step(step, number, line["text"])
     return True
 
 
@@ -1870,9 +1879,10 @@ def took(step):
     return step["settled"] if isinstance(step.get("settled"), list) else []
 
 
-def close_parents(steps, dirty):
+def close_parents(steps, dirty, filed):
     """Closes each step whose `parts` are all done and that holds no wait, citing the newest pull a part took. A pull it
-    already took closes it no second time. (ids changed, True when an uncommitted step was skipped)."""
+    already took closes it no second time, unless a part is in `filed`, the ids this run filed a line on. (ids changed,
+    True when an uncommitted step was skipped)."""
     changed, skipped, again = set(), False, True
     while again:
         again = False
@@ -1880,16 +1890,17 @@ def close_parents(steps, dirty):
             parts = step.get("parts")
             if not isinstance(parts, list) or not parts or step.get("wait") or step.get("status") in ("done", "folded"):
                 continue
-            done = [steps.get(p) if isinstance(p, str) else None for p in parts]
-            if not all(part and part.get("status") == "done" for part in done):
+            if not parts_done(steps, step):
                 continue
-            number = max((n for part in done for n in took(part)), default=None)
-            if number is None or number in took(step):
+            number = max((n for p in parts for n in took(steps[p])), default=None)
+            fresh = any(p in filed or p in changed for p in parts)
+            if number is None or (number in took(step) and not fresh):
                 continue
             if sid in dirty:
                 skipped = True
                 continue
-            step["settled"] = took(step) + [number]
+            if number not in took(step):
+                step["settled"] = took(step) + [number]
             close_step(step, number, "each part is done")
             changed.add(sid)
             again = True
@@ -1903,7 +1914,9 @@ def write_json(path, value, ascii_only=False):
 def settle(repo, slug, main_branch="main"):
     """Files the `Step:` lines of the pulls merged into `main_branch` since the mark on the step files of the record
     checkout `repo`, oldest merge first. {"why": None or "unknown (...)", "noLine": [pull number]}. `noLine` lists each
-    pull that names a step with no valid line, has a line naming no step, or has a `done` another pull's wait refused.
+    pull that names a step with no valid line, has a malformed `Step:` line or a line naming no step, or has a `done`
+    another pull's wait refused. A body's `done` lines are not filed when it holds a malformed line, and a `done` is
+    not filed on a step the same body has a `left` line for.
 
     The mark, SETTLED_MARK {"since": ISO}, is the newest `updated_at` GitHub gave, so no local clock is compared. It
     stays when a read fails or an uncommitted step is skipped. It commits nothing. Cost: one git status, one git
@@ -1942,16 +1955,20 @@ def settle(repo, slug, main_branch="main"):
     changed, no_line, skipped = set(), set(), False
     for row in sorted(merged.values(), key=lambda r: (zoned_time(r["merged_at"]), r["number"])):
         number, title = row["number"], row.get("title") if isinstance(row.get("title"), str) else ""
-        lines, _ = step_line.parse(row.get("body") if isinstance(row.get("body"), str) else "")
+        lines, bad = step_line.parse(row.get("body") if isinstance(row.get("body"), str) else "")
+        if bad:
+            no_line.add(number)
         if not lines:
             pull = {"branch": row["head"]["ref"], "title": title}
             if any(pull["branch"] in lane_head_refs(k) or names_step(pull, k) for k in steps):
                 no_line.add(number)
             continue
         before = {sid for sid, step in steps.items() if number in took(step)}
-        for line in lines:
+        left = {line["id"] for line in lines if line["kind"] == "left"}
+        # parents last, so one body's line on a part is filed before its line on the parent
+        for line in sorted(lines, key=lambda x: bool((steps.get(x["id"]) or {}).get("parts"))):
             sid = line["id"]
-            if line["kind"] == "none" or sid in before:
+            if line["kind"] == "none" or sid in before or (line["kind"] == "done" and (bad or sid in left)):
                 continue
             if sid in dirty:
                 skipped = True
@@ -1959,12 +1976,12 @@ def settle(repo, slug, main_branch="main"):
                 no_line.add(number)
             else:
                 step = steps[sid]
-                if not file_line(step, line, number):
+                if not file_line(steps, step, line, number):
                     no_line.add(number)
                 if number not in took(step):
                     step["settled"] = took(step) + [number]
                 changed.add(sid)
-    parents, parent_skipped = close_parents(steps, dirty)
+    parents, parent_skipped = close_parents(steps, dirty, changed)
     now = local_time.central_iso(local_time.clock())
     for sid in sorted(changed | parents):
         path = repo / ruled_store.step_path(sid)
