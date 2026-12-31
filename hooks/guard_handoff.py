@@ -1285,11 +1285,10 @@ def audit_flag_clear_after_allow(payload, allowed=True) -> None:
     pointed plan counts as its read here, so a refused one counts for nothing (reread_check.note_plan_show). Then
     print the write's warnings (HANDOFF_WARNINGS) as one systemMessage, with the rules' context lines
     (guard_core.CALL_CONTEXT) and a spawn's rewritten input (guard_core.CALL_REWRITE) in the same JSON object.
+    The owed `Audit:` spawn gets the printed audit brief in that rewrite (audit_brief_fill), not the prior-work block.
     When judge() let the call through (`allowed`), it first runs guard_inject.inject, which may put a block on the
     prompt in CALL_REWRITE; an error there is one stderr line and leaves CALL_REWRITE as it was.
-    The name stays: guard.py main() calls it on both paths.
-    The owed `Audit:` spawn gets the printed audit brief in that rewrite (audit_brief_fill), not the prior-work block.
-    Never raises."""
+    The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
             reread_check.audit_mark_sent(payload)
