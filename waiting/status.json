@@ -1,6 +1,6 @@
 {
   "build": {
-    "builtAt": "2026-12-31T12:49:22+00:00",
+    "builtAt": "2026-12-31T13:24:14+00:00",
     "landed": {
       "brief-pointer-from-bin-brief": [
         "#6172"
@@ -843,12 +843,12 @@
       {
         "home": "roadmap, roadmap/data",
         "name": "Steps",
-        "read": "ab387af255"
+        "read": "9dc40df282"
       },
       {
         "home": "origin/main",
         "name": "Merges",
-        "read": "72c3cc79fd"
+        "read": "51df6a21ea"
       },
       {
         "home": null,
@@ -878,7 +878,7 @@
       {
         "home": "plans",
         "name": "Plans",
-        "read": "ab387af255"
+        "read": "04f9cf077c"
       },
       {
         "home": null,
@@ -899,7 +899,7 @@
       "steps": null,
       "why": "unknown (the live file has no sessions list)"
     },
-    "stepsTree": "7df51aac198df391023ad233ef9929e4658f1832"
+    "stepsTree": "1cb8c9b8264281448a7b2081cd92b01907df6fdf"
   },
   "meta": {
     "advisor": {
@@ -1198,7 +1198,7 @@
       }
     },
     "settled": {
-      "since": "2026-12-31T12:34:55Z"
+      "since": "2026-12-31T13:18:53Z"
     }
   },
   "steps": {
@@ -9558,6 +9558,19 @@
       "title": "Re-run compliance probes on q_max and mailaudit main; send triage the r1 lanes still open",
       "updatedAt": "2026-12-30T17:37:05-06:00",
       "why": "Re-run compliance probes on q_max and mailaudit main; send triage the r1 lanes still open"
+    },
+    "compliance-proofs-fit-child-audit": {
+      "blockedBy": [],
+      "id": "compliance-proofs-fit-child-audit",
+      "note": "Skill compliance-check against banchi's docs audit: 19 line-number cites failed.",
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "CI speed lane, 07:10 CST Dec 31; banchi #1509",
+      "status": "todo",
+      "title": "Compliance scorecard proofs pass a child repo's docs audit",
+      "updatedAt": "2026-12-31T13:11:31+00:00",
+      "why": "The skill asks for path:line proofs and banchi's docs audit refuses them, so a rerun cites a search command and strict no longer checks the quotes."
     },
     "compliance-sees-own-session-hooks": {
       "ask": "Relayed: tell claude-settings triage about this gap. The sender says the owner called it a devastating fault.",
@@ -27055,10 +27068,18 @@
       "owner": "triage",
       "phase": "next",
       "repo": "swlshiv/claude-settings",
+      "settled": [
+        6198
+      ],
       "source": "message from the Coordinator, 21:50 CST Dec 16 2026 (relayed; PR states read on GitHub by triage)",
       "status": "blocked",
       "title": "The waiting page moves off Claude artifacts: host and retired checks",
-      "updatedAt": "2026-12-30T17:37:05-06:00",
+      "updatedAt": "2026-12-31T07:24:06-06:00",
+      "wait": {
+        "pr": 6198,
+        "text": "the session saver, the session states on the Status tab, the owner's deploy, then the switch of this repo's page",
+        "who": "session"
+      },
       "why": "Lane off-artifacts (record docs/decisions/page-moves-off-claude-artifacts.md, PR 4438) needs the owner's host yes and his word to retire two ruled checks at cutover.\n\n[21:25 CST Dec 16 triage] Older note, moved: Waits on the owner on the waiting page. Host-free work goes on. 23:59 Dec 9: page item 1079 rewritten at the lane's ask after three reviews: option c (no server, own web address) is now recommended; the Worker stays option a. 11:17 CST Dec 10 he ruled out a Face ID or passkey check (ruling own-1079-no-face-id); item 1079's pick is back to the Worker, option a. Dec 10 16:16 CST: he picked option a on page item 1079 (own-1079-a-cloudflare-worker): a Cloudflare Worker hosts the page; no Face ID check. Build and deploy stay the lane's, each under its own grant. Dec 10 16:57 CST: item 1094 a: build slice 1 only (message builder, Worker Send, tests), no deploy (own-1094-a-worker-build-slice-one). Dec 10 21:42 CST (lane report): slice 1 merged as PR 4603 (9895ca86c), not deployed: mail message builder, Worker Send route, bare form, 83 tests in CI. Page items 1097 (slice 2 grant), 1098 (deploy grant), 1099 (his hand acts) are up; also owed to him: reword of the Relayed Grant entry, retire export_check at cutover (1080), one App or a read-only second App, wrangler login. 13:27 CST Dec 11: owner picked a on 1102 (reword Relayed Grant entry after slice 2, before cutover), b on 1098 (no deploy grant yet), a on 1100 (wrangler download and whoami; he thinks he has it); comments on 1097 (ask him the slice 2 questions) and 1101 (is the mailbox moving to Cloudflare too?); rulings own-1102-a-reword-relayed-grant-before-cutover, own-1098-b-no-deploy-grant-yet, own-1100-a-wrangler-download-and-whoami."
     },
     "page-n-meaning-doc": {
@@ -36343,6 +36364,19 @@
       "updatedAt": "2026-11-13T12:52:18-06:00",
       "why": "Owner 12:51 CST Nov 13 (relayed by the retrospective): after all the drains occur, check the roadmap against what has landed, so nothing reads pending that has landed."
     },
+    "roadmap-write-refuses-other-repo": {
+      "blockedBy": [],
+      "id": "roadmap-write-refuses-other-repo",
+      "note": "Refuse roadmap-write add --repo X when X is not this checkout's repo and X has its own roadmap branch.",
+      "owner": "triage",
+      "phase": "next",
+      "repo": "swlshiv/claude-settings",
+      "source": "Triage mistake, 06:44 CST Dec 31 (commits ac2fe797e, ab387af25)",
+      "status": "todo",
+      "title": "The record script refuses a step for a repo that keeps its own record",
+      "updatedAt": "2026-12-31T12:58:58+00:00",
+      "why": "Triage filed two Home steps in the claude-settings record, where the Home merge tool cannot see them."
+    },
     "roadmap-write-via-github-tool": {
       "blockedBy": [],
       "id": "roadmap-write-via-github-tool",
@@ -40308,6 +40342,19 @@
       "title": "Run the one-week stall count (agents over 30 min with no end notice, Nov 25 to Dec 2) and decide whether the stall guard stays",
       "updatedAt": "2026-12-06T18:09:47-06:00",
       "why": "Run the one-week stall count (agents over 30 min with no end notice, Nov 25 to Dec 2) and decide whether the stall guard stays"
+    },
+    "stamp-allows-long-to-short-rename": {
+      "blockedBy": [],
+      "id": "stamp-allows-long-to-short-rename",
+      "note": "Accept the rename only when kind and number match, the old key is gone, git pairs the files as a rename, and the name goes from over 32 characters to 32 or fewer. Rewrite the or-renamed sentence in one-shared-record-stamp. Banchi needs it on stable first.",
+      "owner": "triage",
+      "phase": "now",
+      "repo": "swlshiv/claude-settings",
+      "source": "Ruling own-long-names-and-hook-paths-refuse (card 1493, 01:29 CST Dec 31); refuter ad9afb8ddb41174ba",
+      "status": "todo",
+      "title": "The record check allows a numbered record's long name to be shortened",
+      "updatedAt": "2026-12-31T13:02:27+00:00",
+      "why": "Card 1493 says old long names get shortened in a compliance run; the stamp check refuses that rename for numbered records."
     },
     "stamp-cap-marker": {
       "lane": "",

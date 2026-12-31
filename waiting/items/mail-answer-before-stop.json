@@ -1,6 +1,7 @@
 {
   "added": "2026-12-30T22:59:00-06:00",
   "alone": true,
+  "closed": "2026-12-31T13:23:39Z",
   "context": "Goal: a session that asks another for something hears what became of it.\nProblem (rule): a session can take a request and stop without answering, and your hold on git mail work covers any check that would refuse that.\nBased on (notes): a refuter counted 486 requests taken since Dec 24, of which 56 got no later mail from the taker and 156 got only a mail that does not name the request.\nBased on (ruling): decisions/mailbox-core-waits (2026-12-16 23:45): git mail work waits until all else lands.\nDeparts from: main refuses nothing when a request goes unanswered \u2014 the taker is stopped once and told to answer it.\nWaiting on: the lane fixing this gap; you pick, then it builds.\nA reply saying \"not done yet, waiting on something\" counts as an answer.\nA mail sent as news only is not held; its reader gets a printed reminder.\nYou told the fixing session \"like neither side was held accountable it seems/feels\"; holding every mail, news included, would add about 84 replies a day, so it is not offered here, and you can ask for it.\nHow many of the 156 were real answers is not known.",
   "dismissed": "2026-12-31T06:13:10.176Z",
   "home": "step mail-answer-before-stop",
@@ -37,8 +38,8 @@
   "rankWhy": "A lane waits on it and you asked for this gap to be fixed tonight.",
   "recommended": "a",
   "ref": "decision mailbox-core-waits (git mail work waits); PR 6160 (printed tell-the-sender reminders)",
-  "replied": "2026-12-31T05:08:00Z",
-  "reply": "Go taken: the session building the first part now also builds the sender notice, in the same change or right after, whichever is better. It is told.",
+  "replied": "2026-12-31T13:23:39Z",
+  "reply": "Built and on main (PR 6163). The nuance: only a mail request is held; it stops the taker once and names each one unanswered; 'not done yet, waiting on X' counts as an answer; news mail is not held.",
   "repo": "swlshiv/claude-settings",
   "short": "answer requests first",
   "shown": [
@@ -53,7 +54,7 @@
       "label": "No"
     }
   ],
-  "status": "open",
+  "status": "closed",
   "title": "Must a session answer a mail that asks for an answer, before it ends its turn?",
   "why": "It holds only mail whose sender asked for an answer."
 }
