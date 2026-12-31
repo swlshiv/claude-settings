@@ -345,14 +345,14 @@ sh("roadmap-one-writer folder: a cloud coordinator's push to lane/foo through an
 
 # RED. Cause: the old guard reads no lease, so the holder's push with no role file is refused under roadmap-one-writer.
 # Ruling own-record-writes-and-long-jobs-leave-triage (owner, 02:13 CST Dec 31, 2026): the holder's main session does not push by hand.
-# The refusal names the record writer and the agent route, so the lone triage session keeps a way for every write.
+# The refusal names the roadmap-write script and the agent route, so the lone triage session keeps a way for every write.
 add("triage-lease: the holder's own hand push to roadmap with no agent_id is refused, and names roadmap-write and an agent", "deny",
     rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_HELD_SELF, session=LT_SID, env={"CLAUDE_CODE_SESSION_ID": LT_SID},
     config=LT_EMPTY, carries=("roadmap-write", "start an agent"), lacks=LT_LACKS)
-# The record writer is one command: its push runs inside the script, so the guard sees no push.
-add("triage-lease: the holder runs the record writer, and is allowed", "allow", tool="Bash",
+# The roadmap-write script is one command: its push runs inside the script, so the guard sees no push.
+add("triage-lease: the holder runs the roadmap-write script, and is allowed", "allow", tool="Bash",
     command="~/.claude/bin/roadmap-write close a-step --proof 'PR 1'", cwd=LT_HELD_SELF, session=LT_SID, config=LT_EMPTY, silent=True)
-add("triage-lease: the holder pushes an export's commits by the record writer, and is allowed", "allow", tool="Bash",
+add("triage-lease: the holder pushes an export's commits by the roadmap-write script, and is allowed", "allow", tool="Bash",
     command="~/.claude/bin/roadmap-write push-export", cwd=LT_HELD_SELF, session=LT_SID, config=LT_EMPTY, silent=True)
 # A lane that wears the triage hat keeps its hand push, by its lane branch or by a step lease it holds.
 add("triage-lease: a lane on its lane/ branch that wears the triage hat pushes to roadmap, and is allowed", "allow",

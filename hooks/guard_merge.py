@@ -3776,7 +3776,7 @@ def _unread_folder_names(where: str) -> str:
     return ", ".join("a command substitution" if name in ("$(", "`") else name for name in names)
 
 
-# The hat holder's own main session writes by the record writer, not by hand (ruling own-record-writes-and-long-jobs-leave-triage).
+# The hat holder's own main session writes by the roadmap-write script, not by hand (ruling own-record-writes-and-long-jobs-leave-triage).
 # Two keep the hand push: an agent, which is the holder's route for every record file the writer has no verb for, and a lane
 # that wears the triage hat for a while.
 RECORD_HAND_MATCH = RECORD_MATCH + " by hand from the triage session"
@@ -4008,7 +4008,9 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             if _own_role_proved(transcript, RECORD_WRITER_TIER, session_id, proof_root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
                 if agent_id or _hat_wearer_is_lane(cwd, proof_root, session_id):
                     continue
-                return RECORD_HAND_MATCH
+                if not (len(destinations) == 1 and root and _lane_handoff_holds(args, where, overrides, root, destinations[0])):
+                    return RECORD_HAND_MATCH
+                continue
             unread = _unread_folder_names(where)
             if unread and DEFAULT_RECORD_BRANCH in destinations:
                 return RECORD_FOLDER_MATCH + unread

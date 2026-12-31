@@ -1,4 +1,4 @@
-"""The record writer: fixed verbs that commit and push the record branch (ruling own-record-writes-and-long-jobs-leave-triage).
+"""roadmap-write: fixed verbs that commit and push the record branch (ruling own-record-writes-and-long-jobs-leave-triage).
 
 No model runs here. Only the holder of lease/triage may use it: the pre-tool guard does not see the push a script makes, so
 the script reads the lease itself. A write is one commit built on origin's record branch tip with a temp index, so no
@@ -17,13 +17,14 @@ Cost per call: one process, the lease read, one fetch, a few git reads, one comm
 """
 import argparse
 import datetime
+import importlib.util
 import json
 import os
 import re
 import sys
 
 HOOKS = os.path.dirname(os.path.realpath(__file__))
-for folder in (HOOKS, os.path.join(HOOKS, "..", "lint"), os.path.join(HOOKS, "..", "skills", "waiting-page")):
+for folder in (HOOKS, *(os.path.join(HOOKS, "..", *part) for part in (("lint",), ("skills", "roadmap"), ("skills", "waiting-page")))):
     sys.path.insert(0, folder)
 
 import export_page  # noqa: E402  the one home of the export's commit subjects
@@ -36,9 +37,16 @@ STEPS = "roadmap/data/steps/"
 RULINGS = "roadmap/rulings/"
 BUILD = "roadmap/build.py"  # the record branch's own build script, which holds its note cap
 SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
-STATUSES = ("todo", "ready", "doing", "blocked", "parked", "open", "folded", "dropped")  # `done` comes by `close`, with proof
 FIELDS = ("status", "lane", "wait", "phase", "note", "blockedBy")
 Refused = store_write.Refused
+
+
+def statuses():
+    """The step statuses `set` takes: the roadmap build's own list, bar `done`, which comes by `close` with its proof."""
+    spec = importlib.util.spec_from_file_location("roadmap_build", os.path.join(HOOKS, "..", "skills", "roadmap", "build.py"))
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    return tuple(word for word in build.KNOWN_STATUS if word != "done")
 
 
 def now():
@@ -112,8 +120,8 @@ def step_change(args, top, tip):
             field, sep, value = pair.partition("=")
             if not sep or field not in FIELDS:
                 raise Refused("field", "%r is not FIELD=VALUE with FIELD one of %s" % (pair, ", ".join(FIELDS)))
-            if field == "status" and value not in STATUSES:
-                raise Refused("field", "status is one of %s; `close` sets done, with its proof" % ", ".join(STATUSES))
+            if field == "status" and value not in statuses():
+                raise Refused("field", "status is one of %s; `close` sets done, with its proof" % ", ".join(statuses()))
             if not value:
                 new.pop(field, None)
             elif field == "wait":

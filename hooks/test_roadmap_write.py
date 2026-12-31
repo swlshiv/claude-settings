@@ -1,4 +1,4 @@
-"""Tests for the record writer (hooks/roadmap_write.py). Each runs against a bare origin of its own. Standard library only.
+"""Tests for the roadmap-write script (hooks/roadmap_write.py). Each runs against a bare origin of its own. Standard library only.
 Run it: python3 hooks/test_roadmap_write.py"""
 import json
 import os
@@ -102,6 +102,8 @@ class RecordWriter(unittest.TestCase):
         self.take()
         self.refused("close", "set", "a-step", "status=done")
         self.refused("field", "set", "a-step", "title=x")
+        self.refused("status is one of", "set", "a-step", "status=parked")
+        self.done("set", "a-step", "status=active")
         self.refused("missing", "note", "no-such-step", "x")
 
     def test_a_note_over_the_branchs_cap_is_refused(self):

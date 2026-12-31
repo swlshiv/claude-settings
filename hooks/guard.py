@@ -2029,8 +2029,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # pushing its own handoff (rule roadmap-one-writer). Cost: one `git rev-parse` and one small file read
     # per push, and one transcript read only when the push reaches the record branch. A lane's push that
     # reaches it adds three git processes, one `git rev-list --parents`, one `git diff-tree --stdin` that reads
-    # every pushed commit's paths and one `git symbolic-ref` for the branch; a triage push, any other session's push and a push to another branch read no diff.
-    matched = record_writer_hit(stripped, cwd, transcript, record_branch_of, read_verb, session_id, payload.get("agent_id"))
+    # every pushed commit's paths and one `git symbolic-ref` for the branch; a triage agent's push, any other session's push and a push to another branch read no diff.
+    # A holder's main-session push also reads its branch, and off a lane/ branch it lists and reads the step leases.
+    matched = record_writer_hit(stripped, cwd, transcript, record_branch_of, read_verb, session_id, (payload or {}).get("agent_id"))
     if matched:
         refuse(tool, "deny", "roadmap-one-writer", record_reason(matched), matched)
 
