@@ -6,6 +6,7 @@ The brief of each agent role and the lane brief is built from its step and check
 
 - Blind designer briefs are excluded. They follow `skills/design-explore/blind-brief.md` and name no path, spec or keep rule (decision `blind-briefs-use-a-template`).
 - The field list is `BRIEF_FIELDS` in `hooks/shared_names.py`, the one home. This record copies no field.
+- The start line that tells an agent to fetch its parts is built: `STEP_BRIEF_LINE` in `hooks/agent_brief.py`, through `step_brief_line`. It gives each agent type the printer serves one line, in a repo whose record branch has a ref: if the task has a `Step:` line and no `## Rulings` part, print the step's brief with `bin/brief`. The hook does not read the task, so that condition is the line's own text. For the blind roles (`BLIND_ROLES`: designer, reviewer, design-reviewer), the line adds that a blind agent does not run it. The refuter has no row in the printer, so it gets no line.
 
 ## The ruling
 
@@ -40,7 +41,7 @@ Part 1, the brief tool `brief_from_step` (on main, `skills/project-ops/scripts/b
 
 The lines below are the build design's reading of it, not his words:
 
-- A start is never refused because a brief was typed by hand, is short, or names no step. A missing part is noted inside a brief that has a `Step:` or `PR:` line (`Step: none` too). A brief with no such line gets nothing added.
+- A start is never refused because a brief was typed by hand, is short, or names no step. The fill refuses nothing: `hooks/guard_inject.py` has no `refuse(` call, and `fill_of_a_dead_step_name_refuses_nothing` in `hooks/test_guard_inject.py` pins a dead step name. A missing part is noted in a brief with a `Step:` or `PR:` line, `Step: none` too: `start_fill` in `skills/project-ops/scripts/brief_from_step.py` adds `NO_STEP_NOTE` when no step or PR is named. That note does not hold for a `Step:`-only brief whose step cannot be read: it gets no note and no unknown line, only a stderr line (debt `fill-silent-when-step-unread`, in PR #6158). A brief with neither line gets nothing added: `fill_brief` in `hooks/guard_inject.py` returns when `step_and_pr` finds neither. `fill_starts_no_process_for_a_brief_with_no_step_or_pr` in `hooks/test_guard_inject.py` pins that it starts no process, and `fill_needs_a_step_line_of_its_own` pins that no step is added from text that is not a `Step:` line.
 - Where a start cannot be changed, such as an agent inside a workflow, the new agent is told to fetch the parts.
 - The refusals that are live on a brief stay, such as the one on destructive git.
 - Built for Agent, Task, create_session and lane starts: `fill_brief` in `hooks/guard_inject.py`, cases `fill_*` in `hooks/test_guard_inject.py`. A typed brief with a `Step:` or `PR:` line gets the parts it lacks. The fill runs after the rules judge the call, so a call that an override lets through gets no fill. A fill that a brief check would refuse gives way to a note that names the `bin/brief` command, and one that would change a marker is dropped. A cloud session gets no role lines. `Grant:` lines are left out. A `PR:` line names no tests.

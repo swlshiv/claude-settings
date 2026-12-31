@@ -1,0 +1,1 @@
+- filled-builder-brief-grows-6k: A filled builder brief can grow by about 6k characters, mostly the step's old triage history under "Why", with stale lane instructions among it. Size unmeasured here. The Why text is copied by `step_parts` (`brief_from_step.py` near lines 536-538). Whether the lane lines are stale is unchecked. Seen: 2026-12-30 x1
