@@ -2,9 +2,15 @@
   "added": "2026-12-30T23:45:00-06:00",
   "alone": true,
   "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
-  "context": "Goal: your repos pass the shared compliance check before their CI is switched on.\nProblem (rule): your iPhone standard says old tests stay as they are, with no date, and you never ruled what old means.\nBased on (notes): a refuter found the line came from a session's own text, with no words of yours behind it.\nBased on (notes): two rules are involved: the test style, and that every screen tap goes through one shared helper, written Nov 12.\nDeparts from: main gives old tests no date and excuses none from the tap rule \u2014 one date and one trigger for both.\nWaiting on: your pick; the compliance session sizes and does the work.\nOld here means a test on main on Dec 30. A new test follows the standard whichever you pick.\nUI tests keep XCTest under either answer.\nHow many degen files are involved is not counted reliably.",
+  "context": "Goal: your repos pass the shared compliance check before their CI is switched on.\nProblem (rule): your iPhone standard says old tests stay as they are, with no date, and you never ruled it.\nBased on (notes): the line arrived with the first iOS standard page on Oct 26, with no words of yours or reason recorded.\nBased on (notes): two rules are involved: new tests use Apple's newer test tool, and every screen tap goes through one shared helper.\nDeparts from: main gives old tests no date and excuses none from the tap rule \u2014 one date and one trigger for both.\nWaiting on: your pick; the compliance session sizes and does the work.\nAn old test is one your iPhone apps already had on Dec 30, mostly written with XCTest, Apple's older test tool.\nA rewrite changes nothing in the app, costs work, and can weaken a test by mistake.\nNew tests follow the standard whichever you pick, and screen tapping tests stay on XCTest under either answer.",
   "home": "step rollout-compliance",
   "kind": "decision",
+  "lastAnswer": {
+    "at": "2026-12-31T05:52:57.125Z",
+    "choice": "none",
+    "commentOnly": true,
+    "note": "\" your iPhone standard says old tests stay as they are,\" what does this mean?? i've never heard of this. whats the reason we would we let them stay?"
+  },
   "n": 1490,
   "options": [
     {
@@ -27,10 +33,12 @@
     }
   ],
   "rank": 8,
-  "rankAt": "2026-12-30T23:45:00-06:00",
+  "rankAt": "2026-12-30T23:59:00-06:00",
   "rankWhy": "The size of two repos' compliance work depends on it.",
   "recommended": "a",
   "ref": "the iOS app standard, skill ios-apps; ios-adblock and degen compliance work",
+  "replied": "2026-12-30T23:59:00-06:00",
+  "reply": "It means: tests your apps already have, written with Apple's older test tool (XCTest), aren't rewritten; only new ones use the newer tool (Swift Testing).\n\nI found no words of yours or recorded reason. It came in with the first iOS standard page on Oct 26.\n\nThe case for letting them stay: a rewrite changes nothing in the app, costs work, and can weaken a test. The cost: two styles side by side.",
   "repo": "swlshiv/degen",
   "short": "old iPhone tests",
   "shown": [

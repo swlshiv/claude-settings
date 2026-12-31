@@ -1,14 +1,5 @@
 {
   "answers": {
-    "adblock-bump-bot-merge": {
-      "at": "2026-12-31T05:46:31.101Z",
-      "choice": "none",
-      "commentOnly": true,
-      "item": "adblock-bump-bot-merge",
-      "label": "comment",
-      "n": 1489,
-      "note": "i haven't heard of this guy in froever, seems likei t's been switched off? first determine if we're supposed to even have this thing, then tell me why hte answer wouldn't be yes (since that's obviously the default correct answer) -- is there anyhting about it that owuld determine otherwise?"
-    },
     "failed-run-read-instead-of-note": {
       "at": "2026-12-27T21:46:01.029Z",
       "choice": "none",
@@ -921,59 +912,6 @@
     }
   },
   "items": {
-    "adblock-bump-bot-merge": {
-      "added": "2026-12-30T23:35:00-06:00",
-      "alone": true,
-      "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
-      "context": "Goal: your other repos pass the shared compliance check before their CI is switched on.\nProblem (rule): the bot's workflow merges outside the merge tool, and only a session's wording says you allowed that.\nBased on (notes): you asked for this bot on Oct 10; it moves your ad blocker to newer uBlock and Brave filter lists.\nBased on (notes): the home add-on still builds nightly from those list versions, and no other updater was found.\nBased on (notes): the bot was switched off when CI became manual, and its versions have not moved since Nov 15.\nDeparts from: the workflow on main merges its own bump \u2014 a yes removes that step, and a session merges the bump.\nWaiting on: your pick; the compliance session makes the change.\nWhy the answer might not be yes: the record says you ruled on Oct 21 that bot merges stay, in a session's words.\nThe other reason: a bump nobody merges never reaches your blocker, and nothing raises an alert.\nThat second reason is weak today, because a person has to start the bot by hand anyway.\nNothing else was found that needs the bot to merge by itself.",
-      "home": "step rollout-compliance",
-      "kind": "decision",
-      "n": 1489,
-      "options": [
-        {
-          "gain": "Every merge in that repo goes through the merge tool and its checks.",
-          "how": "The workflow opens the pull request and stops, and a session merges it with the merge tool.",
-          "id": "yes",
-          "key": "a",
-          "label": "Yes",
-          "lose": "A bump nobody merges leaves the filter lists old without any alert.",
-          "source": "tools/export-lists:64"
-        },
-        {
-          "gain": "Once switched on again, bumps can land with no session around.",
-          "how": "The merge step stays, your answer is quoted in its record, and it is rewritten to work with a merge queue.",
-          "id": "no",
-          "key": "b",
-          "label": "No",
-          "lose": "One merge path skips the merge tool.",
-          "source": "docs/decisions/ci-turn-on.md:22"
-        }
-      ],
-      "rank": 14,
-      "rankAt": "2026-12-30T23:35:00-06:00",
-      "rankWhy": "Nothing waits on it today.",
-      "recommended": "a",
-      "ref": "ios-adblock record pin-bump-auto-merges; ios-adblock workflow pin-bump.yml",
-      "replied": "2026-12-31T05:49:00Z",
-      "reply": "Yes, you are meant to have it: you asked for it on Oct 10, and your blocker still builds from the versions it updates. I found no technical reason against Yes. The one thing in the way is a line saying you ruled bot merges stay, in a session's words. Press Yes to overturn it.",
-      "repo": "swlshiv/ios-adblock",
-      "short": "bump bot merges",
-      "shown": [
-        {
-          "id": "yes",
-          "key": "a",
-          "label": "Yes"
-        },
-        {
-          "id": "no",
-          "key": "b",
-          "label": "No"
-        }
-      ],
-      "status": "open",
-      "title": "Should the ios-adblock version-bump bot stop merging its own pull requests?",
-      "why": "Nothing technical needs the self-merge, so the merge tool should do it."
-    },
     "failed-run-read-instead-of-note": {
       "added": "2026-12-24T19:54:00-06:00",
       "context": "Goal: you hear of a failed daily run through the page writer.\nProblem (goal): You picked a note, and the plan found a way with nothing to write, so the change needs your word.\nBased on (notes): The plan reports that one read of GitHub at each wake shows the newest daily run.\nBased on (notes): The merge tool does not name a red daily run in this repo (merge/merge_host.py:1106).\nDeparts from: main reads no daily run when the page writer wakes \u2014 it reads the newest one, in place of the note you picked.\nWaiting on: nothing is stopped; a session builds your pick.\nThe read also catches a run that was cancelled or never started, which a note cannot.",
@@ -1170,9 +1108,15 @@
       "added": "2026-12-30T23:45:00-06:00",
       "alone": true,
       "checked_with": "session_01CTP6d6HqXP3KEaBancuFnt",
-      "context": "Goal: your repos pass the shared compliance check before their CI is switched on.\nProblem (rule): your iPhone standard says old tests stay as they are, with no date, and you never ruled what old means.\nBased on (notes): a refuter found the line came from a session's own text, with no words of yours behind it.\nBased on (notes): two rules are involved: the test style, and that every screen tap goes through one shared helper, written Nov 12.\nDeparts from: main gives old tests no date and excuses none from the tap rule \u2014 one date and one trigger for both.\nWaiting on: your pick; the compliance session sizes and does the work.\nOld here means a test on main on Dec 30. A new test follows the standard whichever you pick.\nUI tests keep XCTest under either answer.\nHow many degen files are involved is not counted reliably.",
+      "context": "Goal: your repos pass the shared compliance check before their CI is switched on.\nProblem (rule): your iPhone standard says old tests stay as they are, with no date, and you never ruled it.\nBased on (notes): the line arrived with the first iOS standard page on Oct 26, with no words of yours or reason recorded.\nBased on (notes): two rules are involved: new tests use Apple's newer test tool, and every screen tap goes through one shared helper.\nDeparts from: main gives old tests no date and excuses none from the tap rule \u2014 one date and one trigger for both.\nWaiting on: your pick; the compliance session sizes and does the work.\nAn old test is one your iPhone apps already had on Dec 30, mostly written with XCTest, Apple's older test tool.\nA rewrite changes nothing in the app, costs work, and can weaken a test by mistake.\nNew tests follow the standard whichever you pick, and screen tapping tests stay on XCTest under either answer.",
       "home": "step rollout-compliance",
       "kind": "decision",
+      "lastAnswer": {
+        "at": "2026-12-31T05:52:57.125Z",
+        "choice": "none",
+        "commentOnly": true,
+        "note": "\" your iPhone standard says old tests stay as they are,\" what does this mean?? i've never heard of this. whats the reason we would we let them stay?"
+      },
       "n": 1490,
       "options": [
         {
@@ -1195,10 +1139,12 @@
         }
       ],
       "rank": 8,
-      "rankAt": "2026-12-30T23:45:00-06:00",
+      "rankAt": "2026-12-30T23:59:00-06:00",
       "rankWhy": "The size of two repos' compliance work depends on it.",
       "recommended": "a",
       "ref": "the iOS app standard, skill ios-apps; ios-adblock and degen compliance work",
+      "replied": "2026-12-30T23:59:00-06:00",
+      "reply": "It means: tests your apps already have, written with Apple's older test tool (XCTest), aren't rewritten; only new ones use the newer tool (Swift Testing).\n\nI found no words of yours or recorded reason. It came in with the first iOS standard page on Oct 26.\n\nThe case for letting them stay: a rewrite changes nothing in the app, costs work, and can weaken a test. The cost: two styles side by side.",
       "repo": "swlshiv/degen",
       "short": "old iPhone tests",
       "shown": [
@@ -1524,7 +1470,7 @@
     }
   },
   "meta": {
-    "lastSend": "2026-12-31T05:46:31.101Z",
+    "lastSend": "2026-12-31T05:52:57.125Z",
     "page": {
       "checked": "Rebuilt from git 2026-12-30 on a new account",
       "identity": {

@@ -1,9 +1,10 @@
 {
-  "at": "2026-12-31T05:46:31.101Z",
-  "choice": "none",
-  "commentOnly": true,
+  "at": "2026-12-31T05:51:01.504Z",
+  "choice": "a",
+  "followup": true,
   "item": "adblock-bump-bot-merge",
-  "label": "comment",
+  "label": "A: Yes",
   "n": 1489,
-  "note": "i haven't heard of this guy in froever, seems likei t's been switched off? first determine if we're supposed to even have this thing, then tell me why hte answer wouldn't be yes (since that's obviously the default correct answer) -- is there anyhting about it that owuld determine otherwise?"
+  "note": "i mean im pretty content/okay with having automated merging/ bot merging occur, nothing wrong with it as long as it can still follow our process ",
+  "optionId": "yes"
 }
