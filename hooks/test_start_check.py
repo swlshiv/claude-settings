@@ -1377,7 +1377,7 @@ class FirstPromptFill(unittest.TestCase):
                 assert_silent(self, later, "the second prompt of " + where)
 
     def test_a_lifted_block_fills_the_first_delivered_prompt_only(self):
-        # A blocked session keeps its state file, so the file alone does not say that no prompt was delivered yet.
+        # A blocked session keeps its session state, so that alone does not say that no prompt was delivered yet.
         for where, lift in (("a timed override after a block", None), ("a one-act override on the first prompt", "once")):
             with self.subTest(where):
                 case, transcript = fill_session(FILL_TYPED, OPUS)
