@@ -2551,8 +2551,12 @@ class CompileStartHoldTest(CompileCase):
 
     def test_the_wait_line_names_the_build(self):
         module = self.queue_module()
-        shim = os.path.join(write_shim(tempfile.mkdtemp(dir=self.base), '#!/bin/sh\nshift\nexec "$@"\n', "xcodebuild"), "xcodebuild")
-        cmd = [shim, "test"] + self.latch_cmd("A")
+        # A Python script, not a shell shim, so it starts on Windows too. Its name tells the build apart from B's command.
+        script = os.path.join(self.base, "xcodebuild.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(PY_LATCH)
+        latch = self.latch_cmd("A")
+        cmd = [latch[0], script] + latch[3:]  # latch[1:3] is `-c` and its code
         a = self.building(cmd=cmd)
         second = self.started_at(self.run_at("B", 10), 10)
         err = self.text("B")
@@ -2627,6 +2631,7 @@ class CompileStartHoldTest(CompileCase):
         a.wait(timeout=HANG_S)
         self.assert_not_held(self.run_at("B", 10), 10, "the last build's process is dead")
 
+    @unittest.skipIf(os.name == "nt", "bin/sim-lease imports fcntl, which Windows lacks: no run waits for a simulator there")
     def test_control_a_run_that_waits_for_a_simulator_holds_nobody(self):
         a = self.building()
         loader = importlib.machinery.SourceFileLoader("sim_lease_for_case", os.path.join(ROOT, "bin", "sim-lease"))
