@@ -1,6 +1,6 @@
 # Hook, judge, mod and skill catalog
 
-Built from commit 76923e10a54e9e95dcd692ac47bd878e100c688c
+Built from commit b143d4e9de0e877307a0b2470b62cbf3d01a2918
 
 This page says what each hook, judge, mod and skill in this repo does. A script writes it. Do not edit it by hand.
 
@@ -27,6 +27,8 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 | `hooks/reply_judge.py` | hook | Stop | - | - | haiku | xhigh | At Stop, a model reads every reply with text and judges it against thirteen rules (card 1405: no sample). It never refuses. Each finding comes back as a note on the next turn, one note per Stop, and writes one guard.log line, whole; a keep-going finding can wake the idle session (decision keep-going-check-one-concept). |
 | `hooks/feedback_guard.py` | hook | Stop | - | - | haiku | model default: the call passes no effort | At Stop, blocks once when the owner's feedback inbox needs the session: a message of a burst with no item lines, a bad item line, a ruling or task whose home is not a tracked file of its kind, a page item with no send to the page writer, a repo item with no send naming the repo, or an open standing item whose id is missing from the handoff. It also marks a new item that repeats older feedback or work, which one model call judges. It also blocks a chat answer to a page item with no send to the page writer, a grant word with no home, and a closed note with no home. |
 | `hooks/reread_check.py` | hook | Stop | - | - | no model | n/a | At Stop, while the session's flag that its handoff is not read is set and the handoff exists, refuses once per turn and names the handoff path. With that flag cleared and the audit flag still set, it refuses once per turn and names the Audit: remedy. With the audit flag cleared and the rewrite flag set, it runs the rewrite check: the rewritten handoff must still hold the ids it held at PreCompact, the audit's MISSING items, each running job or agent, and each pull request the session opened that GitHub does not show merged or closed. |
+| `hooks/session_state.py` | hook | StopFailure | - | - | no model | n/a | saves `failed` with the error's type, unless the session is `waiting`. |
+| `hooks/session_state.py` | hook | Interrupt | - | - | no model | n/a | saves `stopped`, unless the session is `waiting`. |
 | `hooks/swlshiv_precompaction.py` | hook | PreCompact | - | - | no model | n/a | Before compaction, builds a digest of the session's user and assistant text and records the outcome in the session's handoff state. Never refuses compaction. |
 | `hooks/swlshiv_precompaction.py` | hook | SessionStart | compact | - | no model | n/a | At SessionStart after compact, clear or fork, tells the session to rewrite its handoff from the digest. After clear or fork, it also names the handoff of the prior session for the same project. |
 | `hooks/swlshiv_precompaction.py` | hook | SessionStart | clear\|fork | - | no model | n/a | At SessionStart after compact, clear or fork, tells the session to rewrite its handoff from the digest. After clear or fork, it also names the handoff of the prior session for the same project. |
