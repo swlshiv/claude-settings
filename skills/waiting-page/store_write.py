@@ -570,12 +570,17 @@ def pass_on(top, commit, docs, writes):
         slugs = {name for row in items for name in stale_pages.home_step_names(row["data"].get("home"))
                  if ruled_store.STEP_SLUG.match(name)}
         files = ruled_store.step_files_at(top, commit, slugs) if slugs else {}
-        unknown = []
+        unknown, noted = [], []
         answered, notify, undelivered, unchecked = stale_pages.judge_answers(
-            items, answers, receipts, None, None, files, question_form._page_repo(top), unknown)
+            items, answers, receipts, None, None, files, question_form._page_repo(top), unknown, noted)
         for line in answered + notify + undelivered + unknown:
             if line.startswith(PASSED_ON):
                 print(line)
+        # only for an answer these writes saved: a later write to its item does not repeat the line
+        saved = {write["doc_id"] for write in writes if write["collection"] == "answers"}
+        noted = [pair for pair in noted if pair[0] in saved]
+        if noted:
+            print(stale_pages.fan_out_line(noted))
         if unchecked:
             print("note: the store commit holds no step file, so no step lane was checked")
     except Exception as err:  # a Refused from a git read, or a defect in the judge

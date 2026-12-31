@@ -153,8 +153,9 @@ not a list), an unreadable `woke`, an answer with no readable `at`
 or a compared receipt with no readable `read` prints an `unknown:` line and exits 2.
 The mode reads no clock and has no time bound: what it lists depends on the saved files alone. `woke` is the writer's
 own optional field in meta/page. The incident: an answer that sat unread 10.5 h (owner's report).
-When a listed answer holds a written note (carries_note), the run prints one line, last before any unknown line:
-`fan-out: <count> unread written note(s), items <n>, ...`, then how to hand those notes to agents (FAN_OUT_LINE).
+When an item answer with no such receipt holds a written note (carries_note), whatever the wake, the run prints one line,
+last before any unknown line: `fan-out: <count> unread written note(s), items <n>, ...`, then how to hand those notes to
+agents (FAN_OUT_LINE). That line alone also exits 1.
 A listed answer on an item with a non-empty `lane` ends its parentheses with `, lane <slug>`, so the wake can message that lane.
 An answer already routed is not listed: its item has a non-empty `lane` and a `lastAnswer.at` equal to the answer's `at` (the busy-lane path), and a receipt with a `read` at or after the answer's `at` exists (the routing session writes it at routing time). A routed answer with no such receipt is listed as usual.
 Two more lines, after the answer lines and before the delivery lines:
@@ -1366,7 +1367,7 @@ def pass_on_lines(items, answers, receipts, asks, woke, woke_text):
     found, bad = ask_lines([(r.get("id"), r.get("data")) if isinstance(r, dict) else (None, r) for r in asks])
     lines += notify + undelivered + found
     if noted:
-        lines.append(FAN_OUT_LINE % (len(noted), ", ".join(map(str, noted)), WORKFLOW_FROM - 1, WORKFLOW_FROM))
+        lines.append(fan_out_line(noted))
     unknown += ["unknown: ask %s is not an object" % k for k in bad]
     note = ""
     if unchecked and reader:  # with no reader, the unknown line above says why nothing was checked
@@ -1414,13 +1415,19 @@ def store_mode(argv):
     return 1 if lines else 0
 
 
+def fan_out_line(noted):
+    """The fan-out line for `noted`, the (answer id, item number) pairs judge_answers collects."""
+    return FAN_OUT_LINE % (len(noted), ", ".join(str(n) for _, n in noted), WORKFLOW_FROM - 1, WORKFLOW_FROM)
+
+
 def judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, unknown, noted=None):
     """What is left to pass on, for docs in memory: the one judge of --unread and of the store writer (store_write.pass_on).
     `items`, `answers` and `receipts` are lists of {"id", "data"}. `woke` is the parsed time of `woke_text`, or None.
     `files` is {step id: (parsed value, error text)}, or None when no step folder can be read. `page_repo` is the repo of
     those steps. -> (the answer-unread and answer-needs-reply lines, the notify-step-lane lines, the answer-undelivered
     lines, the homes whose step lane went unchecked). Each thing that cannot be read adds an `unknown:` line to `unknown`.
-    With a list `noted`, the item number of each answer-unread answer that carries a note (carries_note) is added to it."""
+    With a list `noted`, (answer id, item number) is added to it for each answer with a note (carries_note) and no receipt `read`
+    at or after it, whatever the wake: the save that wakes a writer is newer than `woke`."""
     entries = lambda rows: [r for r in rows if isinstance(r, dict)]
     data = lambda r: r.get("data") if isinstance(r.get("data"), dict) else {}
     item_data = {}
@@ -1458,6 +1465,8 @@ def judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, u
             continue
         item = item_data[key]
         read_back = any(t is not None and t >= at for t in map(parse_utc, reads.get(key, [])))
+        if noted is not None and not read_back and carries_note(data(r)):
+            noted.append((key, item.get("n", "?")))
         # Whatever the wake: the answer that caused this wake is newer than `woke`, and its lane is told now.
         if not read_back:
             notify += ["notify-step-lane %s (item %s, %s, step %s)" % (lane, item.get("n", "?"), key, step)
@@ -1476,8 +1485,6 @@ def judge_answers(items, answers, receipts, woke, woke_text, files, page_repo, u
                     key, item.get("n", "?"), item.get("owner", "?"), data(r)["at"],
                     "before wake %s" % woke_text if woke is not None else "before wake: none recorded",
                     ", lane %s" % lane if isinstance(lane, str) and lane else ""))
-                if noted is not None and carries_note(data(r)):
-                    noted.append(item.get("n", "?"))
         if asks_back(item, data(r)):
             reply_at = parse_utc(item.get("replied")) if item.get("replied") is not None else None
             if item.get("replied") is not None and reply_at is None and has_text(item.get("reply")):
